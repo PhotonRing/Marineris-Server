@@ -32,7 +32,7 @@ x-hardening: &hardening
 services:
   socket-proxy:
     <<: *hardening
-    image: wollomatic/socket-proxy:1@sha256:ff95d6ff6c27853005ef85eb8f4ab5923dc3d2f1e055f98fb6aeeaceec3fe848
+    image: wollomatic/socket-proxy:1@sha256:fead157c4de4092461267092be49c993c2e6dd296a54c89ed04b8c870016b045
     container_name: marineris-socket-proxy
     # Read access to the Docker socket only through the docker group.
     user: "65534:${DOCKER_GID:?set DOCKER_GID in .env (stat -c %g /var/run/docker.sock)}"
@@ -194,7 +194,7 @@ services:
   # password; administrative commands are disabled.
   valkey:
     <<: *hardening
-    image: valkey/valkey:9.1.3-alpine@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+    image: valkey/valkey:9.2.1-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
     container_name: marineris-valkey
     user: "65532:65532"
     mem_limit: 128m
@@ -229,7 +229,7 @@ services:
       io.marineris.system: "true"
 
   crowdsec:
-    image: crowdsecurity/crowdsec:v1.8.1@sha256:0f2523fa61ef507f15d953045cface490cc880670c62f2755ced17524107f71a
+    image: crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4
     container_name: marineris-crowdsec
     restart: unless-stopped
     security_opt:
