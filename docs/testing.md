@@ -33,7 +33,11 @@ There are three workflows, and only one of them tests code:
 To keep the answer on a pull request quick:
 
 - A newer push cancels the run of the older one, and documentation-only
-  changes (`*.md`, `docs/`) run nothing.
+  changes (`*.md`, `docs/`) only run lint and secret scanning.
+- The `main` ruleset requires two checks: **CI result** (the last job of
+  `ci.yml`, which fails when any job failed and passes when the others
+  passed or were skipped) and **Conventional Commits title**. Auto-merge
+  waits for them; force pushes and deleting `main` are refused.
 - Each job runs only when its inputs changed (`scripts/changed-areas.sh`): a
   web UI change does not start the integration suite, a Playwright update
   only runs the browser tests, and so on. Changes to workflows or scripts run
