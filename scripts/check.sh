@@ -8,7 +8,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-GO_IMAGE=golang:1.27-alpine@sha256:d200d2dd76b03a99b52651fd1325aff7dcd35422c35c01bac56571b0507f3deb
+GO_IMAGE=golang:1.27-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
 GOLANGCI_VERSION=v2.15.0
 GOIMPORTS_VERSION=v0.38.0
 LOCAL_PREFIX=github.com/photonring/marineris-server

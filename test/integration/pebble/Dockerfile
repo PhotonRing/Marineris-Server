@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Pebble (test ACME CA) and pebble-challtestsrv (test DNS), built from a
 # pinned source version. Test infrastructure only; never used in production.
-FROM golang:1.27-alpine@sha256:d200d2dd76b03a99b52651fd1325aff7dcd35422c35c01bac56571b0507f3deb AS build
+FROM golang:1.27-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS build
 ARG PEBBLE_VERSION=v2.10.1
 RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -f /run/secrets/extra_ca ]; then export SSL_CERT_FILE=/run/secrets/extra_ca; fi; \

@@ -1,6 +1,9 @@
 version: 2
 # One grouped pull request per ecosystem and month, instead of one per
 # dependency. Security updates are not delayed by this schedule.
+# Titles follow Conventional Commits (the PR title check): "build(deps): ...",
+# "build(deps-dev): ..." for development dependencies, "ci(deps): ..." for
+# workflow actions.
 updates:
   - package-ecosystem: gomod
     directory: /
@@ -9,6 +12,9 @@ updates:
     groups:
       go:
         patterns: ["*"]
+    commit-message:
+      prefix: build
+      include: scope
   - package-ecosystem: npm
     directories: [/web, /test/e2e]
     schedule:
@@ -16,6 +22,9 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+    commit-message:
+      prefix: build
+      include: scope
   - package-ecosystem: docker
     directories: [/, /deploy/caddy, /test/integration/pebble]
     schedule:
@@ -23,6 +32,9 @@ updates:
     groups:
       docker:
         patterns: ["*"]
+    commit-message:
+      prefix: build
+      include: scope
   - package-ecosystem: docker-compose
     directory: /deploy
     schedule:
@@ -30,6 +42,9 @@ updates:
     groups:
       compose:
         patterns: ["*"]
+    commit-message:
+      prefix: build
+      include: scope
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -37,3 +52,6 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+    commit-message:
+      prefix: ci
+      include: scope
