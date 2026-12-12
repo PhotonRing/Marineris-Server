@@ -6,11 +6,11 @@
 # It runs as an unprivileged user; binding 80/443 is allowed through the
 # net.ipv4.ip_unprivileged_port_start sysctl set in compose.yml.
 
-ARG CADDY_VERSION=v2.11.7
+ARG CADDY_VERSION=v2.11.9
 
 # The build stage runs on the build machine's architecture and cross-compiles
 # Caddy for the target one: no CPU emulation, so multi-arch builds stay fast.
-FROM --platform=$BUILDPLATFORM caddy:2.11-builder-alpine@sha256:ef9b65adf9a224770c6d5f6d1ae1bf99bc3caaa78d8c4bae3ea949ee6984f301 AS build
+FROM --platform=$BUILDPLATFORM caddy:2.11-builder-alpine@sha256:eb9c50343f779a125fd9d5fc3fbafcde2bafb6d61454af0bdad174f3a4eb6ae6 AS build
 ARG CADDY_VERSION
 ARG TARGETOS
 ARG TARGETARCH
@@ -19,8 +19,9 @@ SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 # capabilities, and such a binary would then fail to execute. xcaddy only
 # adds them when XCADDY_SETCAP=1.
 ENV XCADDY_SETCAP=0
-# crowdsec and x/net are pinned above the versions the plugins require, to
-# pick up security fixes (CVE-2026-44982, CVE-2026-78669).
+# crowdsec, x/net and klauspost/compress are pinned above the versions the
+# plugins require, to pick up security fixes (CVE-2026-44982, CVE-2026-78669,
+# CVE-2026-78661, CVE-2026-116591).
 # The module check runs the binary, so it is done for the native build only
 # (the other architectures are built from the same module list).
 RUN --mount=type=secret,id=extra_ca,required=false \
@@ -36,7 +37,8 @@ RUN --mount=type=secret,id=extra_ca,required=false \
       --with github.com/hslatman/caddy-crowdsec-bouncer/http@v0.14.2-0.20260909201224-ffdcb7c6f861 \
       --with github.com/mholt/caddy-ratelimit@v0.1.0 \
       --replace github.com/crowdsecurity/crowdsec=github.com/crowdsecurity/crowdsec@v1.7.8 \
-      --replace golang.org/x/net=golang.org/x/net@v0.61.0 \
+      --replace golang.org/x/net=golang.org/x/net@v0.64.0 \
+      --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.20.5 \
       --replace github.com/go-jose/go-jose/v4=github.com/go-jose/go-jose/v4@v4.1.6; \
     if [ "$TARGETARCH" = "$(go env GOARCH)" ]; then \
       for m in dns.providers.ovh dns.providers.cloudflare dns.providers.gandi dns.providers.infomaniak \
@@ -45,7 +47,7 @@ RUN --mount=type=secret,id=extra_ca,required=false \
       done; \
     fi
 
-FROM caddy:2.11-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f
+FROM caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 COPY --from=build /out/caddy /usr/bin/caddy
 COPY bootstrap.json /etc/caddy/bootstrap.json
 # Security updates of the base image; curl is not used.

@@ -9,8 +9,7 @@ name: Release
 # Pages) and deletes merged branches.
 # It only starts when CHANGELOG.md changes (or by hand, e.g. to retry).
 
-# Runners: the project's self-hosted runner, except for pull requests from
-# forks (GitHub's runners). See docs/runbooks/ci-runner.md.
+# Runners: GitHub's (ubuntu-24.04).
 
 on:
   push:
@@ -28,7 +27,7 @@ concurrency:
 jobs:
   version:
     name: Is there a version to release?
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'self-hosted' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.v.outputs.tag }}
       release: ${{ steps.v.outputs.release }}
@@ -71,8 +70,7 @@ jobs:
   images:
     name: Publish signed images
     needs: [version, checks]
-    # GitHub's runners: the build cache is next to them, and arm64 is emulated
-    # (QEMU) either way; on the self-hosted runner it took 11 min instead of 8.
+    # arm64 is emulated (QEMU).
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -152,7 +150,7 @@ jobs:
   release:
     name: Tag and GitHub release
     needs: [version, images]
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'self-hosted' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -191,7 +189,7 @@ jobs:
   cleanup-branches:
     name: Keep only main
     needs: release
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'self-hosted' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     permissions:
       contents: write # delete merged branches
       pull-requests: read
