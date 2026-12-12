@@ -76,11 +76,11 @@
       <form onsubmit={begin}>
         <div class="field">
           <label for="token">Setup token</label>
-          <input id="token" bind:value={token} required autocomplete="off" spellcheck="false" />
+          <input id="token" name="setup-token" bind:value={token} required autocomplete="off" spellcheck="false" data-1p-ignore data-bwignore data-lpignore data-protonpass-ignore />
         </div>
         <div class="field">
           <label for="user">Administrator username</label>
-          <input id="user" bind:value={username} required minlength="3" maxlength="32" autocomplete="username" />
+          <input id="user" name="username" bind:value={username} required minlength="3" maxlength="32" autocomplete="username" />
           <div class="help">3–32 characters: lowercase letters, digits, “.”, “_” or “-”.</div>
         </div>
         <button class="primary w-full" type="submit" disabled={busy}>Continue</button>
@@ -95,26 +95,28 @@
       <form onsubmit={finish}>
         <div class="field">
           <label for="pw">Password</label>
-          <input id="pw" type="password" bind:value={password} required minlength="12" autocomplete="new-password" />
+          <input id="pw" name="new-password" type="password" bind:value={password} required minlength="12" autocomplete="new-password" />
           <div class="help">At least 12 characters. A long passphrase is best.</div>
         </div>
         <div class="field">
           <label for="pw2">Repeat password</label>
-          <input id="pw2" type="password" bind:value={password2} required minlength="12" autocomplete="new-password" />
+          <input id="pw2" name="new-password-repeat" type="password" bind:value={password2} required minlength="12" autocomplete="new-password" />
         </div>
         <div class="field">
           <label for="email">E-mail for Let's Encrypt</label>
-          <input id="email" type="email" bind:value={email} required />
+          <input id="email" name="email" type="email" bind:value={email} required autocomplete="email" />
           <div class="help">Used for certificate expiry notices.</div>
         </div>
         <div class="field">
           <label for="host">Public hostname of this UI (optional)</label>
-          <input id="host" bind:value={uiHost} placeholder="marineris.example.com" />
+          <!-- Not a credential: without these, password managers took it for one
+               box of a split one-time code and filled digits into it. -->
+          <input id="host" name="ui-host" bind:value={uiHost} placeholder="marineris.example.com" autocomplete="off" spellcheck="false" data-1p-ignore data-bwignore data-lpignore data-protonpass-ignore />
           <div class="help">Leave empty to use Marineris only through the SSH tunnel for now. It must belong to a domain you add later.</div>
         </div>
         <div class="field">
           <label for="code">Code from the authenticator</label>
-          <input id="code" inputmode="numeric" autocomplete="one-time-code" bind:value={code} required maxlength="7" />
+          <input id="code" name="one-time-code" inputmode="numeric" autocomplete="one-time-code" bind:value={code} required maxlength="7" />
         </div>
         <button class="primary w-full" type="submit" disabled={busy}>Create administrator</button>
       </form>
