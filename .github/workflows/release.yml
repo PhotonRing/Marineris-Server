@@ -9,8 +9,7 @@ name: Release
 # Pages) and deletes merged branches.
 # It only starts when CHANGELOG.md changes (or by hand, e.g. to retry).
 
-# Runners: the project's self-hosted runner, except for pull requests from
-# forks (GitHub's runners). See docs/runbooks/ci-runner.md.
+# Runners: GitHub's (ubuntu-24.04).
 
 on:
   push:
@@ -28,7 +27,7 @@ concurrency:
 jobs:
   version:
     name: Is there a version to release?
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'self-hosted' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.v.outputs.tag }}
       release: ${{ steps.v.outputs.release }}
@@ -71,8 +70,7 @@ jobs:
   images:
     name: Publish signed images
     needs: [version, checks]
-    # GitHub's runners: the build cache is next to them, and arm64 is emulated
-    # (QEMU) either way; on the self-hosted runner it took 11 min instead of 8.
+    # arm64 is emulated (QEMU).
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -90,8 +88,8 @@ jobs:
       # the short final steps of the arm64 images.
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
-      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -152,7 +150,7 @@ jobs:
   release:
     name: Tag and GitHub release
     needs: [version, images]
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'self-hosted' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -191,7 +189,7 @@ jobs:
   cleanup-branches:
     name: Keep only main
     needs: release
-    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'self-hosted' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     permissions:
       contents: write # delete merged branches
       pull-requests: read

@@ -91,7 +91,7 @@ function stats() {
   const gib = 1024 ** 3;
   return {
     time: iso(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', utc_offset: -new Date().getTimezoneOffset() * 60,
-    hostname: 'mars', cpu_percent: cpu, cpus: 8, load1: +(cpu / 12).toFixed(2),
+    hostname: 'homelab', cpu_percent: cpu, cpus: 8, load1: +(cpu / 12).toFixed(2),
     mem_total: 32 * gib, mem_used: (9.4 + Math.random() * 0.3) * gib,
     disk_total: 1800 * gib, disk_used: 1135 * gib,
     net_rx_rate: 180000 + Math.random() * 220000, net_tx_rate: 40000 + Math.random() * 60000, net_host: true,
