@@ -2,11 +2,13 @@ name: CI
 
 # The only workflow that tests the code. It runs:
 # - on pull requests, once per push (a newer push cancels the older run);
-#   documentation-only changes skip it;
+#   documentation-only changes only run lint and secret scanning;
 # - from the release workflow, before images are published;
 # - weekly, with long fuzzing (and the code-scanning baseline of main).
 #
 # Jobs only run when the files they test changed (scripts/changed-areas.sh).
+# "CI result" sums them up: it is the check the main branch ruleset requires
+# (with the PR title check), so auto-merge waits for it.
 # The images are built once, in the "images" job, and shared with the jobs
 # that test them. Multi-arch images are built by the release workflow only.
 
@@ -19,12 +21,9 @@ name: CI
 # docs/runbooks/ci-runner.md.
 
 on:
+  # Every pull request: the "CI result" job below is a required check on main,
+  # so it must always report. The changes job skips what a change cannot affect.
   pull_request:
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      - "LICENSE"
-      - "branding/LICENSE"
   workflow_call:
   workflow_dispatch:
   schedule:
@@ -514,6 +513,24 @@ jobs:
           done
       - name: Scan Dockerfiles and compose for misconfigurations
         run: trivy config --exit-code 1 --severity HIGH,CRITICAL .
+
+  # The one check the main branch ruleset requires: it fails when any job
+  # failed or was cancelled; a job skipped by the changes job counts as passed.
+  result:
+    name: CI result
+    if: always()
+    needs: [changes, lint, secrets, test, dependencies, codeql, e2e, zap, images, integration, e2e-stack, real-tools, trivy]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) echo "::error::a CI job ended with: $r"; exit 1 ;; esac
+          done
 
   # ----------------------------------------------------------------- weekly
 
