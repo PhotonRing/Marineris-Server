@@ -93,6 +93,40 @@ test('the hub fills the window without scrolling under the demo banner', async (
   expect([bg.left, bg.right]).toEqual(['0px', '0px']);
 });
 
+test('pages use the full width left by the sidebar, even on a wide window', async ({ page }) => {
+  await page.setViewportSize({ width: 2560, height: 1200 });
+  await page.goto('./');
+  const clock = page.locator('.hub-clock');
+  await expect(clock).toBeVisible();
+  const { clockRight, mainRight, padding } = await page.evaluate(() => {
+    const main = document.querySelector('.main');
+    return {
+      clockRight: document.querySelector('.hub-clock').getBoundingClientRect().right,
+      mainRight: main.getBoundingClientRect().right,
+      padding: parseFloat(getComputedStyle(main).paddingRight),
+    };
+  });
+  expect(mainRight).toBeGreaterThan(2560 - 20);
+  expect(clockRight).toBeGreaterThan(mainRight - padding - 40);
+});
+
+test.describe('the hub clock', () => {
+  // A zone far from the runners' (UTC+14), so a server-time clock would show.
+  test.use({ timezoneId: 'Pacific/Kiritimati' });
+
+  test("shows the viewer's local time, and the host name is labelled", async ({ page }) => {
+    await page.goto('./');
+    const clock = page.locator('.hub-clock');
+    await expect(clock).toHaveText(/^\d\d:\d\d:\d\d$/);
+    const hour = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Pacific/Kiritimati' }).format(new Date());
+    expect((await clock.textContent()).slice(0, 2)).toBe(hour);
+    await expect(clock).toHaveAttribute('title', /^Your local time\. Server: /);
+    const host = page.locator('.hub-host');
+    await expect(host).toHaveText('homelab');
+    await expect(host).toHaveAttribute('title', /machine Marineris runs on/);
+  });
+});
+
 test('a stack: services with status and icons, editing a service, actions', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/stacks');
