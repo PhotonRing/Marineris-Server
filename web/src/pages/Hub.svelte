@@ -3,6 +3,7 @@
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
+  import Server from '@lucide/svelte/icons/server';
   import { onMount, onDestroy } from 'svelte';
   import { get, describe } from '../lib/api.js';
   import { link } from '../lib/router.js';
@@ -54,17 +55,24 @@
     clearInterval(clockTimer);
   });
 
-  // Server time, shown in the server's time zone.
-  function serverClock(n) {
-    if (!stats) return { time: '', date: '' };
-    const d = new Date(n + offsetMs + stats.utc_offset * 1000);
-    const pad = (x) => String(x).padStart(2, '0');
+  // The hub is read in a browser: the clock shows the viewer's local time
+  // (corrected by the server's clock when known), and the tooltip the server's
+  // own zone, which is UTC unless TZ is set on the container.
+  function localClock(n) {
+    const d = new Date(n + offsetMs);
     return {
-      time: `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`,
-      date: d.toLocaleDateString(undefined, { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }),
+      time: d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
+      date: d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }),
     };
   }
-  let clock = $derived(serverClock(now));
+  let clock = $derived(localClock(now));
+
+  function serverZone(s) {
+    if (!s) return '';
+    const m = Math.abs(s.utc_offset) / 60;
+    const off = `UTC${s.utc_offset < 0 ? '−' : '+'}${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    return `Your local time. Server: ${s.timezone} (${off})`;
+  }
 
   function bytes(n) {
     if (!n) return '0 B';
@@ -99,12 +107,17 @@
     <div class="spread hub-head">
       <div>
         <h2 class="hub-title">{hub.title || 'Marineris'}</h2>
-        {#if widgets.has('clock') && stats}
-          <div class="muted">{clock.date}{stats.hostname ? ` · ${stats.hostname}` : ''}</div>
+        {#if widgets.has('clock')}
+          <div class="muted hub-date">
+            <span>{clock.date}</span>
+            {#if stats?.hostname}
+              <span class="hub-host" title="Server: the machine Marineris runs on"><Server size={14} aria-label="Server" />{stats.hostname}</span>
+            {/if}
+          </div>
         {/if}
       </div>
-      {#if widgets.has('clock') && stats}
-        <div class="hub-clock" title={stats.timezone}>{clock.time}</div>
+      {#if widgets.has('clock')}
+        <div class="hub-clock" title={stats ? serverZone(stats) : 'Your local time'}>{clock.time}</div>
       {/if}
     </div>
 
