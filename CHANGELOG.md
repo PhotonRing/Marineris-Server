@@ -18,6 +18,25 @@ the list of commits and the image digests — then deletes merged branches.
 
 ## [Unreleased]
 
+### Security
+
+- A Reset link now always blocks the old password at once. When two changes
+  to the users came less than half a second apart (for example a User
+  re-enabled, then a Reset link for them), Authelia skipped the second one
+  and kept accepting the old password until the next change. Marineris now
+  spaces its writes of Authelia's users file by one second.
+- Go 1.27.5 and patched dependencies (net/http, http2, OpenTelemetry,
+  containerd, x/net, compress); Caddy 2.11.9 on fresh Alpine packages.
+
+### Fixed
+
+- Pages use the full width left by the sidebar on wide windows (they stopped
+  at 1300 px).
+- The hub clock shows your local time; its tooltip gives the server's time
+  zone. The host name after the date is labelled.
+- First-run setup: password managers no longer split the one-time code into
+  the hostname field.
+
 ## [0.2.0] - 2026-10-29
 
 Users and Groups: the first Phase 2 version. Invite the people you share the

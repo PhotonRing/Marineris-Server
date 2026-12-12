@@ -179,9 +179,10 @@ test('a Reset link sets a new password and authenticator', async ({ browser }) =
   await owner.context().close();
 
   // While the link is pending, Authelia does not let her in with her old
-  // credentials. It learns of the block when it reloads its users file, a
-  // moment after the link is created: retry, each time in a fresh browser,
-  // until it refuses.
+  // credentials. It learns of the block when it reloads its users file, once
+  // the apply (validation included) is done: retry, each time in a fresh
+  // browser, until it refuses. Users-file writes are spaced so that Authelia
+  // never skips one (configmgr.writeAutheliaUsers).
   let page;
   await expect(async () => {
     await alice.close();
@@ -190,7 +191,7 @@ test('a Reset link sets a new password and authenticator', async ({ browser }) =
     await page.goto(HELLO);
     await autheliaFirstFactor(page, 'alice', ALICE_PASSWORD);
     await expect(page.getByText(/incorrect username or password/i)).toBeVisible({ timeout: 5_000 });
-  }).toPass({ timeout: 60_000 });
+  }).toPass({ timeout: 30_000 });
   await expect(page.locator('body')).not.toContainText(greets('alice'));
 
   await page.goto(url);

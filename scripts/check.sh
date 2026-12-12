@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs every check CI runs before a push, in one command: gofmt, goimports,
+# Runs every check CI runs before a push, in one command: go mod tidy, gofmt, goimports,
 # go vet, tests with the race detector, the coverage gate, golangci-lint,
 # the forbidden-files guard and, when npm is there, the web build and check.
 # Without a Go toolchain (e.g. on Windows), the Go part runs in the same
@@ -14,6 +14,7 @@ GOIMPORTS_VERSION=v0.38.0
 LOCAL_PREFIX=github.com/photonring/marineris-server
 
 go_checks() {
+  go mod tidy -diff >/dev/null || { echo "go.mod/go.sum are not tidy: run go mod tidy"; exit 1; }
   out=$(gofmt -l ./cmd ./internal ./test)
   [ -z "$out" ] || { echo "gofmt: run gofmt -w on:"; echo "$out"; exit 1; }
   out=$(go run golang.org/x/tools/cmd/goimports@$GOIMPORTS_VERSION -local $LOCAL_PREFIX -l ./cmd ./internal ./test)

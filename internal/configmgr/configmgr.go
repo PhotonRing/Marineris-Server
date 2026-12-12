@@ -66,6 +66,33 @@ type Manager struct {
 	HealthTimeout time.Duration
 
 	mu sync.Mutex
+	// usersWrittenAt is when the users file was last written (under mu).
+	usersWrittenAt time.Time
+}
+
+// autheliaUsersGap spaces writes of the users file. Authelia 4.39 reloads it
+// on change but ignores, for good, a change within half a second of its last
+// reload (FileUserProvider.Reload): a User disabled right after being
+// re-enabled would keep signing in with their old password.
+const autheliaUsersGap = time.Second
+
+// writeAutheliaUsers installs the users file, waiting first so that Authelia
+// reloads it. The caller holds m.mu.
+func (m *Manager) writeAutheliaUsers(ctx context.Context, users []byte) error {
+	if wait := autheliaUsersGap - time.Since(m.usersWrittenAt); !m.usersWrittenAt.IsZero() && wait > 0 {
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		case <-t.C:
+		}
+	}
+	if err := writePublic(filepath.Join(m.cfg.AutheliaDir(), autheliaUsersFile), users); err != nil {
+		return err
+	}
+	m.usersWrittenAt = time.Now()
+	return nil
 }
 
 // New returns a manager.
@@ -443,7 +470,7 @@ func (m *Manager) applyAutheliaLocked(ctx context.Context, actor, reason string,
 	}
 
 	prev, _ := m.store.LastAppliedConfig(ctx, Authelia)
-	if err := writePublic(filepath.Join(dir, autheliaUsersFile), users); err != nil {
+	if err := m.writeAutheliaUsers(ctx, users); err != nil {
 		return err
 	}
 	if err := writePublic(filepath.Join(dir, autheliaConfigFile), cfg); err != nil {
@@ -481,7 +508,7 @@ func (m *Manager) restoreAuthelia(ctx context.Context, cfg, users []byte) bool {
 		return false
 	}
 	dir := m.cfg.AutheliaDir()
-	if err := writePublic(filepath.Join(dir, autheliaUsersFile), users); err != nil {
+	if err := m.writeAutheliaUsers(ctx, users); err != nil {
 		return false
 	}
 	if err := writePublic(filepath.Join(dir, autheliaConfigFile), cfg); err != nil {
