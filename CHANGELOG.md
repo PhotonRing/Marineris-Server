@@ -18,6 +18,18 @@ the list of commits and the image digests — then deletes merged branches.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-12
+
+Security fixes: a Reset link always blocks the old password at once, and
+patched Go, Caddy and container images.
+
+**Upgrading from 0.2.0:** check out `v0.2.1` in the source folder (its
+`compose.yml` updates Valkey, CrowdSec and the socket proxy), set
+`MARINERIS_IMAGE` and `MARINERIS_CADDY_IMAGE` in `.env` to the `0.2.1` tags,
+then `docker compose pull && docker compose up -d` (see the
+[upgrade runbook](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/runbooks/upgrade.md)).
+No database or configuration change: nobody is signed out.
+
 ### Security
 
 - A Reset link now always blocks the old password at once. When two changes
@@ -27,6 +39,7 @@ the list of commits and the image digests — then deletes merged branches.
   spaces its writes of Authelia's users file by one second.
 - Go 1.27.5 and patched dependencies (net/http, http2, OpenTelemetry,
   containerd, x/net, compress); Caddy 2.11.9 on fresh Alpine packages.
+- Container images: Valkey 9.2.2, CrowdSec 1.8.3, socket proxy (latest 1.x).
 
 ### Fixed
 
@@ -484,7 +497,9 @@ First public version: Phase 1.
   the real stack with a test ACME CA, gitleaks, govulncheck, Trivy, CodeQL,
   OWASP ZAP; multi-arch signed images with SBOM and provenance.
 
-[Unreleased]: https://github.com/PhotonRing/Marineris-Server/compare/v0.1.10...HEAD
+[Unreleased]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/PhotonRing/Marineris-Server/compare/v0.1.10...v0.2.0
 [0.1.10]: https://github.com/PhotonRing/Marineris-Server/compare/v0.1.9...v0.1.10
 [0.1.9]: https://github.com/PhotonRing/Marineris-Server/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/PhotonRing/Marineris-Server/compare/v0.1.7...v0.1.8
