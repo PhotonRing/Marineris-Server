@@ -117,6 +117,14 @@ function routeIcon(r) {
   return db.serviceIcons.get(link) || '';
 }
 
+// The stack a route belongs to: that of its target container, when it is a
+// managed stack (internal/api/hub.go routeStack).
+function routeStack(r) {
+  if (r.kind !== 'container') return '';
+  const c = db.containers.find((x) => x.name === r.target?.container && x.stack);
+  return c && db.stacks.some((s) => s.name === c.stack) ? c.stack : '';
+}
+
 // Like internal/api/hub.go: admins-only tiles and the widgets only for
 // Administrators.
 function hub() {
@@ -348,6 +356,10 @@ const routes = [
     let url = '';
     if (b.stack) {
       // A link: the route follows that icon, and drops its own.
+      // Only the route's own stack and its services.
+      const own = routeStack(r);
+      if (!own) return fail(400, 'invalid', "stack: this route does not point to a stack's container", { field: 'stack' });
+      if (b.stack !== own) return fail(400, 'invalid', `stack: a route's icon can only follow its own stack (${own})`, { field: 'stack' });
       const s = db.stacks.find((x) => x.name === b.stack);
       if (!s) return fail(400, 'invalid', 'stack: no such stack', { field: 'stack' });
       if (b.service && !parseServices(s.compose).some((d) => d.name === b.service)) return fail(400, 'invalid', 'service: no such service in this stack', { field: 'service' });
@@ -467,8 +479,12 @@ const routes = [
     if (!r) return notFound();
     const err = validateRoute(b, r.id);
     if (err) return err;
+    const prev = { kind: r.kind, container: r.target?.container };
     Object.assign(r, { name: b.name, host: b.host, path_prefix: b.path_prefix || '', kind: b.kind, target: b.target, auth: b.auth, rate_limit: b.rate_limit ?? null, enabled: b.enabled !== false, updated_at: iso() });
     if (b.hub) r.hub = { ...r.hub, ...b.hub, has_icon: r.hub.has_icon, icon_link: r.hub.icon_link };
+    // A new target in another stack (or none) drops a link to the old one.
+    const moved = prev.kind !== r.kind || prev.container !== r.target?.container;
+    if (moved && r.hub.icon_link && r.hub.icon_link.split('/')[0] !== routeStack(r)) r.hub.icon_link = '';
     applied(`route ${r.name} updated`, ['caddy', 'authelia']);
     audit('route.update', r.name, r.host);
     return ok(r);
