@@ -17,6 +17,11 @@ import (
 // in plain terms, next to the generated files. Each item links to the page
 // that changes it: the configuration is generated from those pages.
 
+// accessAdmins is the "admins only" access: the Marineris web interface's
+// own protection in this summary, and the route access level replaced by
+// Restricted routes (refused on input since).
+const accessAdmins = "admins"
+
 type site struct {
 	Address string `json:"address"` // host + path prefix
 	Role    string `json:"role"`    // "route", "ui" or "portal"
@@ -97,9 +102,9 @@ func (s *Server) handleConfigSummary(w http.ResponseWriter, r *http.Request, rc 
 		// the rest.
 		access := "none"
 		if st.UIProtectWithAuthelia {
-			access = "admins"
+			access = accessAdmins
 		}
-		sites = append(sites, site{Address: st.UIHost, Role: "ui", Name: "Marineris", Target: "Marineris web UI",
+		sites = append(sites, site{Address: st.UIHost, Role: "ui", Name: "Marineris", Target: "Marineris web interface",
 			Access: access, AllowList: []string{}, RateLimit: rateText(&st.LoginRateLimit) + " (login)", TLS: certFor(st.UIHost, cin.Domains), Enabled: true, Link: "/settings"})
 	}
 	for _, d := range cin.Domains {

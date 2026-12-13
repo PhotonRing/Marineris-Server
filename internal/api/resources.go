@@ -688,7 +688,7 @@ func (s *Server) applyAccess(ctx context.Context, req *routeRequest, rt *store.R
 	if req.AllowList != nil {
 		users, groups = req.AllowList.Users, req.AllowList.Groups
 	}
-	rt.AllowList = store.AllowList{Groups: []store.AllowedGroup{}, Users: []store.AllowedUser{}}
+	rt.AllowList = store.NewAllowList()
 	switch req.Auth {
 	case store.AuthNone, store.AuthAuthelia:
 		if len(users) > 0 || len(groups) > 0 {
@@ -696,7 +696,7 @@ func (s *Server) applyAccess(ctx context.Context, req *routeRequest, rt *store.R
 		}
 		return nil
 	case store.AuthRestricted:
-	case "admins":
+	case accessAdmins:
 		return fieldError("auth", `"admins" is gone: use "restricted" with the admins Group on the Allow-list`)
 	default:
 		return fieldError("auth", "must be none (Public), authelia (Signed-in) or restricted")
@@ -888,18 +888,17 @@ func (s *Server) handleRouteUpdate(w http.ResponseWriter, r *http.Request, rc *r
 	if err := s.prepareRoute(ctx, &req, rt, id); err != nil {
 		return err
 	}
+	// Saved with the route: an undo restores a dropped link too.
+	rt.Hub.HasIcon = prev.Hub.HasIcon
+	rt.Hub.IconLink = s.iconLinkAfter(ctx, prev, rt)
 	if err := s.Store.UpdateRoute(ctx, rt); err != nil {
 		return err
 	}
-	s.audit(r, rc, "route.update", rt.Name, true, rt.Host+rt.PathPrefix)
-	access := accessText(rt) != accessText(prev)
-	if access {
-		s.audit(r, rc, "route.access", rt.Name, true, "from "+accessText(prev)+" to "+accessText(rt))
-	}
+	accessChanged := accessText(rt) != accessText(prev)
 	// Authelia is applied before Caddy (commit): a route switched to or
 	// from Public is never reachable without Authelia in between.
 	a := affectsCaddy
-	if access || rt.Host != prev.Host || rt.PathPrefix != prev.PathPrefix || rt.Enabled != prev.Enabled {
+	if accessChanged || rt.Host != prev.Host || rt.PathPrefix != prev.PathPrefix || rt.Enabled != prev.Enabled {
 		a = affectsBoth
 	}
 	if err := s.commit(ctx, rc, "route "+rt.Name+" updated", a, func(ctx context.Context) error {
@@ -907,8 +906,9 @@ func (s *Server) handleRouteUpdate(w http.ResponseWriter, r *http.Request, rc *r
 	}); err != nil {
 		return err
 	}
-	if err := s.dropStaleIconLink(ctx, prev, rt); err != nil {
-		return err
+	s.audit(r, rc, "route.update", rt.Name, true, rt.Host+rt.PathPrefix)
+	if accessChanged {
+		s.audit(r, rc, "route.access", rt.Name, true, "from "+accessText(prev)+" to "+accessText(rt))
 	}
 	return ok(w, rt)
 }

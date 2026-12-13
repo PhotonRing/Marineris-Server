@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -235,6 +236,28 @@ func TestRouteAccessChangesAreAudited(t *testing.T) {
 	}
 }
 
+func TestARouteAccessChangeThatFailsToApplyIsNotAudited(t *testing.T) {
+	e, owner := restrictedEnv(t)
+	r := mustRoute(t, owner, "POST", "/api/routes", routeBody("media", store.AuthAuthelia))
+	path := "/api/routes/" + strconv.Itoa(int(r.Body["id"].(float64)))
+	e.caddy.fail = fmt.Errorf("simulated Caddy failure")
+	if r := owner.do("PUT", path, routeBody("media", store.AuthRestricted, "family")); r.Status != http.StatusBadGateway {
+		t.Fatalf("expected an apply failure, got %d %s", r.Status, r.Raw)
+	}
+	entries, err := e.store.ListAudit(context.Background(), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range entries {
+		if a.Action == "route.update" || a.Action == "route.access" && strings.Contains(a.Details, "Restricted") {
+			t.Errorf("audited although the change was rolled back: %s %s", a.Action, a.Details)
+		}
+	}
+	if got := routeLists(owner)["media"]; !strings.HasPrefix(got, "authelia ") {
+		t.Errorf("media after the failed apply: %s", got)
+	}
+}
+
 // withUsers adds User ids to a route payload's Allow-list.
 func withUsers(b map[string]any, ids ...int64) map[string]any {
 	al, _ := b["allow_list"].(map[string]any)
@@ -290,6 +313,8 @@ func TestDeletingAUserRemovesThemFromEveryAllowList(t *testing.T) {
 	dave := e.userID("dave")
 	mustRoute(t, owner, "POST", "/api/routes", withUsers(routeBody("media", store.AuthRestricted, "family"), dave))
 	mustRoute(t, owner, "POST", "/api/routes", withUsers(routeBody("notes", store.AuthRestricted), dave))
+	// dave opens photos through friends only: deleting him leaves its Allow-list as is.
+	mustRoute(t, owner, "POST", "/api/routes", routeBody("photos", store.AuthRestricted, "friends"))
 	if got := e.autheliaRules(); !slices.Contains(got, "notes.example.com  user:dave two_factor") {
 		t.Fatalf("rules before: %v", got)
 	}
@@ -318,6 +343,23 @@ func TestDeletingAUserRemovesThemFromEveryAllowList(t *testing.T) {
 	}
 	if !slices.Contains(rules, "media.example.com  group:family two_factor") || !slices.Contains(rules, "notes.example.com   deny") {
 		t.Errorf("rules after: %v", rules)
+	}
+	// The audit records the Allow-lists the User was removed from.
+	entries, err := e.store.ListAudit(context.Background(), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, a := range entries {
+		if a.Action == "user.delete" {
+			found = true
+			if want := "removed from the Allow-list of media, notes"; a.Details != want {
+				t.Errorf("audit details: %q, want %q", a.Details, want)
+			}
+		}
+	}
+	if !found {
+		t.Error("no user.delete audit entry")
 	}
 	// A later User with the same name is not let in.
 	e.addUser("dave")

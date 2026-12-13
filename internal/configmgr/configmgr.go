@@ -312,12 +312,7 @@ func (m *Manager) AutheliaInput(ctx context.Context) (authelia.Input, error) {
 		if r.Enabled && store.UsesAuthelia(r.Auth) {
 			res := authelia.Resource{Host: r.Host, PathPrefix: r.PathPrefix, Restricted: r.Auth == store.AuthRestricted}
 			if res.Restricted {
-				for _, g := range r.AllowList.Groups {
-					res.Subjects = append(res.Subjects, "group:"+g.Name)
-				}
-				for _, u := range r.AllowList.Users {
-					res.Subjects = append(res.Subjects, "user:"+u.Username)
-				}
+				res.Subjects = r.AllowList.Subjects()
 			}
 			in.Protected = append(in.Protected, res)
 		}

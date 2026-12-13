@@ -79,7 +79,7 @@
     if (s.access === 'none') return ['warn', 'Public'];
     if (s.access === 'authelia') return ['ok', 'Signed-in (any User, two factors)'];
     if (s.access === 'restricted') return s.allow_list?.length ? ['ok', `Restricted to ${s.allow_list.join(', ')}`] : ['error', 'Restricted to no one (empty Allow-list)'];
-    if (s.access === 'admins') return ['ok', 'admins only']; // the Marineris UI's own protection
+    if (s.access === 'admins') return ['ok', 'admins only']; // the Marineris web interface's own protection
     return ['', s.access];
   }
   const role = { ui: 'Marineris web interface', portal: 'login portal', route: 'route' };

@@ -308,22 +308,18 @@ func linkStack(link string) string {
 	return st
 }
 
-// dropStaleIconLink unlinks a route's icon from a stack other than the one
-// its new target belongs to, so that it falls back to its service's icon.
-// Links are left alone while the target stays (links made before the rule
-// keep working until changed).
-func (s *Server) dropStaleIconLink(ctx context.Context, prev, rt *store.Route) error {
+// iconLinkAfter is the icon link a route keeps once saved as rt: prev's,
+// unless rt's target moved off the linked stack, so that its icon falls back
+// to its service's. Links are left alone while the target stays (links made
+// before the rule keep working until changed).
+func (s *Server) iconLinkAfter(ctx context.Context, prev, rt *store.Route) string {
 	if prev.Hub.IconLink == "" || (prev.Kind == rt.Kind && prev.Target.Container == rt.Target.Container) {
-		return nil
+		return prev.Hub.IconLink
 	}
 	if linkStack(prev.Hub.IconLink) == s.routeStack(ctx, rt, s.listContainers(ctx)) {
-		return nil
+		return prev.Hub.IconLink
 	}
-	if err := s.Store.SetRouteIconLink(ctx, rt.ID, ""); err != nil {
-		return err
-	}
-	rt.Hub.IconLink = ""
-	return nil
+	return ""
 }
 
 // iconLink checks a stack (and service) a route icon can link to: only the

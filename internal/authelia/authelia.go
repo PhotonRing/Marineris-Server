@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -96,8 +97,8 @@ func Validate(in Input) error {
 			problems = append(problems, fmt.Sprintf("path %q: %v", res.PathPrefix, err))
 		}
 		for _, sub := range res.Subjects {
-			if !subjectRe.MatchString(sub) {
-				problems = append(problems, fmt.Sprintf("subject %q", sub))
+			if err := validSubject(sub); err != nil {
+				problems = append(problems, fmt.Sprintf("subject %q: %v", sub, err))
 			}
 		}
 	}
@@ -115,8 +116,21 @@ func Validate(in Input) error {
 	return nil
 }
 
-// subjectRe: a Group or a User, by the names validate accepts for them.
-var subjectRe = regexp.MustCompile(`^(group|user):[A-Za-z0-9][A-Za-z0-9._@-]*$`)
+// validSubject checks an Allow-list subject: "group:<name>" for a built-in
+// or custom Group, "user:<username>" for a User, each name passing the
+// validator it was created with.
+func validSubject(sub string) error {
+	if name, ok := strings.CutPrefix(sub, "group:"); ok {
+		if name == store.GroupAdmins || name == store.GroupProxyAdmins {
+			return nil
+		}
+		return validate.GroupName(name)
+	}
+	if name, ok := strings.CutPrefix(sub, "user:"); ok {
+		return validate.Username(name)
+	}
+	return errors.New(`must be "group:<name>" or "user:<username>"`)
+}
 
 type m = map[string]any
 
