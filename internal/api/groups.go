@@ -122,22 +122,22 @@ func (s *Server) handleGroupDelete(w http.ResponseWriter, r *http.Request, rc *r
 	if err := s.Store.DeleteGroup(r.Context(), g.Name); err != nil {
 		return err
 	}
-	s.audit(r, rc, "group.delete", g.Name, true, allowListsLeft(g))
-	s.applyAsync(rc.actor(), "group "+g.Name+" deleted", true, false)
-	return ok(w, map[string]bool{"ok": true})
-}
-
-// allowListsLeft is the audit detail of a deleted Group: the Allow-lists
-// it was removed from.
-func allowListsLeft(g *store.Group) string {
-	if len(g.Routes) == 0 {
-		return ""
-	}
 	names := make([]string, 0, len(g.Routes))
 	for _, rt := range g.Routes {
 		names = append(names, rt.Name)
 	}
-	return "removed from the Allow-list of " + strings.Join(names, ", ")
+	s.audit(r, rc, "group.delete", g.Name, true, allowListsLeft(names))
+	s.applyAsync(rc.actor(), "group "+g.Name+" deleted", true, false)
+	return ok(w, map[string]bool{"ok": true})
+}
+
+// allowListsLeft is the audit detail of a deleted Group or User: the
+// Allow-lists (of the routes named) it was removed from.
+func allowListsLeft(routes []string) string {
+	if len(routes) == 0 {
+		return ""
+	}
+	return "removed from the Allow-list of " + strings.Join(routes, ", ")
 }
 
 // handleGroupMember adds (add) or removes the User {id} to or from the

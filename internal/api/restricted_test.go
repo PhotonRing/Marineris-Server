@@ -290,6 +290,8 @@ func TestDeletingAUserRemovesThemFromEveryAllowList(t *testing.T) {
 	dave := e.userID("dave")
 	mustRoute(t, owner, "POST", "/api/routes", withUsers(routeBody("media", store.AuthRestricted, "family"), dave))
 	mustRoute(t, owner, "POST", "/api/routes", withUsers(routeBody("notes", store.AuthRestricted), dave))
+	// dave opens photos through friends only: deleting him leaves its Allow-list as is.
+	mustRoute(t, owner, "POST", "/api/routes", routeBody("photos", store.AuthRestricted, "friends"))
 	if got := e.autheliaRules(); !slices.Contains(got, "notes.example.com  user:dave two_factor") {
 		t.Fatalf("rules before: %v", got)
 	}
@@ -318,6 +320,23 @@ func TestDeletingAUserRemovesThemFromEveryAllowList(t *testing.T) {
 	}
 	if !slices.Contains(rules, "media.example.com  group:family two_factor") || !slices.Contains(rules, "notes.example.com   deny") {
 		t.Errorf("rules after: %v", rules)
+	}
+	// The audit records the Allow-lists the User was removed from.
+	entries, err := e.store.ListAudit(context.Background(), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, a := range entries {
+		if a.Action == "user.delete" {
+			found = true
+			if want := "removed from the Allow-list of media, notes"; a.Details != want {
+				t.Errorf("audit details: %q, want %q", a.Details, want)
+			}
+		}
+	}
+	if !found {
+		t.Error("no user.delete audit entry")
 	}
 	// A later User with the same name is not let in.
 	e.addUser("dave")

@@ -743,9 +743,10 @@ const routes = [
   ['POST', '/api/users/{id}/enable', (p) => setUserDisabled(p, false)],
   ['DELETE', '/api/users/{id}', (p) => withUser(p, (u) => {
     if (u.id === 1) return fail(409, 'self', 'you cannot do this to your own User');
+    const left = db.routes.filter((r) => r.allow_list.users.some((x) => x.id === u.id)).map((r) => r.name).sort();
     db.users = db.users.filter((x) => x !== u);
     for (const r of db.routes) r.allow_list.users = r.allow_list.users.filter((x) => x.id !== u.id);
-    audit('user.delete', u.username);
+    audit('user.delete', u.username, left.length ? `removed from the Allow-list of ${left.join(', ')}` : '');
     applied(`user ${u.username} deleted`, ['authelia']);
     return ok({ ok: true });
   })],

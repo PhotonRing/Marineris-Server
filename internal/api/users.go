@@ -192,11 +192,22 @@ func (s *Server) handleUserDelete(w http.ResponseWriter, r *http.Request, rc *re
 		return err
 	}
 	ctx := r.Context()
-	// Sessions, Marineris passkeys and Group memberships go with the row.
+	allowing, err := s.routesAllowing(ctx, u)
+	if err != nil {
+		return err
+	}
+	var listed []string
+	for _, rt := range allowing {
+		if rt.Direct {
+			listed = append(listed, rt.Name)
+		}
+	}
+	// Sessions, Marineris passkeys, Group memberships and Allow-list
+	// entries go with the row.
 	if err := s.Store.DeleteUser(ctx, u.ID); err != nil {
 		return err
 	}
-	s.audit(r, rc, "user.delete", u.Username, true, "")
+	s.audit(r, rc, "user.delete", u.Username, true, allowListsLeft(listed))
 	s.applyAsync(rc.actor(), "user "+u.Username+" deleted", true, false)
 	out := map[string]any{"ok": true}
 	// Authelia's own rows (passkeys, authenticator): a later User with the
