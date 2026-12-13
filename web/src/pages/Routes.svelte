@@ -70,7 +70,11 @@
   let stackIcons = $state([]);
   let loaded = $state(false);
   const iconKey = (i) => (i.service ? `${i.stack}/${i.service}` : i.stack);
-  let stackIconPreview = $derived(stackIcons.find((i) => iconKey(i) === form.icon_stack)?.icon || '');
+  // A route's icon can only follow its own stack (that of its target
+  // container) or one of that stack's services; a route without a stack
+  // (external, static, SPA, container outside any stack) gets no such choice.
+  let ownStackIcons = $derived(form.kind === 'container' && selected?.stack ? stackIcons.filter((i) => i.stack === selected.stack) : []);
+  let stackIconPreview = $derived(ownStackIcons.find((i) => iconKey(i) === form.icon_stack)?.icon || '');
   // The service of the chosen container, when it belongs to a stack.
   let service = $derived(form.kind === 'container' && selected?.stack ? `${selected.stack} › ${selected.service}` : '');
   let serviceIcon = $derived(selected?.stack ? stackIcons.find((i) => i.stack === selected.stack && i.service === selected.service)?.icon || '' : '');
@@ -88,6 +92,9 @@
       form.port = c.ports.find((p) => preferred.includes(p)) || c.ports[0];
     }
     if (!form.name) form.name = form.container;
+    // Another container may belong to another stack: its icons differ.
+    form.icon_stack = '';
+    if (form.icon_mode === 'stack') form.icon_mode = 'keep';
     // A stack's container shows its service's icon automatically; other
     // containers get a dashboard-icons suggestion.
     if (c && !c.stack && !form.has_icon && form.icon_mode === 'keep') {
@@ -118,7 +125,7 @@
   }
 
   async function saveIcon(id) {
-    if (form.icon_mode === 'stack' && form.icon_stack) {
+    if (form.icon_mode === 'stack' && ownStackIcons.some((i) => iconKey(i) === form.icon_stack)) {
       const [stack, service = ''] = form.icon_stack.split('/');
       return put(`/api/routes/${id}/icon`, { stack, service });
     }
@@ -417,7 +424,7 @@
           <select id="hbi" bind:value={form.icon_mode}>
             <option value="keep">{form.id ? (iconSource ? `Keep: ${iconSource}` : 'Keep: initials (no icon)') : service ? `The icon of its service, ${service}` : 'Initials (no icon)'}</option>
             {#if form.has_icon || form.icon_link}<option value="auto">{service ? `The icon of its service, ${service}` : 'Initials (no icon of its own)'}</option>{/if}
-            {#if stackIcons.length}<option value="stack">The icon of another stack or service</option>{/if}
+            {#if ownStackIcons.length}<option value="stack">The icon of its stack or one of its services</option>{/if}
             <option value="name">By name (dashboard-icons)</option>
             <option value="url">From an https:// URL</option>
             <option value="upload">Upload a file</option>
@@ -426,7 +433,7 @@
         {#if form.icon_mode === 'stack'}
           <div class="row mt nowrap">
             <select bind:value={form.icon_stack} aria-label="Stack or service whose icon to use">
-              {#each stackIcons as i (iconKey(i))}
+              {#each ownStackIcons as i (iconKey(i))}
                 <option value={iconKey(i)}>{i.service ? `${i.stack} › ${i.service}` : `${i.stack} (stack)`}</option>
               {/each}
             </select>

@@ -884,6 +884,9 @@ func (s *Server) handleRouteUpdate(w http.ResponseWriter, r *http.Request, rc *r
 	}); err != nil {
 		return err
 	}
+	if err := s.dropStaleIconLink(ctx, prev, rt); err != nil {
+		return err
+	}
 	return ok(w, rt)
 }
 

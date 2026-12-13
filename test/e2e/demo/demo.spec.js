@@ -294,12 +294,18 @@ test('route icons follow their service; a route icon of its own can be undone', 
   await page.getByRole('button', { name: 'Save & apply' }).click();
   await expect(page.getByRole('cell', { name: /requests\.mars\.example/ })).toBeVisible();
 
-  // Jellyfin: every stack and service icon can be chosen.
+  // Jellyfin: only its own stack and that stack's services can be chosen.
   await page.getByRole('row', { name: /media\.mars\.example/ }).getByRole('button', { name: 'Edit' }).click();
   await expect(page.getByLabel('Icon', { exact: true }).locator('option:checked')).toHaveText('Keep: the icon of its service, media › jellyfin');
   await page.getByLabel('Icon', { exact: true }).selectOption('stack');
   const choices = await page.getByLabel('Stack or service whose icon to use').locator('option').allTextContents();
-  expect(choices).toEqual(expect.arrayContaining(['media (stack)', 'media › jellyfin', 'media › jellyseerr', 'monitoring (stack)', 'monitoring › uptime-kuma']));
+  expect(choices).toEqual(['media (stack)', 'media › jellyfin', 'media › jellyseerr']);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  // An external route has no stack: no stack or service choice at all.
+  await page.getByRole('row', { name: /nas\.mars\.example/ }).getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByLabel('Icon', { exact: true }).locator('option[value="stack"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('row', { name: /media\.mars\.example/ }).getByRole('button', { name: 'Edit' }).click();
   // Give it an icon of its own, then go back: the service's icon is intact.
   await page.getByLabel('Icon', { exact: true }).selectOption('url');
   await page.getByPlaceholder('https://example.com/icon.png').fill('https://example.com/films.png');
