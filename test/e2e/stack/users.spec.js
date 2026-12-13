@@ -1,9 +1,9 @@
 // Users and Groups against the real stack (playwright.stack.config.js): the
 // Owner invites someone, who accepts on the portal's host and signs in
 // through Authelia; Disable, Reset links and a passkey Invite.
-import { test, expect, request } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { watchConsole } from '../tests/helpers.js';
-import { DOMAIN, HELLO, LOCAL, OPS, PASSWORD, PORTAL, UI, autheliaFirstFactor, autheliaSecondFactor, autheliaSignIn, freshCode, ownerAPI, setupToken, waitServed } from './helpers.js';
+import { DOMAIN, HELLO, OPS, PASSWORD, PORTAL, UI, autheliaFirstFactor, autheliaSecondFactor, autheliaSignIn, freshCode, ownerAPI, setupToken, waitServed } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -240,19 +240,6 @@ test('an Invite accepted with a passkey signs in with it alone', async ({ browse
   await context.close();
 });
 
-// The Owner's API on the local listener, with the session of beforeAll.
-async function ownerCall() {
-  const ctx = await request.newContext({ baseURL: LOCAL, extraHTTPHeaders: { Origin: LOCAL }, storageState: { cookies: ownerCookies, origins: [] } });
-  const { csrf_token: csrf } = await (await ctx.get('/api/auth/session')).json();
-  const call = async (method, path, data) => {
-    const res = await ctx.fetch(path, { method, data, headers: { 'X-CSRF-Token': csrf } });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok()) throw new Error(`${method} ${path}: HTTP ${res.status()}: ${JSON.stringify(body)}`);
-    return body;
-  };
-  return { ctx, call };
-}
-
 test('a route Restricted to a Group opens for its members only', async ({ browser }) => {
   // alice is not in family yet: Authelia refuses her.
   const page = alice.pages()[0];
@@ -260,21 +247,26 @@ test('a route Restricted to a Group opens for its members only', async ({ browse
   await expect(page.locator('body')).toContainText('403 Forbidden');
   await expect(page.locator('body')).not.toContainText(greets('alice'));
 
-  // alice joins family; her open session gets the app on her next request,
-  // without signing in again.
-  const { ctx, call } = await ownerCall();
-  const users = await call('GET', '/api/users');
-  const member = `/api/groups/family/members/${users.find((u) => u.username === 'alice').id}`;
-  await call('PUT', member);
+  // The Owner adds alice to family through the Groups page's picker; her
+  // open session gets the app on her next request, without signing in again.
+  const groups = await ownerPage(browser);
+  await groups.goto('/groups');
+  const family = groups.locator('.card', { has: groups.getByRole('heading', { name: 'family', exact: true }) });
+  const members = family.getByRole('combobox', { name: 'Members of family' });
+  await members.fill('alice');
+  await members.press('Enter');
+  await expect(family.getByRole('link', { name: 'alice' })).toBeVisible();
   await eventually(page, FAMILY, async () => {
     await expect(page.locator('body')).toContainText(greets('alice'), { timeout: 2000 });
   });
   await page.goto(UI);
   await expect(page.locator('a.tile', { hasText: /family/i })).toBeVisible();
 
-  // Taken out of family again, she loses the app and its tile on her next request.
-  await call('DELETE', member);
-  await ctx.dispose();
+  // Taken out of family again (her chip's Remove), she loses the app and its
+  // tile on her next request.
+  await family.getByRole('button', { name: 'Remove alice from family' }).click();
+  await expect(family.getByRole('link', { name: 'alice' })).toHaveCount(0);
+  await groups.context().close();
   await eventually(page, FAMILY, async () => {
     await expect(page.locator('body')).toContainText('403 Forbidden', { timeout: 2000 });
   });

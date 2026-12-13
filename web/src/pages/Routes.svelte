@@ -4,6 +4,9 @@
   import { toast } from '../lib/state.svelte.js';
   import { link } from '../lib/router.js';
   import Modal from '../components/Modal.svelte';
+  import MultiSelect from '../components/MultiSelect.svelte';
+  import UsersIcon from '@lucide/svelte/icons/users';
+  import UserIcon from '@lucide/svelte/icons/user';
 
   let routes = $state([]);
   let domains = $state([]);
@@ -179,12 +182,20 @@
     open = true;
   }
 
-  function toggleGroup(g) {
-    form.allow_groups = form.allow_groups.includes(g) ? form.allow_groups.filter((x) => x !== g) : [...form.allow_groups, g].sort();
-  }
+  // The Allow-list picker: Groups (g:name) and Users (u:id) in one list.
+  const allowKinds = [
+    { id: 'group', label: 'Group', heading: 'Groups', icon: UsersIcon },
+    { id: 'user', label: 'User', heading: 'Users', icon: UserIcon },
+  ];
+  let allowOptions = $derived([
+    ...groups.map((g) => ({ value: 'g:' + g, label: g, kind: 'group' })),
+    ...users.map((u) => ({ value: 'u:' + u.id, label: u.display_name || u.username, hint: u.username, kind: 'user' })),
+  ]);
+  let allowValue = $derived([...form.allow_groups.map((g) => 'g:' + g), ...form.allow_users.map((id) => 'u:' + id)]);
 
-  function toggleUser(id) {
-    form.allow_users = form.allow_users.includes(id) ? form.allow_users.filter((x) => x !== id) : [...form.allow_users, id];
+  function setAllow(next) {
+    form.allow_groups = next.filter((v) => v.startsWith('g:')).map((v) => v.slice(2)).sort();
+    form.allow_users = next.filter((v) => v.startsWith('u:')).map((v) => Number(v.slice(2)));
   }
 
   // The Allow-list's names, abridged with a count when long.
@@ -391,20 +402,7 @@
       <div class="field" role="group" aria-labelledby="ral">
         <span id="ral" class="label">Allow-list</span>
         <p class="small muted">Only these Users and the members of these Groups get in, after a two-factor sign-in; Authelia refuses everyone else, and the app is not on their Hub.</p>
-        <span class="small muted">Groups</span>
-        <div class="row">
-          {#each groups as g (g)}
-            <label class="check"><input type="checkbox" checked={form.allow_groups.includes(g)} onchange={() => toggleGroup(g)} /> {g}</label>
-          {/each}
-        </div>
-        {#if users.length}
-          <span class="small muted">Users</span>
-          <div class="row">
-            {#each users as u (u.id)}
-              <label class="check"><input type="checkbox" checked={form.allow_users.includes(u.id)} onchange={() => toggleUser(u.id)} /> {u.display_name || u.username}{#if u.display_name && u.display_name !== u.username}<span class="small muted">({u.username})</span>{/if}</label>
-            {/each}
-          </div>
-        {/if}
+        <MultiSelect label="Allow-list" placeholder="Search Users and Groups…" options={allowOptions} value={allowValue} kinds={allowKinds} onchange={setAllow} />
       </div>
     {/if}
     <label class="check"><input type="checkbox" bind:checked={form.custom_rate} /> Custom rate limit</label>

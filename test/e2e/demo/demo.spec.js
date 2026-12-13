@@ -83,22 +83,98 @@ test('a route Restricted to Users and Groups: the routes list, the picker and th
   await page.getByRole('button', { name: 'Save & apply' }).click();
   await expect(page.getByText(/admits at least one User or Group/)).toBeVisible();
   const allow = page.getByRole('group', { name: 'Allow-list' });
-  await expect(allow.getByRole('button')).toHaveCount(0);
-  await allow.getByLabel('friends', { exact: true }).check();
-  await allow.getByLabel(/Léa/).check();
+  await expect(allow.getByRole('listitem')).toHaveCount(0);
+  // Users and Groups in one searchable list, told apart.
+  const search = allow.getByRole('combobox', { name: 'Allow-list' });
+  await search.fill('fri');
+  await expect(allow.getByRole('option')).toHaveCount(1);
+  await allow.getByRole('option', { name: 'Group friends' }).click();
+  await search.fill('lea');
+  await allow.getByRole('option', { name: /^User Léa/ }).click();
   await page.getByRole('button', { name: 'Save & apply' }).click();
   const row = page.getByRole('row', { name: /friends\.mars\.example/ });
   await expect(row.getByText('friends, lea')).toBeVisible();
   // Editing it shows the same picks.
   await row.getByRole('button', { name: 'Edit' }).click();
-  await expect(allow.getByLabel('friends', { exact: true })).toBeChecked();
-  await expect(allow.getByLabel(/Léa/)).toBeChecked();
-  await expect(allow.getByLabel('admins', { exact: true })).not.toBeChecked();
+  await expect(allow.getByRole('button', { name: 'Remove friends' })).toBeVisible();
+  await expect(allow.getByRole('button', { name: /^Remove Léa/ })).toBeVisible();
+  await expect(allow.getByRole('button', { name: 'Remove admins' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Cancel' }).click();
   // The Proxy & SSO overview says who may open it.
   await page.getByRole('link', { name: 'Proxy & SSO', exact: true }).click();
   await expect(page.getByRole('row', { name: /friends\.mars\.example/ }).getByText('Restricted to friends, lea')).toBeVisible();
   await expect(page.getByRole('row', { name: /status\.mars\.example/ }).getByText('Signed-in (any User, two factors)')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('the Allow-list picker works with the keyboard alone', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/routes');
+  await page.getByRole('button', { name: 'New route' }).click();
+  await page.getByLabel('Access').selectOption('restricted');
+  const allow = page.getByRole('group', { name: 'Allow-list' });
+  const search = allow.getByRole('combobox', { name: 'Allow-list' });
+  await search.focus();
+  // Down opens the list on its first option, Enter chooses it: Groups come first.
+  await search.press('ArrowDown');
+  await expect(search).toHaveAttribute('aria-expanded', 'true');
+  await expect(allow.getByRole('option').first()).toHaveClass(/active/);
+  await search.press('Enter');
+  await expect(allow.getByRole('listitem')).toHaveCount(1);
+  await expect(allow.getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
+  // Typing filters; Enter chooses the match; Backspace in the empty field removes the last chip.
+  await search.pressSequentially('lé');
+  await search.press('Enter');
+  await expect(allow.getByRole('button', { name: /^Remove Léa/ })).toBeVisible();
+  await search.press('Backspace');
+  await expect(allow.getByRole('button', { name: /^Remove Léa/ })).toHaveCount(0);
+  await expect(allow.getByRole('listitem')).toHaveCount(1);
+  // Nothing matches: the list says so.
+  await search.fill('zzz');
+  await expect(allow.getByText('No match')).toBeVisible();
+  // Escape closes the list, not the dialog.
+  await search.press('Escape');
+  await expect(search).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  // With the list closed, Escape closes the dialog as usual.
+  await search.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(problems).toEqual([]);
+});
+
+test("a Group's members, a User's Groups and an invitation's Groups through the searchable picker", async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/groups');
+  const card = (name) => page.locator('.card', { has: page.getByRole('heading', { name, exact: true }) });
+  // Léa joins friends at once; her chip links to her page.
+  const members = card('friends').getByRole('combobox', { name: 'Members of friends' });
+  await members.fill('lé');
+  await members.press('Enter');
+  await expect(card('friends').getByRole('link', { name: 'Léa' })).toBeVisible();
+  // The Owner stays in admins: no way to remove them here.
+  await expect(card('admins built-in').getByRole('link', { name: 'admin', exact: true })).toBeVisible();
+  await expect(card('admins built-in').getByRole('button', { name: 'Remove admin from admins' })).toHaveCount(0);
+  // Léa's page shows friends among her Groups; she leaves family there.
+  await page.goto('./#/users/2');
+  const groups = page.getByRole('combobox', { name: 'Groups', exact: true });
+  await expect(page.getByRole('button', { name: 'Remove friends' })).toBeVisible();
+  await page.getByRole('button', { name: 'Remove family' }).click();
+  await page.getByRole('button', { name: 'Save Groups' }).click();
+  await expect(page.getByRole('button', { name: 'Remove family' })).toHaveCount(0);
+  await groups.fill('fam');
+  await groups.press('Enter');
+  await expect(page.getByRole('button', { name: 'Remove family' })).toBeVisible();
+  // Back on the Groups page, removing her from friends works from her chip.
+  await page.goto('./#/groups');
+  await card('friends').getByRole('button', { name: 'Remove lea from friends' }).click();
+  await expect(card('friends').getByRole('link', { name: 'Léa' })).toHaveCount(0);
+  // An invitation picks its Groups the same way.
+  await page.goto('./#/users');
+  await page.getByRole('button', { name: 'Invite someone' }).click();
+  const invite = page.getByRole('dialog').getByRole('combobox', { name: 'Groups', exact: true });
+  await invite.fill('fri');
+  await invite.press('Enter');
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Remove friends' })).toBeVisible();
   expect(problems).toEqual([]);
 });
 
@@ -116,7 +192,8 @@ test("Allow-lists on Group and User pages; a Group's deletion can leave a route'
   await page.getByLabel('Subdomain').fill('pals');
   await page.getByLabel('Name', { exact: true }).fill('pals-app');
   await page.getByLabel('Access').selectOption('restricted');
-  await page.getByRole('group', { name: 'Allow-list' }).getByLabel('friends', { exact: true }).check();
+  await page.getByRole('combobox', { name: 'Allow-list' }).fill('friends');
+  await page.getByRole('option', { name: 'Group friends' }).click();
   await page.getByRole('button', { name: 'Save & apply' }).click();
   const row = page.getByRole('row', { name: /pals\.mars\.example/ });
   await expect(row.getByText('friends', { exact: true })).toBeVisible();

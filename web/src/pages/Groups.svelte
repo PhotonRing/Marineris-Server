@@ -9,6 +9,7 @@
   import { link } from '../lib/router.js';
   import { app, toast } from '../lib/state.svelte.js';
   import Modal from '../components/Modal.svelte';
+  import MultiSelect from '../components/MultiSelect.svelte';
 
   let groups = $state([]);
   let users = $state([]);
@@ -21,7 +22,6 @@
   let renameOpen = $state(false);
   let renameTo = $state('');
   let renameError = $state('');
-  let adding = $state({}); // group name -> chosen User ID
 
   let viewerIsOwner = $derived(!!app.session?.rights?.owner);
   let myID = $derived(app.session?.user?.id);
@@ -43,6 +43,23 @@
     return users.filter(
       (u) => !inGroup.has(u.id) && mayAct(u) && (g.name !== 'proxy-admins' || u.groups.includes('admins')),
     );
+  }
+
+  // The members picker: the members (locked when they may not be removed
+  // here) and the Users who may join.
+  function memberOptions(g) {
+    return [
+      ...g.members.map((m) => ({ value: m.id, label: m.display_name || m.username, hint: m.username, href: `/users/${m.id}`, locked: !memberMayBeRemoved(g, m) })),
+      ...candidates(g).map((u) => ({ value: u.id, label: u.display_name || u.username, hint: u.username })),
+    ];
+  }
+
+  // One change of the picker: applied at once, then the page reloads (which
+  // also puts back a change that was refused).
+  async function membersChanged(g, { added, removed }) {
+    for (const id of added) await member(g, id, true);
+    for (const id of removed) await member(g, id, false);
+    await load();
   }
 
   function memberMayBeRemoved(g, m) {
@@ -132,17 +149,12 @@
     const u = users.find((x) => x.id === Number(id));
     if (!add && g.name === 'admins' && u?.groups.includes('proxy-admins') &&
       !confirm(`${u.username} also stops being a Proxy & SSO Administrator. Continue?`)) return;
-    busy = 'member:' + g.name;
     try {
       const path = `/api/groups/${encodeURIComponent(g.name)}/members/${id}`;
       if (add) await put(path);
       else await del(path);
-      adding[g.name] = '';
-      await load();
     } catch (err) {
       toast(describe(err), 'error');
-    } finally {
-      busy = '';
     }
   }
 </script>
@@ -177,40 +189,26 @@
           </div>
         {/if}
       </div>
-      <div class="row">
-        {#each g.members as m (m.id)}
-          <span class="badge">
-            <a href="/users/{m.id}" use:link>{m.display_name || m.username}</a>
-            {#if memberMayBeRemoved(g, m)}
-              <button
-                class="ghost small"
-                aria-label="Remove {m.username} from {g.name}"
-                onclick={() => member(g, m.id, false)}
-                disabled={busy === 'member:' + g.name}>×</button
-              >
-            {/if}
-          </span>
-        {:else}
-          <span class="small muted">No members.</span>
-        {/each}
-      </div>
+      {#if !g.members.length && !(editable(g) && candidates(g).length)}
+        <p class="small muted">No members.</p>
+      {:else}
+        <MultiSelect
+          label="Members of {g.name}"
+          placeholder="Add a member…"
+          options={memberOptions(g)}
+          value={g.members.map((m) => m.id)}
+          disabled={!editable(g)}
+          removeLabel={(o) => `Remove ${o.hint} from ${g.name}`}
+          onchange={(_, change) => membersChanged(g, change)}
+        />
+      {/if}
       {#if g.routes?.length}
         <p class="small">
           Allowed on
           {#each g.routes as r, i (r.id)}{i ? ', ' : ' '}<a href="/routes" use:link>{r.name}</a>{/each}
         </p>
       {/if}
-      {#if !editable(g)}
-        <p class="small muted">Managed by the Owner.</p>
-      {:else if candidates(g).length}
-        <div class="row">
-          <select bind:value={adding[g.name]} aria-label="User to add to {g.name}">
-            <option value="">Add a member…</option>
-            {#each candidates(g) as u (u.id)}<option value={u.id}>{u.display_name} ({u.username})</option>{/each}
-          </select>
-          <button onclick={() => member(g, adding[g.name], true)} disabled={!adding[g.name] || busy === 'member:' + g.name}>Add</button>
-        </div>
-      {/if}
+      {#if !editable(g)}<p class="small muted">Managed by the Owner.</p>{/if}
     </div>
   {:else}
     <div class="card"><p class="muted">{loaded ? 'No Groups.' : 'Loading…'}</p></div>

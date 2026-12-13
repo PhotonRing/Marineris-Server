@@ -8,6 +8,7 @@
   import { link } from '../lib/router.js';
   import { toast } from '../lib/state.svelte.js';
   import Modal from '../components/Modal.svelte';
+  import MultiSelect from '../components/MultiSelect.svelte';
   import LinkDialog from '../components/LinkDialog.svelte';
 
   let users = $state([]);
@@ -50,9 +51,6 @@
     }
   }
 
-  function toggle(g) {
-    chosen = chosen.includes(g) ? chosen.filter((x) => x !== g) : [...chosen, g];
-  }
 
   async function createInvite(e) {
     e.preventDefault();
@@ -175,11 +173,11 @@
     </div>
     <div class="field">
       <span class="label">Groups</span>
-      {#each groupNames as g (g)}
-        <label class="check"><input type="checkbox" checked={chosen.includes(g)} onchange={() => toggle(g)} /> {g}</label>
+      {#if groupNames.length}
+        <MultiSelect label="Groups" placeholder="Add a Group…" options={groupNames.map((g) => ({ value: g, label: g }))} bind:value={chosen} />
       {:else}
         <p class="small muted">No custom Groups yet.</p>
-      {/each}
+      {/if}
       <div class="help">Only the Owner makes someone an Administrator, once their User exists.</div>
     </div>
   </form>
