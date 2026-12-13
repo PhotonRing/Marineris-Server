@@ -669,26 +669,29 @@ type routeRequest struct {
 	Enabled        bool              `json:"enabled"`
 	ConnectNetwork bool              `json:"connect_network"`
 	Hub            *store.HubEntry   `json:"hub"`
-	// AllowList: for a Restricted route, the Groups (by name) it admits.
+	// AllowList: for a Restricted route, the Users (by id) and the Groups
+	// (by name) it admits.
 	AllowList *allowListRequest `json:"allow_list"`
 }
 
 type allowListRequest struct {
+	Users  []int64  `json:"users"`
 	Groups []string `json:"groups"`
 }
 
 // applyAccess checks the access level and resolves the Allow-list of the
-// request into rt: a Restricted route admits at least one existing Group;
-// Public and Signed-in routes have no Allow-list.
+// request into rt: a Restricted route admits at least one existing User or
+// Group; Public and Signed-in routes have no Allow-list.
 func (s *Server) applyAccess(ctx context.Context, req *routeRequest, rt *store.Route) error {
+	var users []int64
 	var groups []string
 	if req.AllowList != nil {
-		groups = req.AllowList.Groups
+		users, groups = req.AllowList.Users, req.AllowList.Groups
 	}
 	rt.AllowList = store.AllowList{Groups: []store.AllowedGroup{}, Users: []store.AllowedUser{}}
 	switch req.Auth {
 	case store.AuthNone, store.AuthAuthelia:
-		if len(groups) > 0 {
+		if len(users) > 0 || len(groups) > 0 {
 			return fieldError("allow_list", "only a Restricted route has an Allow-list")
 		}
 		return nil
@@ -698,25 +701,45 @@ func (s *Server) applyAccess(ctx context.Context, req *routeRequest, rt *store.R
 	default:
 		return fieldError("auth", "must be none (Public), authelia (Signed-in) or restricted")
 	}
-	if len(groups) == 0 {
-		return fieldError("allow_list", "a Restricted route admits at least one Group")
+	if len(users) == 0 && len(groups) == 0 {
+		return fieldError("allow_list", "a Restricted route admits at least one User or Group")
 	}
-	all, err := s.Store.ListGroups(ctx)
-	if err != nil {
-		return err
-	}
-	seen := map[int64]bool{}
-	for _, name := range groups {
-		i := slices.IndexFunc(all, func(g *store.Group) bool { return strings.EqualFold(g.Name, strings.TrimSpace(name)) })
-		if i < 0 {
-			return fieldError("allow_list", "unknown Group "+strconv.Quote(name))
+	if len(groups) > 0 {
+		all, err := s.Store.ListGroups(ctx)
+		if err != nil {
+			return err
 		}
-		if g := all[i]; !seen[g.ID] {
-			seen[g.ID] = true
-			rt.AllowList.Groups = append(rt.AllowList.Groups, store.AllowedGroup{ID: g.ID, Name: g.Name})
+		seen := map[int64]bool{}
+		for _, name := range groups {
+			i := slices.IndexFunc(all, func(g *store.Group) bool { return strings.EqualFold(g.Name, strings.TrimSpace(name)) })
+			if i < 0 {
+				return fieldError("allow_list", "unknown Group "+strconv.Quote(name))
+			}
+			if g := all[i]; !seen[g.ID] {
+				seen[g.ID] = true
+				rt.AllowList.Groups = append(rt.AllowList.Groups, store.AllowedGroup{ID: g.ID, Name: g.Name})
+			}
 		}
+		sort.Slice(rt.AllowList.Groups, func(i, j int) bool { return rt.AllowList.Groups[i].Name < rt.AllowList.Groups[j].Name })
 	}
-	sort.Slice(rt.AllowList.Groups, func(i, j int) bool { return rt.AllowList.Groups[i].Name < rt.AllowList.Groups[j].Name })
+	if len(users) > 0 {
+		all, err := s.Store.ListUsers(ctx)
+		if err != nil {
+			return err
+		}
+		seen := map[int64]bool{}
+		for _, id := range users {
+			i := slices.IndexFunc(all, func(u *store.User) bool { return u.ID == id })
+			if i < 0 {
+				return fieldError("allow_list", "unknown User "+strconv.FormatInt(id, 10))
+			}
+			if u := all[i]; !seen[u.ID] {
+				seen[u.ID] = true
+				rt.AllowList.Users = append(rt.AllowList.Users, store.AllowedUser{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName})
+			}
+		}
+		sort.Slice(rt.AllowList.Users, func(i, j int) bool { return rt.AllowList.Users[i].Username < rt.AllowList.Users[j].Username })
+	}
 	return nil
 }
 

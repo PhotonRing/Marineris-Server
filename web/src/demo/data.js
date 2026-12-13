@@ -51,6 +51,7 @@ export function seed() {
   // Group ids as the server gives them (admins and proxy-admins first).
   const groupIds = { admins: 1, 'proxy-admins': 2, family: 3, friends: 4 };
   const allow = (...groups) => ({ groups: groups.map((name) => ({ id: groupIds[name], name })), users: [] });
+  const lea = { id: 2, username: 'lea', display_name: 'Léa' };
   const route = (rid, name, host, kind, target, auth, hub, minutes, allowList = allow()) => ({
     id: rid, name, host, path_prefix: '', kind, target, auth, allow_list: allowList, rate_limit: null, enabled: true,
     created_at: ago(minutes), updated_at: ago(minutes), hub: { has_icon: false, icon_link: '', ...hub },
@@ -58,7 +59,7 @@ export function seed() {
   const routes = [
     route(1, 'jellyfin', 'media.mars.example', 'container', { container: 'jellyfin', port: 8096 }, 'restricted', { visible: true, title: 'Jellyfin', subtitle: 'Films and series' }, 2900, allow('admins', 'family')),
     route(2, 'status', 'status.mars.example', 'container', { container: 'uptime-kuma', port: 3001 }, 'authelia', { visible: true, title: 'Uptime Kuma', subtitle: 'Service monitoring' }, 2800),
-    route(3, 'nas', 'nas.mars.example', 'external', { url: 'http://192.168.1.20:5000' }, 'restricted', { visible: true, title: 'NAS', subtitle: 'Synology DSM on the LAN' }, 2000, allow('admins')),
+    route(3, 'nas', 'nas.mars.example', 'external', { url: 'http://192.168.1.20:5000' }, 'restricted', { visible: true, title: 'NAS', subtitle: 'Synology DSM on the LAN' }, 2000, { ...allow('admins'), users: [lea] }),
     route(4, 'docs', 'docs.valles.example', 'static', { folder: 'docs' }, 'none', { visible: true, title: 'Documentation', subtitle: 'Static site' }, 1500),
   ];
   return {

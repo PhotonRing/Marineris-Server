@@ -175,7 +175,7 @@
                 <td><span class="badge {policy[r.policy]?.[0] ?? ''}">{policy[r.policy]?.[1] ?? r.policy}</span></td>
               </tr>
             {:else}
-              <tr><td colspan="5" class="muted">No protected site yet: choose “Authelia” or “Administrators only” on a route.</td></tr>
+              <tr><td colspan="5" class="muted">No protected site yet: choose “Signed-in” or “Restricted” on a route.</td></tr>
             {/each}
           </tbody>
         </table>

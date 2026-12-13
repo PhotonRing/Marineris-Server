@@ -9,6 +9,7 @@
   let domains = $state([]);
   let containers = $state([]);
   let groups = $state([]); // every Group, for the Allow-list picker
+  let users = $state([]); // every User, for the Allow-list picker
   let error = $state('');
   let open = $state(false);
   let busy = $state(false);
@@ -31,6 +32,7 @@
       folder: '',
       auth: 'authelia',
       allow_groups: [], // Group names on the Allow-list (auth restricted)
+      allow_users: [], // User ids on the Allow-list (auth restricted)
       enabled: true,
       connect_network: true,
       custom_rate: false,
@@ -52,14 +54,14 @@
 
   async function load() {
     // Containers and stack icons are optional (Docker may be unreachable).
-    const optional = Promise.all([get('/api/containers').catch(() => []), get('/api/stack-icons').catch(() => []), get('/api/groups').catch(() => [])]);
+    const optional = Promise.all([get('/api/containers').catch(() => []), get('/api/stack-icons').catch(() => []), get('/api/groups').catch(() => []), get('/api/users').catch(() => [])]);
     try {
       [routes, domains] = await Promise.all([get('/api/routes'), get('/api/domains')]);
     } catch (err) {
       error = describe(err);
     }
     let groupList;
-    [containers, stackIcons, groupList] = await optional;
+    [containers, stackIcons, groupList, users] = await optional;
     groups = groupList.map((g) => g.name);
     loaded = true;
   }
@@ -160,6 +162,7 @@
       folder: r.target.folder || '',
       auth: r.auth,
       allow_groups: (r.allow_list?.groups || []).map((g) => g.name),
+      allow_users: (r.allow_list?.users || []).map((u) => u.id),
       enabled: r.enabled,
       connect_network: false,
       custom_rate: !!r.rate_limit,
@@ -178,6 +181,10 @@
 
   function toggleGroup(g) {
     form.allow_groups = form.allow_groups.includes(g) ? form.allow_groups.filter((x) => x !== g) : [...form.allow_groups, g].sort();
+  }
+
+  function toggleUser(id) {
+    form.allow_users = form.allow_users.includes(id) ? form.allow_users.filter((x) => x !== id) : [...form.allow_users, id];
   }
 
   // The Allow-list's names, abridged with a count when long.
@@ -207,7 +214,7 @@
       kind: form.kind,
       target,
       auth: form.auth,
-      ...(form.auth === 'restricted' ? { allow_list: { groups: form.allow_groups } } : {}),
+      ...(form.auth === 'restricted' ? { allow_list: { groups: form.allow_groups, users: form.allow_users } } : {}),
       enabled: form.enabled,
       connect_network: form.kind === 'container' && form.connect_network,
       rate_limit: form.custom_rate ? { events: Number(form.rate_events), window: form.rate_window } : null,
@@ -383,14 +390,20 @@
     {#if form.auth === 'restricted'}
       <div class="field" role="group" aria-labelledby="ral">
         <span id="ral" class="label">Allow-list</span>
-        <p class="small muted">Only the members of these Groups get in, after a two-factor sign-in; Authelia refuses everyone else, and the app is not on their Hub.</p>
+        <p class="small muted">Only these Users and the members of these Groups get in, after a two-factor sign-in; Authelia refuses everyone else, and the app is not on their Hub.</p>
+        <span class="small muted">Groups</span>
         <div class="row">
           {#each groups as g (g)}
             <label class="check"><input type="checkbox" checked={form.allow_groups.includes(g)} onchange={() => toggleGroup(g)} /> {g}</label>
           {/each}
         </div>
-        {#if !form.allow_groups.includes('admins')}
-          <button type="button" class="small" onclick={() => toggleGroup('admins')}>Administrators only (add admins)</button>
+        {#if users.length}
+          <span class="small muted">Users</span>
+          <div class="row">
+            {#each users as u (u.id)}
+              <label class="check"><input type="checkbox" checked={form.allow_users.includes(u.id)} onchange={() => toggleUser(u.id)} /> {u.display_name || u.username}{#if u.display_name && u.display_name !== u.username}<span class="small muted">({u.username})</span>{/if}</label>
+            {/each}
+          </div>
         {/if}
       </div>
     {/if}

@@ -65,31 +65,39 @@ test('a route can be published and shows on the hub', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-test('a route Restricted to Groups: the routes list, the picker and the overview', async ({ page }) => {
+test('a route Restricted to Users and Groups: the routes list, the picker and the overview', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/routes');
   // Jellyfin is Restricted to the family Group (and the admins).
   const jellyfin = page.getByRole('row', { name: /media\.mars\.example/ });
   await expect(jellyfin.getByText('Restricted', { exact: true })).toBeVisible();
   await expect(jellyfin.getByText('admins, family')).toBeVisible();
-  // A new route Restricted to friends through the picker; without a Group, it is refused.
+  // The NAS mixes a Group and a User.
+  await expect(page.getByRole('row', { name: /nas\.mars\.example/ }).getByText('admins, lea')).toBeVisible();
+  // A new route Restricted to friends plus Léa through the picker; with no one, it is refused.
   await page.getByRole('button', { name: 'New route' }).click();
   await page.getByLabel('Container', { exact: true }).selectOption('whoami');
   await page.getByLabel('Subdomain').fill('friends');
   await page.getByLabel('Name', { exact: true }).fill('friends-app');
   await page.getByLabel('Access').selectOption('restricted');
   await page.getByRole('button', { name: 'Save & apply' }).click();
-  await expect(page.getByText(/admits at least one Group/)).toBeVisible();
+  await expect(page.getByText(/admits at least one User or Group/)).toBeVisible();
   const allow = page.getByRole('group', { name: 'Allow-list' });
+  await expect(allow.getByRole('button')).toHaveCount(0);
   await allow.getByLabel('friends', { exact: true }).check();
-  await allow.getByRole('button', { name: /Administrators only/ }).click();
-  await expect(allow.getByLabel('admins', { exact: true })).toBeChecked();
+  await allow.getByLabel(/Léa/).check();
   await page.getByRole('button', { name: 'Save & apply' }).click();
   const row = page.getByRole('row', { name: /friends\.mars\.example/ });
-  await expect(row.getByText('admins, friends')).toBeVisible();
+  await expect(row.getByText('friends, lea')).toBeVisible();
+  // Editing it shows the same picks.
+  await row.getByRole('button', { name: 'Edit' }).click();
+  await expect(allow.getByLabel('friends', { exact: true })).toBeChecked();
+  await expect(allow.getByLabel(/Léa/)).toBeChecked();
+  await expect(allow.getByLabel('admins', { exact: true })).not.toBeChecked();
+  await page.getByRole('button', { name: 'Cancel' }).click();
   // The Proxy & SSO overview says who may open it.
   await page.getByRole('link', { name: 'Proxy & SSO', exact: true }).click();
-  await expect(page.getByRole('row', { name: /friends\.mars\.example/ }).getByText('Restricted to admins, friends')).toBeVisible();
+  await expect(page.getByRole('row', { name: /friends\.mars\.example/ }).getByText('Restricted to friends, lea')).toBeVisible();
   await expect(page.getByRole('row', { name: /status\.mars\.example/ }).getByText('Signed-in (any User, two factors)')).toBeVisible();
   expect(problems).toEqual([]);
 });
@@ -208,8 +216,8 @@ test('proxy & SSO overview: sites and Authelia rules in plain terms', async ({ p
   await expect(page.getByRole('cell', { name: 'nas.mars.example' })).toBeVisible();
   await expect(page.getByText('wildcard *.mars.example (DNS-01)').first()).toBeVisible();
   await page.getByRole('button', { name: /Authelia/ }).click();
-  // The admin-only NAS: admins get in with two factors, everyone else is denied.
-  await expect(page.getByRole('row', { name: /nas\.mars\.example.*group admins.*two-factor/ })).toBeVisible();
+  // The NAS: admins and Léa get in with two factors, everyone else is denied.
+  await expect(page.getByRole('row', { name: /nas\.mars\.example.*group admins, user lea.*two-factor/ })).toBeVisible();
   await expect(page.getByRole('row', { name: /nas\.mars\.example.*anyone.*deny/ })).toBeVisible();
   await page.getByRole('button', { name: 'Generated file' }).click();
   await expect(page.getByText(/Raw edits that survive regeneration come in Phase 2/)).toBeVisible();

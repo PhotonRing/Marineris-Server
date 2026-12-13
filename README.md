@@ -61,7 +61,7 @@
 - **Routes.** Pick a container (its port is selected automatically), an external
   host (LAN appliance, other server) or a static folder / single-page app.
   Per-route access — **Public**, **Signed-in** (any User, Authelia 2FA) or
-  **Restricted** to the Groups on the route's Allow-list (Authelia 2FA) — and
+  **Restricted** to the Users and Groups on the route's Allow-list (Authelia 2FA) — and
   rate limits.
 - **Multi-domain TLS.** Let's Encrypt with **wildcard certificates through
   DNS-01** by default, or HTTP-01. **DNS credential profiles** for OVHcloud,

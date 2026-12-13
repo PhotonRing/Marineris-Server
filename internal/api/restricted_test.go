@@ -112,6 +112,9 @@ func TestRouteAccessRefusals(t *testing.T) {
 		"Allow-list on Public":    {routeBody("e", store.AuthNone, "family"), "allow_list"},
 		"legacy admins":           {routeBody("f", "admins"), "auth"},
 		"unknown level":           {routeBody("g", "everyone"), "auth"},
+		"unknown User":            {withUsers(routeBody("h", store.AuthRestricted, "family"), 9999), "allow_list"},
+		"Users on Signed-in":      {withUsers(routeBody("i", store.AuthAuthelia), 1), "allow_list"},
+		"Users on Public":         {withUsers(routeBody("j", store.AuthNone), 1), "allow_list"},
 	} {
 		r := owner.do("POST", "/api/routes", c.body)
 		if r.Status != 400 || r.code() != "invalid" {
@@ -209,6 +212,7 @@ func TestRouteAccessChangesAreAudited(t *testing.T) {
 	path := "/api/routes/" + strconv.Itoa(int(r.Body["id"].(float64)))
 	mustRoute(t, owner, "PUT", path, routeBody("media", store.AuthRestricted, "friends", "family"))
 	mustRoute(t, owner, "PUT", path, routeBody("media", store.AuthRestricted, "family"))
+	mustRoute(t, owner, "PUT", path, withUsers(routeBody("media", store.AuthRestricted, "family"), e.userID("dave")))
 	entries, err := e.store.ListAudit(context.Background(), 100)
 	if err != nil {
 		t.Fatal(err)
@@ -224,8 +228,100 @@ func TestRouteAccessChangesAreAudited(t *testing.T) {
 		testUser + " media: Signed-in",
 		testUser + " media: from Signed-in to Restricted to family, friends",
 		testUser + " media: from Restricted to family, friends to Restricted to family",
+		testUser + " media: from Restricted to family to Restricted to family, dave",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("audit:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// withUsers adds User ids to a route payload's Allow-list.
+func withUsers(b map[string]any, ids ...int64) map[string]any {
+	al, _ := b["allow_list"].(map[string]any)
+	if al == nil {
+		al = map[string]any{}
+		b["allow_list"] = al
+	}
+	al["users"] = ids
+	return b
+}
+
+func TestAUserListedDirectlyOpensARestrictedRoute(t *testing.T) {
+	e, owner := restrictedEnv(t)
+	e.addUser("erin")
+	dave := e.userID("dave")
+	r := mustRoute(t, owner, "POST", "/api/routes", withUsers(routeBody("media", store.AuthRestricted, "family"), dave))
+	id := strconv.Itoa(int(r.Body["id"].(float64)))
+	svg := "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4="
+	mustRoute(t, owner, "PUT", "/api/routes/"+id+"/icon", map[string]any{"data": svg})
+
+	for user, want := range map[string]bool{"carol": true, "dave": true, "erin": false, testUser: false} {
+		c := e.autheliaClient(user)
+		if got := slices.Contains(hubTitles(c.do("GET", "/api/hub", nil)), "media"); got != want {
+			t.Errorf("%s has the tile: %v, want %v", user, got, want)
+		}
+		if user == testUser {
+			continue // Administrators see every route's icon on the Routes page
+		}
+		status := c.do("GET", "/api/hub/icons/"+id, nil).Status
+		if (status == 200) != want {
+			t.Errorf("%s's icon: %d", user, status)
+		}
+	}
+
+	// Reads give the User's id and name.
+	for _, rt := range owner.do("GET", "/api/routes", nil).array() {
+		got := fmt.Sprint(rt["allow_list"])
+		if want := fmt.Sprintf("map[groups:[map[id:3 name:family]] users:[map[display_name:dave id:%d username:dave]]]", dave); got != want {
+			t.Errorf("allow_list %s, want %s", got, want)
+		}
+	}
+
+	// Authelia admits the Group and the User, then denies everyone else.
+	rules := e.autheliaRules()
+	want := []string{"media.example.com  group:family,user:dave two_factor", "media.example.com   deny"}
+	if i := slices.Index(rules, want[0]); i < 0 || i+1 >= len(rules) || rules[i+1] != want[1] {
+		t.Errorf("rules: %v", rules)
+	}
+}
+
+func TestDeletingAUserRemovesThemFromEveryAllowList(t *testing.T) {
+	e, owner := restrictedEnv(t)
+	dave := e.userID("dave")
+	mustRoute(t, owner, "POST", "/api/routes", withUsers(routeBody("media", store.AuthRestricted, "family"), dave))
+	mustRoute(t, owner, "POST", "/api/routes", withUsers(routeBody("notes", store.AuthRestricted), dave))
+	if got := e.autheliaRules(); !slices.Contains(got, "notes.example.com  user:dave two_factor") {
+		t.Fatalf("rules before: %v", got)
+	}
+
+	mustRoute(t, e.signedIn(testUser), "DELETE", "/api/users/"+strconv.FormatInt(dave, 10), nil)
+
+	lists := map[string]string{}
+	for _, rt := range owner.do("GET", "/api/routes", nil).array() {
+		lists[rt["name"].(string)] = fmt.Sprint(rt["auth"], " ", rt["allow_list"])
+	}
+	if want := "restricted map[groups:[map[id:3 name:family]] users:[]]"; lists["media"] != want {
+		t.Errorf("media: %s, want %s", lists["media"], want)
+	}
+	// Left with an empty Allow-list, the route stays Restricted and refuses everyone.
+	if want := "restricted map[groups:[] users:[]]"; lists["notes"] != want {
+		t.Errorf("notes: %s, want %s", lists["notes"], want)
+	}
+	rules := e.autheliaRules()
+	for _, rule := range rules {
+		if strings.Contains(rule, "user:dave") {
+			t.Errorf("rule still names the deleted User: %s", rule)
+		}
+		if strings.HasPrefix(rule, "notes.example.com ") && rule != "notes.example.com   deny" {
+			t.Errorf("notes admits someone: %s", rule)
+		}
+	}
+	if !slices.Contains(rules, "media.example.com  group:family two_factor") || !slices.Contains(rules, "notes.example.com   deny") {
+		t.Errorf("rules after: %v", rules)
+	}
+	// A later User with the same name is not let in.
+	e.addUser("dave")
+	if slices.Contains(hubTitles(e.autheliaClient("dave").do("GET", "/api/hub", nil)), "notes") {
+		t.Error("a new dave sees notes")
 	}
 }
