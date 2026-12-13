@@ -32,7 +32,13 @@ cd web && npm run dev
   it is the attack surface.
 - **Every value written into a generated configuration** must go through an
   allow-list validator in `internal/validate` (with a fuzz test), never through
-  escaping.
+  escaping. Lint bans compiling regular expressions in `internal/authelia`
+  and `internal/caddy` for that reason.
+- **A change to who may reach what** (route access, roles, Groups, sign-in)
+  also updates `docs/threat-model.md`, `docs/testing.md` and `GLOSSARY.md`.
+- **Picking several existing items** (Users, Groups, routes…) uses the
+  searchable `web/src/components/MultiSelect.svelte`; a short, fixed list of
+  options stays a set of checkboxes.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/)
   (`feat:`, `fix:`, `test:`, `docs:`, …). Pull requests are squash-merged, so
   the PR title is the commit that lands on main: the PR title workflow checks
@@ -44,6 +50,9 @@ cd web && npm run dev
 
 Releases are automatic: see the top of [CHANGELOG.md](CHANGELOG.md). After a
 release, the workflow deletes every branch whose work is already in `main`.
+
+A release that completes a Roadmap item ticks it in the README (`✅ X.Y.Z`
+in the Roadmap table) and updates the README's status note.
 
 When a release changes what the hub looks like, regenerate the README's
 picture from the demo: `npm run build:demo` in `web/`, then

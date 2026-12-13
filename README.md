@@ -12,9 +12,9 @@
 
 > **Status: Phase 2 (pre-release).** Containers, stacks, routes, multi-domain
 > certificates with DNS profiles, first-run setup, authentication and, since
-> 0.2.0, **users and groups** (invites and reset links without e-mail) are
-> implemented. Per-route access by user and group, Proxy & SSO editing, OIDC
-> clients, CrowdSec UI, dashboard metrics, backups, web terminal, marketplace
+> 0.2.0, **users and groups** (invites and reset links without e-mail) and,
+> since 0.2.2, **per-route access** by user and group are implemented. Proxy &
+> SSO editing, OIDC clients, CrowdSec UI, dashboard metrics, backups, web terminal, marketplace
 > and disk manager come next (see [Roadmap](#roadmap)).
 
 <p align="center">
@@ -159,7 +159,7 @@ Full guide: [docs/install.md](docs/install.md).
 | Phase | Scope |
 |---|---|
 | 1 ✅ | Repository, CI, compose stack, first-run setup, containers/stacks (stack page with per-service status, actions, editing of mounts, labels and more, icons), routes (public, 2FA or admins only), multi-domain certificates with DNS profiles, passkeys, branding from the UI, Proxy & SSO overview |
-| 2 | In this order: **users and groups** ✅ 0.2.0 (an Owner, administrators, invites and reset links that work without e-mail, users who only see the hub and their account); **per-route access** by user and group (beyond "administrators only"); **Proxy & SSO editing** for the Owner and the administrators they delegate it to: Authelia settings from the UI (session lifetimes, login ban, password policy, optional e-mail notifier) and raw Caddy/Authelia edits kept across regenerations (validated overrides); **OIDC clients**; **CrowdSec UI** (decisions, manual bans, alerts, allow-lists); **status dashboard and alerts**, with per-service CPU, memory and network graphs on the stack page, collected by Marineris itself, and alerts in the UI, by e-mail or by webhook (ntfy, Gotify, Discord); **live log streaming**; mount options beyond read-only (tmpfs, bind propagation, volume sub-paths, NFS/CIFS volumes) |
+| 2 | In this order: **users and groups** ✅ 0.2.0 (an Owner, administrators, invites and reset links that work without e-mail, users who only see the hub and their account); **per-route access** ✅ 0.2.2 by user and group (Restricted routes with an Allow-list of Users and Groups); **Proxy & SSO editing** for the Owner and the administrators they delegate it to: Authelia settings from the UI (session lifetimes, login ban, password policy, optional e-mail notifier) and raw Caddy/Authelia edits kept across regenerations (validated overrides); **OIDC clients**; **CrowdSec UI** (decisions, manual bans, alerts, allow-lists); **status dashboard and alerts**, with per-service CPU, memory and network graphs on the stack page, collected by Marineris itself, and alerts in the UI, by e-mail or by webhook (ntfy, Gotify, Discord); **live log streaming**; mount options beyond read-only (tmpfs, bind propagation, volume sub-paths, NFS/CIFS volumes) |
 | 3 | Backups (restic); **web terminal** inside containers (the stack page's Terminal tab: needs Docker `exec` through the socket proxy, with audit and step-up); stacks built from a Git repository or Dockerfile ("rebuild"); marketplace (Cosmos-compatible catalogs, compose templates, app icons); hub bookmarks to external sites |
 | 4 | Disk manager: SMART, mdadm RAID (incl. RAID10), privileged helper with a fixed command set |
 

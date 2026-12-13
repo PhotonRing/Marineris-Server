@@ -17,11 +17,19 @@ linters:
     - sqlclosecheck
     - unconvert
     - revive
+    - forbidigo
   settings:
     gosec:
       excludes:
         # G104 (unchecked errors) is covered by errcheck.
         - G104
+    forbidigo:
+      analyze-types: true
+      forbid:
+        # Values written into Caddy's or Authelia's configuration go through an
+        # allow-list validator in internal/validate (CONTRIBUTING.md).
+        - pattern: ^regexp\.(Must)?Compile(POSIX)?$
+          msg: validate generated-configuration values with internal/validate (CONTRIBUTING.md)
     misspell:
       ignore-rules:
         - marineris
@@ -39,6 +47,11 @@ linters:
         linters: [gosec, noctx, bodyclose]
       - path: test/
         linters: [gosec, noctx, bodyclose]
+      # The regexp ban applies to the configuration generators only.
+      - path-except: ^internal/(authelia|caddy)/
+        linters: [forbidigo]
+      - path: _test\.go
+        linters: [forbidigo]
 
 formatters:
   enable:
