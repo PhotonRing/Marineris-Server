@@ -9,6 +9,7 @@
   import { path, navigate, link } from '../lib/router.js';
   import { app, toast, loadSession } from '../lib/state.svelte.js';
   import Modal from '../components/Modal.svelte';
+  import MultiSelect from '../components/MultiSelect.svelte';
   import LinkDialog from '../components/LinkDialog.svelte';
 
   const RESETS = {
@@ -78,9 +79,6 @@
     }
   }
 
-  function toggle(g) {
-    chosen = chosen.includes(g) ? chosen.filter((x) => x !== g) : [...chosen, g];
-  }
 
   async function saveGroups() {
     busy = 'groups';
@@ -246,14 +244,30 @@
           <span class="muted">(managed by the Owner)</span>
         </p>
       {/if}
-      {#each groupNames as g (g)}
-        <label class="check"><input type="checkbox" checked={chosen.includes(g)} disabled={!mayAct} onchange={() => toggle(g)} /> {g}</label>
+      {#if groupNames.length}
+        <MultiSelect label="Groups" placeholder="Add a Group…" options={groupNames.map((g) => ({ value: g, label: g }))} bind:value={chosen} disabled={!mayAct} />
       {:else}
         <p class="small muted">No custom Groups yet.</p>
-      {/each}
+      {/if}
       {#if mayAct && groupNames.length}
         <div class="row end"><button onclick={saveGroups} disabled={busy === 'groups'}>Save Groups</button></div>
       {/if}
+    </div>
+
+    <div class="card">
+      <h2>Restricted routes</h2>
+      {#each user.routes || [] as r (r.id)}
+        <p class="row">
+          <a href="/routes" use:link><strong>{r.name}</strong></a>
+          {#if !r.enabled}<span class="badge">disabled</span>{/if}
+          <span class="small muted">
+            {[...(r.direct ? ['directly'] : []), ...(r.groups.length ? [`through ${r.groups.join(', ')}`] : [])].join(' and ')}
+          </span>
+        </p>
+      {:else}
+        <p class="small muted">On no Allow-list.</p>
+      {/each}
+      <p class="small muted">Public and Signed-in routes are open to every User.</p>
     </div>
 
     {#if mayAct && !me}

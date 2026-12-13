@@ -170,7 +170,7 @@ func Validate(in Input) error {
 		if err := validate.Hostname(h); err != nil {
 			add("UI host: %v", err)
 		}
-		reserved[h] = "the Marineris UI"
+		reserved[h] = "the Marineris web interface"
 	}
 	for z := range zones {
 		reserved[in.Settings.AuthSubdomain+"."+z] = "the Authelia portal"
@@ -216,7 +216,7 @@ func ValidateRoute(r *store.Route) error {
 		return fmt.Errorf("path prefix %w", err)
 	}
 	switch r.Auth {
-	case store.AuthNone, store.AuthAuthelia, store.AuthAdmins:
+	case store.AuthNone, store.AuthAuthelia, store.AuthRestricted:
 	default:
 		return fmt.Errorf("unknown access policy %q", r.Auth)
 	}
@@ -303,7 +303,7 @@ func crowdsecOn(in Input) bool {
 
 func servers(in Input) obj {
 	var routes []obj
-	// Marineris UI.
+	// Marineris web interface.
 	if h := in.Settings.UIHost; UIServed(in) {
 		var chain []obj
 		chain = append(chain, shield(in, "marineris_ui", nil)...)
@@ -333,7 +333,7 @@ func servers(in Input) obj {
 	}
 	if len(portals) > 0 {
 		sort.Strings(portals)
-		// The page that adds an Authelia passkey from the Marineris UI is
+		// The page that adds an Authelia passkey from the Marineris web interface is
 		// Marineris': a passkey belongs to the host it is created on.
 		page := func() []obj {
 			p := shield(in, "authelia_portal", nil)

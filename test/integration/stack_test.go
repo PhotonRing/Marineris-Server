@@ -296,7 +296,7 @@ networks:
 	a.must("POST", "/api/routes", map[string]any{"name": "secure", "host": "secure." + zone, "kind": "container",
 		"target": map[string]any{"container": "it-web", "port": 8000}, "auth": "authelia", "enabled": true})
 	a.must("POST", "/api/routes", map[string]any{"name": "ops", "host": "ops." + zone, "kind": "container",
-		"target": map[string]any{"container": "it-web", "port": 8000}, "auth": "admins", "enabled": true})
+		"target": map[string]any{"container": "it-web", "port": 8000}, "auth": "restricted", "allow_list": map[string]any{"groups": []string{"admins"}}, "enabled": true})
 	if cur := a.must("GET", "/api/config/components/authelia/current", nil); !strings.Contains(fmt.Sprint(cur["content"]), "group:admins") {
 		t.Fatal("the admin-only route has no group rule in the Authelia configuration")
 	}

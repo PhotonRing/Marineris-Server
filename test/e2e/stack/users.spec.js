@@ -3,7 +3,7 @@
 // through Authelia; Disable, Reset links and a passkey Invite.
 import { test, expect } from '@playwright/test';
 import { watchConsole } from '../tests/helpers.js';
-import { DOMAIN, HELLO, OPS, PASSWORD, PORTAL, UI, autheliaFirstFactor, autheliaSignIn, freshCode, ownerAPI, setupToken, waitServed } from './helpers.js';
+import { DOMAIN, HELLO, OPS, PASSWORD, PORTAL, UI, autheliaFirstFactor, autheliaSecondFactor, autheliaSignIn, freshCode, ownerAPI, setupToken, waitServed } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -13,6 +13,7 @@ const ALICE_NEW_PASSWORD = 'Tharsis-Ridge-E2E-2026!';
 const BOB_PASSWORD = 'Hellas-Basin-E2E-2026!';
 const leftLinkPage = { timeout: 60_000 };
 const greets = (name) => `Signed in as: ${name}`;
+const FAMILY = `https://family.${DOMAIN}/`;
 
 let ownerCookies = [];
 let ownerSecret = '';
@@ -20,8 +21,8 @@ let aliceSecret = '';
 let alice; // alice's browser context, signed in through Authelia
 
 // Arrange through the API (not under test): first-run setup, the demo's
-// domain, the UI behind Authelia, a route for everyone signed in and one for
-// Administrators only.
+// domain, the UI behind Authelia, a route for everyone signed in, one
+// Restricted to the admins Group and one Restricted to the family Group.
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(10 * 60_000);
   const { ctx, call } = await ownerAPI();
@@ -36,10 +37,12 @@ test.beforeAll(async ({ browser }) => {
   const settings = await call('GET', '/api/settings');
   delete settings.setup_complete;
   await call('PUT', '/api/settings', { ...settings, ui_host: DOMAIN, ui_protect_with_authelia: true });
-  for (const [name, auth] of [['hello', 'authelia'], ['ops', 'admins']]) {
+  await call('POST', '/api/groups', { name: 'family' });
+  for (const [name, auth, groups] of [['hello', 'authelia'], ['ops', 'restricted', ['admins']], ['family', 'restricted', ['family']]]) {
     await call('POST', '/api/routes', {
       name, host: `${name}.${DOMAIN}`, kind: 'container',
       target: { container: 'demo-hello', port: 80 }, auth, enabled: true,
+      ...(groups ? { allow_list: { groups } } : {}),
     });
   }
   ownerCookies = (await ctx.storageState()).cookies;
@@ -135,6 +138,7 @@ test('an invited person accepts on the portal, signs in through Authelia and see
   await expect(page.getByRole('link', { name: 'Users', exact: true })).toHaveCount(0);
   await expect(page.locator('a.tile', { hasText: /hello/i })).toBeVisible();
   await expect(page.locator('a.tile', { hasText: /ops/i })).toHaveCount(0);
+  await expect(page.locator('a.tile', { hasText: /family/i })).toHaveCount(0);
   await expect(page.getByText('Memory', { exact: true })).toHaveCount(0);
 
   // An Administrators-only page is refused, and so is its API.
@@ -233,6 +237,60 @@ test('an Invite accepted with a passkey signs in with it alone', async ({ browse
   await expect(page.locator('a.tile', { hasText: /hello/i })).toBeVisible();
   await page.goto(HELLO);
   await expect(page.locator('body')).toContainText(greets('bob'));
+  await context.close();
+});
+
+test('a route Restricted to a Group opens for its members only', async ({ browser }) => {
+  // alice is not in family yet: Authelia refuses her.
+  const page = alice.pages()[0];
+  await page.goto(FAMILY);
+  await expect(page.locator('body')).toContainText('403 Forbidden');
+  await expect(page.locator('body')).not.toContainText(greets('alice'));
+
+  // The Owner adds alice to family through the Groups page's picker; her
+  // open session gets the app on her next request, without signing in again.
+  const groups = await ownerPage(browser);
+  await groups.goto('/groups');
+  const family = groups.locator('.card', { has: groups.getByRole('heading', { name: 'family', exact: true }) });
+  const members = family.getByRole('combobox', { name: 'Members of family' });
+  await members.fill('alice');
+  await members.press('Enter');
+  await expect(family.getByRole('link', { name: 'alice' })).toBeVisible();
+  await eventually(page, FAMILY, async () => {
+    await expect(page.locator('body')).toContainText(greets('alice'), { timeout: 2000 });
+  });
+  await page.goto(UI);
+  await expect(page.locator('a.tile', { hasText: /family/i })).toBeVisible();
+
+  // Taken out of family again (her chip's Remove), she loses the app and its
+  // tile on her next request.
+  await family.getByRole('button', { name: 'Remove alice from family' }).click();
+  await expect(family.getByRole('link', { name: 'alice' })).toHaveCount(0);
+  await groups.context().close();
+  await eventually(page, FAMILY, async () => {
+    await expect(page.locator('body')).toContainText('403 Forbidden', { timeout: 2000 });
+  });
+  await page.goto(UI);
+  await expect(page.locator('a.tile', { hasText: /hello/i })).toBeVisible();
+  await expect(page.locator('a.tile', { hasText: /family/i })).toHaveCount(0);
+
+  // The Owner is not on the Allow-list: Authelia refuses them as soon as it
+  // knows who they are (after the password, without asking for a second
+  // factor that could not change the answer), and the app is not on their
+  // Hub (no implicit access for Administrators).
+  const context = await browser.newContext();
+  const owner = await context.newPage();
+  await owner.goto(FAMILY);
+  await autheliaFirstFactor(owner, 'admin', PASSWORD);
+  await owner.waitForURL((u) => u.href === FAMILY, leftLinkPage);
+  await expect(owner.locator('body')).toContainText('403 Forbidden');
+  await expect(owner.locator('body')).not.toContainText(greets('admin'));
+  // The UI asks for the second factor the refused app did not.
+  await owner.goto(UI);
+  await autheliaSecondFactor(owner, ownerSecret);
+  await owner.waitForURL((u) => u.hostname === DOMAIN, leftLinkPage);
+  await expect(owner.locator('a.tile', { hasText: /hello/i })).toBeVisible();
+  await expect(owner.locator('a.tile', { hasText: /family/i })).toHaveCount(0);
   await context.close();
 });
 

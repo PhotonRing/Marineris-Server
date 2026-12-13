@@ -41,6 +41,10 @@ _Avoid_: locked, suspended, banned
 The part of Marineris where a User manages their own password, second factor and passkeys. Every User has access to it.
 _Avoid_: profile, settings
 
+**Marineris web interface**:
+The host serving the Hub and the Account to every User, and the settings to Administrators.
+_Avoid_: Marineris UI, dashboard
+
 **Hub**:
 The home page listing the apps as tiles. Every User has access to it and sees only the apps they may open; Administrators also see the server widgets.
 _Avoid_: dashboard (the status dashboard is a different page), home

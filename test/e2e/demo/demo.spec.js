@@ -65,6 +65,160 @@ test('a route can be published and shows on the hub', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test('a route Restricted to Users and Groups: the routes list, the picker and the overview', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/routes');
+  // Jellyfin is Restricted to the family Group (and the admins).
+  const jellyfin = page.getByRole('row', { name: /media\.mars\.example/ });
+  await expect(jellyfin.getByText('Restricted', { exact: true })).toBeVisible();
+  await expect(jellyfin.getByText('admins, family')).toBeVisible();
+  // The NAS mixes a Group and a User.
+  await expect(page.getByRole('row', { name: /nas\.mars\.example/ }).getByText('admins, lea')).toBeVisible();
+  // A new route Restricted to friends plus Léa through the picker; with no one, it is refused.
+  await page.getByRole('button', { name: 'New route' }).click();
+  await page.getByLabel('Container', { exact: true }).selectOption('whoami');
+  await page.getByLabel('Subdomain').fill('friends');
+  await page.getByLabel('Name', { exact: true }).fill('friends-app');
+  await page.getByLabel('Access').selectOption('restricted');
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(page.getByText(/admits at least one User or Group/)).toBeVisible();
+  const allow = page.getByRole('group', { name: 'Allow-list' });
+  await expect(allow.getByRole('listitem')).toHaveCount(0);
+  // Users and Groups in one searchable list, told apart.
+  const search = allow.getByRole('combobox', { name: 'Allow-list' });
+  await search.fill('fri');
+  await expect(allow.getByRole('option')).toHaveCount(1);
+  await allow.getByRole('option', { name: 'Group friends' }).click();
+  await search.fill('lea');
+  await allow.getByRole('option', { name: /^User Léa/ }).click();
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  const row = page.getByRole('row', { name: /friends\.mars\.example/ });
+  await expect(row.getByText('friends, lea')).toBeVisible();
+  // Editing it shows the same picks.
+  await row.getByRole('button', { name: 'Edit' }).click();
+  await expect(allow.getByRole('button', { name: 'Remove friends' })).toBeVisible();
+  await expect(allow.getByRole('button', { name: /^Remove Léa/ })).toBeVisible();
+  await expect(allow.getByRole('button', { name: 'Remove admins' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  // The Proxy & SSO overview says who may open it.
+  await page.getByRole('link', { name: 'Proxy & SSO', exact: true }).click();
+  await expect(page.getByRole('row', { name: /friends\.mars\.example/ }).getByText('Restricted to friends, lea')).toBeVisible();
+  await expect(page.getByRole('row', { name: /status\.mars\.example/ }).getByText('Signed-in (any User, two factors)')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('the Allow-list picker works with the keyboard alone', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/routes');
+  await page.getByRole('button', { name: 'New route' }).click();
+  await page.getByLabel('Access').selectOption('restricted');
+  const allow = page.getByRole('group', { name: 'Allow-list' });
+  const search = allow.getByRole('combobox', { name: 'Allow-list' });
+  await search.focus();
+  // Down opens the list on its first option, Enter chooses it: Groups come first.
+  await search.press('ArrowDown');
+  await expect(search).toHaveAttribute('aria-expanded', 'true');
+  await expect(allow.getByRole('option').first()).toHaveClass(/active/);
+  await search.press('Enter');
+  await expect(allow.getByRole('listitem')).toHaveCount(1);
+  await expect(allow.getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
+  // Typing filters; Enter chooses the match; Backspace in the empty field removes the last chip.
+  await search.pressSequentially('lé');
+  await search.press('Enter');
+  await expect(allow.getByRole('button', { name: /^Remove Léa/ })).toBeVisible();
+  await search.press('Backspace');
+  await expect(allow.getByRole('button', { name: /^Remove Léa/ })).toHaveCount(0);
+  await expect(allow.getByRole('listitem')).toHaveCount(1);
+  // Nothing matches: the list says so.
+  await search.fill('zzz');
+  await expect(allow.getByText('No match')).toBeVisible();
+  // Escape closes the list, not the dialog.
+  await search.press('Escape');
+  await expect(search).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  // With the list closed, Escape closes the dialog as usual.
+  await search.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(problems).toEqual([]);
+});
+
+test("a Group's members, a User's Groups and an invitation's Groups through the searchable picker", async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/groups');
+  const card = (name) => page.locator('.card', { has: page.getByRole('heading', { name, exact: true }) });
+  // Léa joins friends at once; her chip links to her page.
+  const members = card('friends').getByRole('combobox', { name: 'Members of friends' });
+  await members.fill('lé');
+  await members.press('Enter');
+  await expect(card('friends').getByRole('link', { name: 'Léa' })).toBeVisible();
+  // The Owner stays in admins: no way to remove them here.
+  await expect(card('admins built-in').getByRole('link', { name: 'admin', exact: true })).toBeVisible();
+  await expect(card('admins built-in').getByRole('button', { name: 'Remove admin from admins' })).toHaveCount(0);
+  // Léa's page shows friends among her Groups; she leaves family there.
+  await page.goto('./#/users/2');
+  const groups = page.getByRole('combobox', { name: 'Groups', exact: true });
+  await expect(page.getByRole('button', { name: 'Remove friends' })).toBeVisible();
+  await page.getByRole('button', { name: 'Remove family' }).click();
+  await page.getByRole('button', { name: 'Save Groups' }).click();
+  await expect(page.getByRole('button', { name: 'Remove family' })).toHaveCount(0);
+  await groups.fill('fam');
+  await groups.press('Enter');
+  await expect(page.getByRole('button', { name: 'Remove family' })).toBeVisible();
+  // Back on the Groups page, removing her from friends works from her chip.
+  await page.goto('./#/groups');
+  await card('friends').getByRole('button', { name: 'Remove lea from friends' }).click();
+  await expect(card('friends').getByRole('link', { name: 'Léa' })).toHaveCount(0);
+  // An invitation picks its Groups the same way.
+  await page.goto('./#/users');
+  await page.getByRole('button', { name: 'Invite someone' }).click();
+  const invite = page.getByRole('dialog').getByRole('combobox', { name: 'Groups', exact: true });
+  await invite.fill('fri');
+  await invite.press('Enter');
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Remove friends' })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("Allow-lists on Group and User pages; a Group's deletion can leave a route's Allow-list empty", async ({ page }) => {
+  const problems = watch(page);
+  // Léa's page: the NAS lists her directly, Jellyfin through family.
+  await page.goto('./#/users/2');
+  const restricted = page.locator('.card', { has: page.getByRole('heading', { name: 'Restricted routes' }) });
+  await expect(restricted.locator('p', { hasText: 'nas' })).toContainText('directly');
+  await expect(restricted.locator('p', { hasText: 'jellyfin' })).toContainText('through family');
+  // A route Restricted to friends alone.
+  await page.goto('./#/routes');
+  await page.getByRole('button', { name: 'New route' }).click();
+  await page.getByLabel('Container', { exact: true }).selectOption('whoami');
+  await page.getByLabel('Subdomain').fill('pals');
+  await page.getByLabel('Name', { exact: true }).fill('pals-app');
+  await page.getByLabel('Access').selectOption('restricted');
+  await page.getByRole('combobox', { name: 'Allow-list' }).fill('friends');
+  await page.getByRole('option', { name: 'Group friends' }).click();
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  const row = page.getByRole('row', { name: /pals\.mars\.example/ });
+  await expect(row.getByText('friends', { exact: true })).toBeVisible();
+  // The Groups page tells which routes allow each Group.
+  await page.getByRole('link', { name: 'Groups', exact: true }).click();
+  const card = (name) => page.locator('.card', { has: page.getByRole('heading', { name, exact: true }) });
+  await expect(card('family')).toContainText('Allowed on jellyfin');
+  await expect(card('friends')).toContainText('Allowed on pals-app');
+  // Deleting friends names the route it leaves, which will refuse everyone.
+  let question = '';
+  page.once('dialog', (d) => {
+    question = d.message();
+    d.accept();
+  });
+  await card('friends').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('Group friends deleted')).toBeVisible();
+  expect(question).toContain('It leaves the Allow-list of: pals-app.');
+  expect(question).toContain('pals-app will refuse everyone');
+  // The route stays Restricted, flagged until it gets an Allow-list.
+  await page.goto('./#/routes');
+  await expect(row.getByText('Restricted', { exact: true })).toBeVisible();
+  await expect(row.getByText('empty Allow-list')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('sign out and sign in again (any password, any code)', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Log out' }).click();
@@ -179,8 +333,8 @@ test('proxy & SSO overview: sites and Authelia rules in plain terms', async ({ p
   await expect(page.getByRole('cell', { name: 'nas.mars.example' })).toBeVisible();
   await expect(page.getByText('wildcard *.mars.example (DNS-01)').first()).toBeVisible();
   await page.getByRole('button', { name: /Authelia/ }).click();
-  // The admin-only NAS: admins get in with two factors, everyone else is denied.
-  await expect(page.getByRole('row', { name: /nas\.mars\.example.*group admins.*two-factor/ })).toBeVisible();
+  // The NAS: admins and Léa get in with two factors, everyone else is denied.
+  await expect(page.getByRole('row', { name: /nas\.mars\.example.*group admins, user lea.*two-factor/ })).toBeVisible();
   await expect(page.getByRole('row', { name: /nas\.mars\.example.*anyone.*deny/ })).toBeVisible();
   await page.getByRole('button', { name: 'Generated file' }).click();
   await expect(page.getByText(/Raw edits that survive regeneration come in Phase 2/)).toBeVisible();
@@ -265,12 +419,18 @@ test('route icons follow their service; a route icon of its own can be undone', 
   await page.getByRole('button', { name: 'Save & apply' }).click();
   await expect(page.getByRole('cell', { name: /requests\.mars\.example/ })).toBeVisible();
 
-  // Jellyfin: every stack and service icon can be chosen.
+  // Jellyfin: only its own stack and that stack's services can be chosen.
   await page.getByRole('row', { name: /media\.mars\.example/ }).getByRole('button', { name: 'Edit' }).click();
   await expect(page.getByLabel('Icon', { exact: true }).locator('option:checked')).toHaveText('Keep: the icon of its service, media › jellyfin');
   await page.getByLabel('Icon', { exact: true }).selectOption('stack');
   const choices = await page.getByLabel('Stack or service whose icon to use').locator('option').allTextContents();
-  expect(choices).toEqual(expect.arrayContaining(['media (stack)', 'media › jellyfin', 'media › jellyseerr', 'monitoring (stack)', 'monitoring › uptime-kuma']));
+  expect(choices).toEqual(['media (stack)', 'media › jellyfin', 'media › jellyseerr']);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  // An external route has no stack: no stack or service choice at all.
+  await page.getByRole('row', { name: /nas\.mars\.example/ }).getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByLabel('Icon', { exact: true }).locator('option[value="stack"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('row', { name: /media\.mars\.example/ }).getByRole('button', { name: 'Edit' }).click();
   // Give it an icon of its own, then go back: the service's icon is intact.
   await page.getByLabel('Icon', { exact: true }).selectOption('url');
   await page.getByPlaceholder('https://example.com/icon.png').fill('https://example.com/films.png');

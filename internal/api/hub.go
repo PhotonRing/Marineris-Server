@@ -107,10 +107,9 @@ func (ir *iconResolver) url(rt *store.Route) string {
 }
 
 // onHub reports whether a route is a tile on the User's Hub: enabled,
-// visible, and one they may open (admins-only routes only for
-// Administrators; public and signed-in routes for everyone).
+// visible, and one they may open (store.Route.OpenTo).
 func onHub(u *store.User, rt *store.Route) bool {
-	return rt.Enabled && rt.Hub.Visible && (rt.Auth != store.AuthAdmins || u.IsAdministrator())
+	return rt.Enabled && rt.Hub.Visible && rt.OpenTo(u)
 }
 
 // handleHub returns the launcher tiles: every route on the User's Hub. The
@@ -217,7 +216,7 @@ func (s *Server) handleRouteIconSet(w http.ResponseWriter, r *http.Request, rc *
 	var ct string
 	switch {
 	case req.Stack != "":
-		link, err := s.iconLink(ctx, req.Stack, req.Service)
+		link, err := s.iconLink(ctx, s.routeStack(ctx, rt, s.listContainers(ctx)), req.Stack, req.Service)
 		if err != nil {
 			return err
 		}
@@ -285,8 +284,53 @@ func (s *Server) handleRouteIconDelete(w http.ResponseWriter, r *http.Request, r
 	return ok(w, map[string]bool{"ok": true})
 }
 
-// iconLink checks a stack (and service) a route icon can link to.
-func (s *Server) iconLink(ctx context.Context, stack, service string) (string, error) {
+// routeStack is the stack a route belongs to: that of its target container,
+// when Marineris manages it. A route to an external URL, a static site, a
+// container outside any stack (or while Docker is unreachable) has none.
+func (s *Server) routeStack(ctx context.Context, rt *store.Route, cs []docker.Container) string {
+	if rt.Kind != store.RouteContainer {
+		return ""
+	}
+	for _, c := range cs {
+		if c.Name == rt.Target.Container && c.Stack != "" {
+			if _, err := s.Store.GetStack(ctx, c.Stack); err == nil {
+				return c.Stack
+			}
+		}
+	}
+	return ""
+}
+
+// linkStack is the stack a route icon link ("stack" or "stack/service")
+// follows.
+func linkStack(link string) string {
+	st, _, _ := strings.Cut(link, "/")
+	return st
+}
+
+// iconLinkAfter is the icon link a route keeps once saved as rt: prev's,
+// unless rt's target moved off the linked stack, so that its icon falls back
+// to its service's. Links are left alone while the target stays (links made
+// before the rule keep working until changed).
+func (s *Server) iconLinkAfter(ctx context.Context, prev, rt *store.Route) string {
+	if prev.Hub.IconLink == "" || (prev.Kind == rt.Kind && prev.Target.Container == rt.Target.Container) {
+		return prev.Hub.IconLink
+	}
+	if linkStack(prev.Hub.IconLink) == s.routeStack(ctx, rt, s.listContainers(ctx)) {
+		return prev.Hub.IconLink
+	}
+	return ""
+}
+
+// iconLink checks a stack (and service) a route icon can link to: only the
+// route's own stack (own) and its services.
+func (s *Server) iconLink(ctx context.Context, own, stack, service string) (string, error) {
+	if own == "" {
+		return "", fieldError("stack", "this route does not point to a stack's container")
+	}
+	if stack != own {
+		return "", fieldError("stack", "a route's icon can only follow its own stack ("+own+")")
+	}
 	st, err := s.Store.GetStack(ctx, stack)
 	if errors.Is(err, store.ErrNotFound) {
 		return "", fieldError("stack", "no such stack")

@@ -32,10 +32,22 @@ func (s *Store) RenameGroup(ctx context.Context, name, newName string) error {
 
 // Group is a group with its members.
 type Group struct {
+	ID        int64         `json:"id"`
 	Name      string        `json:"name"`
 	Builtin   bool          `json:"builtin"`
 	CreatedAt time.Time     `json:"created_at"`
 	Members   []GroupMember `json:"members"`
+	// Routes: the Restricted routes whose Allow-list holds the Group.
+	Routes []GroupRoute `json:"routes"`
+}
+
+// GroupRoute is a Restricted route allowing a Group.
+type GroupRoute struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// Last: the Group is the route's only Allow-list entry, so without it
+	// the route refuses everyone.
+	Last bool `json:"last"`
 }
 
 // GroupMember is a user as a group lists them.
@@ -65,7 +77,7 @@ func (s *Store) GetGroup(ctx context.Context, name string) (*Group, error) {
 
 // groups returns the group named name, or every group when name is empty.
 func (s *Store) groups(ctx context.Context, name string) ([]*Group, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT g.name, g.builtin, g.created_at, u.id, u.username, u.display_name
+	rows, err := s.db.QueryContext(ctx, `SELECT g.id, g.name, g.builtin, g.created_at, u.id, u.username, u.display_name
 		FROM groups g LEFT JOIN group_members m ON m.group_id = g.id LEFT JOIN users u ON u.id = m.user_id
 		WHERE ? = '' OR g.name = ?
 		ORDER BY g.builtin DESC, g.name, u.username`, name, name)
@@ -78,11 +90,12 @@ func (s *Store) groups(ctx context.Context, name string) ([]*Group, error) {
 		var g Group
 		var id sql.NullInt64
 		var username, display sql.NullString
-		if err := rows.Scan(&g.Name, &g.Builtin, &g.CreatedAt, &id, &username, &display); err != nil {
+		if err := rows.Scan(&g.ID, &g.Name, &g.Builtin, &g.CreatedAt, &id, &username, &display); err != nil {
 			return nil, err
 		}
 		if len(out) == 0 || out[len(out)-1].Name != g.Name {
 			g.Members = []GroupMember{}
+			g.Routes = []GroupRoute{}
 			out = append(out, &g)
 		}
 		if id.Valid {
@@ -90,7 +103,37 @@ func (s *Store) groups(ctx context.Context, name string) ([]*Group, error) {
 			last.Members = append(last.Members, GroupMember{ID: id.Int64, Username: username.String, DisplayName: display.String})
 		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, s.groupRoutes(ctx, out)
+}
+
+// groupRoutes fills in the Restricted routes allowing each of gs.
+func (s *Store) groupRoutes(ctx context.Context, gs []*Group) error {
+	byID := map[int64]*Group{}
+	for _, g := range gs {
+		byID[g.ID] = g
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT a.group_id, r.id, r.name, (SELECT COUNT(*) FROM route_allow b WHERE b.route_id = r.id) = 1
+		FROM route_allow a JOIN routes r ON r.id = a.route_id
+		WHERE a.group_id IS NOT NULL AND r.auth = ?
+		ORDER BY r.name, r.id`, AuthRestricted)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var gid int64
+		var gr GroupRoute
+		if err := rows.Scan(&gid, &gr.ID, &gr.Name, &gr.Last); err != nil {
+			return err
+		}
+		if g := byID[gid]; g != nil {
+			g.Routes = append(g.Routes, gr)
+		}
+	}
+	return rows.Err()
 }
 
 // AddGroupMember puts a user in a group (no-op when already a member). It

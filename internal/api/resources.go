@@ -7,6 +7,9 @@ import (
 	"net/mail"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -112,7 +115,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 		alerts = append(alerts, alert{"info", "Add your first domain to start serving routes.", "/domains"})
 	}
 	if st.UIHost == "" {
-		alerts = append(alerts, alert{"info", "The Marineris UI is only reachable through the SSH tunnel. Set a public UI host in Settings.", "/settings"})
+		alerts = append(alerts, alert{"info", "The Marineris web interface is only reachable through the SSH tunnel. Set a public UI host in Settings.", "/settings"})
 	} else {
 		inside := false
 		for _, d := range domains {
@@ -123,7 +126,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 		}
 	}
 	if !st.UIProtectWithAuthelia {
-		alerts = append(alerts, alert{"warning", "The public Marineris UI is not protected by Authelia.", "/settings"})
+		alerts = append(alerts, alert{"warning", "The public Marineris web interface is not protected by Authelia.", "/settings"})
 	}
 	for _, p := range profiles {
 		if p.LastTestAt == nil {
@@ -666,6 +669,94 @@ type routeRequest struct {
 	Enabled        bool              `json:"enabled"`
 	ConnectNetwork bool              `json:"connect_network"`
 	Hub            *store.HubEntry   `json:"hub"`
+	// AllowList: for a Restricted route, the Users (by id) and the Groups
+	// (by name) it admits.
+	AllowList *allowListRequest `json:"allow_list"`
+}
+
+type allowListRequest struct {
+	Users  []int64  `json:"users"`
+	Groups []string `json:"groups"`
+}
+
+// applyAccess checks the access level and resolves the Allow-list of the
+// request into rt: a Restricted route admits at least one existing User or
+// Group; Public and Signed-in routes have no Allow-list.
+func (s *Server) applyAccess(ctx context.Context, req *routeRequest, rt *store.Route) error {
+	var users []int64
+	var groups []string
+	if req.AllowList != nil {
+		users, groups = req.AllowList.Users, req.AllowList.Groups
+	}
+	rt.AllowList = store.NewAllowList()
+	switch req.Auth {
+	case store.AuthNone, store.AuthAuthelia:
+		if len(users) > 0 || len(groups) > 0 {
+			return fieldError("allow_list", "only a Restricted route has an Allow-list")
+		}
+		return nil
+	case store.AuthRestricted:
+	case accessAdmins:
+		return fieldError("auth", `"admins" is gone: use "restricted" with the admins Group on the Allow-list`)
+	default:
+		return fieldError("auth", "must be none (Public), authelia (Signed-in) or restricted")
+	}
+	if len(users) == 0 && len(groups) == 0 {
+		return fieldError("allow_list", "a Restricted route admits at least one User or Group")
+	}
+	if len(groups) > 0 {
+		all, err := s.Store.ListGroups(ctx)
+		if err != nil {
+			return err
+		}
+		seen := map[int64]bool{}
+		for _, name := range groups {
+			i := slices.IndexFunc(all, func(g *store.Group) bool { return strings.EqualFold(g.Name, strings.TrimSpace(name)) })
+			if i < 0 {
+				return fieldError("allow_list", "unknown Group "+strconv.Quote(name))
+			}
+			if g := all[i]; !seen[g.ID] {
+				seen[g.ID] = true
+				rt.AllowList.Groups = append(rt.AllowList.Groups, store.AllowedGroup{ID: g.ID, Name: g.Name})
+			}
+		}
+		sort.Slice(rt.AllowList.Groups, func(i, j int) bool { return rt.AllowList.Groups[i].Name < rt.AllowList.Groups[j].Name })
+	}
+	if len(users) > 0 {
+		all, err := s.Store.ListUsers(ctx)
+		if err != nil {
+			return err
+		}
+		seen := map[int64]bool{}
+		for _, id := range users {
+			i := slices.IndexFunc(all, func(u *store.User) bool { return u.ID == id })
+			if i < 0 {
+				return fieldError("allow_list", "unknown User "+strconv.FormatInt(id, 10))
+			}
+			if u := all[i]; !seen[u.ID] {
+				seen[u.ID] = true
+				rt.AllowList.Users = append(rt.AllowList.Users, store.AllowedUser{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName})
+			}
+		}
+		sort.Slice(rt.AllowList.Users, func(i, j int) bool { return rt.AllowList.Users[i].Username < rt.AllowList.Users[j].Username })
+	}
+	return nil
+}
+
+// accessText describes a route's access in the audit log, with the names
+// on its Allow-list.
+func accessText(rt *store.Route) string {
+	switch rt.Auth {
+	case store.AuthNone:
+		return "Public"
+	case store.AuthAuthelia:
+		return "Signed-in"
+	}
+	names := rt.AllowList.Names()
+	if len(names) == 0 {
+		return "Restricted to no one"
+	}
+	return "Restricted to " + strings.Join(names, ", ")
 }
 
 func (req *routeRequest) route() *store.Route {
@@ -749,6 +840,9 @@ func (s *Server) handleRouteCreate(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	ctx := r.Context()
+	if err := s.applyAccess(ctx, &req, rt); err != nil {
+		return err
+	}
 	if err := s.prepareRoute(ctx, &req, rt, 0); err != nil {
 		return err
 	}
@@ -756,6 +850,7 @@ func (s *Server) handleRouteCreate(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	s.audit(r, rc, "route.create", rt.Name, true, rt.Host+rt.PathPrefix)
+	s.audit(r, rc, "route.access", rt.Name, true, accessText(rt))
 	a := affectsCaddy
 	if store.UsesAuthelia(rt.Auth) {
 		a = affectsBoth
@@ -787,21 +882,33 @@ func (s *Server) handleRouteUpdate(w http.ResponseWriter, r *http.Request, rc *r
 	if err := req.applyHub(rt, prev); err != nil {
 		return err
 	}
+	if err := s.applyAccess(ctx, &req, rt); err != nil {
+		return err
+	}
 	if err := s.prepareRoute(ctx, &req, rt, id); err != nil {
 		return err
 	}
+	// Saved with the route: an undo restores a dropped link too.
+	rt.Hub.HasIcon = prev.Hub.HasIcon
+	rt.Hub.IconLink = s.iconLinkAfter(ctx, prev, rt)
 	if err := s.Store.UpdateRoute(ctx, rt); err != nil {
 		return err
 	}
-	s.audit(r, rc, "route.update", rt.Name, true, rt.Host+rt.PathPrefix)
+	accessChanged := accessText(rt) != accessText(prev)
+	// Authelia is applied before Caddy (commit): a route switched to or
+	// from Public is never reachable without Authelia in between.
 	a := affectsCaddy
-	if rt.Auth != prev.Auth || rt.Host != prev.Host || rt.PathPrefix != prev.PathPrefix || rt.Enabled != prev.Enabled {
+	if accessChanged || rt.Host != prev.Host || rt.PathPrefix != prev.PathPrefix || rt.Enabled != prev.Enabled {
 		a = affectsBoth
 	}
 	if err := s.commit(ctx, rc, "route "+rt.Name+" updated", a, func(ctx context.Context) error {
 		return s.Store.UpdateRoute(ctx, prev)
 	}); err != nil {
 		return err
+	}
+	s.audit(r, rc, "route.update", rt.Name, true, rt.Host+rt.PathPrefix)
+	if accessChanged {
+		s.audit(r, rc, "route.access", rt.Name, true, "from "+accessText(prev)+" to "+accessText(rt))
 	}
 	return ok(w, rt)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/photonring/marineris-server/internal/configmgr"
@@ -23,6 +24,43 @@ type userView struct {
 	Owner bool   `json:"owner"`
 	// Reset is the Reset link blocking the User, on the User's own page.
 	Reset *store.Link `json:"reset,omitempty"`
+	// Routes: the Restricted routes whose Allow-list admits the User, on
+	// the User's own page (nil in the list).
+	Routes *[]userRoute `json:"routes,omitempty"`
+}
+
+// userRoute is a Restricted route admitting a User: directly, and through
+// which of their Groups.
+type userRoute struct {
+	ID      int64    `json:"id"`
+	Name    string   `json:"name"`
+	Enabled bool     `json:"enabled"`
+	Direct  bool     `json:"direct"`
+	Groups  []string `json:"groups"`
+}
+
+// routesAllowing lists the Restricted routes whose Allow-list admits u.
+func (s *Server) routesAllowing(ctx context.Context, u *store.User) ([]userRoute, error) {
+	routes, err := s.Store.ListRoutes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []userRoute{}
+	for _, rt := range routes {
+		if rt.Auth != store.AuthRestricted {
+			continue
+		}
+		direct, groups := rt.AllowedThrough(u)
+		if !direct && len(groups) == 0 {
+			continue
+		}
+		if groups == nil {
+			groups = []string{}
+		}
+		out = append(out, userRoute{ID: rt.ID, Name: rt.Name, Enabled: rt.Enabled, Direct: direct, Groups: groups})
+	}
+	slices.SortStableFunc(out, func(a, b userRoute) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
 }
 
 func viewOf(u *store.User, owner int64) userView {
@@ -63,6 +101,11 @@ func (s *Server) handleUserGet(w http.ResponseWriter, r *http.Request, rc *reqCt
 		return err
 	}
 	v := viewOf(u, owner)
+	routes, err := s.routesAllowing(ctx, u)
+	if err != nil {
+		return err
+	}
+	v.Routes = &routes
 	if u.ResetPending {
 		if v.Reset, err = s.Store.UserReset(ctx, u.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
@@ -149,11 +192,22 @@ func (s *Server) handleUserDelete(w http.ResponseWriter, r *http.Request, rc *re
 		return err
 	}
 	ctx := r.Context()
-	// Sessions, Marineris passkeys and Group memberships go with the row.
+	allowing, err := s.routesAllowing(ctx, u)
+	if err != nil {
+		return err
+	}
+	var listed []string
+	for _, rt := range allowing {
+		if rt.Direct {
+			listed = append(listed, rt.Name)
+		}
+	}
+	// Sessions, Marineris passkeys, Group memberships and Allow-list
+	// entries go with the row.
 	if err := s.Store.DeleteUser(ctx, u.ID); err != nil {
 		return err
 	}
-	s.audit(r, rc, "user.delete", u.Username, true, "")
+	s.audit(r, rc, "user.delete", u.Username, true, allowListsLeft(listed))
 	s.applyAsync(rc.actor(), "user "+u.Username+" deleted", true, false)
 	out := map[string]any{"ok": true}
 	// Authelia's own rows (passkeys, authenticator): a later User with the

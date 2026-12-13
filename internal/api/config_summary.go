@@ -17,16 +17,23 @@ import (
 // in plain terms, next to the generated files. Each item links to the page
 // that changes it: the configuration is generated from those pages.
 
+// accessAdmins is the "admins only" access: the Marineris web interface's
+// own protection in this summary, and the route access level replaced by
+// Restricted routes (refused on input since).
+const accessAdmins = "admins"
+
 type site struct {
-	Address   string `json:"address"` // host + path prefix
-	Role      string `json:"role"`    // "route", "ui" or "portal"
-	Name      string `json:"name"`
-	Target    string `json:"target"`
-	Access    string `json:"access"` // none, authelia, admins
-	RateLimit string `json:"rate_limit"`
-	TLS       string `json:"tls"`
-	Enabled   bool   `json:"enabled"`
-	Link      string `json:"link"`
+	Address string `json:"address"` // host + path prefix
+	Role    string `json:"role"`    // "route", "ui" or "portal"
+	Name    string `json:"name"`
+	Target  string `json:"target"`
+	Access  string `json:"access"` // none, authelia, restricted; admins for the UI
+	// AllowList: the names a Restricted route admits (Groups, then Users).
+	AllowList []string `json:"allow_list"`
+	RateLimit string   `json:"rate_limit"`
+	TLS       string   `json:"tls"`
+	Enabled   bool     `json:"enabled"`
+	Link      string   `json:"link"`
 }
 
 type accessRule struct {
@@ -90,17 +97,20 @@ func (s *Server) handleConfigSummary(w http.ResponseWriter, r *http.Request, rc 
 	}
 	sites := []site{}
 	if st.UIHost != "" {
+		// The UI's own protection: every User signs in through Authelia for
+		// their Hub and Account, and the API admits only Administrators to
+		// the rest.
 		access := "none"
 		if st.UIProtectWithAuthelia {
-			access = store.AuthAdmins
+			access = accessAdmins
 		}
-		sites = append(sites, site{Address: st.UIHost, Role: "ui", Name: "Marineris", Target: "Marineris web UI",
-			Access: access, RateLimit: rateText(&st.LoginRateLimit) + " (login)", TLS: certFor(st.UIHost, cin.Domains), Enabled: true, Link: "/settings"})
+		sites = append(sites, site{Address: st.UIHost, Role: "ui", Name: "Marineris", Target: "Marineris web interface",
+			Access: access, AllowList: []string{}, RateLimit: rateText(&st.LoginRateLimit) + " (login)", TLS: certFor(st.UIHost, cin.Domains), Enabled: true, Link: "/settings"})
 	}
 	for _, d := range cin.Domains {
 		host := st.AuthSubdomain + "." + d.Name
 		sites = append(sites, site{Address: host, Role: "portal", Name: "Authelia portal", Target: "Authelia login portal",
-			Access: "none", TLS: certFor(host, cin.Domains), Enabled: true, Link: "/domains"})
+			Access: "none", AllowList: []string{}, TLS: certFor(host, cin.Domains), Enabled: true, Link: "/domains"})
 	}
 	routes := append([]*store.Route(nil), cin.Routes...)
 	sort.SliceStable(routes, func(i, j int) bool { return routes[i].Host+routes[i].PathPrefix < routes[j].Host+routes[j].PathPrefix })
@@ -110,7 +120,7 @@ func (s *Server) handleConfigSummary(w http.ResponseWriter, r *http.Request, rc 
 			rl = &st.DefaultRateLimit
 		}
 		sites = append(sites, site{Address: rt.Host + rt.PathPrefix, Role: "route", Name: rt.Name, Target: routeTarget(rt),
-			Access: rt.Auth, RateLimit: rateText(rl), TLS: certFor(rt.Host, cin.Domains), Enabled: rt.Enabled, Link: "/routes"})
+			Access: rt.Auth, AllowList: rt.AllowList.Names(), RateLimit: rateText(rl), TLS: certFor(rt.Host, cin.Domains), Enabled: rt.Enabled, Link: "/routes"})
 	}
 
 	ain, err := s.Configs.AutheliaInput(ctx)

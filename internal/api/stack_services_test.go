@@ -202,7 +202,14 @@ func TestStackRenameAndRouteIcons(t *testing.T) {
 	if iconURL(otherID) != "" {
 		t.Fatal("a route to a container outside the stacks has no icon by default")
 	}
-	must("PUT", fmt.Sprintf("/api/routes/%d/icon", otherID), map[string]string{"stack": "media", "service": "jellyfin"})
+	// It has no stack: it cannot link to one, but a link made before that
+	// rule keeps working.
+	if r := admin.do("PUT", fmt.Sprintf("/api/routes/%d/icon", otherID), map[string]string{"stack": "media", "service": "jellyfin"}); r.Status != http.StatusBadRequest {
+		t.Fatalf("link from a route without a stack: %d %s", r.Status, r.Raw)
+	}
+	if err := e.store.SetRouteIconLink(t.Context(), otherID, "media/jellyfin"); err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(served(otherID), "<svg") {
 		t.Fatal("linked icon not served")
 	}
@@ -230,7 +237,9 @@ func TestStackRenameAndRouteIcons(t *testing.T) {
 	if r, _ := e.store.GetRoute(t.Context(), routeID); !r.Hub.HasIcon {
 		t.Fatal("a deliberate route icon was removed")
 	}
-	must("PUT", fmt.Sprintf("/api/routes/%d/icon", otherID), map[string]string{"stack": "media"})
+	if err := e.store.SetRouteIconLink(t.Context(), otherID, "media"); err != nil {
+		t.Fatal(err)
+	}
 
 	// Rename: refused names and conflicts first.
 	must("POST", "/api/stacks", map[string]any{"name": "other", "compose": testCompose})

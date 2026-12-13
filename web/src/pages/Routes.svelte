@@ -4,10 +4,15 @@
   import { toast } from '../lib/state.svelte.js';
   import { link } from '../lib/router.js';
   import Modal from '../components/Modal.svelte';
+  import MultiSelect from '../components/MultiSelect.svelte';
+  import UsersIcon from '@lucide/svelte/icons/users';
+  import UserIcon from '@lucide/svelte/icons/user';
 
   let routes = $state([]);
   let domains = $state([]);
   let containers = $state([]);
+  let groups = $state([]); // every Group, for the Allow-list picker
+  let users = $state([]); // every User, for the Allow-list picker
   let error = $state('');
   let open = $state(false);
   let busy = $state(false);
@@ -29,6 +34,8 @@
       tls_insecure_skip_verify: false,
       folder: '',
       auth: 'authelia',
+      allow_groups: [], // Group names on the Allow-list (auth restricted)
+      allow_users: [], // User ids on the Allow-list (auth restricted)
       enabled: true,
       connect_network: true,
       custom_rate: false,
@@ -50,13 +57,15 @@
 
   async function load() {
     // Containers and stack icons are optional (Docker may be unreachable).
-    const optional = Promise.all([get('/api/containers').catch(() => []), get('/api/stack-icons').catch(() => [])]);
+    const optional = Promise.all([get('/api/containers').catch(() => []), get('/api/stack-icons').catch(() => []), get('/api/groups').catch(() => []), get('/api/users').catch(() => [])]);
     try {
       [routes, domains] = await Promise.all([get('/api/routes'), get('/api/domains')]);
     } catch (err) {
       error = describe(err);
     }
-    [containers, stackIcons] = await optional;
+    let groupList;
+    [containers, stackIcons, groupList, users] = await optional;
+    groups = groupList.map((g) => g.name);
     loaded = true;
   }
   onMount(load);
@@ -66,7 +75,11 @@
   let stackIcons = $state([]);
   let loaded = $state(false);
   const iconKey = (i) => (i.service ? `${i.stack}/${i.service}` : i.stack);
-  let stackIconPreview = $derived(stackIcons.find((i) => iconKey(i) === form.icon_stack)?.icon || '');
+  // A route's icon can only follow its own stack (that of its target
+  // container) or one of that stack's services; a route without a stack
+  // (external, static, SPA, container outside any stack) gets no such choice.
+  let ownStackIcons = $derived(form.kind === 'container' && selected?.stack ? stackIcons.filter((i) => i.stack === selected.stack) : []);
+  let stackIconPreview = $derived(ownStackIcons.find((i) => iconKey(i) === form.icon_stack)?.icon || '');
   // The service of the chosen container, when it belongs to a stack.
   let service = $derived(form.kind === 'container' && selected?.stack ? `${selected.stack} › ${selected.service}` : '');
   let serviceIcon = $derived(selected?.stack ? stackIcons.find((i) => i.stack === selected.stack && i.service === selected.service)?.icon || '' : '');
@@ -84,6 +97,9 @@
       form.port = c.ports.find((p) => preferred.includes(p)) || c.ports[0];
     }
     if (!form.name) form.name = form.container;
+    // Another container may belong to another stack: its icons differ.
+    form.icon_stack = '';
+    if (form.icon_mode === 'stack') form.icon_mode = 'keep';
     // A stack's container shows its service's icon automatically; other
     // containers get a dashboard-icons suggestion.
     if (c && !c.stack && !form.has_icon && form.icon_mode === 'keep') {
@@ -114,7 +130,7 @@
   }
 
   async function saveIcon(id) {
-    if (form.icon_mode === 'stack' && form.icon_stack) {
+    if (form.icon_mode === 'stack' && ownStackIcons.some((i) => iconKey(i) === form.icon_stack)) {
       const [stack, service = ''] = form.icon_stack.split('/');
       return put(`/api/routes/${id}/icon`, { stack, service });
     }
@@ -148,6 +164,8 @@
       tls_insecure_skip_verify: !!r.target.tls_insecure_skip_verify,
       folder: r.target.folder || '',
       auth: r.auth,
+      allow_groups: (r.allow_list?.groups || []).map((g) => g.name),
+      allow_users: (r.allow_list?.users || []).map((u) => u.id),
       enabled: r.enabled,
       connect_network: false,
       custom_rate: !!r.rate_limit,
@@ -162,6 +180,28 @@
     };
     formError = '';
     open = true;
+  }
+
+  // The Allow-list picker: Groups (g:name) and Users (u:id) in one list.
+  const allowKinds = [
+    { id: 'group', label: 'Group', heading: 'Groups', icon: UsersIcon },
+    { id: 'user', label: 'User', heading: 'Users', icon: UserIcon },
+  ];
+  let allowOptions = $derived([
+    ...groups.map((g) => ({ value: 'g:' + g, label: g, kind: 'group' })),
+    ...users.map((u) => ({ value: 'u:' + u.id, label: u.display_name || u.username, hint: u.username, kind: 'user' })),
+  ]);
+  let allowValue = $derived([...form.allow_groups.map((g) => 'g:' + g), ...form.allow_users.map((id) => 'u:' + id)]);
+
+  function setAllow(next) {
+    form.allow_groups = next.filter((v) => v.startsWith('g:')).map((v) => v.slice(2)).sort();
+    form.allow_users = next.filter((v) => v.startsWith('u:')).map((v) => Number(v.slice(2)));
+  }
+
+  // The Allow-list's names, abridged with a count when long.
+  function allowText(r) {
+    const names = [...(r.allow_list?.groups || []).map((g) => g.name), ...(r.allow_list?.users || []).map((u) => u.username)];
+    return names.length > 3 ? `${names.slice(0, 3).join(', ')} +${names.length - 3}` : names.join(', ');
   }
 
   let host = $derived(form.sub ? `${form.sub}.${form.domain}` : form.domain);
@@ -185,6 +225,7 @@
       kind: form.kind,
       target,
       auth: form.auth,
+      ...(form.auth === 'restricted' ? { allow_list: { groups: form.allow_groups, users: form.allow_users } } : {}),
       enabled: form.enabled,
       connect_network: form.kind === 'container' && form.connect_network,
       rate_limit: form.custom_rate ? { events: Number(form.rate_events), window: form.rate_window } : null,
@@ -251,7 +292,10 @@
             <td class="mono small"><a href={'https://' + r.host + r.path_prefix} target="_blank" rel="noopener noreferrer">{r.host}{r.path_prefix}</a></td>
             <td class="mono small">{targetText(r)}</td>
             <td>
-              {#if r.auth === 'admins'}<span class="badge ok">admins only</span>{:else if r.auth === 'authelia'}<span class="badge ok">Authelia 2FA</span>{:else}<span class="badge warn">public</span>{/if}
+              {#if r.auth === 'restricted'}
+                <span class="badge ok" title="Only the Users and Groups on its Allow-list, with two factors">Restricted</span>
+                {#if allowText(r)}<span class="small">{allowText(r)}</span>{:else}<span class="badge warn" title="Authelia refuses everyone until an Allow-list is set">empty Allow-list</span>{/if}
+              {:else if r.auth === 'authelia'}<span class="badge ok" title="Any User, with two factors">Signed-in</span>{:else}<span class="badge warn" title="Anyone">Public</span>{/if}
               {#if r.rate_limit}<span class="badge">{r.rate_limit.events}/{r.rate_limit.window}</span>{/if}
             </td>
             <td><div class="row end"><button class="small" onclick={() => edit(r)}>Edit</button><button class="small danger" onclick={() => remove(r)}>Delete</button></div></td>
@@ -348,12 +392,19 @@
       <div class="field">
         <label for="ra">Access</label>
         <select id="ra" bind:value={form.auth}>
-          <option value="authelia">Require Authelia login (2FA)</option>
-          <option value="admins">Administrators only (Authelia 2FA)</option>
+          <option value="authelia">Signed-in (any User, two factors)</option>
+          <option value="restricted">Restricted (the Allow-list, two factors)</option>
           <option value="none">Public (the app handles its own login)</option>
         </select>
       </div>
     </div>
+    {#if form.auth === 'restricted'}
+      <div class="field" role="group" aria-labelledby="ral">
+        <span id="ral" class="label">Allow-list</span>
+        <p class="small muted">Only these Users and the members of these Groups get in, after a two-factor sign-in; Authelia refuses everyone else, and the app is not on their Hub.</p>
+        <MultiSelect label="Allow-list" placeholder="Search Users and Groups…" options={allowOptions} value={allowValue} kinds={allowKinds} onchange={setAllow} />
+      </div>
+    {/if}
     <label class="check"><input type="checkbox" bind:checked={form.custom_rate} /> Custom rate limit</label>
     {#if form.custom_rate}
       <div class="grid">
@@ -384,7 +435,7 @@
           <select id="hbi" bind:value={form.icon_mode}>
             <option value="keep">{form.id ? (iconSource ? `Keep: ${iconSource}` : 'Keep: initials (no icon)') : service ? `The icon of its service, ${service}` : 'Initials (no icon)'}</option>
             {#if form.has_icon || form.icon_link}<option value="auto">{service ? `The icon of its service, ${service}` : 'Initials (no icon of its own)'}</option>{/if}
-            {#if stackIcons.length}<option value="stack">The icon of another stack or service</option>{/if}
+            {#if ownStackIcons.length}<option value="stack">The icon of its stack or one of its services</option>{/if}
             <option value="name">By name (dashboard-icons)</option>
             <option value="url">From an https:// URL</option>
             <option value="upload">Upload a file</option>
@@ -393,7 +444,7 @@
         {#if form.icon_mode === 'stack'}
           <div class="row mt nowrap">
             <select bind:value={form.icon_stack} aria-label="Stack or service whose icon to use">
-              {#each stackIcons as i (iconKey(i))}
+              {#each ownStackIcons as i (iconKey(i))}
                 <option value={iconKey(i)}>{i.service ? `${i.stack} › ${i.service}` : `${i.stack} (stack)`}</option>
               {/each}
             </select>

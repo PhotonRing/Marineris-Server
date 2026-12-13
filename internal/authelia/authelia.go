@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -53,15 +54,14 @@ type Input struct {
 	Users     []User
 }
 
-// AdminsGroup is the Authelia group of Marineris administrators.
-const AdminsGroup = store.GroupAdmins
-
 // Resource is a host, optionally narrowed to a path prefix ("/app"), that
-// needs a two-factor login; AdminOnly restricts it to AdminsGroup.
+// needs a two-factor login. A Restricted resource admits only its Subjects
+// ("group:family", "user:lea"); with none, it admits no one.
 type Resource struct {
 	Host       string
 	PathPrefix string
-	AdminOnly  bool
+	Restricted bool
+	Subjects   []string
 }
 
 // Render returns configuration.yml and users_database.yml.
@@ -96,6 +96,11 @@ func Validate(in Input) error {
 		if err := validate.PathPrefix(res.PathPrefix); err != nil {
 			problems = append(problems, fmt.Sprintf("path %q: %v", res.PathPrefix, err))
 		}
+		for _, sub := range res.Subjects {
+			if err := validSubject(sub); err != nil {
+				problems = append(problems, fmt.Sprintf("subject %q: %v", sub, err))
+			}
+		}
 	}
 	for _, u := range in.Users {
 		if u.Username == "" || u.PasswordHash == "" {
@@ -109,6 +114,22 @@ func Validate(in Input) error {
 		return errors.New("invalid auth subdomain")
 	}
 	return nil
+}
+
+// validSubject checks an Allow-list subject: "group:<name>" for a built-in
+// or custom Group, "user:<username>" for a User, each name passing the
+// validator it was created with.
+func validSubject(sub string) error {
+	if name, ok := strings.CutPrefix(sub, "group:"); ok {
+		if name == store.GroupAdmins || name == store.GroupProxyAdmins {
+			return nil
+		}
+		return validate.GroupName(name)
+	}
+	if name, ok := strings.CutPrefix(sub, "user:"); ok {
+		return validate.Username(name)
+	}
+	return errors.New(`must be "group:<name>" or "user:<username>"`)
 }
 
 type m = map[string]any
@@ -131,25 +152,29 @@ func configDoc(in Input) m {
 	}
 
 	// Authelia applies the first matching rule: the most specific resources
-	// come first. An admin-only resource lets members of the admins group in
-	// with two factors and denies everyone else before a broader rule for
-	// the same host can match.
+	// come first. A Restricted resource lets its subjects (the Users and
+	// Groups on its Allow-list) in with two factors and denies everyone else
+	// before a broader rule for the same host can match; with an empty
+	// Allow-list, only the deny rule is left.
 	rules := []m{}
 	for _, res := range resources(in.Protected) {
 		rule := m{"domain": []string{res.Host}}
 		if res.PathPrefix != "" {
 			rule["resources"] = []string{"^" + regexp.QuoteMeta(res.PathPrefix) + "([/?#].*)?$"}
 		}
-		if !res.AdminOnly {
+		if !res.Restricted {
 			rule["policy"] = "two_factor"
 			rules = append(rules, rule)
 			continue
 		}
-		allow := maps.Clone(rule)
-		allow["subject"] = []string{"group:" + AdminsGroup}
-		allow["policy"] = "two_factor"
+		if len(res.Subjects) > 0 {
+			allow := maps.Clone(rule)
+			allow["subject"] = slices.Clone(res.Subjects)
+			allow["policy"] = "two_factor"
+			rules = append(rules, allow)
+		}
 		rule["policy"] = "deny"
-		rules = append(rules, allow, rule)
+		rules = append(rules, rule)
 	}
 	if len(rules) == 0 {
 		// Authelia refuses default_policy "deny" without any rule; add an
@@ -307,7 +332,7 @@ func resources(in []Resource) []Resource {
 		if a.PathPrefix != b.PathPrefix {
 			return a.PathPrefix < b.PathPrefix
 		}
-		return a.AdminOnly && !b.AdminOnly
+		return a.Restricted && !b.Restricted
 	})
 	return slices.CompactFunc(out, func(a, b Resource) bool { return a.Host == b.Host && a.PathPrefix == b.PathPrefix })
 }

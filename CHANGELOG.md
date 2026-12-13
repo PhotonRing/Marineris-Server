@@ -18,6 +18,74 @@ the list of commits and the image digests — then deletes merged branches.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-13
+
+Route access by Allow-list: open an app to the Users and Groups you choose,
+not only to everyone signed in or to the Administrators.
+
+**Upgrading from 0.2.1:** in `.env`, set `MARINERIS_IMAGE` and
+`MARINERIS_CADDY_IMAGE` to the `0.2.2` tags, then
+`docker compose pull && docker compose up -d` (see the
+[upgrade runbook](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/runbooks/upgrade.md)).
+`compose.yml` is unchanged. On start:
+
+- The database moves to schema version 7 by itself: every
+  Administrators-only route becomes **Restricted** with the `admins` Group
+  on its Allow-list. Nobody gains or loses access, and Authelia's rules come
+  out the same, so it does not restart: nobody is signed out.
+- **The Allow-list is the only rule.** Administrators (and the Owner) get no
+  implicit access to a Restricted route: they open it only when they are on
+  its Allow-list, directly or through a Group. Migrated routes keep the
+  `admins` Group, so nothing changes for them; but a new Restricted route
+  whose Allow-list does not name `admins` is closed to the Administrators,
+  in Authelia and on their Hub.
+- API clients: a route's `auth` is `none`, `authelia` or `restricted`; the
+  old `admins` value is refused with a field error pointing to `restricted`
+  plus an `allow_list` naming the `admins` Group.
+
+### Added
+
+- **Restricted routes.** A route's access is **Public**, **Signed-in** (any
+  User, two factors) or **Restricted** to the Users and Groups on its
+  **Allow-list** (two factors), for example "the family Group plus Sam".
+  Only they get through Authelia and see the app's tile and icon on their
+  Hub; everyone else is refused right after the password. The routes list
+  and the **Proxy & SSO** page say who may open each route.
+- **Allow-lists follow Groups and Users.** Renaming a Group keeps it on
+  every Allow-list. Deleting a Group first lists the routes that lose it;
+  deleting a User removes them from every Allow-list. A Restricted route
+  left with an empty Allow-list refuses everyone and is flagged in the
+  routes list until it gets one. Adding someone to a Group, or removing
+  them, changes their access on their next request, open sessions included.
+- A Group's page and a User's page list the Restricted routes that allow
+  them (for a User, directly or through their Groups).
+- **A searchable multi-select** wherever the app picks several items: a
+  route's Allow-list (Users and Groups told apart), a Group's members, a
+  User's Groups and an Invite's Groups. Type to filter, chosen items show as
+  removable chips, and it works with the keyboard alone.
+- The audit log records access and Allow-list changes (with the old and new
+  Allow-lists), and the deletion of a Group or a User with the Allow-lists
+  it leaves.
+
+### Changed
+
+- A route's icon choices only offer its own stack: its current icon, its
+  service's automatic icon, its stack's icon or one of that stack's
+  services, the icon pack, a URL or an upload. A route without a stack gets
+  no stack choice, the server refuses a link to another stack, and moving a
+  route to another stack's container drops the link to the previous one.
+  Links made before this rule are kept until changed.
+- The Marineris UI is now called the **Marineris web interface** in the
+  pages and messages.
+- The online demo shows Restricted routes (Jellyfin for the family Group,
+  the NAS for the Administrators and Léa).
+
+### Tests
+
+- The whole-stack browser suite covers a Restricted route: a member opens
+  it, a User outside its Allow-list is refused and has no tile, then gets in
+  without signing in again once added to the Group.
+
 ## [0.2.1] - 2026-12-12
 
 Security fixes: a Reset link always blocks the old password at once, and
@@ -497,7 +565,8 @@ First public version: Phase 1.
   the real stack with a test ACME CA, gitleaks, govulncheck, Trivy, CodeQL,
   OWASP ZAP; multi-arch signed images with SBOM and provenance.
 
-[Unreleased]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/PhotonRing/Marineris-Server/compare/v0.1.10...v0.2.0
 [0.1.10]: https://github.com/PhotonRing/Marineris-Server/compare/v0.1.9...v0.1.10
