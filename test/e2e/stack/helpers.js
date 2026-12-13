@@ -59,6 +59,11 @@ export async function autheliaFirstFactor(page, username, password) {
 
 export async function autheliaSignIn(page, username, password, secret) {
   await autheliaFirstFactor(page, username, password);
+  await autheliaSecondFactor(page, secret);
+}
+
+// Types a code of the authenticator on the portal's second-factor page.
+export async function autheliaSecondFactor(page, secret) {
   const otp = page.locator('#one-time-password-method input').first();
   await expect(otp).toBeVisible();
   await otp.click();

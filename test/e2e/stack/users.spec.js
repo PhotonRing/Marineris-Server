@@ -3,7 +3,7 @@
 // through Authelia; Disable, Reset links and a passkey Invite.
 import { test, expect, request } from '@playwright/test';
 import { watchConsole } from '../tests/helpers.js';
-import { DOMAIN, HELLO, LOCAL, OPS, PASSWORD, PORTAL, UI, autheliaFirstFactor, autheliaSignIn, freshCode, ownerAPI, setupToken, waitServed } from './helpers.js';
+import { DOMAIN, HELLO, LOCAL, OPS, PASSWORD, PORTAL, UI, autheliaFirstFactor, autheliaSecondFactor, autheliaSignIn, freshCode, ownerAPI, setupToken, waitServed } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -267,15 +267,21 @@ test('a route Restricted to a Group opens for its members only', async ({ browse
   await page.goto(UI);
   await expect(page.locator('a.tile', { hasText: /family/i })).toBeVisible();
 
-  // The Owner is not on the Allow-list: Authelia refuses them, and the app is
-  // not on their Hub (no implicit access for Administrators).
+  // The Owner is not on the Allow-list: Authelia refuses them as soon as it
+  // knows who they are (after the password, without asking for a second
+  // factor that could not change the answer), and the app is not on their
+  // Hub (no implicit access for Administrators).
   const context = await browser.newContext();
   const owner = await context.newPage();
   await owner.goto(FAMILY);
-  await autheliaSignIn(owner, 'admin', PASSWORD, ownerSecret);
-  await owner.waitForLoadState();
+  await autheliaFirstFactor(owner, 'admin', PASSWORD);
+  await owner.waitForURL((u) => u.href === FAMILY, leftLinkPage);
+  await expect(owner.locator('body')).toContainText('403 Forbidden');
   await expect(owner.locator('body')).not.toContainText(greets('admin'));
+  // The UI asks for the second factor the refused app did not.
   await owner.goto(UI);
+  await autheliaSecondFactor(owner, ownerSecret);
+  await owner.waitForURL((u) => u.hostname === DOMAIN, leftLinkPage);
   await expect(owner.locator('a.tile', { hasText: /hello/i })).toBeVisible();
   await expect(owner.locator('a.tile', { hasText: /family/i })).toHaveCount(0);
   await context.close();
