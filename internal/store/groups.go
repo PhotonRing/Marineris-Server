@@ -32,6 +32,7 @@ func (s *Store) RenameGroup(ctx context.Context, name, newName string) error {
 
 // Group is a group with its members.
 type Group struct {
+	ID        int64         `json:"id"`
 	Name      string        `json:"name"`
 	Builtin   bool          `json:"builtin"`
 	CreatedAt time.Time     `json:"created_at"`
@@ -65,7 +66,7 @@ func (s *Store) GetGroup(ctx context.Context, name string) (*Group, error) {
 
 // groups returns the group named name, or every group when name is empty.
 func (s *Store) groups(ctx context.Context, name string) ([]*Group, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT g.name, g.builtin, g.created_at, u.id, u.username, u.display_name
+	rows, err := s.db.QueryContext(ctx, `SELECT g.id, g.name, g.builtin, g.created_at, u.id, u.username, u.display_name
 		FROM groups g LEFT JOIN group_members m ON m.group_id = g.id LEFT JOIN users u ON u.id = m.user_id
 		WHERE ? = '' OR g.name = ?
 		ORDER BY g.builtin DESC, g.name, u.username`, name, name)
@@ -78,7 +79,7 @@ func (s *Store) groups(ctx context.Context, name string) ([]*Group, error) {
 		var g Group
 		var id sql.NullInt64
 		var username, display sql.NullString
-		if err := rows.Scan(&g.Name, &g.Builtin, &g.CreatedAt, &id, &username, &display); err != nil {
+		if err := rows.Scan(&g.ID, &g.Name, &g.Builtin, &g.CreatedAt, &id, &username, &display); err != nil {
 			return nil, err
 		}
 		if len(out) == 0 || out[len(out)-1].Name != g.Name {

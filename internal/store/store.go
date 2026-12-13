@@ -251,6 +251,25 @@ CREATE TABLE user_links (
 );
 CREATE INDEX user_links_user ON user_links(user_id);
 `,
+	// 7: Restricted routes and their Allow-lists. Each entry names a User or
+	// a Group by id, so a Group rename follows and deleting any of them
+	// removes the entry. Every admins-only route becomes Restricted to the
+	// admins Group: nobody gains or loses access.
+	`
+CREATE TABLE route_allow (
+	id       INTEGER PRIMARY KEY,
+	route_id INTEGER NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
+	user_id  INTEGER REFERENCES users(id) ON DELETE CASCADE,
+	group_id INTEGER REFERENCES groups(id) ON DELETE CASCADE,
+	CHECK ((user_id IS NULL) <> (group_id IS NULL)),
+	UNIQUE (route_id, user_id),
+	UNIQUE (route_id, group_id)
+);
+CREATE INDEX route_allow_user ON route_allow(user_id);
+CREATE INDEX route_allow_group ON route_allow(group_id);
+INSERT INTO route_allow(route_id, group_id) SELECT id, (SELECT id FROM groups WHERE name = 'admins') FROM routes WHERE auth = 'admins';
+UPDATE routes SET auth = 'restricted' WHERE auth = 'admins';
+`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

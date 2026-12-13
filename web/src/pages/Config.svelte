@@ -74,11 +74,14 @@
   }
 
   const badge = { applied: 'ok', superseded: '', failed: 'error', rolled_back: 'warn' };
-  const access = {
-    none: ['warn', 'public'],
-    authelia: ['ok', 'Authelia 2FA'],
-    admins: ['ok', 'admins only'],
-  };
+  // A site's access in plain terms (GLOSSARY: Route access).
+  function accessOf(s) {
+    if (s.access === 'none') return ['warn', 'Public'];
+    if (s.access === 'authelia') return ['ok', 'Signed-in (any User, two factors)'];
+    if (s.access === 'restricted') return s.allow_list?.length ? ['ok', `Restricted to ${s.allow_list.join(', ')}`] : ['error', 'Restricted to no one (empty Allow-list)'];
+    if (s.access === 'admins') return ['ok', 'admins only']; // the Marineris UI's own protection
+    return ['', s.access];
+  }
   const role = { ui: 'Marineris UI', portal: 'login portal', route: 'route' };
   const policy = { two_factor: ['ok', 'two-factor login'], one_factor: ['warn', 'password only'], deny: ['error', 'deny'], bypass: ['warn', 'no login'] };
 </script>
@@ -128,7 +131,7 @@
               <tr class:muted={!s.enabled}>
                 <td class="mono small">{s.address}{#if !s.enabled} <span class="badge">disabled</span>{/if}</td>
                 <td class="small"><strong>{s.name}</strong> <span class="muted">· {role[s.role]}</span><div class="muted">{s.target}</div></td>
-                <td><span class="badge {access[s.access]?.[0] ?? ''}">{access[s.access]?.[1] ?? s.access}</span></td>
+                <td>{#each [accessOf(s)] as [cls, text] (text)}<span class="badge {cls}">{text}</span>{/each}</td>
                 <td class="small">{s.rate_limit || '—'}</td>
                 <td class="small">{s.tls}</td>
                 <td><a class="small row tight inline" href={s.link} use:link title="Edit"><Pencil size={13} aria-hidden="true" />Edit</a></td>
@@ -168,7 +171,7 @@
                 <td class="muted">{i + 1}</td>
                 <td class="mono small">{r.domains.join(', ')}</td>
                 <td class="mono small">{r.resources.length ? r.resources.join(', ') : 'all'}</td>
-                <td class="small">{r.subjects.length ? r.subjects.map((x) => x.replace('group:', 'group ')).join(', ') : 'anyone'}</td>
+                <td class="small">{r.subjects.length ? r.subjects.map((x) => x.replace(/^(group|user):/, '$1 ')).join(', ') : 'anyone'}</td>
                 <td><span class="badge {policy[r.policy]?.[0] ?? ''}">{policy[r.policy]?.[1] ?? r.policy}</span></td>
               </tr>
             {:else}

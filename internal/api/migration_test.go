@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -93,5 +94,53 @@ func TestUpgradeFrom01KeepsEveryoneAndTheirCredentials(t *testing.T) {
 	e.setAutheliaProtection(true)
 	if got, want := rightsOf(t, e.autheliaClient("bob").do("GET", "/api/auth/session", nil)), "bob bob groups=[admins] admin=true proxy=false owner=false"; got != want {
 		t.Fatalf("bob:\n got  %s\n want %s", got, want)
+	}
+}
+
+// Upgrading from 0.2.1: every admins-only route becomes Restricted to the
+// admins Group, nothing else changes, and the same Users get in.
+func TestUpgradeTurnsAdminsOnlyRoutesIntoRestrictedToAdmins(t *testing.T) {
+	e := newEnvWith(t, func(path string) {
+		seed01x(t, path)
+		db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		now := time.Now().UTC()
+		for _, rt := range [][2]string{{"ops", "admins"}, {"blog", "none"}, {"photos", "authelia"}} {
+			if _, err := db.Exec(`INSERT INTO routes(name, host, kind, target, auth, created_at, updated_at) VALUES (?, ?, 'spa', ?, ?, ?, ?)`,
+				rt[0], rt[0]+".example.com", `{"folder":"`+rt[0]+`"}`, rt[1], now, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	ctx := context.Background()
+	if _, err := e.store.UpdateSettings(ctx, func(s *store.Settings) error {
+		s.SetupComplete, s.ACMEEmail, s.UIHost, s.UIProtectWithAuthelia = true, "ops@example.com", uiHost, true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.addUser("carol", "family")
+
+	bob := e.autheliaClient("bob")
+	got := map[string]string{}
+	for _, rt := range bob.do("GET", "/api/routes", nil).array() {
+		got[rt["name"].(string)] = rt["auth"].(string) + " " + fmt.Sprint(rt["allow_list"].(map[string]any)["groups"])
+	}
+	want := map[string]string{
+		"ops":    "restricted [map[id:1 name:admins]]",
+		"blog":   "none []",
+		"photos": "authelia []",
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("routes after the upgrade:\n got  %v\n want %v", got, want)
+	}
+	if tiles := fmtList(hubTitles(bob.do("GET", "/api/hub", nil))); tiles != "[blog ops photos]" {
+		t.Errorf("bob (admins): %s", tiles)
+	}
+	if tiles := fmtList(hubTitles(e.autheliaClient("carol").do("GET", "/api/hub", nil))); tiles != "[blog photos]" {
+		t.Errorf("carol (family): %s", tiles)
 	}
 }

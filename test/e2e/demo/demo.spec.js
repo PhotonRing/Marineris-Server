@@ -65,6 +65,35 @@ test('a route can be published and shows on the hub', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test('a route Restricted to Groups: the routes list, the picker and the overview', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/routes');
+  // Jellyfin is Restricted to the family Group (and the admins).
+  const jellyfin = page.getByRole('row', { name: /media\.mars\.example/ });
+  await expect(jellyfin.getByText('Restricted', { exact: true })).toBeVisible();
+  await expect(jellyfin.getByText('admins, family')).toBeVisible();
+  // A new route Restricted to friends through the picker; without a Group, it is refused.
+  await page.getByRole('button', { name: 'New route' }).click();
+  await page.getByLabel('Container', { exact: true }).selectOption('whoami');
+  await page.getByLabel('Subdomain').fill('friends');
+  await page.getByLabel('Name', { exact: true }).fill('friends-app');
+  await page.getByLabel('Access').selectOption('restricted');
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(page.getByText(/admits at least one Group/)).toBeVisible();
+  const allow = page.getByRole('group', { name: 'Allow-list' });
+  await allow.getByLabel('friends', { exact: true }).check();
+  await allow.getByRole('button', { name: /Administrators only/ }).click();
+  await expect(allow.getByLabel('admins', { exact: true })).toBeChecked();
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  const row = page.getByRole('row', { name: /friends\.mars\.example/ });
+  await expect(row.getByText('admins, friends')).toBeVisible();
+  // The Proxy & SSO overview says who may open it.
+  await page.getByRole('link', { name: 'Proxy & SSO', exact: true }).click();
+  await expect(page.getByRole('row', { name: /friends\.mars\.example/ }).getByText('Restricted to admins, friends')).toBeVisible();
+  await expect(page.getByRole('row', { name: /status\.mars\.example/ }).getByText('Signed-in (any User, two factors)')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('sign out and sign in again (any password, any code)', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Log out' }).click();

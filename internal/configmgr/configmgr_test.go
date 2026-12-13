@@ -338,8 +338,13 @@ func TestAutheliaLetsEveryUserReachTheUI(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	admins, err := st.GetGroup(ctx, store.GroupAdmins)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := st.CreateRoute(ctx, &store.Route{Name: "ops", Host: "ops.example.com", Kind: store.RouteContainer,
-		Target: store.RouteTarget{Container: "web", Port: 80}, Auth: store.AuthAdmins, Enabled: true}); err != nil {
+		Target: store.RouteTarget{Container: "web", Port: 80}, Auth: store.AuthRestricted, Enabled: true,
+		AllowList: store.AllowList{Groups: []store.AllowedGroup{{ID: admins.ID, Name: admins.Name}}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.EnsureAutheliaFiles(ctx); err != nil {

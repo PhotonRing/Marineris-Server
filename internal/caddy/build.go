@@ -216,7 +216,7 @@ func ValidateRoute(r *store.Route) error {
 		return fmt.Errorf("path prefix %w", err)
 	}
 	switch r.Auth {
-	case store.AuthNone, store.AuthAuthelia, store.AuthAdmins:
+	case store.AuthNone, store.AuthAuthelia, store.AuthRestricted:
 	default:
 		return fmt.Errorf("unknown access policy %q", r.Auth)
 	}

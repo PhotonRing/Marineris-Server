@@ -31,6 +31,30 @@ function applied(reason, components = ['caddy']) {
 const HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
 const inDomain = (host) => db.domains.some((d) => host === d.name || host.endsWith('.' + d.name));
 
+// Like applyAccess in internal/api/resources.go: the access level and the
+// Allow-list (Group names), or a field error.
+function routeAccess(b) {
+  const groups = b.allow_list?.groups || [];
+  if (b.auth === 'none' || b.auth === 'authelia') {
+    if (groups.length) return { err: fail(400, 'invalid', 'allow_list: only a Restricted route has an Allow-list', { field: 'allow_list' }) };
+    return { allow: { groups: [], users: [] } };
+  }
+  if (b.auth === 'admins') return { err: fail(400, 'invalid', 'auth: "admins" is gone: use "restricted" with the admins Group on the Allow-list', { field: 'auth' }) };
+  if (b.auth !== 'restricted') return { err: fail(400, 'invalid', 'auth: must be none (Public), authelia (Signed-in) or restricted', { field: 'auth' }) };
+  if (!groups.length) return { err: fail(400, 'invalid', 'allow_list: a Restricted route admits at least one Group', { field: 'allow_list' }) };
+  const known = [...BUILTIN_GROUPS, ...db.groupNames];
+  const bad = groups.find((g) => !known.includes(g));
+  if (bad) return { err: fail(400, 'invalid', `allow_list: unknown Group "${bad}"`, { field: 'allow_list' }) };
+  return { allow: { groups: [...new Set(groups)].sort().map((name) => ({ id: groupId(name), name })), users: [] } };
+}
+
+function groupId(name) {
+  if (!db.groupIds[name]) db.groupIds[name] = Math.max(0, ...Object.values(db.groupIds)) + 1;
+  return db.groupIds[name];
+}
+
+const accessText = (r) => (r.auth === 'none' ? 'Public' : r.auth === 'authelia' ? 'Signed-in' : r.allow_list.groups.length ? `Restricted to ${r.allow_list.groups.map((g) => g.name).join(', ')}` : 'Restricted to no one');
+
 function validateRoute(b, self) {
   const errors = [];
   if (!b.name || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(b.name)) return fail(400, 'invalid', 'name: lowercase letters, digits and "-"', { field: 'name' });
@@ -117,14 +141,23 @@ function routeIcon(r) {
   return db.serviceIcons.get(link) || '';
 }
 
-// Like internal/api/hub.go: admins-only tiles and the widgets only for
+// Like store.Route.OpenTo: Public and Signed-in routes for every User, a
+// Restricted route only for the Users on its Allow-list, directly or through
+// a Group (no implicit access for Administrators).
+function openTo(r, u) {
+  if (r.auth !== 'restricted') return true;
+  return r.allow_list.users.some((x) => x.id === u.id) || r.allow_list.groups.some((g) => u.groups.includes(g.name));
+}
+
+// Like internal/api/hub.go: the User's tiles, and the widgets only for
 // Administrators.
 function hub() {
   const admin = !!db.session?.rights?.administrator;
+  const me = db.users.find((u) => u.id === db.session?.user?.id) || db.session?.user;
   return {
     title: db.settings.hub_title, widgets: admin ? db.settings.hub_widgets : [], background: db.settings.hub_background,
     tiles: db.routes
-      .filter((r) => r.enabled && r.hub.visible && (admin || r.auth !== 'admins'))
+      .filter((r) => r.enabled && r.hub.visible && me && openTo(r, me))
       .map((r) => ({ id: r.id, title: r.hub.title || r.name, subtitle: r.hub.subtitle, url: `https://${r.host}${r.path_prefix || ''}/`, auth: r.auth, ...(routeIcon(r) ? { icon: routeIcon(r) } : {}) }))
       .sort((a, b) => a.title.localeCompare(b.title)),
   };
@@ -159,17 +192,19 @@ function configSummary() {
   if (st.ui_host) sites.push({ address: st.ui_host, role: 'ui', name: 'Marineris', target: 'Marineris web UI', access: st.ui_protect_with_authelia ? 'admins' : 'none', rate_limit: `${rate(st.login_rate_limit)} (login)`, tls: cert(st.ui_host), enabled: true, link: '/settings' });
   for (const d of db.domains) sites.push({ address: `${st.auth_subdomain}.${d.name}`, role: 'portal', name: 'Authelia portal', target: 'Authelia login portal', access: 'none', rate_limit: '', tls: cert(`${st.auth_subdomain}.${d.name}`), enabled: true, link: '/domains' });
   for (const r of [...db.routes].sort((a, b) => (a.host + a.path_prefix).localeCompare(b.host + b.path_prefix))) {
-    sites.push({ address: r.host + (r.path_prefix || ''), role: 'route', name: r.name, target: target(r), access: r.auth, rate_limit: rate(r.rate_limit || st.default_rate_limit), tls: cert(r.host), enabled: r.enabled, link: '/routes' });
+    sites.push({ address: r.host + (r.path_prefix || ''), role: 'route', name: r.name, target: target(r), access: r.auth, allow_list: r.allow_list.groups.map((g) => g.name), rate_limit: rate(r.rate_limit || st.default_rate_limit), tls: cert(r.host), enabled: r.enabled, link: '/routes' });
   }
   const protectedRes = [
-    ...db.routes.filter((r) => r.enabled && r.auth !== 'none').map((r) => ({ host: r.host, path: r.path_prefix || '', admin: r.auth === 'admins' })),
-    ...(st.ui_host && st.ui_protect_with_authelia ? [{ host: st.ui_host, path: '', admin: true }] : []),
+    ...db.routes.filter((r) => r.enabled && r.auth !== 'none').map((r) => ({ host: r.host, path: r.path_prefix || '', restricted: r.auth === 'restricted', subjects: r.allow_list.groups.map((g) => `group:${g.name}`) })),
+    ...(st.ui_host && st.ui_protect_with_authelia ? [{ host: st.ui_host, path: '', restricted: false, subjects: [] }] : []),
   ].sort((a, b) => a.host.localeCompare(b.host) || b.path.length - a.path.length);
   const rules = [];
   for (const res of protectedRes) {
     const resources = res.path ? [`^${res.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([/?#].*)?$`] : [];
-    if (res.admin) rules.push({ domains: [res.host], resources, subjects: ['group:admins'], policy: 'two_factor' }, { domains: [res.host], resources, subjects: [], policy: 'deny' });
-    else rules.push({ domains: [res.host], resources, subjects: [], policy: 'two_factor' });
+    if (res.restricted) {
+      if (res.subjects.length) rules.push({ domains: [res.host], resources, subjects: res.subjects, policy: 'two_factor' });
+      rules.push({ domains: [res.host], resources, subjects: [], policy: 'deny' });
+    } else rules.push({ domains: [res.host], resources, subjects: [], policy: 'two_factor' });
   }
   return {
     caddy: { ca: st.acme_staging ? "Let's Encrypt staging (untrusted certificates)" : "Let's Encrypt", acme_email: st.acme_email, crowdsec: st.crowdsec_enabled, default_rate_limit: rate(st.default_rate_limit), sites },
@@ -454,23 +489,30 @@ const routes = [
 
   ['GET', '/api/routes', () => ok(db.routes.map((r) => ({ ...r, icon: routeIcon(r) })))],
   ['POST', '/api/routes', (p, b) => {
+    const { err: accessErr, allow } = routeAccess(b);
+    if (accessErr) return accessErr;
     const err = validateRoute(b, 0);
     if (err) return err;
-    const r = { id: nextId++, name: b.name, host: b.host, path_prefix: b.path_prefix || '', kind: b.kind, target: b.target, auth: b.auth, rate_limit: b.rate_limit ?? null, enabled: b.enabled !== false, created_at: iso(), updated_at: iso(), hub: { visible: true, title: '', subtitle: '', ...(b.hub || {}), has_icon: false, icon_link: '' } };
+    const r = { id: nextId++, name: b.name, host: b.host, path_prefix: b.path_prefix || '', kind: b.kind, target: b.target, auth: b.auth, allow_list: allow, rate_limit: b.rate_limit ?? null, enabled: b.enabled !== false, created_at: iso(), updated_at: iso(), hub: { visible: true, title: '', subtitle: '', ...(b.hub || {}), has_icon: false, icon_link: '' } };
     db.routes.push(r);
     applied(`route ${r.name} added`, r.auth !== 'none' ? ['caddy', 'authelia'] : ['caddy']);
     audit('route.create', r.name, r.host);
+    audit('route.access', r.name, accessText(r));
     return ok(r);
   }],
   ['PUT', '/api/routes/{id}', (p, b) => {
     const r = db.routes.find((x) => x.id === +p.id);
     if (!r) return notFound();
+    const { err: accessErr, allow } = routeAccess(b);
+    if (accessErr) return accessErr;
     const err = validateRoute(b, r.id);
     if (err) return err;
-    Object.assign(r, { name: b.name, host: b.host, path_prefix: b.path_prefix || '', kind: b.kind, target: b.target, auth: b.auth, rate_limit: b.rate_limit ?? null, enabled: b.enabled !== false, updated_at: iso() });
+    const before = accessText(r);
+    Object.assign(r, { name: b.name, host: b.host, path_prefix: b.path_prefix || '', kind: b.kind, target: b.target, auth: b.auth, allow_list: allow, rate_limit: b.rate_limit ?? null, enabled: b.enabled !== false, updated_at: iso() });
     if (b.hub) r.hub = { ...r.hub, ...b.hub, has_icon: r.hub.has_icon, icon_link: r.hub.icon_link };
     applied(`route ${r.name} updated`, ['caddy', 'authelia']);
     audit('route.update', r.name, r.host);
+    if (accessText(r) !== before) audit('route.access', r.name, `from ${before} to ${accessText(r)}`);
     return ok(r);
   }],
   ['DELETE', '/api/routes/{id}', (p) => {
@@ -727,6 +769,10 @@ const routes = [
     if (bad) return bad;
     db.groupNames = db.groupNames.map((g) => (g === p.name ? b.name : g)).sort();
     for (const u of db.users) u.groups = u.groups.map((g) => (g === p.name ? b.name : g)).sort();
+    // Allow-lists hold Groups by id: a rename follows.
+    db.groupIds[b.name] = groupId(p.name);
+    delete db.groupIds[p.name];
+    for (const r of db.routes) for (const g of r.allow_list.groups) if (g.name === p.name) g.name = b.name;
     audit('group.rename', b.name, `from ${p.name}`);
     applied(`group ${p.name} renamed to ${b.name}`, ['authelia']);
     return ok(groupList().find((g) => g.name === b.name));
@@ -734,6 +780,7 @@ const routes = [
   ['DELETE', '/api/groups/{name}', (p) => withGroup(p, () => {
     db.groupNames = db.groupNames.filter((g) => g !== p.name);
     for (const u of db.users) u.groups = u.groups.filter((g) => g !== p.name);
+    for (const r of db.routes) r.allow_list.groups = r.allow_list.groups.filter((g) => g.name !== p.name);
     audit('group.delete', p.name);
     applied(`group ${p.name} deleted`, ['authelia']);
     return ok({ ok: true });
@@ -767,8 +814,8 @@ function groupList() {
     .map((u) => ({ id: u.id, username: u.username, display_name: u.display_name }))
     .sort((a, b) => a.username.localeCompare(b.username));
   return [
-    ...BUILTIN_GROUPS.map((name) => ({ name, builtin: true, members: member(name) })),
-    ...db.groupNames.map((name) => ({ name, builtin: false, members: member(name) })),
+    ...BUILTIN_GROUPS.map((name) => ({ id: groupId(name), name, builtin: true, members: member(name) })),
+    ...db.groupNames.map((name) => ({ id: groupId(name), name, builtin: false, members: member(name) })),
   ];
 }
 

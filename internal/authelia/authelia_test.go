@@ -18,7 +18,7 @@ func input() Input {
 		Settings: st,
 		Domains:  []string{"friend.org", "example.com"},
 		Protected: []Resource{
-			{Host: "media.example.com"}, {Host: "marineris.example.com", AdminOnly: true}, {Host: "media.example.com"},
+			{Host: "media.example.com"}, {Host: "marineris.example.com", Restricted: true, Subjects: []string{"group:admins"}}, {Host: "media.example.com"},
 		},
 		Users: []User{{
 			Username:     "admin",
@@ -142,6 +142,9 @@ func TestRenderRejectsInjection(t *testing.T) {
 		func(in *Input) { in.Domains = []string{"example.com\npolicy: bypass"} },
 		func(in *Input) { in.Protected = []Resource{{Host: "*.example.com"}} },
 		func(in *Input) { in.Protected = []Resource{{Host: "a.example.com", PathPrefix: "/x$|.*"}} },
+		func(in *Input) {
+			in.Protected = []Resource{{Host: "a.example.com", Restricted: true, Subjects: []string{"group:a b"}}}
+		},
 		func(in *Input) { in.Users[0].PasswordHash = "" },
 		func(in *Input) { in.Settings.AuthSubdomain = "a b" },
 	} {
@@ -153,17 +156,19 @@ func TestRenderRejectsInjection(t *testing.T) {
 	}
 }
 
-// TestAdminOnlyRules checks rule order: specific paths before whole hosts,
-// and an admin-only resource denies everyone outside the admins group before
-// a broader two-factor rule of the same host can let them in.
-func TestAdminOnlyRules(t *testing.T) {
+// TestRestrictedRules checks rule order: specific paths before whole hosts,
+// and a Restricted resource denies everyone outside its Allow-list before a
+// broader two-factor rule of the same host can let them in; an empty
+// Allow-list leaves only the deny rule.
+func TestRestrictedRules(t *testing.T) {
 	in := input()
 	in.Protected = []Resource{
 		{Host: "apps.example.com"},
-		{Host: "apps.example.com", PathPrefix: "/admin", AdminOnly: true},
+		{Host: "apps.example.com", PathPrefix: "/admin", Restricted: true, Subjects: []string{"group:admins"}},
 		{Host: "apps.example.com", PathPrefix: "/admin/public"},
-		{Host: "ops.example.com", AdminOnly: true},
+		{Host: "ops.example.com", Restricted: true, Subjects: []string{"group:admins", "group:family", "user:lea"}},
 		{Host: "ops.example.com"}, // the stricter duplicate wins
+		{Host: "void.example.com", Restricted: true},
 	}
 	cfg, _, err := Render(in)
 	if err != nil {
@@ -191,8 +196,9 @@ func TestAdminOnlyRules(t *testing.T) {
 		`apps.example.com ^/admin([/?#].*)?$ group:admins two_factor`,
 		`apps.example.com ^/admin([/?#].*)?$  deny`,
 		`apps.example.com   two_factor`,
-		`ops.example.com  group:admins two_factor`,
+		`ops.example.com  group:admins,group:family,user:lea two_factor`,
 		`ops.example.com   deny`,
+		`void.example.com   deny`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("rules:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

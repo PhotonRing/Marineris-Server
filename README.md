@@ -60,8 +60,9 @@
   of any other stack or service), unless you give them one of their own.
 - **Routes.** Pick a container (its port is selected automatically), an external
   host (LAN appliance, other server) or a static folder / single-page app.
-  Per-route Authelia 2FA protection — for everyone with an account, or
-  **administrators only** — and rate limits.
+  Per-route access — **Public**, **Signed-in** (any User, Authelia 2FA) or
+  **Restricted** to the Groups on the route's Allow-list (Authelia 2FA) — and
+  rate limits.
 - **Multi-domain TLS.** Let's Encrypt with **wildcard certificates through
   DNS-01** by default, or HTTP-01. **DNS credential profiles** for OVHcloud,
   Cloudflare, Gandi, Infomaniak and Route 53 — e.g. *OVH personal*, *OVH

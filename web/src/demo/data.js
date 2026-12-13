@@ -48,14 +48,17 @@ export function seed() {
     container(7, 'uptime-kuma', 'louislam/uptime-kuma:2', { health: 'healthy', status: 'Up 2 days (healthy)', ports: [3001], stack: 'monitoring', service: 'uptime-kuma', networks: ['marineris-apps', 'monitoring_default'], routable: true }),
     container(8, 'whoami', 'traefik/whoami:v1.11', { state: 'exited', status: 'Exited (0) 5 hours ago', ports: [80], networks: ['marineris-apps'], routable: true }),
   ];
-  const route = (rid, name, host, kind, target, auth, hub, minutes) => ({
-    id: rid, name, host, path_prefix: '', kind, target, auth, rate_limit: null, enabled: true,
+  // Group ids as the server gives them (admins and proxy-admins first).
+  const groupIds = { admins: 1, 'proxy-admins': 2, family: 3, friends: 4 };
+  const allow = (...groups) => ({ groups: groups.map((name) => ({ id: groupIds[name], name })), users: [] });
+  const route = (rid, name, host, kind, target, auth, hub, minutes, allowList = allow()) => ({
+    id: rid, name, host, path_prefix: '', kind, target, auth, allow_list: allowList, rate_limit: null, enabled: true,
     created_at: ago(minutes), updated_at: ago(minutes), hub: { has_icon: false, icon_link: '', ...hub },
   });
   const routes = [
-    route(1, 'jellyfin', 'media.mars.example', 'container', { container: 'jellyfin', port: 8096 }, 'none', { visible: true, title: 'Jellyfin', subtitle: 'Films and series' }, 2900),
+    route(1, 'jellyfin', 'media.mars.example', 'container', { container: 'jellyfin', port: 8096 }, 'restricted', { visible: true, title: 'Jellyfin', subtitle: 'Films and series' }, 2900, allow('admins', 'family')),
     route(2, 'status', 'status.mars.example', 'container', { container: 'uptime-kuma', port: 3001 }, 'authelia', { visible: true, title: 'Uptime Kuma', subtitle: 'Service monitoring' }, 2800),
-    route(3, 'nas', 'nas.mars.example', 'external', { url: 'http://192.168.1.20:5000' }, 'admins', { visible: true, title: 'NAS', subtitle: 'Synology DSM on the LAN' }, 2000),
+    route(3, 'nas', 'nas.mars.example', 'external', { url: 'http://192.168.1.20:5000' }, 'restricted', { visible: true, title: 'NAS', subtitle: 'Synology DSM on the LAN' }, 2000, allow('admins')),
     route(4, 'docs', 'docs.valles.example', 'static', { folder: 'docs' }, 'none', { visible: true, title: 'Documentation', subtitle: 'Static site' }, 1500),
   ];
   return {
@@ -68,6 +71,7 @@ export function seed() {
       { id: 3, username: 'marc', display_name: 'Marc', email: '', disabled: true, groups: ['friends'], created_at: ago(9000), updated_at: ago(600) },
     ],
     groupNames: ['family', 'friends'],
+    groupIds,
     session: {
       auth_at: ago(5), csrf_token: 'demo', expires_at: new Date(now + 12 * 3600000).toISOString(),
       method: 'passkey', step_up_ok: true, user: admin,

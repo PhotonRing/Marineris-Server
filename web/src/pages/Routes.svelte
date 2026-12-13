@@ -8,6 +8,7 @@
   let routes = $state([]);
   let domains = $state([]);
   let containers = $state([]);
+  let groups = $state([]); // every Group, for the Allow-list picker
   let error = $state('');
   let open = $state(false);
   let busy = $state(false);
@@ -29,6 +30,7 @@
       tls_insecure_skip_verify: false,
       folder: '',
       auth: 'authelia',
+      allow_groups: [], // Group names on the Allow-list (auth restricted)
       enabled: true,
       connect_network: true,
       custom_rate: false,
@@ -50,13 +52,15 @@
 
   async function load() {
     // Containers and stack icons are optional (Docker may be unreachable).
-    const optional = Promise.all([get('/api/containers').catch(() => []), get('/api/stack-icons').catch(() => [])]);
+    const optional = Promise.all([get('/api/containers').catch(() => []), get('/api/stack-icons').catch(() => []), get('/api/groups').catch(() => [])]);
     try {
       [routes, domains] = await Promise.all([get('/api/routes'), get('/api/domains')]);
     } catch (err) {
       error = describe(err);
     }
-    [containers, stackIcons] = await optional;
+    let groupList;
+    [containers, stackIcons, groupList] = await optional;
+    groups = groupList.map((g) => g.name);
     loaded = true;
   }
   onMount(load);
@@ -148,6 +152,7 @@
       tls_insecure_skip_verify: !!r.target.tls_insecure_skip_verify,
       folder: r.target.folder || '',
       auth: r.auth,
+      allow_groups: (r.allow_list?.groups || []).map((g) => g.name),
       enabled: r.enabled,
       connect_network: false,
       custom_rate: !!r.rate_limit,
@@ -162,6 +167,16 @@
     };
     formError = '';
     open = true;
+  }
+
+  function toggleGroup(g) {
+    form.allow_groups = form.allow_groups.includes(g) ? form.allow_groups.filter((x) => x !== g) : [...form.allow_groups, g].sort();
+  }
+
+  // The Allow-list's names, abridged with a count when long.
+  function allowText(r) {
+    const names = [...(r.allow_list?.groups || []).map((g) => g.name), ...(r.allow_list?.users || []).map((u) => u.username)];
+    return names.length > 3 ? `${names.slice(0, 3).join(', ')} +${names.length - 3}` : names.join(', ');
   }
 
   let host = $derived(form.sub ? `${form.sub}.${form.domain}` : form.domain);
@@ -185,6 +200,7 @@
       kind: form.kind,
       target,
       auth: form.auth,
+      ...(form.auth === 'restricted' ? { allow_list: { groups: form.allow_groups } } : {}),
       enabled: form.enabled,
       connect_network: form.kind === 'container' && form.connect_network,
       rate_limit: form.custom_rate ? { events: Number(form.rate_events), window: form.rate_window } : null,
@@ -251,7 +267,10 @@
             <td class="mono small"><a href={'https://' + r.host + r.path_prefix} target="_blank" rel="noopener noreferrer">{r.host}{r.path_prefix}</a></td>
             <td class="mono small">{targetText(r)}</td>
             <td>
-              {#if r.auth === 'admins'}<span class="badge ok">admins only</span>{:else if r.auth === 'authelia'}<span class="badge ok">Authelia 2FA</span>{:else}<span class="badge warn">public</span>{/if}
+              {#if r.auth === 'restricted'}
+                <span class="badge ok" title="Only the Users and Groups on its Allow-list, with two factors">Restricted</span>
+                {#if allowText(r)}<span class="small">{allowText(r)}</span>{:else}<span class="badge warn" title="Authelia refuses everyone until an Allow-list is set">empty Allow-list</span>{/if}
+              {:else if r.auth === 'authelia'}<span class="badge ok" title="Any User, with two factors">Signed-in</span>{:else}<span class="badge warn" title="Anyone">Public</span>{/if}
               {#if r.rate_limit}<span class="badge">{r.rate_limit.events}/{r.rate_limit.window}</span>{/if}
             </td>
             <td><div class="row end"><button class="small" onclick={() => edit(r)}>Edit</button><button class="small danger" onclick={() => remove(r)}>Delete</button></div></td>
@@ -348,12 +367,26 @@
       <div class="field">
         <label for="ra">Access</label>
         <select id="ra" bind:value={form.auth}>
-          <option value="authelia">Require Authelia login (2FA)</option>
-          <option value="admins">Administrators only (Authelia 2FA)</option>
+          <option value="authelia">Signed-in (any User, two factors)</option>
+          <option value="restricted">Restricted (the Allow-list, two factors)</option>
           <option value="none">Public (the app handles its own login)</option>
         </select>
       </div>
     </div>
+    {#if form.auth === 'restricted'}
+      <div class="field" role="group" aria-labelledby="ral">
+        <span id="ral" class="label">Allow-list</span>
+        <p class="small muted">Only the members of these Groups get in, after a two-factor sign-in; Authelia refuses everyone else, and the app is not on their Hub.</p>
+        <div class="row">
+          {#each groups as g (g)}
+            <label class="check"><input type="checkbox" checked={form.allow_groups.includes(g)} onchange={() => toggleGroup(g)} /> {g}</label>
+          {/each}
+        </div>
+        {#if !form.allow_groups.includes('admins')}
+          <button type="button" class="small" onclick={() => toggleGroup('admins')}>Administrators only (add admins)</button>
+        {/if}
+      </div>
+    {/if}
     <label class="check"><input type="checkbox" bind:checked={form.custom_rate} /> Custom rate limit</label>
     {#if form.custom_rate}
       <div class="grid">

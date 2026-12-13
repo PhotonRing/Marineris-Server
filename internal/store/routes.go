@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 )
@@ -16,15 +17,75 @@ const (
 	RouteSPA       = "spa"
 )
 
-// Route access policies.
+// Route access levels (GLOSSARY: Route access).
 const (
-	AuthNone     = "none"     // public
-	AuthAuthelia = "authelia" // forward-auth through Authelia (2FA)
-	AuthAdmins   = "admins"   // like AuthAuthelia, restricted to the admins group
+	AuthNone       = "none"       // Public
+	AuthAuthelia   = "authelia"   // Signed-in: any User, through Authelia (2FA)
+	AuthRestricted = "restricted" // Restricted: the route's Allow-list, through Authelia (2FA)
 )
 
-// UsesAuthelia reports whether a route access policy goes through Authelia.
-func UsesAuthelia(auth string) bool { return auth == AuthAuthelia || auth == AuthAdmins }
+// UsesAuthelia reports whether a route access level goes through Authelia.
+func UsesAuthelia(auth string) bool { return auth == AuthAuthelia || auth == AuthRestricted }
+
+// AllowList is who a Restricted route admits: Users, and the members of
+// Groups. Entries are stored by id: a Group rename follows, and deleting a
+// User or a Group removes its entries.
+type AllowList struct {
+	Groups []AllowedGroup `json:"groups"`
+	Users  []AllowedUser  `json:"users"`
+}
+
+// AllowedGroup is a Group on an Allow-list.
+type AllowedGroup struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// AllowedUser is a User on an Allow-list.
+type AllowedUser struct {
+	ID          int64  `json:"id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+}
+
+// Empty reports whether the Allow-list admits no one.
+func (a AllowList) Empty() bool { return len(a.Groups) == 0 && len(a.Users) == 0 }
+
+// Names are the Allow-list's Group names, then its usernames.
+func (a AllowList) Names() []string {
+	out := []string{}
+	for _, g := range a.Groups {
+		out = append(out, g.Name)
+	}
+	for _, u := range a.Users {
+		out = append(out, u.Username)
+	}
+	return out
+}
+
+// OpenTo reports whether u may open the route: Public and Signed-in routes
+// are open to every User; a Restricted route only to the Users on its
+// Allow-list, directly or through one of their Groups. There is no implicit
+// access, for the Owner or the Administrators either. Whether the route is
+// enabled is not considered here.
+func (r *Route) OpenTo(u *User) bool {
+	switch r.Auth {
+	case AuthNone, AuthAuthelia:
+		return true
+	case AuthRestricted:
+		for _, a := range r.AllowList.Users {
+			if a.ID == u.ID {
+				return true
+			}
+		}
+		for _, g := range r.AllowList.Groups {
+			if slices.Contains(u.Groups, g.Name) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // RouteTarget describes where a route sends traffic. Which fields apply
 // depends on the route kind.
@@ -52,6 +113,9 @@ type Route struct {
 	Kind       string      `json:"kind"`
 	Target     RouteTarget `json:"target"`
 	Auth       string      `json:"auth"`
+	// AllowList: who a Restricted route admits (empty otherwise). Saving a
+	// route replaces its Allow-list as a whole.
+	AllowList AllowList `json:"allow_list"`
 	// RateLimit overrides the default rate limit; nil means default.
 	RateLimit *RateLimit `json:"rate_limit"`
 	Enabled   bool       `json:"enabled"`
@@ -116,19 +180,93 @@ func (s *Store) CreateRoute(ctx context.Context, r *Route) error {
 		return err
 	}
 	now := s.now()
-	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO routes(name, host, path_prefix, kind, target, auth, rate_limit, enabled, created_at, updated_at, hub_visible, hub_title, hub_subtitle)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.Name, r.Host, r.PathPrefix, r.Kind, t, r.Auth, rl, r.Enabled, now, now, r.Hub.Visible, r.Hub.Title, r.Hub.Subtitle)
-	if isUnique(err) {
-		return ErrConflict
-	}
-	if err != nil {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx,
+			`INSERT INTO routes(name, host, path_prefix, kind, target, auth, rate_limit, enabled, created_at, updated_at, hub_visible, hub_title, hub_subtitle)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			r.Name, r.Host, r.PathPrefix, r.Kind, t, r.Auth, rl, r.Enabled, now, now, r.Hub.Visible, r.Hub.Title, r.Hub.Subtitle)
+		if isUnique(err) {
+			return ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		if err := writeAllowList(ctx, tx, id, r.AllowList); err != nil {
+			return err
+		}
+		r.ID, r.CreatedAt, r.UpdatedAt = id, now, now
+		return nil
+	})
+}
+
+// writeAllowList replaces the Allow-list of a route.
+func writeAllowList(ctx context.Context, tx *sql.Tx, routeID int64, a AllowList) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM route_allow WHERE route_id = ?`, routeID); err != nil {
 		return err
 	}
-	r.ID, err = res.LastInsertId()
-	r.CreatedAt, r.UpdatedAt = now, now
+	for _, g := range a.Groups {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO route_allow(route_id, group_id) VALUES (?, ?)`, routeID, g.ID); err != nil {
+			return allowErr(err)
+		}
+	}
+	for _, u := range a.Users {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO route_allow(route_id, user_id) VALUES (?, ?)`, routeID, u.ID); err != nil {
+			return allowErr(err)
+		}
+	}
+	return nil
+}
+
+// allowErr: an entry naming a User or Group that does not exist.
+func allowErr(err error) error {
+	if strings.Contains(err.Error(), "FOREIGN KEY") {
+		return ErrNotFound
+	}
 	return err
+}
+
+// allowLists returns the Allow-list of the route routeID, or of every
+// route when routeID is 0, sorted by name.
+func (s *Store) allowLists(ctx context.Context, routeID int64) (map[int64]*AllowList, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT a.route_id, COALESCE(g.id, 0), COALESCE(g.name, ''), COALESCE(u.id, 0), COALESCE(u.username, ''), COALESCE(u.display_name, '')
+		FROM route_allow a LEFT JOIN groups g ON g.id = a.group_id LEFT JOIN users u ON u.id = a.user_id
+		WHERE ? = 0 OR a.route_id = ?
+		ORDER BY a.route_id, g.name, u.username`, routeID, routeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]*AllowList{}
+	for rows.Next() {
+		var rid, gid, uid int64
+		var gname, username, display string
+		if err := rows.Scan(&rid, &gid, &gname, &uid, &username, &display); err != nil {
+			return nil, err
+		}
+		a := out[rid]
+		if a == nil {
+			a = &AllowList{Groups: []AllowedGroup{}, Users: []AllowedUser{}}
+			out[rid] = a
+		}
+		if gid != 0 {
+			a.Groups = append(a.Groups, AllowedGroup{ID: gid, Name: gname})
+		} else {
+			a.Users = append(a.Users, AllowedUser{ID: uid, Username: username, DisplayName: display})
+		}
+	}
+	return out, rows.Err()
+}
+
+func withAllowList(r *Route, lists map[int64]*AllowList) {
+	if a := lists[r.ID]; a != nil {
+		r.AllowList = *a
+	} else {
+		r.AllowList = AllowList{Groups: []AllowedGroup{}, Users: []AllowedUser{}}
+	}
 }
 
 // UpdateRoute replaces a route.
@@ -138,15 +276,36 @@ func (s *Store) UpdateRoute(ctx context.Context, r *Route) error {
 		return err
 	}
 	r.UpdatedAt = s.now()
-	return s.execOne(ctx,
-		`UPDATE routes SET name = ?, host = ?, path_prefix = ?, kind = ?, target = ?, auth = ?, rate_limit = ?, enabled = ?, updated_at = ?,
-		 hub_visible = ?, hub_title = ?, hub_subtitle = ? WHERE id = ?`,
-		r.Name, r.Host, r.PathPrefix, r.Kind, t, r.Auth, rl, r.Enabled, r.UpdatedAt, r.Hub.Visible, r.Hub.Title, r.Hub.Subtitle, r.ID)
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx,
+			`UPDATE routes SET name = ?, host = ?, path_prefix = ?, kind = ?, target = ?, auth = ?, rate_limit = ?, enabled = ?, updated_at = ?,
+			 hub_visible = ?, hub_title = ?, hub_subtitle = ? WHERE id = ?`,
+			r.Name, r.Host, r.PathPrefix, r.Kind, t, r.Auth, rl, r.Enabled, r.UpdatedAt, r.Hub.Visible, r.Hub.Title, r.Hub.Subtitle, r.ID)
+		if isUnique(err) {
+			return ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		return writeAllowList(ctx, tx, r.ID, r.AllowList)
+	})
 }
 
 // GetRoute returns a route by ID.
 func (s *Store) GetRoute(ctx context.Context, id int64) (*Route, error) {
-	return scanRoute(s.db.QueryRowContext(ctx, `SELECT `+routeCols+` FROM routes WHERE id = ?`, id))
+	r, err := scanRoute(s.db.QueryRowContext(ctx, `SELECT `+routeCols+` FROM routes WHERE id = ?`, id))
+	if err != nil {
+		return nil, err
+	}
+	lists, err := s.allowLists(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	withAllowList(r, lists)
+	return r, nil
 }
 
 // ListRoutes returns all routes.
@@ -164,7 +323,17 @@ func (s *Store) ListRoutes(ctx context.Context) ([]*Route, error) {
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	lists, err := s.allowLists(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range out {
+		withAllowList(r, lists)
+	}
+	return out, nil
 }
 
 // DeleteRoute deletes a route.

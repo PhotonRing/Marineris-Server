@@ -310,7 +310,16 @@ func (m *Manager) AutheliaInput(ctx context.Context) (authelia.Input, error) {
 	}
 	for _, r := range routes {
 		if r.Enabled && store.UsesAuthelia(r.Auth) {
-			in.Protected = append(in.Protected, authelia.Resource{Host: r.Host, PathPrefix: r.PathPrefix, AdminOnly: r.Auth == store.AuthAdmins})
+			res := authelia.Resource{Host: r.Host, PathPrefix: r.PathPrefix, Restricted: r.Auth == store.AuthRestricted}
+			if res.Restricted {
+				for _, g := range r.AllowList.Groups {
+					res.Subjects = append(res.Subjects, "group:"+g.Name)
+				}
+				for _, u := range r.AllowList.Users {
+					res.Subjects = append(res.Subjects, "user:"+u.Username)
+				}
+			}
+			in.Protected = append(in.Protected, res)
 		}
 	}
 	// Every User opens the UI (their Hub and Account); the API decides what

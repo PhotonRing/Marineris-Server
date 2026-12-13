@@ -107,10 +107,9 @@ func (ir *iconResolver) url(rt *store.Route) string {
 }
 
 // onHub reports whether a route is a tile on the User's Hub: enabled,
-// visible, and one they may open (admins-only routes only for
-// Administrators; public and signed-in routes for everyone).
+// visible, and one they may open (store.Route.OpenTo).
 func onHub(u *store.User, rt *store.Route) bool {
-	return rt.Enabled && rt.Hub.Visible && (rt.Auth != store.AuthAdmins || u.IsAdministrator())
+	return rt.Enabled && rt.Hub.Visible && rt.OpenTo(u)
 }
 
 // handleHub returns the launcher tiles: every route on the User's Hub. The

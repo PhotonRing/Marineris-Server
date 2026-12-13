@@ -9,7 +9,7 @@ import (
 )
 
 // hubEnv: setup done, the UI behind Authelia, three apps on the Hub (one
-// public, one for signed-in Users, one for Administrators only) and carol,
+// public, one for signed-in Users, one Restricted to the admins Group) and carol,
 // a User who is not an Administrator. It returns the Owner's client.
 func hubEnv(t *testing.T) (*env, *client) {
 	e := newEnv(t)
@@ -22,10 +22,14 @@ func hubEnv(t *testing.T) (*env, *client) {
 	owner := e.autheliaClient(testUser)
 	owner.do("GET", "/api/auth/session", nil)
 	for _, app := range []struct{ name, auth string }{
-		{"blog", store.AuthNone}, {"photos", store.AuthAuthelia}, {"grafana", store.AuthAdmins},
+		{"blog", store.AuthNone}, {"photos", store.AuthAuthelia}, {"grafana", store.AuthRestricted},
 	} {
-		r := owner.do("POST", "/api/routes", map[string]any{"name": app.name, "host": app.name + ".example.com", "kind": "spa",
-			"target": map[string]any{"folder": app.name}, "auth": app.auth, "enabled": true})
+		body := map[string]any{"name": app.name, "host": app.name + ".example.com", "kind": "spa",
+			"target": map[string]any{"folder": app.name}, "auth": app.auth, "enabled": true}
+		if app.auth == store.AuthRestricted {
+			body["allow_list"] = map[string]any{"groups": []string{store.GroupAdmins}}
+		}
+		r := owner.do("POST", "/api/routes", body)
 		if r.Status != 200 && r.Status != 201 {
 			t.Fatalf("route %s: %d %s", app.name, r.Status, r.Raw)
 		}
