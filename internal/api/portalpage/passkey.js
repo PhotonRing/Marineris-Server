@@ -1,4 +1,4 @@
-// Adds an Authelia passkey for the Marineris UI: the passkey is created here,
+// Adds an Authelia passkey for the Marineris web interface: the passkey is created here,
 // on the portal's host, because a passkey belongs to the host it is created
 // on. The ticket (in the URL fragment) comes from the UI's account page.
 const base = location.pathname.replace(/\/[^/]*$/, '');

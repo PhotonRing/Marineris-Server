@@ -303,7 +303,7 @@ func crowdsecOn(in Input) bool {
 
 func servers(in Input) obj {
 	var routes []obj
-	// Marineris UI.
+	// Marineris web interface.
 	if h := in.Settings.UIHost; UIServed(in) {
 		var chain []obj
 		chain = append(chain, shield(in, "marineris_ui", nil)...)
@@ -333,7 +333,7 @@ func servers(in Input) obj {
 	}
 	if len(portals) > 0 {
 		sort.Strings(portals)
-		// The page that adds an Authelia passkey from the Marineris UI is
+		// The page that adds an Authelia passkey from the Marineris web interface is
 		// Marineris': a passkey belongs to the host it is created on.
 		page := func() []obj {
 			p := shield(in, "authelia_portal", nil)
