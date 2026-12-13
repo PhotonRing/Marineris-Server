@@ -124,3 +124,20 @@ func TestAnExistingCrossStackLinkStillResolves(t *testing.T) {
 		t.Fatalf("an unrelated save drops the existing link: %v", link)
 	}
 }
+
+func TestAMoveThatFailsToApplyKeepsTheIconLink(t *testing.T) {
+	e, must, admin := routeIconEnv(t)
+	films := newRoute(t, must, "films", map[string]any{"container": "media-jellyfin-1", "port": 8096}, "container")
+	must("PUT", fmt.Sprintf("/api/routes/%d/icon", films), map[string]string{"stack": "media", "service": "jellyfin"})
+
+	e.caddy.fail = fmt.Errorf("simulated Caddy failure")
+	r := admin.do("PUT", fmt.Sprintf("/api/routes/%d", films), map[string]any{"name": "films", "host": "films.example.com", "kind": "container",
+		"target": map[string]any{"container": "tools-app-1", "port": 80}, "auth": "none", "enabled": true})
+	if r.Status != http.StatusBadGateway {
+		t.Fatalf("expected an apply failure, got %d %s", r.Status, r.Raw)
+	}
+	e.caddy.fail = nil
+	if link := iconLink(t, must, films); link != "media/jellyfin" {
+		t.Fatalf("the rolled-back move dropped the link: %q", link)
+	}
+}

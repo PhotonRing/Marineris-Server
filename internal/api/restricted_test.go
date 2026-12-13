@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -232,6 +233,28 @@ func TestRouteAccessChangesAreAudited(t *testing.T) {
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("audit:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestARouteAccessChangeThatFailsToApplyIsNotAudited(t *testing.T) {
+	e, owner := restrictedEnv(t)
+	r := mustRoute(t, owner, "POST", "/api/routes", routeBody("media", store.AuthAuthelia))
+	path := "/api/routes/" + strconv.Itoa(int(r.Body["id"].(float64)))
+	e.caddy.fail = fmt.Errorf("simulated Caddy failure")
+	if r := owner.do("PUT", path, routeBody("media", store.AuthRestricted, "family")); r.Status != http.StatusBadGateway {
+		t.Fatalf("expected an apply failure, got %d %s", r.Status, r.Raw)
+	}
+	entries, err := e.store.ListAudit(context.Background(), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range entries {
+		if a.Action == "route.update" || a.Action == "route.access" && strings.Contains(a.Details, "Restricted") {
+			t.Errorf("audited although the change was rolled back: %s %s", a.Action, a.Details)
+		}
+	}
+	if got := routeLists(owner)["media"]; !strings.HasPrefix(got, "authelia ") {
+		t.Errorf("media after the failed apply: %s", got)
 	}
 }
 

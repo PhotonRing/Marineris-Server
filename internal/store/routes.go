@@ -277,7 +277,8 @@ func withAllowList(r *Route, lists map[int64]*AllowList) {
 	}
 }
 
-// UpdateRoute replaces a route.
+// UpdateRoute replaces a route, its Allow-list and its icon link (not its
+// own icon).
 func (s *Store) UpdateRoute(ctx context.Context, r *Route) error {
 	t, rl, err := routeJSON(r)
 	if err != nil {
@@ -287,8 +288,8 @@ func (s *Store) UpdateRoute(ctx context.Context, r *Route) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
 			`UPDATE routes SET name = ?, host = ?, path_prefix = ?, kind = ?, target = ?, auth = ?, rate_limit = ?, enabled = ?, updated_at = ?,
-			 hub_visible = ?, hub_title = ?, hub_subtitle = ? WHERE id = ?`,
-			r.Name, r.Host, r.PathPrefix, r.Kind, t, r.Auth, rl, r.Enabled, r.UpdatedAt, r.Hub.Visible, r.Hub.Title, r.Hub.Subtitle, r.ID)
+			 hub_visible = ?, hub_title = ?, hub_subtitle = ?, hub_icon_link = ? WHERE id = ?`,
+			r.Name, r.Host, r.PathPrefix, r.Kind, t, r.Auth, rl, r.Enabled, r.UpdatedAt, r.Hub.Visible, r.Hub.Title, r.Hub.Subtitle, r.Hub.IconLink, r.ID)
 		if isUnique(err) {
 			return ErrConflict
 		}
