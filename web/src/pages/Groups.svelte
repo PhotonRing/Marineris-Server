@@ -102,9 +102,20 @@
     }
   }
 
-  async function remove(g) {
+  // The delete confirmation: whose access goes, and which routes will
+  // refuse everyone (the Group was their only Allow-list entry).
+  function deleteQuestion(g) {
     const n = g.members.length;
-    if (!confirm(`Delete the Group ${g.name}? Its ${n} member${n === 1 ? '' : 's'} stay, without this Group.`)) return;
+    let q = `Delete the Group ${g.name}? Its ${n} member${n === 1 ? '' : 's'} stay, without this Group.`;
+    const routes = g.routes || [];
+    if (routes.length) q += `\n\nIt leaves the Allow-list of: ${routes.map((r) => r.name).join(', ')}.`;
+    const last = routes.filter((r) => r.last).map((r) => r.name);
+    if (last.length) q += `\n${last.join(', ')} will refuse everyone until ${last.length === 1 ? 'it gets' : 'they get'} another Allow-list.`;
+    return q;
+  }
+
+  async function remove(g) {
+    if (!confirm(deleteQuestion(g))) return;
     busy = 'delete:' + g.name;
     try {
       await del(`/api/groups/${encodeURIComponent(g.name)}`);
@@ -183,6 +194,12 @@
           <span class="small muted">No members.</span>
         {/each}
       </div>
+      {#if g.routes?.length}
+        <p class="small">
+          Allowed on
+          {#each g.routes as r, i (r.id)}{i ? ', ' : ' '}<a href="/routes" use:link>{r.name}</a>{/each}
+        </p>
+      {/if}
       {#if !editable(g)}
         <p class="small muted">Managed by the Owner.</p>
       {:else if candidates(g).length}

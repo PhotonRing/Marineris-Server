@@ -256,6 +256,22 @@
       {/if}
     </div>
 
+    <div class="card">
+      <h2>Restricted routes</h2>
+      {#each user.routes || [] as r (r.id)}
+        <p class="row">
+          <a href="/routes" use:link><strong>{r.name}</strong></a>
+          {#if !r.enabled}<span class="badge">disabled</span>{/if}
+          <span class="small muted">
+            {[...(r.direct ? ['directly'] : []), ...(r.groups.length ? [`through ${r.groups.join(', ')}`] : [])].join(' and ')}
+          </span>
+        </p>
+      {:else}
+        <p class="small muted">On no Allow-list.</p>
+      {/each}
+      <p class="small muted">Public and Signed-in routes are open to every User.</p>
+    </div>
+
     {#if mayAct && !me}
       <div class="card">
         <h2>Access</h2>

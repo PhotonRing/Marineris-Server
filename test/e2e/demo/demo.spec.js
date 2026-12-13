@@ -102,6 +102,46 @@ test('a route Restricted to Users and Groups: the routes list, the picker and th
   expect(problems).toEqual([]);
 });
 
+test("Allow-lists on Group and User pages; a Group's deletion can leave a route's Allow-list empty", async ({ page }) => {
+  const problems = watch(page);
+  // Léa's page: the NAS lists her directly, Jellyfin through family.
+  await page.goto('./#/users/2');
+  const restricted = page.locator('.card', { has: page.getByRole('heading', { name: 'Restricted routes' }) });
+  await expect(restricted.locator('p', { hasText: 'nas' })).toContainText('directly');
+  await expect(restricted.locator('p', { hasText: 'jellyfin' })).toContainText('through family');
+  // A route Restricted to friends alone.
+  await page.goto('./#/routes');
+  await page.getByRole('button', { name: 'New route' }).click();
+  await page.getByLabel('Container', { exact: true }).selectOption('whoami');
+  await page.getByLabel('Subdomain').fill('pals');
+  await page.getByLabel('Name', { exact: true }).fill('pals-app');
+  await page.getByLabel('Access').selectOption('restricted');
+  await page.getByRole('group', { name: 'Allow-list' }).getByLabel('friends', { exact: true }).check();
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  const row = page.getByRole('row', { name: /pals\.mars\.example/ });
+  await expect(row.getByText('friends', { exact: true })).toBeVisible();
+  // The Groups page tells which routes allow each Group.
+  await page.getByRole('link', { name: 'Groups', exact: true }).click();
+  const card = (name) => page.locator('.card', { has: page.getByRole('heading', { name, exact: true }) });
+  await expect(card('family')).toContainText('Allowed on jellyfin');
+  await expect(card('friends')).toContainText('Allowed on pals-app');
+  // Deleting friends names the route it leaves, which will refuse everyone.
+  let question = '';
+  page.once('dialog', (d) => {
+    question = d.message();
+    d.accept();
+  });
+  await card('friends').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('Group friends deleted')).toBeVisible();
+  expect(question).toContain('It leaves the Allow-list of: pals-app.');
+  expect(question).toContain('pals-app will refuse everyone');
+  // The route stays Restricted, flagged until it gets an Allow-list.
+  await page.goto('./#/routes');
+  await expect(row.getByText('Restricted', { exact: true })).toBeVisible();
+  await expect(row.getByText('empty Allow-list')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('sign out and sign in again (any password, any code)', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Log out' }).click();

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/photonring/marineris-server/internal/configmgr"
@@ -58,6 +59,7 @@ func (s *Server) routesAllowing(ctx context.Context, u *store.User) ([]userRoute
 		}
 		out = append(out, userRoute{ID: rt.ID, Name: rt.Name, Enabled: rt.Enabled, Direct: direct, Groups: groups})
 	}
+	slices.SortStableFunc(out, func(a, b userRoute) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
 }
 

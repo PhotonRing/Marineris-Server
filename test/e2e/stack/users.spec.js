@@ -254,18 +254,33 @@ async function ownerCall() {
 }
 
 test('a route Restricted to a Group opens for its members only', async ({ browser }) => {
-  // alice joins family; her open session gets the app on her next request.
+  // alice is not in family yet: Authelia refuses her.
+  const page = alice.pages()[0];
+  await page.goto(FAMILY);
+  await expect(page.locator('body')).toContainText('403 Forbidden');
+  await expect(page.locator('body')).not.toContainText(greets('alice'));
+
+  // alice joins family; her open session gets the app on her next request,
+  // without signing in again.
   const { ctx, call } = await ownerCall();
   const users = await call('GET', '/api/users');
-  await call('PUT', `/api/groups/family/members/${users.find((u) => u.username === 'alice').id}`);
-  await ctx.dispose();
-
-  const page = alice.pages()[0];
+  const member = `/api/groups/family/members/${users.find((u) => u.username === 'alice').id}`;
+  await call('PUT', member);
   await eventually(page, FAMILY, async () => {
     await expect(page.locator('body')).toContainText(greets('alice'), { timeout: 2000 });
   });
   await page.goto(UI);
   await expect(page.locator('a.tile', { hasText: /family/i })).toBeVisible();
+
+  // Taken out of family again, she loses the app and its tile on her next request.
+  await call('DELETE', member);
+  await ctx.dispose();
+  await eventually(page, FAMILY, async () => {
+    await expect(page.locator('body')).toContainText('403 Forbidden', { timeout: 2000 });
+  });
+  await page.goto(UI);
+  await expect(page.locator('a.tile', { hasText: /hello/i })).toBeVisible();
+  await expect(page.locator('a.tile', { hasText: /family/i })).toHaveCount(0);
 
   // The Owner is not on the Allow-list: Authelia refuses them as soon as it
   // knows who they are (after the password, without asking for a second

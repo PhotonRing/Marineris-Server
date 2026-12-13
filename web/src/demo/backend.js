@@ -718,7 +718,7 @@ const routes = [
 
   // Users (the demo visitor is the Owner, user 1).
   ['GET', '/api/users', () => ok(db.users.map(userView))],
-  ['GET', '/api/users/{id}', (p) => withUser(p, (u) => ok(userView(u)))],
+  ['GET', '/api/users/{id}', (p) => withUser(p, (u) => ok(userDetail(u)))],
   ['PUT', '/api/users/{id}', (p, b) => withUser(p, (u) => {
     if ('username' in b) return fail(400, 'bad_request', 'invalid request body: unknown field "username"');
     const name = (b.display_name || '').trim();
@@ -728,7 +728,7 @@ const routes = [
     Object.assign(u, { display_name: name, email, updated_at: iso() });
     audit('user.update', u.username);
     applied(`user ${u.username} updated`, ['authelia']);
-    return ok(userView(u));
+    return ok(userDetail(u));
   })],
   ['PUT', '/api/users/{id}/groups', (p, b) => withUser(p, (u) => {
     const want = b.groups || [];
@@ -737,7 +737,7 @@ const routes = [
     u.groups = [...u.groups.filter((g) => g === 'admins' || g === 'proxy-admins'), ...want].sort();
     audit('user.groups', u.username, want.join(','));
     applied(`groups of ${u.username} changed`, ['authelia']);
-    return ok(userView(u));
+    return ok(userDetail(u));
   })],
   ['POST', '/api/users/{id}/disable', (p) => setUserDisabled(p, true)],
   ['POST', '/api/users/{id}/enable', (p) => setUserDisabled(p, false)],
@@ -801,10 +801,11 @@ const routes = [
     return ok(groupList().find((g) => g.name === b.name));
   })],
   ['DELETE', '/api/groups/{name}', (p) => withGroup(p, () => {
+    const left = groupList().find((g) => g.name === p.name).routes.map((r) => r.name);
     db.groupNames = db.groupNames.filter((g) => g !== p.name);
     for (const u of db.users) u.groups = u.groups.filter((g) => g !== p.name);
     for (const r of db.routes) r.allow_list.groups = r.allow_list.groups.filter((g) => g.name !== p.name);
-    audit('group.delete', p.name);
+    audit('group.delete', p.name, left.length ? `removed from the Allow-list of ${left.join(', ')}` : '');
     applied(`group ${p.name} deleted`, ['authelia']);
     return ok({ ok: true });
   })],
@@ -836,10 +837,13 @@ function groupList() {
     .filter((u) => u.groups.includes(name))
     .map((u) => ({ id: u.id, username: u.username, display_name: u.display_name }))
     .sort((a, b) => a.username.localeCompare(b.username));
-  return [
-    ...BUILTIN_GROUPS.map((name) => ({ id: groupId(name), name, builtin: true, members: member(name) })),
-    ...db.groupNames.map((name) => ({ id: groupId(name), name, builtin: false, members: member(name) })),
-  ];
+  // The Restricted routes allowing the Group; last: it is their only entry.
+  const routes = (name) => db.routes
+    .filter((r) => r.auth === 'restricted' && r.allow_list.groups.some((g) => g.name === name))
+    .map((r) => ({ id: r.id, name: r.name, last: r.allow_list.groups.length + r.allow_list.users.length === 1 }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
+  const group = (name, builtin) => ({ id: groupId(name), name, builtin, members: member(name), routes: routes(name) });
+  return [...BUILTIN_GROUPS.map((name) => group(name, true)), ...db.groupNames.map((name) => group(name, false))];
 }
 
 function groupNameError(name) {
@@ -890,6 +894,17 @@ function userView(u) {
   return { ...u, state: u.disabled ? 'disabled' : 'active', owner: u.id === ownerID() };
 }
 
+// A User's own page: userView plus the Restricted routes admitting them
+// (directly, and through which Groups), like GET /api/users/{id}.
+function userDetail(u) {
+  const routes = db.routes
+    .filter((r) => r.auth === 'restricted')
+    .map((r) => ({ id: r.id, name: r.name, enabled: r.enabled, direct: r.allow_list.users.some((x) => x.id === u.id), groups: r.allow_list.groups.map((g) => g.name).filter((g) => u.groups.includes(g)) }))
+    .filter((r) => r.direct || r.groups.length)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return { ...userView(u), routes };
+}
+
 function withUser(p, fn) {
   const u = db.users.find((x) => x.id === +p.id);
   return u ? fn(u) : notFound();
@@ -901,7 +916,7 @@ function setUserDisabled(p, disabled) {
     u.disabled = disabled;
     audit(disabled ? 'user.disable' : 'user.enable', u.username);
     applied(`${disabled ? 'user.disable' : 'user.enable'} ${u.username}`, ['authelia']);
-    return ok(userView(u));
+    return ok(userDetail(u));
   });
 }
 
