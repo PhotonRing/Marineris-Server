@@ -73,18 +73,26 @@ func (r *Route) OpenTo(u *User) bool {
 	case AuthNone, AuthAuthelia:
 		return true
 	case AuthRestricted:
-		for _, a := range r.AllowList.Users {
-			if a.ID == u.ID {
-				return true
-			}
-		}
-		for _, g := range r.AllowList.Groups {
-			if slices.Contains(u.Groups, g.Name) {
-				return true
-			}
-		}
+		direct, groups := r.AllowedThrough(u)
+		return direct || len(groups) > 0
 	}
 	return false
+}
+
+// AllowedThrough tells why a Restricted route's Allow-list admits u: direct
+// when u is on it, and the Groups of u that are on it.
+func (r *Route) AllowedThrough(u *User) (direct bool, groups []string) {
+	for _, a := range r.AllowList.Users {
+		if a.ID == u.ID {
+			direct = true
+		}
+	}
+	for _, g := range r.AllowList.Groups {
+		if slices.Contains(u.Groups, g.Name) {
+			groups = append(groups, g.Name)
+		}
+	}
+	return direct, groups
 }
 
 // RouteTarget describes where a route sends traffic. Which fields apply

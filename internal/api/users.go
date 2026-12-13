@@ -23,6 +23,42 @@ type userView struct {
 	Owner bool   `json:"owner"`
 	// Reset is the Reset link blocking the User, on the User's own page.
 	Reset *store.Link `json:"reset,omitempty"`
+	// Routes: the Restricted routes whose Allow-list admits the User, on
+	// the User's own page (nil in the list).
+	Routes *[]userRoute `json:"routes,omitempty"`
+}
+
+// userRoute is a Restricted route admitting a User: directly, and through
+// which of their Groups.
+type userRoute struct {
+	ID      int64    `json:"id"`
+	Name    string   `json:"name"`
+	Enabled bool     `json:"enabled"`
+	Direct  bool     `json:"direct"`
+	Groups  []string `json:"groups"`
+}
+
+// routesAllowing lists the Restricted routes whose Allow-list admits u.
+func (s *Server) routesAllowing(ctx context.Context, u *store.User) ([]userRoute, error) {
+	routes, err := s.Store.ListRoutes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []userRoute{}
+	for _, rt := range routes {
+		if rt.Auth != store.AuthRestricted {
+			continue
+		}
+		direct, groups := rt.AllowedThrough(u)
+		if !direct && len(groups) == 0 {
+			continue
+		}
+		if groups == nil {
+			groups = []string{}
+		}
+		out = append(out, userRoute{ID: rt.ID, Name: rt.Name, Enabled: rt.Enabled, Direct: direct, Groups: groups})
+	}
+	return out, nil
 }
 
 func viewOf(u *store.User, owner int64) userView {
@@ -63,6 +99,11 @@ func (s *Server) handleUserGet(w http.ResponseWriter, r *http.Request, rc *reqCt
 		return err
 	}
 	v := viewOf(u, owner)
+	routes, err := s.routesAllowing(ctx, u)
+	if err != nil {
+		return err
+	}
+	v.Routes = &routes
 	if u.ResetPending {
 		if v.Reset, err = s.Store.UserReset(ctx, u.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
