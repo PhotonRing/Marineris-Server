@@ -203,7 +203,7 @@ function configSummary() {
   };
   const target = (r) => (r.kind === 'container' ? `container ${r.target.container}:${r.target.port}` : r.kind === 'external' ? r.target.url : `${r.kind === 'spa' ? 'single-page app' : 'static folder'} · ${r.target.folder}`);
   const sites = [];
-  if (st.ui_host) sites.push({ address: st.ui_host, role: 'ui', name: 'Marineris', target: 'Marineris web UI', access: st.ui_protect_with_authelia ? 'admins' : 'none', rate_limit: `${rate(st.login_rate_limit)} (login)`, tls: cert(st.ui_host), enabled: true, link: '/settings' });
+  if (st.ui_host) sites.push({ address: st.ui_host, role: 'ui', name: 'Marineris', target: 'Marineris web interface', access: st.ui_protect_with_authelia ? 'admins' : 'none', rate_limit: `${rate(st.login_rate_limit)} (login)`, tls: cert(st.ui_host), enabled: true, link: '/settings' });
   for (const d of db.domains) sites.push({ address: `${st.auth_subdomain}.${d.name}`, role: 'portal', name: 'Authelia portal', target: 'Authelia login portal', access: 'none', rate_limit: '', tls: cert(`${st.auth_subdomain}.${d.name}`), enabled: true, link: '/domains' });
   for (const r of [...db.routes].sort((a, b) => (a.host + a.path_prefix).localeCompare(b.host + b.path_prefix))) {
     sites.push({ address: r.host + (r.path_prefix || ''), role: 'route', name: r.name, target: target(r), access: r.auth, allow_list: allowNames(r), rate_limit: rate(r.rate_limit || st.default_rate_limit), tls: cert(r.host), enabled: r.enabled, link: '/routes' });

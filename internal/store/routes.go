@@ -48,8 +48,24 @@ type AllowedUser struct {
 	DisplayName string `json:"display_name"`
 }
 
-// Empty reports whether the Allow-list admits no one.
-func (a AllowList) Empty() bool { return len(a.Groups) == 0 && len(a.Users) == 0 }
+// NewAllowList returns an empty Allow-list (it admits no one), with
+// non-nil lists so that it reads as [] in JSON.
+func NewAllowList() AllowList {
+	return AllowList{Groups: []AllowedGroup{}, Users: []AllowedUser{}}
+}
+
+// Subjects are the Allow-list's entries as Authelia subjects:
+// "group:<name>", then "user:<username>".
+func (a AllowList) Subjects() []string {
+	var out []string
+	for _, g := range a.Groups {
+		out = append(out, "group:"+g.Name)
+	}
+	for _, u := range a.Users {
+		out = append(out, "user:"+u.Username)
+	}
+	return out
+}
 
 // Names are the Allow-list's Group names, then its usernames.
 func (a AllowList) Names() []string {
@@ -257,7 +273,8 @@ func (s *Store) allowLists(ctx context.Context, routeID int64) (map[int64]*Allow
 		}
 		a := out[rid]
 		if a == nil {
-			a = &AllowList{Groups: []AllowedGroup{}, Users: []AllowedUser{}}
+			na := NewAllowList()
+			a = &na
 			out[rid] = a
 		}
 		if gid != 0 {
@@ -273,7 +290,7 @@ func withAllowList(r *Route, lists map[int64]*AllowList) {
 	if a := lists[r.ID]; a != nil {
 		r.AllowList = *a
 	} else {
-		r.AllowList = AllowList{Groups: []AllowedGroup{}, Users: []AllowedUser{}}
+		r.AllowList = NewAllowList()
 	}
 }
 

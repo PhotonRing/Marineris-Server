@@ -688,7 +688,7 @@ func (s *Server) applyAccess(ctx context.Context, req *routeRequest, rt *store.R
 	if req.AllowList != nil {
 		users, groups = req.AllowList.Users, req.AllowList.Groups
 	}
-	rt.AllowList = store.AllowList{Groups: []store.AllowedGroup{}, Users: []store.AllowedUser{}}
+	rt.AllowList = store.NewAllowList()
 	switch req.Auth {
 	case store.AuthNone, store.AuthAuthelia:
 		if len(users) > 0 || len(groups) > 0 {
@@ -696,7 +696,7 @@ func (s *Server) applyAccess(ctx context.Context, req *routeRequest, rt *store.R
 		}
 		return nil
 	case store.AuthRestricted:
-	case "admins":
+	case accessAdmins:
 		return fieldError("auth", `"admins" is gone: use "restricted" with the admins Group on the Allow-list`)
 	default:
 		return fieldError("auth", "must be none (Public), authelia (Signed-in) or restricted")
