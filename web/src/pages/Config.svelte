@@ -82,7 +82,7 @@
     if (s.access === 'admins') return ['ok', 'admins only']; // the Marineris UI's own protection
     return ['', s.access];
   }
-  const role = { ui: 'Marineris UI', portal: 'login portal', route: 'route' };
+  const role = { ui: 'Marineris web interface', portal: 'login portal', route: 'route' };
   const policy = { two_factor: ['ok', 'two-factor login'], one_factor: ['warn', 'password only'], deny: ['error', 'deny'], bypass: ['warn', 'no login'] };
 </script>
 

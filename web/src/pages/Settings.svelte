@@ -129,7 +129,7 @@
     </div>
 
     <div class="card">
-      <h2>Marineris UI</h2>
+      <h2>Marineris web interface</h2>
       <div class="field">
         <label for="ui">Public hostname</label>
         <input id="ui" bind:value={s.ui_host} placeholder="marineris.example.com (empty = SSH tunnel only)" />

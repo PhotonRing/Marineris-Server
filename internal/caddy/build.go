@@ -170,7 +170,7 @@ func Validate(in Input) error {
 		if err := validate.Hostname(h); err != nil {
 			add("UI host: %v", err)
 		}
-		reserved[h] = "the Marineris UI"
+		reserved[h] = "the Marineris web interface"
 	}
 	for z := range zones {
 		reserved[in.Settings.AuthSubdomain+"."+z] = "the Authelia portal"

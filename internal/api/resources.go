@@ -115,7 +115,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 		alerts = append(alerts, alert{"info", "Add your first domain to start serving routes.", "/domains"})
 	}
 	if st.UIHost == "" {
-		alerts = append(alerts, alert{"info", "The Marineris UI is only reachable through the SSH tunnel. Set a public UI host in Settings.", "/settings"})
+		alerts = append(alerts, alert{"info", "The Marineris web interface is only reachable through the SSH tunnel. Set a public UI host in Settings.", "/settings"})
 	} else {
 		inside := false
 		for _, d := range domains {
@@ -126,7 +126,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 		}
 	}
 	if !st.UIProtectWithAuthelia {
-		alerts = append(alerts, alert{"warning", "The public Marineris UI is not protected by Authelia.", "/settings"})
+		alerts = append(alerts, alert{"warning", "The public Marineris web interface is not protected by Authelia.", "/settings"})
 	}
 	for _, p := range profiles {
 		if p.LastTestAt == nil {
