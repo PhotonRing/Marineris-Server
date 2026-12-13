@@ -31,6 +31,20 @@ if [ "${1:-}" = "--go-only" ]; then
   exit 0
 fi
 
+# golangci-lint runs with GOTOOLCHAIN=local, so the Go on PATH must be the
+# version go.mod names. A shell started before mise installed it keeps the
+# older one first: put mise's copy in front when there is one (looked up
+# from / so an untrusted mise.toml here does not get in the way).
+go_want=$(sed -n 's/^go //p' go.mod)
+if command -v go >/dev/null 2>&1 && command -v mise >/dev/null 2>&1 &&
+  ! GOTOOLCHAIN=local go version 2>/dev/null | grep -q "go$go_want "; then
+  if go_root=$(mise -C / where "go@$go_want" 2>/dev/null); then
+    echo "== using Go $go_want from mise"
+    GOROOT=$go_root PATH=$go_root/bin:$PATH
+    export GOROOT PATH
+  fi
+fi
+
 if command -v go >/dev/null 2>&1; then
   go_checks
 else

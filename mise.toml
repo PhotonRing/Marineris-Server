@@ -1,0 +1,4 @@
+# Optional, for contributors who use mise (https://mise.jdx.dev): the Go
+# version comes from go.mod, so it is pinned in one place only.
+[settings]
+idiomatic_version_file_enable_tools = ["go"]
