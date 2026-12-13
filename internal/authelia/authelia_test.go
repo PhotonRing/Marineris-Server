@@ -156,6 +156,34 @@ func TestRenderRejectsInjection(t *testing.T) {
 	}
 }
 
+// TestSubjectsUseTheNameValidators: an Allow-list subject is a Group or a
+// User whose name passes the same validator as when it was created; the
+// built-in Groups are subjects too.
+func TestSubjectsUseTheNameValidators(t *testing.T) {
+	for sub, ok := range map[string]bool{
+		"group:admins":                    true,
+		"group:proxy-admins":              true,
+		"group:family":                    true,
+		"user:lea":                        true,
+		"user:jean.dupont":                true,
+		"group:Family":                    false, // Group names are lowercase
+		"group:a":                         false, // too short
+		"group:a.b":                       false, // '.' is not allowed in a Group name
+		"user:Lea":                        false, // Usernames are lowercase
+		"user:lea@home":                   false,
+		"user:" + strings.Repeat("a", 33): false,
+		"lea":                             false,
+		"role:admins":                     false,
+	} {
+		in := input()
+		in.Protected = []Resource{{Host: "a.example.com", Restricted: true, Subjects: []string{sub}}}
+		_, _, err := Render(in)
+		if (err == nil) != ok {
+			t.Errorf("subject %q: accepted=%v, want %v (err %v)", sub, err == nil, ok, err)
+		}
+	}
+}
+
 // TestRestrictedRules checks rule order: specific paths before whole hosts,
 // and a Restricted resource denies everyone outside its Allow-list before a
 // broader two-factor rule of the same host can let them in; an empty
