@@ -621,3 +621,77 @@ test('route icons follow their service; a route icon of its own can be undone', 
   await expect(page.getByRole('link', { name: /^Jellyfin/ }).locator('img')).toHaveAttribute('src', 'https://example.com/new-jellyfin.png');
   expect(problems).toEqual([]);
 });
+
+test('Caddy Override: the sample, Preview, refusals, delete; hidden from other Administrators', async ({ page }) => {
+  const problems = watch(page);
+  page.on('dialog', (d) => d.accept());
+  await page.goto('./#/proxy');
+  const tab = page.getByRole('button', { name: /^Caddy/ });
+  await expect(tab).toContainText('Override');
+  const form = page.getByRole('form', { name: 'Caddy Override' });
+  const text = form.getByLabel('Text');
+  const file = page.locator('pre').last();
+  const show = (view) => page.getByRole('button', { name: view, exact: true }).click();
+  const preview = () => form.getByRole('button', { name: 'Preview' }).click();
+  await expect(text).toHaveValue(/site:nas\.mars\.example/);
+  await expect(page.getByRole('region', { name: 'Anchors' }).getByRole('row', { name: /app:pki/ })).toContainText('merge');
+  await show('Generated file');
+  await expect(page.getByText('It includes the Caddy Override.')).toBeVisible();
+  await expect(file).toContainText('status.olympus.example');
+  await show('Overview');
+
+  // Preview compares with the generated file and applies nothing.
+  await expect(text).toHaveValue(/status\.olympus\.example/);
+  const op = (action, anchor, payload) => JSON.stringify([{ action, anchor, payload }]);
+  const site = (host) => op('add_route', 'server:edge', { match: [{ host: [host] }], handle: [{ handler: 'static_response', body: 'hi' }] });
+  await text.fill(site('blog.olympus.example'));
+  await preview();
+  await expect(form.getByRole('status')).toContainText('Accepted. Caddy itself checks it when you apply. Nothing is applied yet');
+  await expect(form.getByRole('region', { name: /^Generated configuration/ })).toContainText('"blog.olympus.example"');
+  await show('Generated file');
+  await expect(file).toContainText('status.olympus.example');
+  await expect(file).not.toContainText('blog.olympus.example');
+  await show('Overview');
+
+  // What would open a hole is refused, by name.
+  for (const [value, why] of [
+    [op('add_handlers', 'marineris-ui', []), 'operation 1 (add_handlers on marineris-ui): the Marineris web interface cannot be changed'],
+    [site('*.olympus.example'), 'without wildcard'],
+    [site('nas.mars.example'), 'is used by the route "nas"'],
+    [op('add_handlers', 'site:gone.mars.example', [{ handler: 'encode' }]), 'no such site'],
+  ]) {
+    await text.fill(value);
+    await preview();
+    await expect(form.getByRole('status')).toContainText(why);
+  }
+  await form.getByRole('button', { name: 'Apply' }).click();
+  await expect(form.getByRole('alert')).toContainText('no such site');
+
+  // Applied, deleted, applied again.
+  await text.fill(site('blog.olympus.example'));
+  await form.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.locator('.toast', { hasText: 'Caddy Override saved and applied' })).toBeVisible();
+  await show('Generated file');
+  await expect(file).toContainText('blog.olympus.example');
+  await show('Overview');
+  await form.getByRole('button', { name: 'Delete' }).click();
+  await expect(tab).not.toContainText('Override');
+  await expect(text).toHaveValue('');
+  await text.fill(site('blog.olympus.example'));
+  await form.getByRole('button', { name: 'Apply' }).click();
+  await expect(tab).toContainText('Override');
+
+  // Once ownership is handed over, admin only knows that it exists.
+  await page.goto('./#/users/2');
+  await page.getByRole('checkbox', { name: 'Administrator (admins)' }).check();
+  await page.getByRole('button', { name: 'Save Groups' }).click();
+  await page.getByRole('button', { name: 'Make Owner…' }).click();
+  await expect(page.locator('.toast', { hasText: 'lea is now the Owner' })).toBeVisible();
+  await page.goto('./#/proxy');
+  await expect(page.getByText('An Override is set', { exact: true })).toBeVisible();
+  await expect(form).toHaveCount(0);
+  await show('Generated file');
+  await expect(file).toContainText('nas.mars.example');
+  await expect(page.locator('body')).not.toContainText('olympus.example');
+  expect(problems).toEqual([]);
+});

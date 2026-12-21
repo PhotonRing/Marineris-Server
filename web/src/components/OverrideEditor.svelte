@@ -8,7 +8,8 @@
   import { toast } from '../lib/state.svelte.js';
 
   // state: what the summary says of it. help: a snippet on what may be written.
-  let { component, name, state: current, canEdit = false, placeholder = '', help, onsaved = () => {} } = $props();
+  // accepted: what a good Preview has established.
+  let { component, name, state: current, canEdit = false, placeholder = '', accepted = 'Valid.', help, onsaved = () => {} } = $props();
 
   const path = $derived(`/api/config/overrides/${component}`);
   const title = $derived(`${name} Override`);
@@ -97,7 +98,7 @@
       {#if preview}
         <div role="status">
           {#if preview.valid}
-            <div class="alert ok">{preview.diff ? 'Valid. Nothing is applied yet; it would change:' : 'Valid, but it changes nothing.'}</div>
+            <div class="alert ok">{accepted} {preview.diff ? 'Nothing is applied yet; it would change:' : 'It changes nothing.'}</div>
           {:else}
             <div class="alert error">Refused: {preview.errors.join('; ')}</div>
           {/if}

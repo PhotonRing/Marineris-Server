@@ -991,7 +991,7 @@ func (s *Server) handleConfigCurrent(w http.ResponseWriter, r *http.Request, rc 
 	}
 	var content []byte
 	if c == configmgr.Caddy {
-		content, err = s.Configs.RenderCaddy(ctx)
+		content, err = s.Configs.RenderCaddy(ctx, seesOverrides)
 		if err != nil {
 			return err
 		}

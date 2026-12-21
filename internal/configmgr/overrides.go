@@ -3,17 +3,14 @@ package configmgr
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/pmezard/go-difflib/difflib"
 
 	"github.com/photonring/marineris-server/internal/authelia"
+	"github.com/photonring/marineris-server/internal/caddy"
 	"github.com/photonring/marineris-server/internal/store"
 )
-
-// ErrNoOverride is returned for a component without Override support.
-var ErrNoOverride = errors.New("this component has no Override")
 
 // Inputs are the Proxy & SSO inputs a configuration version was made from.
 type Inputs struct {
@@ -123,6 +120,18 @@ func renderAuthelia(in authelia.Input, from *Inputs) (cfg, users []byte, err err
 	return cfg, users, err
 }
 
+// renderCaddy does the same for Caddy's configuration.
+func renderCaddy(in caddy.Input, from *Inputs) (cfg []byte, err error) {
+	cfg, err = caddy.Build(in)
+	from.Generated = nil
+	text := from.Overrides[Caddy]
+	if err != nil || text == "" {
+		return cfg, err
+	}
+	from.Generated = cfg
+	return caddy.BuildOverridden(in, text)
+}
+
 // Override returns a component's Override and its text, or store.ErrNotFound.
 func (m *Manager) Override(ctx context.Context, component string) (*store.Override, string, error) {
 	o, err := m.store.GetOverride(ctx, component)
@@ -157,21 +166,42 @@ func (m *Manager) DeleteOverride(ctx context.Context, actor, component string) e
 }
 
 func (m *Manager) changeOverride(ctx context.Context, actor, component, reason, text string, save func() error) error {
-	if component != Authelia {
-		return ErrNoOverride
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	st, err := m.store.GetSettings(ctx)
-	if err != nil {
-		return err
-	}
 	from, err := m.storedInputs(ctx)
 	if err != nil {
 		return err
 	}
 	from.set(component, text)
+	if component == Caddy {
+		return m.saveCaddyLocked(ctx, actor, reason, from, save)
+	}
+	st, err := m.store.GetSettings(ctx)
+	if err != nil {
+		return err
+	}
 	return m.saveAutheliaLocked(ctx, actor, reason, st, from, save)
+}
+
+// saveCaddyLocked applies Caddy's configuration made from from, then calls
+// save to store what changed in it.
+func (m *Manager) saveCaddyLocked(ctx context.Context, actor, reason string, from Inputs, save func() error) error {
+	if err := m.applyCaddyInputsLocked(ctx, actor, reason, from); err != nil {
+		return err
+	}
+	err := save()
+	if err == nil {
+		return nil
+	}
+	// Go back to what is stored, so that Caddy never runs anything else.
+	stored, rerr := m.storedInputs(ctx)
+	if rerr == nil {
+		rerr = m.applyCaddyInputsLocked(ctx, actor, "revert: "+reason, stored)
+	}
+	if rerr != nil {
+		m.log.Error("change not stored, and not reverted in Caddy", "err", rerr)
+	}
+	return err
 }
 
 func (in *Inputs) set(component, text string) {
@@ -199,18 +229,44 @@ type Preview struct {
 }
 
 // Preview validates a change and shows its effect. It applies, stores and
-// records nothing.
+// records nothing. Caddy itself is not asked about its configuration: its API
+// can only load one, so it has its say when the change is applied.
 func (m *Manager) Preview(ctx context.Context, component string, c Candidate) (*Preview, error) {
-	if component != Authelia {
-		return nil, ErrNoOverride
-	}
 	m.mu.Lock() // the candidate folder is shared with the applies
 	defer m.mu.Unlock()
-	st, err := m.store.GetSettings(ctx)
+	from, err := m.storedInputs(ctx)
 	if err != nil {
 		return nil, err
 	}
-	from, err := m.storedInputs(ctx)
+	if component == Caddy {
+		return m.previewCaddy(ctx, from, c)
+	}
+	return m.previewAuthelia(ctx, from, c)
+}
+
+func refusedPreview(err error) *Preview { return &Preview{Errors: []string{err.Error()}} }
+
+func (m *Manager) previewCaddy(ctx context.Context, from Inputs, c Candidate) (*Preview, error) {
+	in, err := m.CaddyInput(ctx)
+	if err != nil {
+		return nil, err
+	}
+	before, err := caddy.Build(in)
+	if err != nil {
+		return refusedPreview(err), nil
+	}
+	if c.Override != nil {
+		from.set(Caddy, *c.Override)
+	}
+	after, err := renderCaddy(in, &from)
+	if err != nil {
+		return refusedPreview(err), nil
+	}
+	return m.changes(ctx, before, after)
+}
+
+func (m *Manager) previewAuthelia(ctx context.Context, from Inputs, c Candidate) (*Preview, error) {
+	st, err := m.store.GetSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -219,23 +275,34 @@ func (m *Manager) Preview(ctx context.Context, component string, c Candidate) (*
 		return nil, err
 	}
 	if c.Override != nil {
-		from.set(component, "")
+		from.set(Authelia, "")
 	}
-	refused := func(err error) *Preview { return &Preview{Errors: []string{err.Error()}} }
 	before, _, err := renderAuthelia(in, &from)
 	if err != nil {
-		return refused(err), nil
+		return refusedPreview(err), nil
 	}
 	if c.Override != nil {
-		from.set(component, *c.Override)
+		from.set(Authelia, *c.Override)
 	}
 	if c.Settings != nil {
 		in.Settings.Authelia = *c.Settings
 	}
 	after, users, err := renderAuthelia(in, &from)
 	if err != nil {
-		return refused(err), nil
+		return refusedPreview(err), nil
 	}
+	p, err := m.changes(ctx, before, after)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.validateAuthelia(ctx, after, users); err != nil {
+		p.Valid, p.Errors = false, []string{err.Error()}
+	}
+	return p, nil
+}
+
+// changes is a valid Preview from one configuration to another.
+func (m *Manager) changes(ctx context.Context, before, after []byte) (*Preview, error) {
 	diff, err := difflib.GetUnifiedDiffString(difflib.UnifiedDiff{
 		A: difflib.SplitLines(string(m.Redact(ctx, before))), B: difflib.SplitLines(string(m.Redact(ctx, after))),
 		FromFile: "before", ToFile: "after", Context: 3,
@@ -243,9 +310,5 @@ func (m *Manager) Preview(ctx context.Context, component string, c Candidate) (*
 	if err != nil {
 		return nil, err
 	}
-	p := &Preview{Valid: true, Errors: []string{}, Diff: diff}
-	if err := m.validateAuthelia(ctx, after, users); err != nil {
-		p.Valid, p.Errors = false, []string{err.Error()}
-	}
-	return p, nil
+	return &Preview{Valid: true, Errors: []string{}, Diff: diff}, nil
 }

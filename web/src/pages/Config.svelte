@@ -87,6 +87,12 @@
     if (s.access === 'admins') return ['ok', 'admins only']; // the Marineris web interface's own protection
     return ['', s.access];
   }
+  // What a Caddy Override may do on an anchor (internal/caddy/override.go).
+  const actionOf = (x) => (x.protected ? '' : x.kind === 'site' ? 'add_handlers' : { 'server:edge': 'add_route', 'app:http': 'add_server', 'app:tls': 'merge' }[x.id]);
+  const caddyExample = `[
+  { "action": "add_handlers", "anchor": "site:app.example.com",
+    "payload": [{ "handler": "headers", "response": { "set": { "X-Robots-Tag": ["noindex"] } } }] }
+]`;
   const role = { ui: 'Marineris web interface', portal: 'login portal', route: 'route' };
   const policy = { two_factor: ['ok', 'two-factor login'], one_factor: ['warn', 'password only'], deny: ['error', 'deny'], bypass: ['warn', 'no login'] };
 </script>
@@ -99,7 +105,7 @@
   </p>
   <div class="spread">
     <div class="tabs no-margin">
-      <button class:active={component === 'caddy'} onclick={() => pick('caddy')}>Caddy — proxy &amp; certificates</button>
+      <button class:active={component === 'caddy'} onclick={() => pick('caddy')}>Caddy — proxy &amp; certificates{#if summary?.overrides.caddy.set}{' '}<span class="badge">Override</span>{/if}</button>
       <button class:active={component === 'authelia'} onclick={() => pick('authelia')}>Authelia — single sign-on{#if summary?.overrides.authelia.set}{' '}<span class="badge">Override</span>{/if}</button>
     </div>
     <button onclick={applyNow} disabled={applying}>{applying ? 'Applying…' : 'Re-apply now'}</button>
@@ -149,20 +155,41 @@
       </div>
       <section class="card table-wrap" aria-labelledby="anchors-title">
         <h2 id="anchors-title">Anchors</h2>
-        <p class="muted small">Stable names in the generated Caddy configuration. A site keeps its anchor when other routes change; it follows the site's address.</p>
+        <p class="muted small">Stable names in the generated Caddy configuration. A site keeps its anchor when other routes change; it follows the site's address. The Caddy Override aims at them.</p>
         <table>
-          <thead><tr><th>Anchor</th><th>Type</th><th>Names</th></tr></thead>
+          <thead><tr><th>Anchor</th><th>Type</th><th>Names</th><th>Override actions</th></tr></thead>
           <tbody>
             {#each c.anchors as x (x.id)}
               <tr>
                 <td class="mono small">{x.id}</td>
                 <td class="small">{x.kind}</td>
                 <td class="small">{x.name}{#if x.address}{' '}<span class="muted">· {x.address}</span>{/if}{#if x.protected}{' '}<span class="badge">reserved for Marineris</span>{/if}</td>
+                <td class="mono small">{actionOf(x) || '—'}</td>
               </tr>
             {/each}
+            <tr>
+              <td class="mono small">app:pki</td>
+              <td class="small">app</td>
+              <td class="small">Private certificate authorities <span class="muted">· only there once an Override adds one</span></td>
+              <td class="mono small">merge</td>
+            </tr>
           </tbody>
         </table>
       </section>
+      <OverrideEditor component="caddy" name="Caddy" state={summary.overrides.caddy} {canEdit} onsaved={load} placeholder={caddyExample} accepted="Accepted. Caddy itself checks it when you apply.">
+        {#snippet help()}
+          <p class="small muted">
+            A JSON list of operations, kept when other things change. Each has an <code>action</code>, an <code>anchor</code> from the table above and a <code>payload</code> in Caddy's own JSON:
+          </p>
+          <ul class="small muted">
+            <li><code>add_handlers</code> on a site: handlers that run after CrowdSec, the rate limit and the sign-in, before the application.</li>
+            <li><code>add_route</code> on <code>server:edge</code>: a site for a host Marineris does not manage. It has no sign-in.</li>
+            <li><code>add_server</code> on <code>app:http</code>: the same on another port. Ports other than 80 must also be published in <code>compose.yml</code>.</li>
+            <li><code>merge</code> on <code>app:tls</code> or <code>app:pki</code>: certificates for hosts Marineris does not manage, and private authorities.</li>
+          </ul>
+          <p class="small muted">Refused: Caddy's admin endpoint, the Marineris web interface, the Authelia portal, hosts already in use, identity headers, files outside the static folders.</p>
+        {/snippet}
+      </OverrideEditor>
     {:else}
       {@const a = summary.authelia}
       <div class="grid">
@@ -262,10 +289,10 @@
       <h2>Current generated file <span class="muted small">(secrets redacted)</span></h2>
       <p class="muted small">
         Read-only: Marineris writes this file again after each change.
-        {#if component === 'caddy'}
-          Raw edits that survive regeneration come in Phase 2.
-        {:else if summary?.overrides.authelia.set}
-          {canEdit ? 'It includes the Authelia Override.' : 'An Override is set; it is not shown here.'}
+        {#if summary?.overrides[component].set}
+          {canEdit ? `It includes the ${component === 'caddy' ? 'Caddy' : 'Authelia'} Override.` : 'An Override is set; it is not shown here.'}
+        {:else if component === 'caddy'}
+          What the other pages do not offer goes in the Caddy Override, on the Overview.
         {:else}
           Options the forms do not have go in the Authelia Override, on the Overview.
         {/if}

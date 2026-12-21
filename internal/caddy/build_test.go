@@ -295,17 +295,22 @@ func TestCaddyValidate(t *testing.T) {
 	in := baseInput()
 	in.Env.AdminListen = "localhost:0"
 	in.Env.AccessLog = filepath.Join(t.TempDir(), "access.log")
-	b, err := Build(in)
+	generated, err := Build(in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := filepath.Join(t.TempDir(), "caddy.json")
-	if err := os.WriteFile(p, b, 0o600); err != nil {
+	merged, err := BuildOverridden(in, fullOverride)
+	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(bin, "validate", "--config", p).CombinedOutput()
-	if err != nil {
-		t.Fatalf("caddy validate failed: %v\n%s", err, out)
+	for name, cfg := range map[string][]byte{"generated": generated, "overridden": merged} {
+		p := filepath.Join(t.TempDir(), "caddy.json")
+		if err := os.WriteFile(p, cfg, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(bin, "validate", "--config", p).CombinedOutput(); err != nil {
+			t.Errorf("%s: caddy validate failed: %v\n%s", name, err, out)
+		}
 	}
 }
 

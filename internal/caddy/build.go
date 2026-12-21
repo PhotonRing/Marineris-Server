@@ -81,18 +81,27 @@ type obj = map[string]any
 // Build validates the input and renders Caddy's JSON configuration. The output
 // is deterministic for a given input.
 func Build(in Input) ([]byte, error) {
+	cfg, err := render(in)
+	if err != nil {
+		return nil, err
+	}
+	return marshal(cfg)
+}
+
+func marshal(cfg obj) ([]byte, error) { return json.MarshalIndent(cfg, "", "  ") }
+
+func render(in Input) (obj, error) {
 	if err := Validate(in); err != nil {
 		return nil, err
 	}
-	cfg := obj{
+	return obj{
 		"admin": obj{
 			"listen": in.Env.AdminListen,
 			"config": obj{"persist": true},
 		},
 		"logging": logging(in.Env),
 		"apps":    apps(in),
-	}
-	return json.MarshalIndent(cfg, "", "  ")
+	}, nil
 }
 
 // Validate checks the input for consistency.
@@ -361,7 +370,7 @@ func servers(in Input) obj {
 		routes = append(routes, anchored(RouteAnchor(r), hostRoute([]string{r.Host}, r.PathPrefix, chain)))
 	}
 	// Unknown hosts and paths get a plain 404.
-	routes = append(routes, obj{"handle": []obj{{"handler": "static_response", "status_code": 404}}, "terminal": true})
+	routes = append(routes, notFound())
 
 	edge := obj{
 		"listen": []string{":443"},
@@ -374,7 +383,7 @@ func servers(in Input) obj {
 		edge["automatic_https"] = obj{"skip_certificates": skip}
 	}
 	if in.Env.AccessLog != "" {
-		edge["logs"] = obj{"default_logger_name": "access"}
+		edge["logs"] = accessLog()
 	}
 	out := obj{"edge": edge}
 	if in.Env.ProbeListen != "" {
@@ -391,6 +400,13 @@ func servers(in Input) obj {
 	}
 	return out
 }
+
+func notFound() obj {
+	return obj{"handle": []obj{{"handler": "static_response", "status_code": 404}}, "terminal": true}
+}
+
+// accessLog sends a server's requests to the access log, which CrowdSec reads.
+func accessLog() obj { return obj{"default_logger_name": "access"} }
 
 // protections are the handlers every request to a route's site goes through
 // before its target.
