@@ -57,12 +57,27 @@ func autheliaSettingsDiff(a, b store.AutheliaSettings) string {
 
 // saveError answers a save on the Proxy & SSO page that was not applied. A
 // configuration refused by validation is the request's fault (400, with the
-// validator's output); any other failure is the server's.
+// validator's output); any other failure is the server's. Only for the Owner
+// and Proxy & SSO Administrators: the details may quote an Override.
 func saveError(err error) error {
+	var oe *authelia.OverrideError
+	if errors.As(err, &oe) {
+		return &Error{Status: http.StatusBadRequest, Code: "override_refused", Message: oe.Error(), Details: map[string]string{"key": oe.Key}}
+	}
 	var ae *configmgr.ApplyError
 	if errors.As(err, &ae) && ae.Stage == "validate" {
 		return &Error{Status: http.StatusBadRequest, Code: "invalid_config",
 			Message: "the change would produce an invalid configuration", Details: []string{ae.Err.Error()}}
+	}
+	return detailed(err)
+}
+
+// detailed answers the Owner or a Proxy & SSO Administrator with the whole
+// reason of a failed apply, which other Administrators are not shown.
+func detailed(err error) error {
+	var ae *configmgr.ApplyError
+	if errors.As(err, &ae) && ae.Overridden {
+		return &Error{Status: http.StatusBadGateway, Code: "apply_failed", Message: ae.Detail()}
 	}
 	return err
 }

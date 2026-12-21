@@ -307,6 +307,18 @@ textarea.code {
   min-height: 22rem;
   tab-size: 2;
 }
+textarea.code.short {
+  min-height: 10rem;
+}
+.diff .add {
+  color: var(--ok);
+}
+.diff .del {
+  color: var(--error);
+}
+.diff .head {
+  color: var(--muted);
+}
 input:focus,
 select:focus,
 textarea:focus {

@@ -9,6 +9,7 @@
   import { app, toast } from '../lib/state.svelte.js';
   import AutheliaSettings from '../components/AutheliaSettings.svelte';
   import ServerEmail from '../components/ServerEmail.svelte';
+  import OverrideEditor from '../components/OverrideEditor.svelte';
   import Modal from '../components/Modal.svelte';
   import Pencil from '@lucide/svelte/icons/pencil';
 
@@ -99,7 +100,7 @@
   <div class="spread">
     <div class="tabs no-margin">
       <button class:active={component === 'caddy'} onclick={() => pick('caddy')}>Caddy — proxy &amp; certificates</button>
-      <button class:active={component === 'authelia'} onclick={() => pick('authelia')}>Authelia — single sign-on</button>
+      <button class:active={component === 'authelia'} onclick={() => pick('authelia')}>Authelia — single sign-on{#if summary?.overrides.authelia.set}{' '}<span class="badge">Override</span>{/if}</button>
     </div>
     <button onclick={applyNow} disabled={applying}>{applying ? 'Applying…' : 'Re-apply now'}</button>
   </div>
@@ -183,6 +184,15 @@
       </div>
       <AutheliaSettings {canEdit} onsaved={load} />
       <ServerEmail {canEdit} onsaved={load} />
+      <OverrideEditor component="authelia" name="Authelia" state={summary.overrides.authelia} {canEdit} onsaved={load} placeholder={'totp:\n  issuer: My server'}>
+        {#snippet help()}
+          <p class="small muted">
+            YAML merged into the configuration Marineris generates, and kept when other things change: sections merge, lists and values replace. For options the forms do not
+            have, such as <code>totp</code>, <code>webauthn</code> or <code>theme</code>. What keeps the server secure is refused: access rules, sessions, the Login ban, secrets,
+            anything that weakens the second factor.
+          </p>
+        {/snippet}
+      </OverrideEditor>
       <div class="card table-wrap">
         <h2>Access rules <span class="muted small">(the first matching rule applies)</span></h2>
         <table>
@@ -250,7 +260,16 @@
   {:else if view === 'raw'}
     <div class="card">
       <h2>Current generated file <span class="muted small">(secrets redacted)</span></h2>
-      <p class="muted small">Read-only: Marineris writes this file again after each change. Raw edits that survive regeneration come in Phase 2.</p>
+      <p class="muted small">
+        Read-only: Marineris writes this file again after each change.
+        {#if component === 'caddy'}
+          Raw edits that survive regeneration come in Phase 2.
+        {:else if summary?.overrides.authelia.set}
+          {canEdit ? 'It includes the Authelia Override.' : 'An Override is set; it is not shown here.'}
+        {:else}
+          Options the forms do not have go in the Authelia Override, on the Overview.
+        {/if}
+      </p>
       <pre>{current}</pre>
     </div>
   {/if}

@@ -4,6 +4,7 @@
 // history and audit log. Nothing leaves the browser.
 import { seed } from './data.js';
 import { emailRoutes } from './email.js';
+import { overrides } from './override.js';
 import { parseServices, editService, topVolumes } from './compose.js';
 
 const db = seed();
@@ -28,6 +29,8 @@ function applied(reason, components = ['caddy']) {
     db.history.unshift({ id: nextId++, component, created_at: iso(), actor: 'admin', reason, status: 'applied', error: '' });
   }
 }
+
+const override = overrides({ db, ok, fail, notFound, audit, applied });
 
 const HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
 const inDomain = (host) => db.domains.some((d) => host === d.name || host.endsWith('.' + d.name));
@@ -280,6 +283,7 @@ function configSummary() {
     } else rules.push({ domains: [res.host], resources, subjects: [], policy: 'two_factor' });
   }
   return {
+    overrides: override.states(),
     caddy: { ca: st.acme_staging ? "Let's Encrypt staging (untrusted certificates)" : "Let's Encrypt", acme_email: st.acme_email, crowdsec: st.crowdsec_enabled, default_rate_limit: rate(st.default_rate_limit), sites, anchors },
     authelia: {
       default_policy: 'deny', rules,
@@ -766,9 +770,10 @@ const routes = [
   ['GET', '/api/config/authelia/settings', () => ok({ settings: db.authelia, limits: AUTHELIA_LIMITS })],
   ['PUT', '/api/config/authelia/settings', (p, b) => saveAuthelia(b)],
   ...emailRoutes({ db, ok, fail, notFound, audit, applied }),
-  ['GET', '/api/config/components/{component}/current', (p) => (db.configs[p.component] ? ok({ component: p.component, content: db.configs[p.component] }) : notFound())],
+  ...override.routes,
+  ['GET', '/api/config/components/{component}/current', (p) => (db.configs[p.component] ? ok({ component: p.component, content: override.content(p.component) }) : notFound())],
   ['GET', '/api/config/components/{component}/history', (p) => ok(db.history.filter((v) => v.component === p.component))],
-  ['GET', '/api/config/versions/{id}', (p) => { const v = db.history.find((x) => x.id === +p.id); return v ? ok({ version: v, content: db.configs[v.component] }) : notFound(); }],
+  ['GET', '/api/config/versions/{id}', (p) => { const v = db.history.find((x) => x.id === +p.id); return v ? ok({ version: v, content: override.content(v.component) }) : notFound(); }],
   ['POST', '/api/config/versions/{id}/rollback', (p) => {
     const v = db.history.find((x) => x.id === +p.id);
     if (!v) return notFound();

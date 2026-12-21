@@ -84,6 +84,7 @@ export function seed() {
       password_min_length: 12, password_min_score: 0,
     },
     email: null, // no Server e-mail
+    overrides: {}, // by component: { text, updated_by, updated_at }
     settings: {
       setup_complete: true, acme_email: 'admin@mars.example', acme_staging: false, acme_directory: '', acme_trusted_root_file: '',
       dns_resolvers: null, dns_propagation_timeout: '2m', ui_host: 'mars.example', ui_protect_with_authelia: true, auth_subdomain: 'auth',

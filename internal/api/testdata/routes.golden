@@ -2,6 +2,7 @@ DELETE /api/account/authelia-passkeys/{id}        stepup  user   both
 DELETE /api/account/passkeys/{id}                 stepup  user   both
 DELETE /api/branding/{asset}                      stepup  admin  both
 DELETE /api/config/email                          stepup  proxy  both
+DELETE /api/config/overrides/{component}          stepup  proxy  both
 DELETE /api/containers/{id}                       stepup  admin  both
 DELETE /api/dns/profiles/{id}                     stepup  admin  both
 DELETE /api/domains/{id}                          stepup  admin  both
@@ -26,6 +27,7 @@ GET    /api/config/authelia/settings              authed  admin  both
 GET    /api/config/components/{component}/current authed  admin  both
 GET    /api/config/components/{component}/history authed  admin  both
 GET    /api/config/email                          authed  admin  both
+GET    /api/config/overrides/{component}          authed  proxy  both
 GET    /api/config/summary                        authed  admin  both
 GET    /api/config/versions/{id}                  authed  admin  both
 GET    /api/containers                            authed  admin  both
@@ -68,6 +70,7 @@ POST   /api/auth/passkey/begin                    public  anyone both
 POST   /api/auth/passkey/finish                   public  anyone both
 POST   /api/auth/reauth                           authed  user   both
 POST   /api/config/apply                          authed  admin  both
+POST   /api/config/components/{component}/preview authed  proxy  both
 POST   /api/config/email/test                     stepup  proxy  both
 POST   /api/config/versions/{id}/rollback         stepup  proxy  both
 POST   /api/containers/{id}/restart               authed  admin  both
@@ -108,6 +111,7 @@ PUT    /api/branding                              stepup  admin  both
 PUT    /api/branding/{asset}                      stepup  admin  both
 PUT    /api/config/authelia/settings              stepup  proxy  both
 PUT    /api/config/email                          stepup  proxy  both
+PUT    /api/config/overrides/{component}          stepup  proxy  both
 PUT    /api/dns/profiles/{id}                     stepup  admin  both
 PUT    /api/domains/{id}                          authed  admin  both
 PUT    /api/groups/admins/members/{id}            stepup  owner  both

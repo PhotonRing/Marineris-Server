@@ -253,13 +253,26 @@ func TestAutheliaValidateConfig(t *testing.T) {
 			Username: "server@example.com", Sender: `"Marineris" <server@example.com>`}
 		return in
 	}
+	// What an Override may set.
+	const override = `theme: auto
+default_2fa_method: totp
+totp: {issuer: Olympus, skew: 2, period: 60, allowed_periods: [30, 60], secret_size: 40}
+webauthn: {timeout: 2m, selection_criteria: {user_verification: required}, filtering: {prohibit_backup_eligibility: true}}
+log: {level: warn, format: text}
+ntp: {max_desync: 5s}
+privacy_policy: {enabled: true, policy_url: 'https://example.com/privacy'}
+definitions: {network: {home: [192.168.1.0/24]}}
+`
 	for name, in := range map[string]Input{
-		"configured": input(), "tuned": tuned, "placeholder": {Settings: store.DefaultSettings()},
+		"configured": input(), "overridden": input(), "tuned": tuned, "placeholder": {Settings: store.DefaultSettings()},
 		"email over TLS": withEmail(store.EmailTLS, 465), "email over STARTTLS": withEmail(store.EmailSTARTTLS, 587),
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			cfg, users, err := Render(in)
+			if name == "overridden" {
+				cfg, err = RenderOverridden(in, override)
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
