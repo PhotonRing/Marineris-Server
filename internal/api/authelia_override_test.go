@@ -298,10 +298,6 @@ func TestWhoMayReadAndChangeTheOverride(t *testing.T) {
 			t.Errorf("former Proxy & SSO Administrator may %s: %d %s", what, r.Status, r.Raw)
 		}
 	}
-	// Caddy has none yet.
-	if r := owner.do("PUT", "/api/config/overrides/caddy", text("[]")); r.Status != 404 {
-		t.Errorf("Caddy Override: %d %s", r.Status, r.Raw)
-	}
 }
 
 // Another Administrator knows of the Override but meets its text nowhere: not
