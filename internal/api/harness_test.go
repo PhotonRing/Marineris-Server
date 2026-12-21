@@ -119,6 +119,25 @@ func (fakeStacks) Down(context.Context, string, bool) error { return nil }
 func (fakeStacks) Remove(string) error                      { return nil }
 func (fakeStacks) BindRoots() []string                      { return []string{"/srv"} }
 
+// serverLog keeps what the server logs: every Administrator can read it, as
+// the log of its container.
+type serverLog struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *serverLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *serverLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
 type env struct {
 	t            *testing.T
 	srv          *Server
@@ -130,6 +149,7 @@ type env struct {
 	setup        *setup.Service
 	autheliaKeys *fakeAutheliaPasskeys
 	configs      *configmgr.Manager
+	log          *serverLog
 }
 
 func newEnv(t *testing.T) *env {
@@ -167,7 +187,8 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	}
 	t.Cleanup(func() { st.Close() })
 	box := testBox()
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	out := &serverLog{}
+	log := slog.New(slog.NewTextHandler(out, nil))
 	fc, fd, fap := &fakeCaddy{}, &fakeDocker{}, &fakeAutheliaPasskeys{}
 	cm := configmgr.New(cfg, st, box, fc, fd, log)
 	cm.HealthTimeout = time.Second
@@ -184,7 +205,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		Log: log, Version: "test",
 		UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>ui</html>")) }),
 	})
-	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, setup: sv, autheliaKeys: fap, configs: cm}
+	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, setup: sv, autheliaKeys: fap, configs: cm, log: out}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)
 	e.edge = httptest.NewServer(srv.Handler(Edge))

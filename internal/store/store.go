@@ -270,6 +270,20 @@ CREATE INDEX route_allow_group ON route_allow(group_id);
 INSERT INTO route_allow(route_id, group_id) SELECT id, (SELECT id FROM groups WHERE name = 'admins') FROM routes WHERE auth = 'admins';
 UPDATE routes SET auth = 'restricted' WHERE auth = 'admins';
 `,
+	// 8: Overrides, one per component, and what each configuration version
+	// was made from. Older versions have no inputs ('').
+	`
+CREATE TABLE overrides (
+	component        TEXT PRIMARY KEY,
+	text             TEXT NOT NULL,
+	updated_by       TEXT NOT NULL,
+	updated_at       TIMESTAMP NOT NULL,
+	suspended        INTEGER NOT NULL DEFAULT 0,
+	suspended_reason TEXT NOT NULL DEFAULT ''
+);
+ALTER TABLE config_history ADD COLUMN inputs TEXT NOT NULL DEFAULT '';
+ALTER TABLE config_history ADD COLUMN overridden INTEGER NOT NULL DEFAULT 0;
+`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

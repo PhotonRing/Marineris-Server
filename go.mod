@@ -16,6 +16,7 @@ require (
 	github.com/libdns/route53 v1.6.3
 	github.com/moby/moby/api v1.57.0
 	github.com/moby/moby/client v0.6.3
+	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2
 	github.com/trustelem/zxcvbn v1.0.1
 	golang.org/x/crypto v0.60.0
 	golang.org/x/sys v0.50.0

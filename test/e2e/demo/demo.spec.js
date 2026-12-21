@@ -356,7 +356,7 @@ test('proxy & SSO overview: sites and Authelia rules in plain terms', async ({ p
   await expect(page.getByRole('row', { name: /nas\.mars\.example.*group admins, user lea.*two-factor/ })).toBeVisible();
   await expect(page.getByRole('row', { name: /nas\.mars\.example.*anyone.*deny/ })).toBeVisible();
   await page.getByRole('button', { name: 'Generated file' }).click();
-  await expect(page.getByText(/Raw edits that survive regeneration come in Phase 2/)).toBeVisible();
+  await expect(page.getByText(/go in the Authelia Override, on the Overview/)).toBeVisible();
   expect(problems).toEqual([]);
 });
 
@@ -388,6 +388,72 @@ test('sign-in settings: an out-of-range value is refused, a valid one is applied
   await expect(page.getByText('5 failed logins in 10m → banned 45m')).toBeVisible();
   await page.getByRole('button', { name: 'Generated file' }).click();
   await expect(page.locator('pre')).toContainText('inactivity: 1h');
+  expect(problems).toEqual([]);
+});
+
+test('Authelia Override: previewed, refused, applied and deleted; hidden from other Administrators', async ({ page }) => {
+  const problems = watch(page);
+  page.on('dialog', (d) => d.accept());
+  await page.goto('./#/proxy');
+  await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible(); // Caddy's load is over
+  await page.getByRole('button', { name: /Authelia/ }).click();
+  const form = page.getByRole('form', { name: 'Authelia Override' });
+  const text = form.getByLabel('Text');
+  const file = page.locator('pre').last();
+  const show = (view) => page.getByRole('button', { name: view, exact: true }).click();
+
+  // Preview shows the diff and applies nothing.
+  await text.fill('totp:\n  issuer: Mars server\n  skew: 2');
+  await form.getByRole('button', { name: 'Preview' }).click();
+  const diff = form.getByRole('region', { name: 'Generated configuration compared with the merged one' });
+  await expect(diff).toContainText('-    issuer: Marineris');
+  await expect(diff).toContainText('+    issuer: Mars server');
+  await expect(diff).toContainText('+    skew: 2');
+  await expect(form.getByRole('status')).toContainText('Nothing is applied yet');
+  await show('Generated file');
+  await expect(file).toContainText('issuer: Marineris');
+  await show('Overview');
+
+  // What keeps the server secure is refused, by name.
+  await text.fill('regulation:\n  max_retries: 0');
+  await form.getByRole('button', { name: 'Preview' }).click();
+  await expect(form.getByRole('status')).toContainText('regulation.max_retries: the Login ban is set in the Sign-in settings form');
+  await form.getByRole('button', { name: 'Apply' }).click();
+  await expect(form.getByRole('alert')).toContainText('regulation.max_retries');
+
+  await text.fill('totp:\n  issuer: Mars server');
+  await form.getByRole('button', { name: 'Apply' }).click();
+  await expect(form.getByText('Last changed by admin')).toBeVisible();
+  await show('Generated file');
+  await expect(page.getByText('It includes the Authelia Override.')).toBeVisible();
+  await expect(file).toContainText('issuer: Mars server');
+
+  // Deleted, then set again.
+  await show('Overview');
+  await form.getByRole('button', { name: 'Delete' }).click();
+  await expect(text).toHaveValue('');
+  await expect(form.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+  await show('Generated file');
+  await expect(file).toContainText('issuer: Marineris');
+  await show('Overview');
+  await text.fill('totp:\n  issuer: Mars server');
+  await form.getByRole('button', { name: 'Apply' }).click();
+  await expect(form.getByRole('button', { name: 'Delete' })).toBeVisible();
+
+  // Once ownership is handed over, admin only knows that it exists.
+  await page.goto('./#/users/2');
+  await page.getByRole('checkbox', { name: 'Administrator (admins)' }).check();
+  await page.getByRole('button', { name: 'Save Groups' }).click();
+  await page.getByRole('button', { name: 'Make Owner…' }).click();
+  await expect(page.locator('.toast', { hasText: 'lea is now the Owner' })).toBeVisible();
+  await page.goto('./#/proxy');
+  await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible(); // Caddy's load is over
+  await page.getByRole('button', { name: /Authelia/ }).click();
+  await expect(page.getByText('An Override is set', { exact: true })).toBeVisible();
+  await expect(form).toHaveCount(0);
+  await show('Generated file');
+  await expect(file).toContainText('issuer: Marineris');
+  await expect(page.locator('body')).not.toContainText('Mars server');
   expect(problems).toEqual([]);
 });
 

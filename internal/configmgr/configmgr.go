@@ -110,10 +110,25 @@ type ApplyError struct {
 	Stage      string // render, validate, apply, health
 	Err        error
 	RolledBack bool
+	// Overridden: the configuration included an Override, which Err may
+	// quote.
+	Overridden bool
 }
 
+// Error is safe to log and to show to any Administrator: it leaves out what
+// may quote an Override. Detail has it.
 func (e *ApplyError) Error() string {
-	s := fmt.Sprintf("%s: %s failed: %v", e.Component, e.Stage, e.Err)
+	if e.Overridden {
+		return e.text("the configuration includes an Override, so only the Owner and Proxy & SSO Administrators see why, on the Proxy & SSO page")
+	}
+	return e.Detail()
+}
+
+// Detail is the whole error, for the Owner and Proxy & SSO Administrators.
+func (e *ApplyError) Detail() string { return e.text(e.Err.Error()) }
+
+func (e *ApplyError) text(why string) string {
+	s := fmt.Sprintf("%s: %s failed: %s", e.Component, e.Stage, why)
 	if e.RolledBack {
 		s += " (previous configuration restored)"
 	}
@@ -124,12 +139,17 @@ func (e *ApplyError) Unwrap() error { return e.Err }
 
 func sealCtx(component string) string { return "config-history:" + component }
 
-func (m *Manager) record(ctx context.Context, component, actor, reason string, content []byte, status, errMsg string) (*store.ConfigVersion, error) {
+func (m *Manager) record(ctx context.Context, component, actor, reason string, content []byte, from Inputs, status, errMsg string) (*store.ConfigVersion, error) {
 	sealed, err := m.box.Seal(content, sealCtx(component))
 	if err != nil {
 		return nil, err
 	}
-	v := &store.ConfigVersion{Component: component, Actor: actor, Reason: reason, Content: sealed, Status: status, Error: errMsg}
+	inputs, err := m.sealInputs(component, from)
+	if err != nil {
+		return nil, err
+	}
+	v := &store.ConfigVersion{Component: component, Actor: actor, Reason: reason, Content: sealed, Status: status, Error: errMsg,
+		Inputs: inputs, Overridden: from.Overrides[component] != ""}
 	if err := m.store.AddConfigVersion(ctx, v); err != nil {
 		return nil, err
 	}
@@ -216,17 +236,21 @@ func (m *Manager) ApplyCaddy(ctx context.Context, actor, reason string) error {
 	if err != nil {
 		return &ApplyError{Component: Caddy, Stage: "validate", Err: err}
 	}
-	return m.applyCaddyLocked(ctx, actor, reason, cfg)
+	from, err := m.storedInputs(ctx)
+	if err != nil {
+		return &ApplyError{Component: Caddy, Stage: "render", Err: err}
+	}
+	return m.applyCaddyLocked(ctx, actor, reason, cfg, from)
 }
 
-func (m *Manager) applyCaddyLocked(ctx context.Context, actor, reason string, cfg []byte) error {
+func (m *Manager) applyCaddyLocked(ctx context.Context, actor, reason string, cfg []byte, from Inputs) error {
 	prev, perr := m.store.LastAppliedConfig(ctx, Caddy)
 	if perr != nil && !errors.Is(perr, store.ErrNotFound) {
 		return perr
 	}
 	if err := m.caddy.Load(ctx, cfg); err != nil {
 		// Caddy keeps running the previous config when a load fails.
-		_, _ = m.record(ctx, Caddy, actor, reason, cfg, store.ConfigFailed, err.Error())
+		_, _ = m.record(ctx, Caddy, actor, reason, cfg, from, store.ConfigFailed, err.Error())
 		return &ApplyError{Component: Caddy, Stage: "apply", Err: err}
 	}
 	if err := m.waitHealthy(ctx, m.caddy.Healthy); err != nil {
@@ -244,13 +268,13 @@ func (m *Manager) applyCaddyLocked(ctx context.Context, actor, reason string, cf
 		if rolled {
 			status = store.ConfigRolledBack
 		}
-		_, _ = m.record(ctx, Caddy, actor, reason, cfg, status, err.Error())
+		_, _ = m.record(ctx, Caddy, actor, reason, cfg, from, status, err.Error())
 		return &ApplyError{Component: Caddy, Stage: "health", Err: err, RolledBack: rolled}
 	}
 	if prev != nil {
 		_ = m.store.SetConfigStatus(ctx, prev.ID, store.ConfigSuperseded, "")
 	}
-	_, err := m.record(ctx, Caddy, actor, reason, cfg, store.ConfigApplied, "")
+	_, err := m.record(ctx, Caddy, actor, reason, cfg, from, store.ConfigApplied, "")
 	return err
 }
 
@@ -269,7 +293,11 @@ func (m *Manager) RollbackCaddy(ctx context.Context, actor string, versionID int
 	if err != nil {
 		return err
 	}
-	return m.applyCaddyLocked(ctx, actor, fmt.Sprintf("rollback to version %d", versionID), cfg)
+	from, err := m.versionInputs(v)
+	if err != nil {
+		return err
+	}
+	return m.applyCaddyLocked(ctx, actor, fmt.Sprintf("rollback to version %d", versionID), cfg, from)
 }
 
 func (m *Manager) waitHealthy(ctx context.Context, check func(context.Context) error) error {
@@ -412,7 +440,11 @@ func (m *Manager) ApplyAuthelia(ctx context.Context, actor, reason string) error
 	if err != nil {
 		return &ApplyError{Component: Authelia, Stage: "render", Err: err}
 	}
-	return m.applyAutheliaInputLocked(ctx, actor, reason, in)
+	from, err := m.storedInputs(ctx)
+	if err != nil {
+		return &ApplyError{Component: Authelia, Stage: "render", Err: err}
+	}
+	return m.applyAutheliaInputLocked(ctx, actor, reason, in, from, false)
 }
 
 // SaveAutheliaSettings applies the Authelia settings and stores them once
@@ -436,38 +468,64 @@ func (m *Manager) saveSettings(ctx context.Context, actor, reason string, set fu
 		return err
 	}
 	set(&st)
+	from, err := m.storedInputs(ctx)
+	if err != nil {
+		return err
+	}
+	from.Authelia = st.Authelia
+	return m.saveAutheliaLocked(ctx, actor, reason, st, from, func() error {
+		_, err := m.store.UpdateSettings(ctx, func(s *store.Settings) error {
+			set(s)
+			return nil
+		})
+		return err
+	})
+}
+
+// saveAutheliaLocked applies Authelia's configuration made from st and from,
+// then calls save to store what changed in them.
+func (m *Manager) saveAutheliaLocked(ctx context.Context, actor, reason string, st store.Settings, from Inputs, save func() error) error {
 	in, err := m.autheliaInput(ctx, st)
 	if err != nil {
 		return &ApplyError{Component: Authelia, Stage: "render", Err: err}
 	}
-	if err := m.applyAutheliaInputLocked(ctx, actor, reason, in); err != nil {
+	if err := m.applyAutheliaInputLocked(ctx, actor, reason, in, from, true); err != nil {
 		return err
 	}
-	_, err = m.store.UpdateSettings(ctx, func(s *store.Settings) error {
-		set(s)
-		return nil
-	})
+	err = save()
 	if err == nil {
 		return nil
 	}
 	// Go back to what is stored, so that Authelia never runs anything else.
-	if old, oerr := m.AutheliaInput(ctx); oerr != nil {
-		m.log.Error("authelia settings not stored, and not reverted", "err", oerr)
-	} else if rerr := m.applyAutheliaInputLocked(ctx, actor, "revert: "+reason, old); rerr != nil {
-		m.log.Error("authelia settings not stored, and not reverted", "err", rerr)
+	revert := func() error {
+		old, err := m.AutheliaInput(ctx)
+		if err != nil {
+			return err
+		}
+		stored, err := m.storedInputs(ctx)
+		if err != nil {
+			return err
+		}
+		return m.applyAutheliaInputLocked(ctx, actor, "revert: "+reason, old, stored, false)
+	}
+	if rerr := revert(); rerr != nil {
+		m.log.Error("change not stored, and not reverted in Authelia", "err", rerr)
 	}
 	return err
 }
 
-func (m *Manager) applyAutheliaInputLocked(ctx context.Context, actor, reason string, in authelia.Input) error {
-	cfg, users, err := authelia.Render(in)
+// applyAutheliaInputLocked renders and applies Authelia's files, with the
+// Override of from. saving: a change being saved gets its history version even
+// when the files stay the same, so that history has every saved input.
+func (m *Manager) applyAutheliaInputLocked(ctx context.Context, actor, reason string, in authelia.Input, from Inputs, saving bool) error {
+	cfg, users, err := renderAuthelia(in, &from)
 	if err != nil {
-		return &ApplyError{Component: Authelia, Stage: "validate", Err: err}
+		return &ApplyError{Component: Authelia, Stage: "validate", Err: err, Overridden: from.Overrides[Authelia] != ""}
 	}
 	if err := m.writeAutheliaAssets(ctx); err != nil {
 		return &ApplyError{Component: Authelia, Stage: "render", Err: err}
 	}
-	if err := m.applyAutheliaLocked(ctx, actor, reason, in.Settings.Email, cfg, users); err != nil {
+	if err := m.applyAutheliaLocked(ctx, actor, reason, in.Settings.Email, cfg, users, from, saving); err != nil {
 		return err
 	}
 	// Authelia knows the users now: give them their authenticators. A failure
@@ -491,7 +549,7 @@ func (m *Manager) smtpPasswordPath() string {
 	return filepath.Join(m.cfg.AutheliaSecrets(), authelia.SMTPPasswordFile)
 }
 
-func (m *Manager) applyAutheliaLocked(ctx context.Context, actor, reason string, mail *store.ServerEmail, cfg, users []byte) error {
+func (m *Manager) applyAutheliaLocked(ctx context.Context, actor, reason string, mail *store.ServerEmail, cfg, users []byte, from Inputs, saving bool) error {
 	dir := m.cfg.AutheliaDir()
 	curCfg, _ := os.ReadFile(filepath.Join(dir, autheliaConfigFile))  //nolint:gosec // path from process configuration
 	curUsers, _ := os.ReadFile(filepath.Join(dir, autheliaUsersFile)) //nolint:gosec // path from process configuration
@@ -503,14 +561,61 @@ func (m *Manager) applyAutheliaLocked(ctx context.Context, actor, reason string,
 	curPassword, _ := secrets.ReadSecretFile(m.smtpPasswordPath())
 	// Authelia reads both only when it starts.
 	needsRestart := !bytes.Equal(curCfg, cfg) || string(curPassword) != password
+	applied := func() error {
+		if prev, _ := m.store.LastAppliedConfig(ctx, Authelia); prev != nil {
+			_ = m.store.SetConfigStatus(ctx, prev.ID, store.ConfigSuperseded, "")
+		}
+		_, err := m.record(ctx, Authelia, actor, reason, bundle, from, store.ConfigApplied, "")
+		return err
+	}
 	if !needsRestart && bytes.Equal(curUsers, users) {
+		if saving {
+			return applied()
+		}
 		return nil
 	}
+	overridden := from.Overrides[Authelia] != ""
+	if err := m.validateAuthelia(ctx, cfg, users); err != nil {
+		_, _ = m.record(ctx, Authelia, actor, reason, bundle, from, store.ConfigFailed, err.Error())
+		return &ApplyError{Component: Authelia, Stage: "validate", Err: err, Overridden: overridden}
+	}
+	if err := m.writeAutheliaUsers(ctx, users); err != nil {
+		return err
+	}
+	if needsRestart {
+		if err := secrets.WriteSecretFile(m.smtpPasswordPath(), []byte(password), false); err != nil {
+			return err
+		}
+	}
+	if err := writePublic(filepath.Join(dir, autheliaConfigFile), cfg); err != nil {
+		return err
+	}
+	// Users are hot-reloaded by Authelia (watch: true); only a change of the
+	// configuration or of the SMTP password needs a restart.
+	if needsRestart {
+		if err := m.restartAuthelia(ctx); err != nil {
+			status, rolled := store.ConfigRolledBack, true
+			if rerr := m.restoreAuthelia(ctx, curCfg, curUsers, curPassword); rerr != nil {
+				status, rolled = store.ConfigFailed, false
+				// Its reason goes with the first one: a log every
+				// Administrator reads is no place for either.
+				m.log.Error("authelia rollback failed: the history of its configuration says why")
+				err = fmt.Errorf("%w; the previous configuration could not be restored: %w", err, rerr)
+			}
+			_, _ = m.record(ctx, Authelia, actor, reason, bundle, from, status, err.Error())
+			return &ApplyError{Component: Authelia, Stage: "health", Err: err, RolledBack: rolled, Overridden: overridden}
+		}
+	}
+	return applied()
+}
 
-	// Validate the candidate with the real Authelia binary. The candidate
-	// directory is kept and only its files are replaced: Docker Desktop (WSL)
-	// cannot bind-mount a directory deleted and created again at the same path.
-	cand := filepath.Join(dir, ".candidate")
+// validateAuthelia checks files with the real Authelia binary, installing
+// nothing. The caller holds m.mu.
+func (m *Manager) validateAuthelia(ctx context.Context, cfg, users []byte) error {
+	// The candidate directory is kept and only its files are replaced: Docker
+	// Desktop (WSL) cannot bind-mount a directory deleted and created again at
+	// the same path.
+	cand := filepath.Join(m.cfg.AutheliaDir(), ".candidate")
 	if err := clearCandidate(cand); err != nil {
 		return err
 	}
@@ -539,43 +644,9 @@ func (m *Manager) applyAutheliaLocked(ctx context.Context, actor, reason string,
 		Env:   env,
 		Binds: []string{cand + ":/config:ro", m.cfg.AutheliaSecrets() + ":/secrets:ro"},
 	})
-	if err != nil || code != 0 {
-		if err == nil {
-			err = fmt.Errorf("authelia validate-config: %s", validationErrors(out))
-		}
-		_, _ = m.record(ctx, Authelia, actor, reason, bundle, store.ConfigFailed, err.Error())
-		return &ApplyError{Component: Authelia, Stage: "validate", Err: err}
+	if err == nil && code != 0 {
+		err = fmt.Errorf("authelia validate-config: %s", validationErrors(out))
 	}
-
-	prev, _ := m.store.LastAppliedConfig(ctx, Authelia)
-	if err := m.writeAutheliaUsers(ctx, users); err != nil {
-		return err
-	}
-	if needsRestart {
-		if err := secrets.WriteSecretFile(m.smtpPasswordPath(), []byte(password), false); err != nil {
-			return err
-		}
-	}
-	if err := writePublic(filepath.Join(dir, autheliaConfigFile), cfg); err != nil {
-		return err
-	}
-	// Users are hot-reloaded by Authelia (watch: true); only a change of the
-	// configuration or of the SMTP password needs a restart.
-	if needsRestart {
-		if err := m.restartAuthelia(ctx); err != nil {
-			rolled := m.restoreAuthelia(ctx, curCfg, curUsers, curPassword)
-			status := store.ConfigFailed
-			if rolled {
-				status = store.ConfigRolledBack
-			}
-			_, _ = m.record(ctx, Authelia, actor, reason, bundle, status, err.Error())
-			return &ApplyError{Component: Authelia, Stage: "health", Err: err, RolledBack: rolled}
-		}
-	}
-	if prev != nil {
-		_ = m.store.SetConfigStatus(ctx, prev.ID, store.ConfigSuperseded, "")
-	}
-	_, err = m.record(ctx, Authelia, actor, reason, bundle, store.ConfigApplied, "")
 	return err
 }
 
@@ -586,25 +657,21 @@ func (m *Manager) restartAuthelia(ctx context.Context) error {
 	return m.waitHealthy(ctx, m.AutheliaHealth)
 }
 
-func (m *Manager) restoreAuthelia(ctx context.Context, cfg, users, smtpPassword []byte) bool {
+func (m *Manager) restoreAuthelia(ctx context.Context, cfg, users, smtpPassword []byte) error {
 	if cfg == nil {
-		return false
+		return errors.New("there is none")
 	}
 	dir := m.cfg.AutheliaDir()
 	if err := m.writeAutheliaUsers(ctx, users); err != nil {
-		return false
+		return err
 	}
 	if err := secrets.WriteSecretFile(m.smtpPasswordPath(), smtpPassword, false); err != nil {
-		return false
+		return err
 	}
 	if err := writePublic(filepath.Join(dir, autheliaConfigFile), cfg); err != nil {
-		return false
+		return err
 	}
-	if err := m.restartAuthelia(ctx); err != nil {
-		m.log.Error("authelia rollback failed", "err", err)
-		return false
-	}
-	return true
+	return m.restartAuthelia(ctx)
 }
 
 // RollbackAuthelia re-installs a previous Authelia configuration version.
@@ -630,7 +697,11 @@ func (m *Manager) RollbackAuthelia(ctx context.Context, actor string, versionID 
 	if err != nil {
 		return err
 	}
-	return m.applyAutheliaLocked(ctx, actor, fmt.Sprintf("rollback to version %d", versionID), st.Email, b.Config, b.Users)
+	from, err := m.versionInputs(v)
+	if err != nil {
+		return err
+	}
+	return m.applyAutheliaLocked(ctx, actor, fmt.Sprintf("rollback to version %d", versionID), st.Email, b.Config, b.Users, from, false)
 }
 
 func (m *Manager) autheliaHealth(ctx context.Context) error {

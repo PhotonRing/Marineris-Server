@@ -24,13 +24,18 @@ type ConfigVersion struct {
 	Content   string    `json:"-"`
 	Status    string    `json:"status"`
 	Error     string    `json:"error"`
+	// Inputs is what Content was made from (configmgr.Inputs), sealed;
+	// empty for a version made before 0.2.3.
+	Inputs string `json:"-"`
+	// Overridden: Content includes an Override, and Error may quote it.
+	Overridden bool `json:"-"`
 }
 
-const historyCols = `id, component, created_at, actor, reason, content, status, error`
+const historyCols = `id, component, created_at, actor, reason, content, status, error, inputs, overridden`
 
 func scanVersion(row interface{ Scan(...any) error }) (*ConfigVersion, error) {
 	var v ConfigVersion
-	if err := row.Scan(&v.ID, &v.Component, &v.CreatedAt, &v.Actor, &v.Reason, &v.Content, &v.Status, &v.Error); err != nil {
+	if err := row.Scan(&v.ID, &v.Component, &v.CreatedAt, &v.Actor, &v.Reason, &v.Content, &v.Status, &v.Error, &v.Inputs, &v.Overridden); err != nil {
 		return nil, notFound(err)
 	}
 	return &v, nil
@@ -41,8 +46,8 @@ func scanVersion(row interface{ Scan(...any) error }) (*ConfigVersion, error) {
 func (s *Store) AddConfigVersion(ctx context.Context, v *ConfigVersion) error {
 	v.CreatedAt = s.now()
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO config_history(component, created_at, actor, reason, content, status, error) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		v.Component, v.CreatedAt, v.Actor, v.Reason, v.Content, v.Status, v.Error)
+		`INSERT INTO config_history(component, created_at, actor, reason, content, status, error, inputs, overridden) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		v.Component, v.CreatedAt, v.Actor, v.Reason, v.Content, v.Status, v.Error, v.Inputs, v.Overridden)
 	if err != nil {
 		return err
 	}

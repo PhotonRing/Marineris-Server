@@ -112,6 +112,17 @@ func TestNames(t *testing.T) {
 	}
 }
 
+func TestAutheliaKey(t *testing.T) {
+	for k, ok := range map[string]bool{
+		"allowed_periods": true, "default_2fa_method": true, "my-net": true,
+		"": false, "Session": false, "session.name": false, "session ": false, "\u017fession": false, "a\n": false,
+	} {
+		if err := AutheliaKey(k); (err == nil) != ok {
+			t.Errorf("%q: %v", k, err)
+		}
+	}
+}
+
 func TestEmail(t *testing.T) {
 	for _, e := range []string{"dave@example.com", "j.doe+home@mail.example.org", "A_B-c@Example.COM"} {
 		if err := Email(e); err != nil {

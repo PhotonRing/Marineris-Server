@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/photonring/marineris-server/internal/authelia"
 	"github.com/photonring/marineris-server/internal/caddy"
 	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/dnsprofiles"
@@ -135,8 +136,13 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 			alerts = append(alerts, alert{"error", "DNS profile \"" + p.Name + "\" failed its last test.", "/dns"})
 		}
 	}
+	seesOverrides, err := s.allowed(ctx, rc.user, ProxyAdmin)
+	if err != nil {
+		return err
+	}
 	for _, comp := range []string{configmgr.Caddy, configmgr.Authelia} {
 		if vs, err := s.Store.ListConfigVersions(ctx, comp, 1); err == nil && len(vs) == 1 && vs[0].Status != store.ConfigApplied {
+			hideOverrides(seesOverrides, vs...)
 			alerts = append(alerts, alert{"error", "The last " + comp + " configuration change failed: " + vs[0].Error, "/config"})
 		}
 	}
@@ -973,6 +979,10 @@ func (s *Server) handleConfigCurrent(w http.ResponseWriter, r *http.Request, rc 
 		return err
 	}
 	ctx := r.Context()
+	seesOverrides, err := s.allowed(ctx, rc.user, ProxyAdmin)
+	if err != nil {
+		return err
+	}
 	var content []byte
 	if c == configmgr.Caddy {
 		content, err = s.Configs.RenderCaddy(ctx)
@@ -982,6 +992,17 @@ func (s *Server) handleConfigCurrent(w http.ResponseWriter, r *http.Request, rc 
 	} else {
 		cfgB, _ := os.ReadFile(filepath.Join(s.Config.AutheliaDir(), "configuration.yml"))
 		usersB, _ := os.ReadFile(filepath.Join(s.Config.AutheliaDir(), "users_database.yml"))
+		if !seesOverrides {
+			// Rendered, never read: the file may hold an Override, even one
+			// no longer stored (after a rollback).
+			in, err := s.Configs.AutheliaInput(ctx)
+			if err != nil {
+				return err
+			}
+			if cfgB, _, err = authelia.Render(in); err != nil {
+				return err
+			}
+		}
 		content = append(append(cfgB, []byte("\n---\n")...), usersB...)
 	}
 	return ok(w, map[string]string{"component": c, "content": string(s.Configs.Redact(ctx, content))})
@@ -999,6 +1020,11 @@ func (s *Server) handleConfigHistory(w http.ResponseWriter, r *http.Request, rc 
 	if vs == nil {
 		vs = []*store.ConfigVersion{}
 	}
+	seesOverrides, err := s.allowed(r.Context(), rc.user, ProxyAdmin)
+	if err != nil {
+		return err
+	}
+	hideOverrides(seesOverrides, vs...)
 	return ok(w, vs)
 }
 
@@ -1012,10 +1038,15 @@ func (s *Server) handleConfigVersion(w http.ResponseWriter, r *http.Request, rc 
 	if err != nil {
 		return err
 	}
-	content, err := s.Configs.Content(v)
+	seesOverrides, err := s.allowed(ctx, rc.user, ProxyAdmin)
 	if err != nil {
 		return err
 	}
+	content, err := s.Configs.Readable(v, seesOverrides)
+	if err != nil {
+		return err
+	}
+	hideOverrides(seesOverrides, v)
 	return ok(w, map[string]any{"version": v, "content": string(s.Configs.Redact(ctx, content))})
 }
 
@@ -1036,7 +1067,7 @@ func (s *Server) handleConfigRollback(w http.ResponseWriter, r *http.Request, rc
 	}
 	s.audit(r, rc, "config.rollback", v.Component, err == nil, "")
 	if err != nil {
-		return err
+		return detailed(err)
 	}
 	return ok(w, map[string]bool{"ok": true})
 }

@@ -27,6 +27,7 @@ var (
 	usernameRE  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,31}$`)
 	localPartRE = regexp.MustCompile(`^[A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)*$`)
 	asciiHostRE = regexp.MustCompile(`^[A-Za-z0-9.-]+$`)
+	autheliaRE  = regexp.MustCompile(`^[a-z0-9_-]+$`)
 	durationRE  = regexp.MustCompile(`^[1-9][0-9]{0,4}(ms|s|m|h)$`)
 )
 
@@ -131,6 +132,16 @@ func GroupName(n string) error {
 	}
 	if n == "admins" || n == "proxy-admins" {
 		return errors.New("is reserved for a built-in Group")
+	}
+	return nil
+}
+
+// AutheliaKey checks a key of an Authelia Override. Authelia splits keys at
+// dots ("session.name" would reach into session) and ignores letter case,
+// look-alikes included, so neither may pass.
+func AutheliaKey(k string) error {
+	if !autheliaRE.MatchString(k) {
+		return errors.New(`is not a valid key: only lowercase letters, digits, "_" and "-"`)
 	}
 	return nil
 }

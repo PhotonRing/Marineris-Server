@@ -152,6 +152,7 @@ func TestUpgradeTurnsAdminsOnlyRoutesIntoRestrictedToAdmins(t *testing.T) {
 // single byte (testdata/authelia-0.2.2.yml was rendered by 0.2.2's code), except for
 // authentication_backend.password_change, added on purpose since.
 func TestUpgradeFrom022LeavesAutheliaConfigurationUnchanged(t *testing.T) {
+	const old = 4
 	e := newEnvWith(t, func(path string) {
 		seed01x(t, path)
 		db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
@@ -164,6 +165,14 @@ func TestUpgradeFrom022LeavesAutheliaConfigurationUnchanged(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := db.Exec(`INSERT INTO domains(name, wildcard, created_at, updated_at) VALUES ('example.com', 0, ?, ?)`, time.Now().UTC(), time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+		content, err := testBox().Seal([]byte(`{"config":"dGhlbWU6IGRhcmsK","users":"dXNlcnM6IHt9Cg=="}`), "config-history:authelia")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO config_history(id, component, created_at, actor, reason, content, status) VALUES (?, 'authelia', ?, 'admin', 'before', ?, 'applied')`,
+			old, time.Now().UTC(), content); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -180,5 +189,15 @@ func TestUpgradeFrom022LeavesAutheliaConfigurationUnchanged(t *testing.T) {
 	}
 	if !bytes.Equal(got, want) {
 		t.Fatalf("Authelia's configuration changed:\n%s", got)
+	}
+
+	// No Overrides, and the versions made before still open.
+	sum := e.signedIn("bob").do("GET", "/api/config/summary", nil)
+	if got := fmt.Sprint(sum.Body["overrides"]); got != "map[authelia:map[set:false] caddy:map[set:false]]" {
+		t.Errorf("Overrides after the upgrade: %s", got)
+	}
+	r := e.signedIn("bob").do("GET", fmt.Sprintf("/api/config/versions/%d", old), nil)
+	if r.Status != 200 || r.Body["content"] != "theme: dark\n\n---\nusers: {}\n" {
+		t.Errorf("version made before the upgrade: %d %s", r.Status, r.Raw)
 	}
 }

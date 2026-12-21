@@ -85,12 +85,16 @@ type Applier interface {
 	ApplyAuthelia(ctx context.Context, actor, reason string) error
 	SaveAutheliaSettings(ctx context.Context, actor, reason string, next store.AutheliaSettings) error
 	SaveServerEmail(ctx context.Context, actor, reason string, next *store.ServerEmail) error
+	Override(ctx context.Context, component string) (*store.Override, string, error)
+	SaveOverride(ctx context.Context, actor, component, text string) error
+	DeleteOverride(ctx context.Context, actor, component string) error
+	Preview(ctx context.Context, component string, c configmgr.Candidate) (*configmgr.Preview, error)
 	RollbackCaddy(ctx context.Context, actor string, versionID int64) error
 	RollbackAuthelia(ctx context.Context, actor string, versionID int64) error
 	CaddyInput(ctx context.Context) (caddy.Input, error)
 	AutheliaInput(ctx context.Context) (authelia.Input, error)
 	RenderCaddy(ctx context.Context) ([]byte, error)
-	Content(v *store.ConfigVersion) ([]byte, error)
+	Readable(v *store.ConfigVersion, withOverride bool) ([]byte, error)
 	Redact(ctx context.Context, content []byte) []byte
 }
 
