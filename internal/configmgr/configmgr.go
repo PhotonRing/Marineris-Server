@@ -296,6 +296,12 @@ func (m *Manager) AutheliaInput(ctx context.Context) (authelia.Input, error) {
 	if err != nil {
 		return authelia.Input{}, err
 	}
+	return m.autheliaInput(ctx, st)
+}
+
+// autheliaInput is AutheliaInput with other settings than the stored ones,
+// to render a change before it is saved.
+func (m *Manager) autheliaInput(ctx context.Context, st store.Settings) (authelia.Input, error) {
 	in := authelia.Input{Settings: st}
 	domains, err := m.store.ListDomains(ctx)
 	if err != nil {
@@ -410,6 +416,44 @@ func (m *Manager) ApplyAuthelia(ctx context.Context, actor, reason string) error
 	if err != nil {
 		return &ApplyError{Component: Authelia, Stage: "render", Err: err}
 	}
+	return m.applyAutheliaInputLocked(ctx, actor, reason, in)
+}
+
+// SaveAutheliaSettings applies the Authelia settings and stores them once
+// Authelia runs with them: refused or failed settings are never stored, and
+// no other apply can pick them up meanwhile.
+func (m *Manager) SaveAutheliaSettings(ctx context.Context, actor, reason string, next store.AutheliaSettings) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st, err := m.store.GetSettings(ctx)
+	if err != nil {
+		return err
+	}
+	st.Authelia = next
+	in, err := m.autheliaInput(ctx, st)
+	if err != nil {
+		return &ApplyError{Component: Authelia, Stage: "render", Err: err}
+	}
+	if err := m.applyAutheliaInputLocked(ctx, actor, reason, in); err != nil {
+		return err
+	}
+	_, err = m.store.UpdateSettings(ctx, func(s *store.Settings) error {
+		s.Authelia = next
+		return nil
+	})
+	if err == nil {
+		return nil
+	}
+	// Go back to what is stored, so that Authelia never runs anything else.
+	if old, oerr := m.AutheliaInput(ctx); oerr != nil {
+		m.log.Error("authelia settings not stored, and not reverted", "err", oerr)
+	} else if rerr := m.applyAutheliaInputLocked(ctx, actor, "revert: "+reason, old); rerr != nil {
+		m.log.Error("authelia settings not stored, and not reverted", "err", rerr)
+	}
+	return err
+}
+
+func (m *Manager) applyAutheliaInputLocked(ctx context.Context, actor, reason string, in authelia.Input) error {
 	cfg, users, err := authelia.Render(in)
 	if err != nil {
 		return &ApplyError{Component: Authelia, Stage: "validate", Err: err}

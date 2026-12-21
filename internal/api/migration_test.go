@@ -1,10 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -142,5 +144,40 @@ func TestUpgradeTurnsAdminsOnlyRoutesIntoRestrictedToAdmins(t *testing.T) {
 	}
 	if tiles := fmtList(hubTitles(e.autheliaClient("carol").do("GET", "/api/hub", nil))); tiles != "[blog photos]" {
 		t.Errorf("carol (family): %s", tiles)
+	}
+}
+
+// Upgrading from 0.2.2: settings saved without an Authelia section read as
+// what 0.2.2 hard-coded, and Authelia's configuration does not change by a
+// single byte (testdata/authelia-0.2.2.yml was rendered by 0.2.2's code).
+func TestUpgradeFrom022LeavesAutheliaConfigurationUnchanged(t *testing.T) {
+	e := newEnvWith(t, func(path string) {
+		seed01x(t, path)
+		db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err := db.Exec(`INSERT INTO settings(key, value) VALUES ('global', ?)`,
+			`{"setup_complete":true,"acme_email":"ops@example.com","ui_host":"`+uiHost+`","ui_protect_with_authelia":true,"auth_subdomain":"auth"}`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO domains(name, wildcard, created_at, updated_at) VALUES ('example.com', 0, ?, ?)`, time.Now().UTC(), time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if r := e.signedIn("bob").do("POST", "/api/config/apply", nil); r.Status != 200 {
+		t.Fatalf("apply: %d %s", r.Status, r.Raw)
+	}
+	want, err := os.ReadFile("testdata/authelia-0.2.2.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(e.srv.Config.AutheliaDir(), "configuration.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("Authelia's configuration changed:\n%s", got)
 	}
 }

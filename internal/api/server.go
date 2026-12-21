@@ -82,6 +82,7 @@ type StacksAPI interface {
 type Applier interface {
 	ApplyCaddy(ctx context.Context, actor, reason string) error
 	ApplyAuthelia(ctx context.Context, actor, reason string) error
+	SaveAutheliaSettings(ctx context.Context, actor, reason string, next store.AutheliaSettings) error
 	RollbackCaddy(ctx context.Context, actor string, versionID int64) error
 	RollbackAuthelia(ctx context.Context, actor string, versionID int64) error
 	CaddyInput(ctx context.Context) (caddy.Input, error)
@@ -468,6 +469,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var apErr *configmgr.ApplyError
 	var mbe *http.MaxBytesError
 	var fe *setup.FieldError
+	var se *authelia.SettingsError
 	switch {
 	case errors.As(err, &ae):
 		writeError(w, ae)
@@ -487,6 +489,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, &Error{Status: http.StatusBadGateway, Code: "apply_failed", Message: apErr.Error()})
 	case errors.As(err, &fe):
 		writeError(w, fieldError(fe.Field, fe.Reason))
+	case errors.As(err, &se):
+		writeError(w, fieldError(se.Field, se.Reason))
 	case errors.Is(err, docker.ErrProtected):
 		writeError(w, &Error{Status: http.StatusForbidden, Code: "protected", Message: err.Error()})
 	case errors.Is(err, context.Canceled):

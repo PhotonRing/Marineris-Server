@@ -176,7 +176,27 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 }
 
 func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	return ok(w, rc.settings)
+	return ok(w, settingsView(rc.settings))
+}
+
+// settingsView leaves out the Authelia settings: they are read and changed
+// through their own endpoint (authelia_settings.go).
+func settingsView(st store.Settings) any {
+	return struct {
+		store.Settings
+		Authelia *struct{} `json:"authelia,omitempty"`
+	}{Settings: st}
+}
+
+// putSettings stores the general settings, leaving the Authelia settings as
+// they are: a Proxy & SSO Administrator may be changing them meanwhile.
+func (s *Server) putSettings(ctx context.Context, next store.Settings) error {
+	_, err := s.Store.UpdateSettings(ctx, func(st *store.Settings) error {
+		next.Authelia = st.Authelia
+		*st = next
+		return nil
+	})
+	return err
 }
 
 func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -275,16 +295,16 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	prev := rc.settings
-	if err := s.Store.PutSettings(ctx, next); err != nil {
+	if err := s.putSettings(ctx, next); err != nil {
 		return err
 	}
 	s.audit(r, rc, "settings.update", "", true, settingsDiff(prev, next))
 	if err := s.commit(ctx, rc, "settings changed", affectsBoth, func(ctx context.Context) error {
-		return s.Store.PutSettings(ctx, prev)
+		return s.putSettings(ctx, prev)
 	}); err != nil {
 		return err
 	}
-	return ok(w, next)
+	return ok(w, settingsView(next))
 }
 
 func settingsDiff(a, b store.Settings) string {

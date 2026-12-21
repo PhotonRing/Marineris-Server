@@ -77,6 +77,11 @@ export function seed() {
       auth_at: ago(5), csrf_token: 'demo', expires_at: new Date(now + 12 * 3600000).toISOString(),
       method: 'passkey', step_up_ok: true, user: admin,
       rights: { administrator: true, proxy_admin: false, owner: true },
+      password_policy: { min_length: 12, min_score: 0 },
+    },
+    authelia: {
+      inactivity: 1800, expiration: 43200, remember_me: 0, ban_retries: 5, ban_window: 600, ban_time: 1800,
+      password_min_length: 12, password_min_score: 0,
     },
     settings: {
       setup_complete: true, acme_email: 'admin@mars.example', acme_staging: false, acme_directory: '', acme_trusted_root_file: '',

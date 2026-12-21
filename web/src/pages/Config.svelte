@@ -6,7 +6,8 @@
   import { onMount } from 'svelte';
   import { get, post, describe } from '../lib/api.js';
   import { link } from '../lib/router.js';
-  import { toast } from '../lib/state.svelte.js';
+  import { app, toast } from '../lib/state.svelte.js';
+  import AutheliaSettings from '../components/AutheliaSettings.svelte';
   import Modal from '../components/Modal.svelte';
   import Pencil from '@lucide/svelte/icons/pencil';
 
@@ -19,6 +20,8 @@
   let versionOpen = $state(false);
   let version = $state(null);
   let applying = $state(false);
+  // Who may change the settings of this page (the API checks again).
+  const canEdit = $derived(!!(app.session?.rights?.owner || app.session?.rights?.proxy_admin));
 
   async function load() {
     error = '';
@@ -89,8 +92,8 @@
 <div class="stack">
   <p class="muted small">
     What the reverse proxy (Caddy) and the single sign-on (Authelia) do. Both are generated from the
-    <a href="/routes" use:link>Routes</a>, <a href="/domains" use:link>Domains</a> and <a href="/settings" use:link>Settings</a> pages: change things there,
-    and every change is validated, applied and rolled back automatically if it fails.
+    <a href="/routes" use:link>Routes</a>, <a href="/domains" use:link>Domains</a> and <a href="/settings" use:link>Settings</a> pages: change things there.
+    How people sign in (sessions, Login ban, passwords) is set here, under Authelia. Every change is validated, applied and rolled back automatically if it fails.
   </p>
   <div class="spread">
     <div class="tabs no-margin">
@@ -177,6 +180,7 @@
           <a class="small row tight inline" href="/domains" use:link><Pencil size={13} aria-hidden="true" />Domains</a>
         </div>
       </div>
+      <AutheliaSettings {canEdit} onsaved={load} />
       <div class="card table-wrap">
         <h2>Access rules <span class="muted small">(the first matching rule applies)</span></h2>
         <table>

@@ -13,7 +13,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/trustelem/zxcvbn"
 	"golang.org/x/crypto/argon2"
+
+	"github.com/photonring/marineris-server/internal/store"
 )
 
 // Argon2id parameters. They match Authelia's defaults so the same hash
@@ -32,11 +35,21 @@ const (
 	maxArgonPar    = 64
 )
 
-// Password length limits (in characters).
-const (
-	MinPasswordLen = 12
-	MaxPasswordLen = 256
-)
+// MaxPasswordLen is the longest password accepted, in characters.
+const MaxPasswordLen = 256
+
+// PasswordPolicy is what a new password must meet: a minimum length in
+// characters and, unless 0, a minimum zxcvbn score (1 to 4).
+type PasswordPolicy struct {
+	MinLength int `json:"min_length"`
+	MinScore  int `json:"min_score"`
+}
+
+// PolicyOf is the password policy the settings ask for, the same as
+// Authelia's.
+func PolicyOf(st store.AutheliaSettings) PasswordPolicy {
+	return PasswordPolicy{MinLength: st.PasswordMinLength, MinScore: st.PasswordMinScore}
+}
 
 // ErrWeakPassword describes why a password was rejected.
 type ErrWeakPassword struct{ Reason string }
@@ -142,13 +155,13 @@ var commonPasswords = map[string]struct{}{
 }
 
 // CheckPasswordPolicy validates a new password for the given username.
-func CheckPasswordPolicy(username, password string) error {
+func CheckPasswordPolicy(username, password string, p PasswordPolicy) error {
 	n := utf8.RuneCountInString(password)
 	switch {
 	case !utf8.ValidString(password):
 		return ErrWeakPassword{"must be valid UTF-8"}
-	case n < MinPasswordLen:
-		return ErrWeakPassword{fmt.Sprintf("must be at least %d characters", MinPasswordLen)}
+	case n < p.MinLength:
+		return ErrWeakPassword{fmt.Sprintf("must be at least %d characters", p.MinLength)}
 	case n > MaxPasswordLen:
 		return ErrWeakPassword{fmt.Sprintf("must be at most %d characters", MaxPasswordLen)}
 	}
@@ -165,6 +178,10 @@ func CheckPasswordPolicy(username, password string) error {
 	}
 	if len(distinct) < 5 {
 		return ErrWeakPassword{"is too repetitive"}
+	}
+	// Scored as Authelia does: same library, no hints about the User.
+	if p.MinScore > 0 && zxcvbn.PasswordStrength(password, nil).Score < p.MinScore {
+		return ErrWeakPassword{"is too easy to guess: use a longer passphrase or less common words"}
 	}
 	return nil
 }

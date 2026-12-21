@@ -278,6 +278,11 @@ label {
   margin-top: 0.25rem;
   white-space: pre-line;
 }
+.field-error {
+  color: var(--error);
+  font-size: 0.8rem;
+  margin-top: 0.25rem;
+}
 input,
 select,
 textarea {

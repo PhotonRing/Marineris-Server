@@ -123,6 +123,10 @@ async function main() {
     $('submit').textContent = `Join ${link.brand.name}`;
   }
   $('username').value = link.username;
+  // What the server accepts: the same policy as Authelia's.
+  const policy = link.password_policy;
+  $('password').minLength = policy.min_length;
+  $('policy').textContent = `At least ${policy.min_length} characters${policy.min_score ? ', and hard to guess' : ''}. A long passphrase is best.`;
   show($('password').closest('label'), sets.includes('password'));
   show($('password2').closest('label'), sets.includes('password'));
   show($('code').closest('fieldset'), sets.includes('second_factor'));

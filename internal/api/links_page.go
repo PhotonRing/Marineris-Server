@@ -89,6 +89,8 @@ func (s *Server) handleLinkRead(w http.ResponseWriter, r *http.Request, rc *reqC
 		// not reachable there, Authelia's logo is.
 		"brand": map[string]string{"name": b.Name, "accent": b.Accent},
 		"sets":  linkSets(l),
+		// What a password chosen here must meet.
+		"password_policy": auth.PolicyOf(rc.settings.Authelia),
 		// The second factor is one of these (links_passkey.go).
 		"second_factors": s.linkSecondFactors(rc.settings),
 	})
@@ -217,7 +219,7 @@ func (s *Server) linkDone(l *store.Link, keys []string) {
 // finishInvite creates the Invite's User, with their Groups, only when the
 // password and the second factor are both valid.
 func (s *Server) finishInvite(w http.ResponseWriter, r *http.Request, rc *reqCtx, l *store.Link, keys []string, req linkFinish) error {
-	if err := auth.CheckPasswordPolicy(l.Username, req.Password); err != nil {
+	if err := auth.CheckPasswordPolicy(l.Username, req.Password, auth.PolicyOf(rc.settings.Authelia)); err != nil {
 		return fieldError("password", err.Error())
 	}
 	sf, err := s.secondFactor(r, rc, l, keys, req, "invite.accept")
@@ -287,7 +289,7 @@ func (s *Server) finishReset(w http.ResponseWriter, r *http.Request, rc *reqCtx,
 	}
 	var change store.ResetChange
 	if l.ResetsPassword() {
-		if err := auth.CheckPasswordPolicy(u.Username, req.Password); err != nil {
+		if err := auth.CheckPasswordPolicy(u.Username, req.Password, auth.PolicyOf(rc.settings.Authelia)); err != nil {
 			return fieldError("password", err.Error())
 		}
 	}
