@@ -360,6 +360,22 @@ test('proxy & SSO overview: sites and Authelia rules in plain terms', async ({ p
   expect(problems).toEqual([]);
 });
 
+// The demo waits 60 ms plus Math.random() * 120 ms before each answer.
+const slowBy = (page, seconds) => page.evaluate((r) => { Math.random = () => r; }, (seconds * 1000) / 120);
+
+test('proxy & SSO: switching tabs before the first answer shows the file of the open tab', async ({ page }) => {
+  await page.goto('./#/dashboard');
+  await expect(page.getByText('containers running')).toBeVisible();
+  await slowBy(page, 2);
+  await page.getByRole('link', { name: 'Proxy & SSO', exact: true }).click();
+  await slowBy(page, 0);
+  await page.getByRole('button', { name: /Authelia/ }).click();
+  await page.getByRole('button', { name: 'Generated file' }).click();
+  await expect(page.locator('pre')).toContainText('access_control:');
+  await page.waitForTimeout(2500); // Caddy's answers are in
+  await expect(page.locator('pre')).toContainText('access_control:');
+});
+
 test('sign-in settings: an out-of-range value is refused, a valid one is applied', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/proxy');
@@ -395,7 +411,6 @@ test('Authelia Override: previewed, refused, applied and deleted; hidden from ot
   const problems = watch(page);
   page.on('dialog', (d) => d.accept());
   await page.goto('./#/proxy');
-  await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible(); // Caddy's load is over
   await page.getByRole('button', { name: /Authelia/ }).click();
   const form = page.getByRole('form', { name: 'Authelia Override' });
   const text = form.getByLabel('Text');
@@ -452,7 +467,6 @@ test('Authelia Override: previewed, refused, applied and deleted; hidden from ot
   await page.getByRole('button', { name: 'Make Owner…' }).click();
   await expect(page.locator('.toast', { hasText: 'lea is now the Owner' })).toBeVisible();
   await page.goto('./#/proxy');
-  await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible(); // Caddy's load is over
   await page.getByRole('button', { name: /Authelia/ }).click();
   await expect(page.getByText('An Override is set', { exact: true })).toBeVisible();
   await expect(form).toHaveCount(0);

@@ -25,16 +25,20 @@
   // Who may change the settings of this page (the API checks again).
   const canEdit = $derived(!!(app.session?.rights?.owner || app.session?.rights?.proxy_admin));
 
+  // Only the newest load counts: an older one may answer last, for the other tab.
+  let loads = 0;
   async function load() {
+    const mine = ++loads;
     error = '';
     try {
-      [summary, history, current] = await Promise.all([
+      const answers = await Promise.all([
         get('/api/config/summary'),
         get(`/api/config/components/${component}/history`),
         get(`/api/config/components/${component}/current`).then((r) => r.content),
       ]);
+      if (mine === loads) [summary, history, current] = answers;
     } catch (err) {
-      error = describe(err);
+      if (mine === loads) error = describe(err);
     }
   }
   onMount(load);
