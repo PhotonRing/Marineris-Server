@@ -59,9 +59,28 @@ test('a route can be published and shows on the hub', async ({ page }) => {
   await page.getByRole('link', { name: 'Hub', exact: true }).click();
   await expect(page.getByRole('link', { name: /^whoami/ })).toHaveAttribute('href', 'https://whoami.mars.example/');
   await page.getByRole('link', { name: 'Proxy & SSO', exact: true }).click();
-  await expect(page.getByRole('cell', { name: 'whoami.mars.example' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'whoami.mars.example', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'History', exact: true }).click();
   await expect(page.getByText('route whoami added').first()).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('the Proxy & SSO page lists the anchors, and a new route gets its own', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/routes');
+  await page.getByRole('button', { name: 'New route' }).click();
+  await page.getByLabel('Container', { exact: true }).selectOption('whoami');
+  await page.getByLabel('Subdomain').fill('whoami');
+  await page.getByLabel('Name', { exact: true }).fill('whoami');
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(page.getByRole('cell', { name: /whoami\.mars\.example/ })).toBeVisible();
+  await page.getByRole('link', { name: 'Proxy & SSO', exact: true }).click();
+  const anchors = page.getByRole('region', { name: 'Anchors' });
+  for (const id of ['site:media.mars.example', 'site:whoami.mars.example', 'server:edge', 'server:probe', 'app:http', 'app:tls', 'app:crowdsec']) {
+    await expect(anchors.getByRole('cell', { name: id, exact: true })).toBeVisible();
+  }
+  await expect(anchors.getByRole('row', { name: /site:media\.mars\.example/ })).toContainText('jellyfin · media.mars.example');
+  await expect(anchors.getByRole('row', { name: /authelia-portal/ })).toContainText('reserved');
   expect(problems).toEqual([]);
 });
 
@@ -330,7 +349,7 @@ test('branding from the settings', async ({ page }) => {
 test('proxy & SSO overview: sites and Authelia rules in plain terms', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/proxy');
-  await expect(page.getByRole('cell', { name: 'nas.mars.example' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'nas.mars.example', exact: true })).toBeVisible();
   await expect(page.getByText('wildcard *.mars.example (DNS-01)').first()).toBeVisible();
   await page.getByRole('button', { name: /Authelia/ }).click();
   // The NAS: admins and Léa get in with two factors, everyone else is denied.

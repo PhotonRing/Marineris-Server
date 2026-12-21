@@ -179,6 +179,7 @@ func (s *Server) handleConfigSummary(w http.ResponseWriter, r *http.Request, rc 
 		"caddy": map[string]any{
 			"ca": ca, "acme_email": st.ACMEEmail, "crowdsec": st.CrowdSecEnabled,
 			"default_rate_limit": rateText(&st.DefaultRateLimit), "sites": sites,
+			"anchors": caddy.Anchors(cin),
 		},
 		"authelia": map[string]any{
 			"default_policy": doc.AccessControl.DefaultPolicy, "rules": rules, "portals": portals, "users": users,

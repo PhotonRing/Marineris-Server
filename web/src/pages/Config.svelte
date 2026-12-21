@@ -142,6 +142,22 @@
           </tbody>
         </table>
       </div>
+      <section class="card table-wrap" aria-labelledby="anchors-title">
+        <h2 id="anchors-title">Anchors</h2>
+        <p class="muted small">Stable names in the generated Caddy configuration. A site keeps its anchor when other routes change; it follows the site's address.</p>
+        <table>
+          <thead><tr><th>Anchor</th><th>Type</th><th>Names</th></tr></thead>
+          <tbody>
+            {#each c.anchors as x (x.id)}
+              <tr>
+                <td class="mono small">{x.id}</td>
+                <td class="small">{x.kind}</td>
+                <td class="small">{x.name}{#if x.address}{' '}<span class="muted">· {x.address}</span>{/if}{#if x.protected}{' '}<span class="badge">reserved for Marineris</span>{/if}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </section>
     {:else}
       {@const a = summary.authelia}
       <div class="grid">
