@@ -85,7 +85,11 @@ export function seed() {
       password_min_length: 12, password_min_score: 0,
     },
     email: null, // no Server e-mail
-    overrides: { caddy: { text: SAMPLE, updated_by: 'admin', updated_at: ago(1400) } }, // by component: { text, updated_by, updated_at }
+    // By component: { text, updated_by, updated_at }, and suspended (why) for a Suspended Override.
+    overrides: {
+      caddy: { text: SAMPLE, updated_by: 'admin', updated_at: ago(1400) },
+      authelia: { text: 'totp:\n  issuer: Mars server\n  skew: 3\n', updated_by: 'admin', updated_at: ago(1300), suspended: 'totp.skew: must be a number between 0 and 2' },
+    },
     settings: {
       setup_complete: true, acme_email: 'admin@mars.example', acme_staging: false, acme_directory: '', acme_trusted_root_file: '',
       dns_resolvers: null, dns_propagation_timeout: '2m', ui_host: 'mars.example', ui_protect_with_authelia: true, auth_subdomain: 'auth',
@@ -106,6 +110,7 @@ export function seed() {
       { id: 2, name: 'valles.example', dns_profile_id: null, wildcard: false, created_at: ago(1600), updated_at: ago(1600) },
     ],
     routes,
+    sampleRoutes: routes.map(({ host, path_prefix }) => ({ host, path_prefix })), // those of configs.caddy
     // Services own their icons; the routes to them follow (no copy).
     serviceIcons: new Map([
       ['media/jellyfin', MEDIA_ICON],
@@ -152,6 +157,9 @@ export function seed() {
       { id: 1, component: 'caddy', created_at: ago(2900), actor: 'admin', reason: 'route jellyfin added', status: 'superseded', error: '' },
     ],
     audit: [
+      ['override.suspend', 'authelia', 'after: startup', 60, 'system'],
+      ['override.save', 'authelia', '', 1300],
+      ['override.save', 'caddy', '', 1400],
       ['route.create', 'docs', 'docs.valles.example', 1500],
       ['domain.create', 'valles.example', '', 1600],
       ['route.create', 'nas', 'nas.mars.example', 2000],
@@ -165,8 +173,8 @@ export function seed() {
       ['login', 'admin', 'passkey', 5],
     ]
       .sort((a, b) => a[3] - b[3])
-      .map(([action, target, details, minutes], i, all) => ({
-        id: all.length - i, at: ago(minutes), actor: 'admin', ip: '203.0.113.24', action, target, success: true, details,
+      .map(([action, target, details, minutes, actor = 'admin'], i, all) => ({
+        id: all.length - i, at: ago(minutes), actor, ip: actor === 'system' ? '' : '203.0.113.24', action, target, success: true, details,
       })),
     brand: { name: '', accent: '', images: { favicon: '', logo: '', background: '' } },
     passkeys: [{ id: 'ZGVtby1sYXB0b3A', name: 'Laptop', created_at: ago(4300), last_used_at: ago(5) }],

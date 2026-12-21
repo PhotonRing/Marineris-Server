@@ -366,23 +366,29 @@ func TestOverrideTextNeverReachesOtherAdministrators(t *testing.T) {
 		t.Errorf("what bob knows of it: %v", sum)
 	}
 
-	// A change of bob's that Authelia refuses because of the Override.
+	// A change of bob's that Authelia refuses with and without the Override:
+	// he reads why it refuses the generated configuration.
 	route := map[string]any{"name": "ops", "host": "ops.example.com", "kind": "external", "target": map[string]any{"url": "http://10.0.0.9"}, "auth": "authelia", "enabled": true}
-	e.docker.invalid = "2026-12-21T10:00:00Z  - totp: issuer '" + marker + "' is odd"
+	e.autheliaRefuses("storage: broken")
 	r := bob.do("POST", "/api/routes", route)
-	if r.Status != 502 || r.code() != "apply_failed" || strings.Contains(string(r.Raw), marker) {
+	if r.Status != 502 || r.code() != "apply_failed" || !strings.Contains(string(r.Raw), "storage: broken") {
 		t.Errorf("refused route: %d %s", r.Status, r.Raw)
 	}
 	check("refused by validation")
 	alerts := func(c *client) string { return fmt.Sprint(c.do("GET", "/api/overview", nil).Body["alerts"]) }
-	if !strings.Contains(alerts(owner), marker) || !strings.Contains(alerts(bob), "includes an Override") {
+	if !strings.Contains(alerts(owner), "configuration change failed") || !strings.Contains(alerts(bob), "configuration change failed") {
 		t.Errorf("Dashboard: Owner %s, bob %s", alerts(owner), alerts(bob))
 	}
-	e.docker.invalid = ""
+	e.autheliaRefuses("")
 
-	// And one Authelia does not start with.
+	// And one Authelia does not start with, whatever its files.
 	health := e.configs.AutheliaHealth
-	e.configs.AutheliaHealth = func(context.Context) error { return errors.New("issuer " + marker) }
+	e.configs.AutheliaHealth = func(context.Context) error {
+		if strings.Contains(mustRead(t, e), marker) {
+			return errors.New("issuer " + marker)
+		}
+		return errors.New("not answering")
+	}
 	r = bob.do("POST", "/api/routes", route)
 	if r.Status != 502 || strings.Contains(string(r.Raw), marker) {
 		t.Errorf("unhealthy route: %d %s", r.Status, r.Raw)

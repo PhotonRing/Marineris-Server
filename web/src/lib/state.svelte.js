@@ -8,6 +8,7 @@ export const app = $state({
   loading: true,
   toasts: [],
   stepUp: null, // pending step-up promise resolver
+  slow: 0, // changes that have been going on for a while
   home: '', // "hub" or "dashboard" (Settings → Home page)
 });
 
@@ -53,6 +54,23 @@ export async function loadSession() {
     app.session = null;
   }
 }
+
+// refreshSession reads again what the session says of rights and Suspended
+// Overrides, which any change, by anyone, may alter. Only for those who are
+// told of suspensions. A failure keeps what is known.
+export async function refreshSession() {
+  const known = app.session;
+  if (!known?.rights?.owner && !known?.rights?.proxy_admin) return;
+  try {
+    const s = await get('/api/auth/session');
+    if (app.session === known) Object.assign(app.session, { rights: s.rights, suspended_overrides: s.suspended_overrides });
+  } catch {
+    // Signed out: api.js has told the app.
+  }
+}
+
+// The reason a component's Override is suspended, or undefined.
+export const suspendedReason = (component) => app.session?.suspended_overrides?.find((o) => o.component === component)?.reason;
 
 // setSession takes the answer of a sign-in and loads the full session, which
 // carries the User's rights; the sign-in answer does not.

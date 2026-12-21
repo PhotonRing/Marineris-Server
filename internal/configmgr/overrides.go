@@ -17,6 +17,9 @@ type Inputs struct {
 	Authelia store.AutheliaSettings `json:"authelia"`
 	// Overrides are the Override texts, by component.
 	Overrides map[string]string `json:"overrides"`
+	// Suspended are the texts of Suspended Overrides, by component: stored,
+	// but not in the configuration.
+	Suspended map[string]string `json:"suspended,omitempty"`
 	// Generated is the component's configuration without its Override: what
 	// Administrators who may not see the Override are shown. Only set when
 	// there is one.
@@ -33,7 +36,7 @@ func (m *Manager) storedInputs(ctx context.Context) (Inputs, error) {
 	if err != nil {
 		return Inputs{}, err
 	}
-	in := Inputs{Authelia: st.Authelia, Overrides: map[string]string{}}
+	in := Inputs{Authelia: st.Authelia, Overrides: map[string]string{}, Suspended: map[string]string{}}
 	list, err := m.store.ListOverrides(ctx)
 	if err != nil {
 		return Inputs{}, err
@@ -43,7 +46,11 @@ func (m *Manager) storedInputs(ctx context.Context) (Inputs, error) {
 		if err != nil {
 			return Inputs{}, fmt.Errorf("cannot decrypt the %s Override: %w", o.Component, err)
 		}
-		in.Overrides[o.Component] = string(text)
+		if o.Suspended {
+			in.Suspended[o.Component] = string(text)
+		} else {
+			in.Overrides[o.Component] = string(text)
+		}
 	}
 	return in, nil
 }
@@ -143,14 +150,15 @@ func (m *Manager) Override(ctx context.Context, component string) (*store.Overri
 }
 
 // SaveOverride applies a component's configuration with a new Override and
-// stores the Override once the component runs with it. An empty text is no
+// stores the Override once the component runs with it, which ends a
+// suspension. An empty text is no
 // Override: use DeleteOverride.
 func (m *Manager) SaveOverride(ctx context.Context, actor, component, text string) error {
 	sealed, err := m.box.Seal([]byte(text), overrideCtx(component))
 	if err != nil {
 		return err
 	}
-	return m.changeOverride(ctx, actor, component, "Override saved", text, func() error {
+	return m.changeOverride(ctx, actor, component, "Override saved", "saved again", text, func() error {
 		return m.store.PutOverride(ctx, component, sealed, actor)
 	})
 }
@@ -160,16 +168,25 @@ func (m *Manager) DeleteOverride(ctx context.Context, actor, component string) e
 	if _, err := m.store.GetOverride(ctx, component); err != nil {
 		return err
 	}
-	return m.changeOverride(ctx, actor, component, "Override deleted", "", func() error {
+	return m.changeOverride(ctx, actor, component, "Override deleted", "deleted", "", func() error {
 		return m.store.DeleteOverride(ctx, component)
 	})
 }
 
-func (m *Manager) changeOverride(ctx context.Context, actor, component, reason, text string, save func() error) error {
+// changeOverride: cleared is what ended a suspension, for the audit log.
+func (m *Manager) changeOverride(ctx context.Context, actor, component, reason, cleared, text string, store func() error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	from, err := m.storedInputs(ctx)
 	if err != nil {
+		return err
+	}
+	_, suspended := from.Suspended[component]
+	save := func() error {
+		err := store()
+		if err == nil && suspended {
+			m.audit(ctx, actor, "override.unsuspend", component, cleared)
+		}
 		return err
 	}
 	from.set(component, text)
@@ -180,13 +197,24 @@ func (m *Manager) changeOverride(ctx context.Context, actor, component, reason, 
 	if err != nil {
 		return err
 	}
-	return m.saveAutheliaLocked(ctx, actor, reason, st, from, save)
+	in, err := m.autheliaInput(ctx, st)
+	if err != nil {
+		return &ApplyError{Component: Authelia, Stage: "render", Err: err}
+	}
+	if err := m.applyAutheliaInputLocked(ctx, actor, reason, in, from, applyMode{saving: true}); err != nil {
+		return err
+	}
+	if err := save(); err != nil {
+		m.revertAutheliaLocked(ctx, actor, reason)
+		return err
+	}
+	return nil
 }
 
 // saveCaddyLocked applies Caddy's configuration made from from, then calls
 // save to store what changed in it.
 func (m *Manager) saveCaddyLocked(ctx context.Context, actor, reason string, from Inputs, save func() error) error {
-	if err := m.applyCaddyInputsLocked(ctx, actor, reason, from); err != nil {
+	if err := m.applyCaddyInputsLocked(ctx, actor, reason, from, applyMode{}); err != nil {
 		return err
 	}
 	err := save()
@@ -196,7 +224,7 @@ func (m *Manager) saveCaddyLocked(ctx context.Context, actor, reason string, fro
 	// Go back to what is stored, so that Caddy never runs anything else.
 	stored, rerr := m.storedInputs(ctx)
 	if rerr == nil {
-		rerr = m.applyCaddyInputsLocked(ctx, actor, "revert: "+reason, stored)
+		rerr = m.applyCaddyInputsLocked(ctx, actor, "revert: "+reason, stored, applyMode{})
 	}
 	if rerr != nil {
 		m.log.Error("change not stored, and not reverted in Caddy", "err", rerr)
@@ -205,6 +233,7 @@ func (m *Manager) saveCaddyLocked(ctx context.Context, actor, reason string, fro
 }
 
 func (in *Inputs) set(component, text string) {
+	delete(in.Suspended, component)
 	if text == "" {
 		delete(in.Overrides, component)
 		return

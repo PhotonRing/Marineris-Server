@@ -35,6 +35,7 @@ test('screenshot: the hub', async ({ page }) => {
   // The README shows the product, not the demo's notice.
   await page.evaluate(() => {
     document.querySelector('.demo-banner')?.remove();
+    document.querySelector('.suspended')?.remove();
     document.documentElement.style.setProperty('--chrome-top', '0px');
   });
   const png = await page.screenshot();

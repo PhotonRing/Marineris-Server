@@ -27,6 +27,7 @@ function applied(reason, components = ['caddy']) {
   for (const component of components) {
     for (const v of db.history) if (v.component === component && v.status === 'applied') v.status = 'superseded';
     db.history.unshift({ id: nextId++, component, created_at: iso(), actor: 'admin', reason, status: 'applied', error: '' });
+    override.check(component, reason);
   }
 }
 
@@ -439,7 +440,7 @@ const routes = [
     return ok({ user: db.user, csrf_token: 'demo', method: 'totp' });
   }],
   ['POST', '/api/auth/passkey/begin', () => notInDemo('Signing in with a passkey')],
-  ['GET', '/api/auth/session', () => (db.session ? ok(db.session) : unauthenticated())],
+  ['GET', '/api/auth/session', () => (db.session ? ok({ ...db.session, ...override.suspended() }) : unauthenticated())],
   ['POST', '/api/auth/logout', () => { db.session = null; return ok({ ok: true }); }],
   ['POST', '/api/auth/reauth', () => ok({ ok: true })],
 

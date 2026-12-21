@@ -6,8 +6,8 @@ import (
 )
 
 // Override is the patch kept over a component's generated configuration.
-// Its text is sealed: only package configmgr opens it, and neither the text
-// nor the reason of a suspension (which may quote it) is ever serialised.
+// Its text and the reason of its suspension (which may quote it) are sealed:
+// only package configmgr opens them, and neither is ever serialised.
 type Override struct {
 	Component       string    `json:"-"`
 	Text            string    `json:"-"`
@@ -62,4 +62,15 @@ func (s *Store) PutOverride(ctx context.Context, component, sealed, actor string
 // DeleteOverride removes a component's Override.
 func (s *Store) DeleteOverride(ctx context.Context, component string) error {
 	return s.execOne(ctx, `DELETE FROM overrides WHERE component = ?`, component)
+}
+
+// SuspendOverride marks a component's Override as suspended, for a (sealed)
+// reason.
+func (s *Store) SuspendOverride(ctx context.Context, component, sealedReason string) error {
+	return s.execOne(ctx, `UPDATE overrides SET suspended = 1, suspended_reason = ? WHERE component = ?`, sealedReason, component)
+}
+
+// ReinstateOverride ends the suspension of a component's Override.
+func (s *Store) ReinstateOverride(ctx context.Context, component string) error {
+	return s.execOne(ctx, `UPDATE overrides SET suspended = 0, suspended_reason = '' WHERE component = ?`, component)
 }

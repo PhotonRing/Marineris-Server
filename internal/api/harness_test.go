@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -32,8 +34,10 @@ const (
 )
 
 type fakeCaddy struct {
-	mu      sync.Mutex
-	fail    error
+	mu   sync.Mutex
+	fail error
+	// refuses, when set, limits fail to the configurations containing it.
+	refuses string
 	loads   int
 	running []byte
 }
@@ -42,7 +46,7 @@ func (f *fakeCaddy) Load(_ context.Context, cfg []byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.loads++
-	if f.fail != nil {
+	if f.fail != nil && strings.Contains(string(cfg), f.refuses) {
 		return f.fail
 	}
 	f.running = cfg
@@ -65,6 +69,8 @@ type fakeDocker struct {
 	// invalid, when set, is what `authelia validate-config` refuses every
 	// candidate configuration with.
 	invalid string
+	// refuses limits invalid to the configurations containing all of it.
+	refuses []string
 	// lastRun is the last helper container started.
 	lastRun docker.RunSpec
 }
@@ -73,11 +79,24 @@ func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string,
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lastRun = spec
+	cfg := candidateConfig(spec)
+	for _, part := range f.refuses {
+		if !strings.Contains(cfg, part) {
+			return 0, "", nil
+		}
+	}
 	if f.invalid != "" {
 		return 1, f.invalid, nil
 	}
 	return 0, "", nil
 }
+
+// candidateConfig is the configuration.yml a validation is given.
+func candidateConfig(spec docker.RunSpec) string {
+	b, _ := os.ReadFile(filepath.Join(strings.TrimSuffix(spec.Binds[0], ":/config:ro"), "configuration.yml"))
+	return string(b)
+}
+
 func (f *fakeDocker) Action(_ context.Context, ref, action string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -385,4 +404,23 @@ func (e *env) unusedCode(user, secret string) string {
 
 func totpNow(secret string) (string, error) {
 	return auth.TOTPCode(secret, auth.TOTPStep(time.Now()))
+}
+
+// caddyRefuses makes Caddy answer err to every configuration containing part
+// ("" for all of them); nil ends it.
+func (e *env) caddyRefuses(part string, err error) {
+	e.caddy.mu.Lock()
+	defer e.caddy.mu.Unlock()
+	e.caddy.refuses, e.caddy.fail = part, err
+}
+
+// autheliaRefuses makes authelia validate-config report problem for every
+// configuration containing all the parts; "" ends it.
+func (e *env) autheliaRefuses(problem string, parts ...string) {
+	e.docker.mu.Lock()
+	defer e.docker.mu.Unlock()
+	e.docker.refuses, e.docker.invalid = parts, problem
+	if problem != "" {
+		e.docker.invalid = "2026-12-21T10:00:00Z  - " + problem
+	}
 }

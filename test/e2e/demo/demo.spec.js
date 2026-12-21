@@ -356,7 +356,7 @@ test('proxy & SSO overview: sites and Authelia rules in plain terms', async ({ p
   await expect(page.getByRole('row', { name: /nas\.mars\.example.*group admins, user lea.*two-factor/ })).toBeVisible();
   await expect(page.getByRole('row', { name: /nas\.mars\.example.*anyone.*deny/ })).toBeVisible();
   await page.getByRole('button', { name: 'Generated file' }).click();
-  await expect(page.getByText(/go in the Authelia Override, on the Overview/)).toBeVisible();
+  await expect(page.getByText('The Override is suspended: this file does not include it.')).toBeVisible();
   expect(problems).toEqual([]);
 });
 
@@ -417,6 +417,13 @@ test('Authelia Override: previewed, refused, applied and deleted; hidden from ot
   const file = page.locator('pre').last();
   const show = (view) => page.getByRole('button', { name: view, exact: true }).click();
 
+  // The demo starts with a suspended one (its own test is below).
+  await form.getByRole('button', { name: 'Delete' }).click();
+  await expect(text).toHaveValue('');
+  await show('Generated file');
+  await expect(page.getByText(/go in the Authelia Override, on the Overview/)).toBeVisible();
+  await show('Overview');
+
   // Preview shows the diff and applies nothing.
   await text.fill('totp:\n  issuer: Mars server\n  skew: 2');
   await form.getByRole('button', { name: 'Preview' }).click();
@@ -474,6 +481,78 @@ test('Authelia Override: previewed, refused, applied and deleted; hidden from ot
   await expect(file).toContainText('issuer: Marineris');
   await expect(page.locator('body')).not.toContainText('Mars server');
   expect(problems).toEqual([]);
+});
+
+test('Suspended Override: a banner on every page until it is fixed; removing a site suspends another', async ({ page }) => {
+  const problems = watch(page);
+  page.on('dialog', (d) => d.accept());
+  await page.goto('./');
+  const banner = page.getByRole('status', { name: 'Suspended Overrides' });
+  const nav = (name) => page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
+  const why = 'totp.skew: must be a number between 0 and 2';
+  for (const name of ['Hub', 'Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'Domains & certificates', 'DNS profiles', 'Users', 'Groups', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
+    await nav(name);
+    await expect(banner).toContainText(`The Authelia Override is suspended: Authelia runs without it. Reason: ${why}`);
+  }
+  await banner.getByRole('link', { name: /Proxy & SSO/ }).click();
+  await expect(page).toHaveURL(/#\/proxy$/);
+
+  // Marked on the page, with its reason; the file does without it.
+  const tab = page.getByRole('button', { name: /^Authelia —/ });
+  await expect(tab).toContainText('Override suspended');
+  await tab.click();
+  const form = page.getByRole('form', { name: 'Authelia Override' });
+  await expect(form).toContainText(`Reason: ${why}`);
+  await page.getByRole('button', { name: 'Generated file' }).click();
+  await expect(page.locator('pre')).toContainText('issuer: Marineris');
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+
+  // Applying it as it is does not help; a corrected text does.
+  await form.getByRole('button', { name: 'Apply' }).click();
+  await expect(form.getByRole('alert')).toContainText(why);
+  await form.getByLabel('Text').fill('totp:\n  issuer: Mars server\n  skew: 2');
+  await form.getByRole('button', { name: 'Apply' }).click();
+  await expect(banner).toHaveCount(0);
+  await expect(tab).not.toContainText('suspended');
+  await expect(form).not.toContainText('Suspended');
+
+  // The Caddy sample adds a header to the NAS: without that route it waits.
+  await nav('Routes');
+  await page.getByRole('row', { name: /nas\.mars\.example/ }).getByRole('button', { name: 'Delete' }).click();
+  await expect(banner).toContainText('The Caddy Override is suspended');
+  await expect(banner).toContainText('operation 1 (add_handlers on site:nas.mars.example): no such site');
+  await nav('Audit log');
+  await expect(page.getByRole('row', { name: /override\.suspend caddy after: route nas removed/ })).toBeVisible();
+
+  // Without the rights: no banner, a mark on the page and no reason.
+  await page.goto('./#/users/2');
+  await page.getByRole('checkbox', { name: 'Administrator (admins)' }).check();
+  await page.getByRole('button', { name: 'Save Groups' }).click();
+  await page.getByRole('button', { name: 'Make Owner…' }).click();
+  await expect(page.locator('.toast', { hasText: 'lea is now the Owner' })).toBeVisible();
+  await expect(banner).toHaveCount(0);
+  await nav('Proxy & SSO');
+  await expect(page.getByText('An Override is set', { exact: true })).toBeVisible();
+  await expect(page.getByText('suspended', { exact: true })).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('no such site');
+  expect(problems).toEqual([]);
+});
+
+test('a change that takes long says that it is still going on', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('./#/proxy');
+  await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible();
+  const notice = page.getByText('Still working:');
+  await slowBy(page, 60);
+  await page.getByRole('button', { name: 'Re-apply now' }).click();
+  await slowBy(page, 0);
+  await page.clock.fastForward(5000);
+  await expect(notice).toHaveCount(0);
+  await page.clock.fastForward(5000);
+  await expect(notice).toBeVisible();
+  await page.clock.fastForward(60000);
+  await expect(page.locator('.toast', { hasText: 'Configuration re-applied' })).toBeVisible();
+  await expect(notice).toHaveCount(0);
 });
 
 test('Server e-mail: tested, saved, changed without its password, removed', async ({ page }) => {
