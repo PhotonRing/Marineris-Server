@@ -44,7 +44,7 @@ var version = "dev"
 // systemContainers are the containers of the Marineris stack itself.
 var systemContainers = []string{
 	"marineris", "marineris-init", "marineris-caddy", "marineris-authelia",
-	"marineris-crowdsec", "marineris-socket-proxy",
+	"marineris-valkey", "marineris-crowdsec", "marineris-socket-proxy",
 }
 
 func main() {
@@ -198,7 +198,7 @@ func serve() error {
 		return err
 	}
 	bindRoots := splitList(os.Getenv("MARINERIS_ALLOWED_BIND_ROOTS"), "/srv,/mnt,/media")
-	stk := stacks.NewManager(a.cfg.StacksDir(), a.cfg.DockerHost, bindRoots, systemContainers)
+	stk := stacks.NewManager(a.cfg.StacksDir(), a.cfg.DockerHost, bindRoots, systemContainers, dk, a.cfg.AppsNetwork)
 
 	tok, err := a.setup.EnsureToken(ctx)
 	if err != nil {

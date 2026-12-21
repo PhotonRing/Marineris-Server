@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/photonring/marineris-server/internal/store"
 )
 
 const testCompose = `services:
@@ -269,4 +271,38 @@ func TestStackRenameAndRouteIcons(t *testing.T) {
 		t.Fatalf("route target not renamed: %s", routes.Raw)
 	}
 	must("POST", "/api/stacks/films/start", nil)
+}
+
+// A stack deployed on one of Marineris's networks by an earlier version is
+// refused from now on, but can still be opened, fixed, stopped and deleted.
+func TestAStackOnAMarinerisNetworkCanLeaveIt(t *testing.T) {
+	e := newEnv(t)
+	admin, _ := e.completeSetup()
+	const compose = "services:\n  app:\n    image: x\n    networks: [ui]\nnetworks:\n  ui: {external: true, name: marineris_ui}\n"
+	deployed := func(name string) {
+		t.Helper()
+		if err := e.store.CreateStack(t.Context(), &store.Stack{Name: name, Compose: compose, UnsafeAck: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must := func(method, path string, body any) {
+		t.Helper()
+		if r := admin.do(method, path, body); r.Status != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", method, path, r.Status, r.Raw)
+		}
+	}
+
+	deployed("old")
+	must("GET", "/api/stacks/old", nil)
+	must("GET", "/api/stacks/old/services", nil)
+	must("POST", "/api/stacks/old/down", nil)
+	if r := admin.do("PUT", "/api/stacks/old/services/app", map[string]any{"image": "y"}); r.Status != http.StatusUnprocessableEntity || !strings.Contains(string(r.Raw), "marineris_ui") {
+		t.Fatalf("editing the service without leaving the network: %d %s", r.Status, r.Raw)
+	}
+	must("PUT", "/api/stacks/old/services/app", map[string]any{"networks": []string{"default"}})
+	must("DELETE", "/api/stacks/old", nil)
+
+	deployed("older")
+	must("PUT", "/api/stacks/older", map[string]any{"name": "older", "compose": "services: {app: {image: x}}\n", "env": ""})
+	must("DELETE", "/api/stacks/older", nil)
 }

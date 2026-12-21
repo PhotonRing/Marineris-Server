@@ -4,7 +4,9 @@ package stacks
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -33,6 +35,17 @@ type Policy struct {
 	AllowedBindRoots []string
 	// ReservedNames are container names used by the Marineris stack.
 	ReservedNames []string
+	// Containers and Networks are the ones that exist on the server.
+	Containers, Networks []Existing
+	// AppsNetwork is the network stacks join to be published.
+	AppsNetwork string
+}
+
+// Existing is a container or network that exists on the server.
+type Existing struct {
+	ID, Name string
+	// Own is set for Marineris's own, which stacks may not join.
+	Own bool
 }
 
 // Capabilities that effectively grant control of the host.
@@ -187,6 +200,9 @@ func Check(p *types.Project, pol Policy) []Violation {
 		if strings.HasPrefix(s.NetworkMode, "container:") || strings.HasPrefix(s.Pid, "container:") || strings.HasPrefix(s.Ipc, "container:") {
 			add(name, "namespace", "joining another container's namespaces is not allowed", true)
 		}
+		for _, msg := range joinsMarineris(p, s, pol) {
+			add(name, "networks", msg, false)
+		}
 		if len(s.VolumesFrom) > 0 {
 			add(name, "volumes_from", "volumes_from can expose other containers' data", true)
 		}
@@ -251,6 +267,66 @@ func Check(p *types.Project, pol Policy) []Violation {
 		}
 	}
 	return out
+}
+
+// joinsMarineris describes how the containers of a service, the ones its
+// pre_start hooks run included, would join the networks of Marineris itself.
+func joinsMarineris(p *types.Project, s types.ServiceConfig, pol Policy) []string {
+	var out []string
+	refuse := func(what string) {
+		if msg := what + " is reserved for Marineris itself; to publish a service with a route, use the apps network (" + pol.AppsNetwork + ")"; !slices.Contains(out, msg) {
+			out = append(out, msg)
+		}
+	}
+	specs := []types.ContainerSpec{s.ContainerSpec}
+	for _, h := range s.PreStart {
+		specs = append(specs, h.ContainerSpec)
+	}
+	for _, spec := range specs {
+		for _, key := range slices.Sorted(maps.Keys(spec.Networks)) {
+			// Compose finds declared networks by name or whole ID.
+			ref := p.Networks[key].Name
+			for _, n := range pol.Networks {
+				if n.Own && (n.Name == ref || n.ID == ref) {
+					refuse(fmt.Sprintf("network %q", n.Name))
+				}
+			}
+		}
+		if ref, ok := strings.CutPrefix(spec.NetworkMode, types.NetworkModeContainerPrefix); ok {
+			if c, own := findOwn(pol.Containers, strings.TrimPrefix(ref, "/")); own {
+				refuse("the network of the container " + c.Name)
+			}
+		} else if n, own := findOwn(pol.Networks, spec.NetworkMode); own {
+			refuse(fmt.Sprintf("network %q", n.Name))
+		}
+	}
+	return out
+}
+
+// findOwn looks a reference up as Docker does (a name or a whole ID first,
+// then the start of an ID) and tells whether it leads to one of Marineris's
+// own.
+func findOwn(list []Existing, ref string) (Existing, bool) {
+	if ref == "" {
+		return Existing{}, false
+	}
+	exact := false
+	for _, e := range list {
+		if e.Name == ref || e.ID == ref {
+			if e.Own {
+				return e, true
+			}
+			exact = true
+		}
+	}
+	if !exact {
+		for _, e := range list {
+			if e.Own && strings.HasPrefix(e.ID, ref) {
+				return e, true
+			}
+		}
+	}
+	return Existing{}, false
 }
 
 func checkBind(src string, pol Policy) string {
