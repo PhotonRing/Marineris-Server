@@ -283,7 +283,12 @@ func (m *Manager) applyCaddyLocked(ctx context.Context, actor, reason string, cf
 					// Its reason goes with the first one, not in a log that
 					// every Administrator reads: it may quote an Override.
 					m.log.Error("caddy rollback failed: the history of its configuration says why")
-					err = fmt.Errorf("%w; the previous configuration could not be restored: %w", err, m.redactedError(ctx, lerr))
+					lerr = m.redactedError(ctx, lerr)
+					if prev.Overridden && !overridden {
+						// Nothing would hide it: this version has no Override.
+						lerr = errors.New("it includes an Override")
+					}
+					err = fmt.Errorf("%w; the previous configuration could not be restored: %w", err, lerr)
 				}
 			}
 		}
