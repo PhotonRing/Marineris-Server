@@ -28,6 +28,7 @@ import (
 	"github.com/photonring/marineris-server/internal/config"
 	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/docker"
+	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/icons"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/setup"
@@ -226,6 +227,7 @@ func serve() error {
 		AutheliaPasskeys: a.cmgr,
 		Throttle:         auth.NewThrottle(),
 		Configs:          a.cmgr,
+		Email:            &email.Sender{},
 		Docker:           dk,
 		Stacks:           stk,
 		Certs:            certs.NewChecker(a.cfg.CaddyTLSAddr),

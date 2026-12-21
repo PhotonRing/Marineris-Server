@@ -149,7 +149,8 @@ func TestUpgradeTurnsAdminsOnlyRoutesIntoRestrictedToAdmins(t *testing.T) {
 
 // Upgrading from 0.2.2: settings saved without an Authelia section read as
 // what 0.2.2 hard-coded, and Authelia's configuration does not change by a
-// single byte (testdata/authelia-0.2.2.yml was rendered by 0.2.2's code).
+// single byte (testdata/authelia-0.2.2.yml was rendered by 0.2.2's code), except for
+// authentication_backend.password_change, added on purpose since.
 func TestUpgradeFrom022LeavesAutheliaConfigurationUnchanged(t *testing.T) {
 	e := newEnvWith(t, func(path string) {
 		seed01x(t, path)

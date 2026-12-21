@@ -113,6 +113,11 @@ func Validate(in Input) error {
 	if err := validate.Hostname(in.Settings.AuthSubdomain + ".example.com"); err != nil {
 		return errors.New("invalid auth subdomain")
 	}
+	if in.Settings.Email != nil {
+		if err := ValidateServerEmail(*in.Settings.Email); err != nil {
+			return err
+		}
+	}
 	return ValidateSettings(in.Settings.Authelia)
 }
 
@@ -215,6 +220,10 @@ func configDoc(in Input) m {
 		},
 		"authentication_backend": m{
 			"password_reset": m{"disable": true},
+			// Passwords are changed in Marineris. The portal cannot write
+			// the users file, yet would use the new password until its next
+			// reload, whatever Marineris's password rules say.
+			"password_change": m{"disable": true},
 			// Re-read the User on every request (cheap with the file
 			// backend): disabling a User or changing their Groups takes
 			// effect on their next request, open sessions included.
@@ -256,11 +265,8 @@ func configDoc(in Input) m {
 		"storage": m{
 			"local": m{"path": DataDir + "/db.sqlite3"},
 		},
-		"notifier": m{
-			"disable_startup_check": true,
-			"filesystem":            m{"filename": NotificationFile},
-		},
-		"ntp": m{"disable_startup_check": true},
+		"notifier": notifierDoc(in.Settings.Email),
+		"ntp":      m{"disable_startup_check": true},
 	}
 }
 

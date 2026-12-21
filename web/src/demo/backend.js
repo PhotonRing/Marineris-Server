@@ -3,6 +3,7 @@
 // same response shapes, validation of the main inputs, configuration
 // history and audit log. Nothing leaves the browser.
 import { seed } from './data.js';
+import { emailRoutes } from './email.js';
 import { parseServices, editService, topVolumes } from './compose.js';
 
 const db = seed();
@@ -764,6 +765,7 @@ const routes = [
   ['GET', '/api/config/summary', () => ok(configSummary())],
   ['GET', '/api/config/authelia/settings', () => ok({ settings: db.authelia, limits: AUTHELIA_LIMITS })],
   ['PUT', '/api/config/authelia/settings', (p, b) => saveAuthelia(b)],
+  ...emailRoutes({ db, ok, fail, notFound, audit, applied }),
   ['GET', '/api/config/components/{component}/current', (p) => (db.configs[p.component] ? ok({ component: p.component, content: db.configs[p.component] }) : notFound())],
   ['GET', '/api/config/components/{component}/history', (p) => ok(db.history.filter((v) => v.component === p.component))],
   ['GET', '/api/config/versions/{id}', (p) => { const v = db.history.find((x) => x.id === +p.id); return v ? ok({ version: v, content: db.configs[v.component] }) : notFound(); }],

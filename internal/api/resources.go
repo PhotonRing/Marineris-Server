@@ -179,20 +179,22 @@ func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request, rc *r
 	return ok(w, settingsView(rc.settings))
 }
 
-// settingsView leaves out the Authelia settings: they are read and changed
-// through their own endpoint (authelia_settings.go).
+// settingsView leaves out the Authelia settings and the Server e-mail: they
+// are read and changed through their own endpoints (authelia_settings.go,
+// server_email.go).
 func settingsView(st store.Settings) any {
 	return struct {
 		store.Settings
 		Authelia *struct{} `json:"authelia,omitempty"`
+		Email    *struct{} `json:"email,omitempty"`
 	}{Settings: st}
 }
 
-// putSettings stores the general settings, leaving the Authelia settings as
-// they are: a Proxy & SSO Administrator may be changing them meanwhile.
+// putSettings stores the general settings, leaving the Authelia settings and
+// the Server e-mail as they are: a Proxy & SSO Administrator may be changing them meanwhile.
 func (s *Server) putSettings(ctx context.Context, next store.Settings) error {
 	_, err := s.Store.UpdateSettings(ctx, func(st *store.Settings) error {
-		next.Authelia = st.Authelia
+		next.Authelia, next.Email = st.Authelia, st.Email
 		*st = next
 		return nil
 	})

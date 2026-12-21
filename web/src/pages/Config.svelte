@@ -8,6 +8,7 @@
   import { link } from '../lib/router.js';
   import { app, toast } from '../lib/state.svelte.js';
   import AutheliaSettings from '../components/AutheliaSettings.svelte';
+  import ServerEmail from '../components/ServerEmail.svelte';
   import Modal from '../components/Modal.svelte';
   import Pencil from '@lucide/svelte/icons/pencil';
 
@@ -93,7 +94,7 @@
   <p class="muted small">
     What the reverse proxy (Caddy) and the single sign-on (Authelia) do. Both are generated from the
     <a href="/routes" use:link>Routes</a>, <a href="/domains" use:link>Domains</a> and <a href="/settings" use:link>Settings</a> pages: change things there.
-    How people sign in (sessions, Login ban, passwords) is set here, under Authelia. Every change is validated, applied and rolled back automatically if it fails.
+    How people sign in (sessions, Login ban, passwords) and the Server e-mail are set here, under Authelia. Every change is validated, applied and rolled back automatically if it fails.
   </p>
   <div class="spread">
     <div class="tabs no-margin">
@@ -181,6 +182,7 @@
         </div>
       </div>
       <AutheliaSettings {canEdit} onsaved={load} />
+      <ServerEmail {canEdit} onsaved={load} />
       <div class="card table-wrap">
         <h2>Access rules <span class="muted small">(the first matching rule applies)</span></h2>
         <table>

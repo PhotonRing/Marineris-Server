@@ -33,6 +33,7 @@ import (
 	"github.com/photonring/marineris-server/internal/config"
 	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/docker"
+	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/icons"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/setup"
@@ -83,6 +84,7 @@ type Applier interface {
 	ApplyCaddy(ctx context.Context, actor, reason string) error
 	ApplyAuthelia(ctx context.Context, actor, reason string) error
 	SaveAutheliaSettings(ctx context.Context, actor, reason string, next store.AutheliaSettings) error
+	SaveServerEmail(ctx context.Context, actor, reason string, next *store.ServerEmail) error
 	RollbackCaddy(ctx context.Context, actor string, versionID int64) error
 	RollbackAuthelia(ctx context.Context, actor string, versionID int64) error
 	CaddyInput(ctx context.Context) (caddy.Input, error)
@@ -109,14 +111,16 @@ type Deps struct {
 	AutheliaPasskeys AutheliaPasskeyStore
 	Throttle         *auth.Throttle
 	Configs          Applier
-	Docker           DockerAPI
-	Stacks           StacksAPI
-	Certs            *certs.Checker
-	Icons            *icons.Fetcher
-	Stats            StatsSource
-	Log              *slog.Logger
-	Version          string
-	UI               http.Handler
+	// Email sends the test e-mails of the Server e-mail.
+	Email   *email.Sender
+	Docker  DockerAPI
+	Stacks  StacksAPI
+	Certs   *certs.Checker
+	Icons   *icons.Fetcher
+	Stats   StatsSource
+	Log     *slog.Logger
+	Version string
+	UI      http.Handler
 }
 
 // Server is the API server.

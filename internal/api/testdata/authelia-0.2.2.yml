@@ -18,6 +18,8 @@ authentication_backend:
                 variant: argon2id
         path: /config/users_database.yml
         watch: true
+    password_change:
+        disable: true
     password_reset:
         disable: true
     refresh_interval: always
