@@ -283,12 +283,7 @@ func (m *Manager) applyCaddyLocked(ctx context.Context, actor, reason string, cf
 					// Its reason goes with the first one, not in a log that
 					// every Administrator reads: it may quote an Override.
 					m.log.Error("caddy rollback failed: the history of its configuration says why")
-					lerr = m.redactedError(ctx, lerr)
-					if prev.Overridden && !overridden {
-						// Nothing would hide it: this version has no Override.
-						lerr = errors.New("it includes an Override")
-					}
-					err = fmt.Errorf("%w; the previous configuration could not be restored: %w", err, lerr)
+					err = notRestored(err, m.redactedError(ctx, lerr), prev.Overridden && !overridden)
 				}
 			}
 		}
@@ -304,6 +299,16 @@ func (m *Manager) applyCaddyLocked(ctx context.Context, actor, reason string, cf
 	}
 	_, err := m.record(ctx, Caddy, actor, reason, cfg, from, store.ConfigApplied, "")
 	return err
+}
+
+// notRestored adds to err why the previous configuration could not be put
+// back. hide: that one had an Override, which the reason may quote, and the
+// failed version has none, so nothing else would hide it.
+func notRestored(err, why error, hide bool) error {
+	if hide {
+		why = errors.New("it includes an Override")
+	}
+	return fmt.Errorf("%w; the previous configuration could not be restored: %w", err, why)
 }
 
 // redactedError hides the credentials that Caddy may quote when it refuses a
@@ -638,7 +643,9 @@ func (m *Manager) applyAutheliaLocked(ctx context.Context, actor, reason string,
 				// Its reason goes with the first one: a log every
 				// Administrator reads is no place for either.
 				m.log.Error("authelia rollback failed: the history of its configuration says why")
-				err = fmt.Errorf("%w; the previous configuration could not be restored: %w", err, rerr)
+				prev, perr := m.store.LastAppliedConfig(ctx, Authelia)
+				hadOverride := prev != nil && prev.Overridden || perr != nil && !errors.Is(perr, store.ErrNotFound)
+				err = notRestored(err, rerr, hadOverride && !overridden)
 			}
 			_, _ = m.record(ctx, Authelia, actor, reason, bundle, from, status, err.Error())
 			return &ApplyError{Component: Authelia, Stage: "health", Err: err, RolledBack: rolled, Overridden: overridden}
