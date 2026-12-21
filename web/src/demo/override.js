@@ -42,6 +42,8 @@ function parse(text) {
     const path = [...open.map((s) => s.key), m[2]];
     const key = path.join('.');
     const value = (m[3] ?? '').replace(/\s+#.*$/, '');
+    // Inline maps, lists, anchors and text blocks: the server reads them.
+    if (/^[{[&*!|>]/.test(value)) throw { key: '', why: 'the demo only reads "key: value" lines, nested by indentation' };
     if (!/^[a-z0-9_-]+$/.test(m[2])) throw { key, why: 'is not a valid key: only lowercase letters, digits, "_" and "-"' };
     if (path.length === 1 && !ALLOWED.includes(m[2]) && !REFUSED[m[2]]) throw { key, why: 'is not a key an Override may set' };
     if (!value) {
