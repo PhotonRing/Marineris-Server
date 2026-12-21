@@ -135,7 +135,6 @@ admin override.save caddy: `
 func TestWhoIsToldOfASuspendedOverride(t *testing.T) {
 	e, owner := caddyEnv(t)
 	e.addUser("erin", store.GroupAdmins)
-	e.addUser("dave")
 	bob, erin, dave := e.signedIn("bob"), e.signedIn("erin"), e.signedIn("dave")
 	member := fmt.Sprintf("/api/groups/proxy-admins/members/%d", e.userID("erin"))
 	if r := owner.do("PUT", member, nil); r.Status != 200 {
