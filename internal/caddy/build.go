@@ -324,7 +324,7 @@ func servers(in Input) obj {
 		if in.Settings.UIProtectWithAuthelia {
 			chain = append(chain, forwardAuth(in.Env.AutheliaUpstream))
 		} else {
-			chain = append(chain, obj{"handler": "headers", "request": obj{"delete": forwardAuthHeaders}})
+			chain = append(chain, dropIdentity())
 		}
 		chain = append(chain, obj{"handler": "reverse_proxy", "upstreams": []obj{{"dial": in.Env.MarinerisUpstream}}})
 		routes = append(routes, anchored(AnchorUI, hostRoute([]string{h}, "", chain)))
@@ -337,7 +337,7 @@ func servers(in Input) obj {
 		page := func() []obj {
 			p := shield(in, "authelia_portal", nil)
 			return append(p,
-				obj{"handler": "headers", "request": obj{"delete": forwardAuthHeaders}},
+				dropIdentity(),
 				obj{"handler": "reverse_proxy", "upstreams": []obj{{"dial": in.Env.MarinerisUpstream}}})
 		}
 		if UIServed(in) && in.Settings.UIProtectWithAuthelia {
@@ -357,11 +357,7 @@ func servers(in Input) obj {
 		routes = append(routes, anchored(AnchorPortal, hostRoute(portals, "", chain)))
 	}
 	for _, r := range servedRoutes(in) {
-		chain := shield(in, fmt.Sprintf("route_%d", r.ID), r.RateLimit)
-		if store.UsesAuthelia(r.Auth) {
-			chain = append(chain, forwardAuth(in.Env.AutheliaUpstream))
-		}
-		chain = append(chain, target(in.Env, r)...)
+		chain := append(protections(in, r), target(in.Env, r)...)
 		routes = append(routes, anchored(RouteAnchor(r), hostRoute([]string{r.Host}, r.PathPrefix, chain)))
 	}
 	// Unknown hosts and paths get a plain 404.
@@ -394,6 +390,24 @@ func servers(in Input) obj {
 		srv.(obj)["@id"] = serverAnchor(name)
 	}
 	return out
+}
+
+// protections are the handlers every request to a route's site goes through
+// before its target.
+func protections(in Input, r *store.Route) []obj {
+	chain := shield(in, fmt.Sprintf("route_%d", r.ID), r.RateLimit)
+	if store.UsesAuthelia(r.Auth) {
+		return append(chain, forwardAuth(in.Env.AutheliaUpstream))
+	}
+	return append(chain, dropIdentity())
+}
+
+// dropIdentity removes the identity headers a client sent: only Authelia's
+// answer may set them. Go gives header names one canonical case, and Caddy
+// itself drops names with "_" or "." (Server.ExpectedUnderscoreHeaders), so
+// no other spelling gets through.
+func dropIdentity() obj {
+	return obj{"handler": "headers", "request": obj{"delete": forwardAuthHeaders}}
 }
 
 // anchored names a site's route with its anchor.
@@ -534,9 +548,7 @@ func hostRoute(hosts []string, prefix string, chain []obj) obj {
 // a client can never inject its own Remote-User.
 func forwardAuth(authelia string) obj {
 	var copyRoutes []obj
-	copyRoutes = append(copyRoutes, obj{
-		"handle": []obj{{"handler": "headers", "request": obj{"delete": forwardAuthHeaders}}},
-	})
+	copyRoutes = append(copyRoutes, obj{"handle": []obj{dropIdentity()}})
 	for _, h := range forwardAuthHeaders {
 		ph := "{http.reverse_proxy.header." + h + "}"
 		copyRoutes = append(copyRoutes, obj{

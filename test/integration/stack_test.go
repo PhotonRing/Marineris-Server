@@ -316,7 +316,7 @@ networks:
 	}
 
 	// --- Routing ----------------------------------------------------------
-	status, out, _ := edgeGet(t, "https://web."+zone+"/", nil)
+	status, out, _ := edgeGet(t, "https://web."+zone+"/", map[string]string{"remote-user": "admin", "Remote_User": "admin"})
 	if status != 200 || !strings.Contains(out, "hello user=[]") {
 		t.Fatalf("public route: %d %q", status, out)
 	}
