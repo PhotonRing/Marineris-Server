@@ -139,6 +139,8 @@ jobs:
           labels: ${{ steps.meta-caddy.outputs.labels }}
           provenance: mode=max
           sbom: true
+          # Always run the final stage: a cached "apk upgrade" misses security fixes.
+          no-cache-filters: runtime
           cache-from: type=gha,scope=caddy
           cache-to: type=gha,mode=max,scope=caddy,ignore-error=true
       - name: Sign images (Sigstore keyless)
