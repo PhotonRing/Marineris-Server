@@ -414,6 +414,11 @@ test('Authelia Override: previewed, refused, applied and deleted; hidden from ot
   await expect(file).toContainText('issuer: Marineris');
   await show('Overview');
 
+  // The demo refuses the YAML it cannot read instead of showing a wrong diff.
+  await text.fill('totp: {issuer: Mars}');
+  await form.getByRole('button', { name: 'Preview' }).click();
+  await expect(form.getByRole('status')).toContainText('the demo only reads "key: value" lines');
+
   // What keeps the server secure is refused, by name.
   await text.fill('regulation:\n  max_retries: 0');
   await form.getByRole('button', { name: 'Preview' }).click();
