@@ -23,7 +23,11 @@ function generated(db) {
   const routes = cfg.apps.http.servers.edge.routes;
   const [crowdsec, authelia] = chainOf(routes.find((r) => r['@id'] === 'site:nas.mars.example'));
   // Those removed or disabled since are gone from it.
-  for (const r of db.sampleRoutes) if (!db.routes.some((x) => x.enabled && site(x) === site(r))) routes.splice(routes.findIndex((x) => x['@id'] === site(r)), 1);
+  const auto = cfg.apps.http.servers.edge.automatic_https;
+  for (const r of db.sampleRoutes.filter((x) => !db.routes.some((y) => y.enabled && site(y) === site(x)))) {
+    routes.splice(routes.findIndex((x) => x['@id'] === site(r)), 1);
+    auto.skip_certificates = auto.skip_certificates.filter((host) => host !== r.host);
+  }
   for (const r of db.routes.filter((x) => x.enabled && !routes.some((y) => y['@id'] === site(x)))) {
     const t = r.target;
     const target = t.folder ? { handler: 'file_server', hide: ['.*'], root: `/srv/static/${t.folder}` } : { handler: 'reverse_proxy', upstreams: [{ dial: t.url ? new URL(t.url).host : `${t.container}:${t.port}` }] };

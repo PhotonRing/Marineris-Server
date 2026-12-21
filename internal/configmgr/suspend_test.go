@@ -285,3 +285,57 @@ func TestVersionsMadeDuringASuspensionKeepItsText(t *testing.T) {
 		t.Errorf("%v: %+v", err, in)
 	}
 }
+
+// Saving the Authelia settings is a change like any other for the Override;
+// when the save fails, nothing of it is left running.
+func TestSavingSettingsSuspendsAnOverrideOrLeavesEverythingAsItWas(t *testing.T) {
+	m, st, _, d := setup(t)
+	ctx := context.Background()
+	if err := m.SaveOverride(ctx, "admin", Authelia, "totp: {issuer: Olympus}"); err != nil {
+		t.Fatal(err)
+	}
+	before := installed(m)
+	next := store.DefaultSettings().Authelia
+	next.Inactivity = 900
+	saved := func() int {
+		s, err := st.GetSettings(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return int(s.Authelia.Inactivity)
+	}
+
+	// Refused with the Override, fine without, then Docker goes away.
+	runs := 0
+	d.answer = func(docker.RunSpec) (int64, string, error) {
+		runs++
+		switch runs {
+		case 1:
+			return 1, "x  - odd", nil
+		case 3:
+			return 0, "", errors.New("cannot connect to Docker")
+		}
+		return 0, "", nil
+	}
+	if err := m.SaveAutheliaSettings(ctx, "admin", "settings", next); err == nil {
+		t.Error("saved")
+	}
+	if got, _ := m.SuspendedOverrides(ctx); len(got) != 0 || saved() == 900 || installed(m) != before {
+		t.Errorf("suspended %v, inactivity %d, configuration.yml:\n%s", got, saved(), installed(m))
+	}
+
+	runs = 0
+	d.answer = func(docker.RunSpec) (int64, string, error) {
+		runs++
+		if runs == 2 {
+			return 0, "", nil
+		}
+		return 1, "x  - odd", nil
+	}
+	if err := m.SaveAutheliaSettings(ctx, "admin", "settings", next); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := m.SuspendedOverrides(ctx); len(got) != 1 || saved() != 900 || !strings.Contains(installed(m), "inactivity: 15m") {
+		t.Errorf("suspended %v, inactivity %d", got, saved())
+	}
+}

@@ -521,6 +521,11 @@ test('Suspended Override: a banner on every page until it is fixed; removing a s
   await page.getByRole('row', { name: /nas\.mars\.example/ }).getByRole('button', { name: 'Delete' }).click();
   await expect(banner).toContainText('The Caddy Override is suspended');
   await expect(banner).toContainText('operation 1 (add_handlers on site:nas.mars.example): no such site');
+  await nav('Proxy & SSO');
+  await page.getByRole('button', { name: 'Generated file' }).click();
+  await expect(page.locator('pre')).toContainText('site:media.mars.example');
+  await expect(page.locator('pre')).not.toContainText('nas.mars.example');
+  await expect(page.locator('pre')).not.toContainText('olympus.example');
   await nav('Audit log');
   await expect(page.getByRole('row', { name: /override\.suspend caddy after: route nas removed/ })).toBeVisible();
 
