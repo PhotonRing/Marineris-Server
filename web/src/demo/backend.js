@@ -252,6 +252,20 @@ function configSummary() {
   for (const r of [...db.routes].sort((a, b) => (a.host + a.path_prefix).localeCompare(b.host + b.path_prefix))) {
     sites.push({ address: r.host + (r.path_prefix || ''), role: 'route', name: r.name, target: target(r), access: r.auth, allow_list: allowNames(r), rate_limit: rate(r.rate_limit || st.default_rate_limit), tls: cert(r.host), enabled: r.enabled, link: '/routes' });
   }
+  // Same list as internal/caddy/anchors.go.
+  const anchor = (id, kind, name, address = '', isProtected = false) => ({ id, kind, name, address, protected: isProtected });
+  const anchors = [
+    ...(st.ui_host && inDomain(st.ui_host) ? [anchor('marineris-ui', 'site', 'Marineris web interface', st.ui_host, true)] : []),
+    ...(db.domains.length ? [anchor('authelia-portal', 'site', 'Authelia portal', db.domains.map((d) => `${st.auth_subdomain}.${d.name}`).sort().join(', '), true)] : []),
+    ...db.routes.filter((r) => r.enabled)
+      .sort((a, b) => a.host.localeCompare(b.host) || (b.path_prefix || '').length - (a.path_prefix || '').length)
+      .map((r) => anchor(`site:${r.host}${r.path_prefix || ''}`, 'site', r.name, r.host + (r.path_prefix || ''))),
+    anchor('server:edge', 'server', 'HTTPS server of every site'),
+    anchor('server:probe', 'server', 'Health check server'),
+    anchor('app:http', 'app', 'HTTP servers and sites'),
+    anchor('app:tls', 'app', 'Certificates'),
+    ...(st.crowdsec_enabled ? [anchor('app:crowdsec', 'app', 'CrowdSec')] : []),
+  ];
   const protectedRes = [
     ...db.routes.filter((r) => r.enabled && r.auth !== 'none').map((r) => ({ host: r.host, path: r.path_prefix || '', restricted: r.auth === 'restricted', subjects: [...r.allow_list.groups.map((g) => `group:${g.name}`), ...r.allow_list.users.map((x) => `user:${x.username}`)] })),
     ...(st.ui_host && st.ui_protect_with_authelia ? [{ host: st.ui_host, path: '', restricted: false, subjects: [] }] : []),
@@ -265,7 +279,7 @@ function configSummary() {
     } else rules.push({ domains: [res.host], resources, subjects: [], policy: 'two_factor' });
   }
   return {
-    caddy: { ca: st.acme_staging ? "Let's Encrypt staging (untrusted certificates)" : "Let's Encrypt", acme_email: st.acme_email, crowdsec: st.crowdsec_enabled, default_rate_limit: rate(st.default_rate_limit), sites },
+    caddy: { ca: st.acme_staging ? "Let's Encrypt staging (untrusted certificates)" : "Let's Encrypt", acme_email: st.acme_email, crowdsec: st.crowdsec_enabled, default_rate_limit: rate(st.default_rate_limit), sites, anchors },
     authelia: {
       default_policy: 'deny', rules,
       portals: db.domains.map((d) => ({ domain: d.name, url: `https://${st.auth_subdomain}.${d.name}` })),

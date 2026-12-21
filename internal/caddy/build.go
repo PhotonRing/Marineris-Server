@@ -294,6 +294,9 @@ func apps(in Input) obj {
 			"enable_streaming": true,
 		}
 	}
+	for name, app := range a {
+		app.(obj)["@id"] = appAnchor(name)
+	}
 	return a
 }
 
@@ -324,15 +327,11 @@ func servers(in Input) obj {
 			chain = append(chain, obj{"handler": "headers", "request": obj{"delete": forwardAuthHeaders}})
 		}
 		chain = append(chain, obj{"handler": "reverse_proxy", "upstreams": []obj{{"dial": in.Env.MarinerisUpstream}}})
-		routes = append(routes, hostRoute([]string{h}, "", chain))
+		routes = append(routes, anchored(AnchorUI, hostRoute([]string{h}, "", chain)))
 	}
 	// Authelia portal, one per domain.
-	var portals []string
-	for _, d := range in.Domains {
-		portals = append(portals, in.Settings.AuthSubdomain+"."+d.Name)
-	}
+	portals := portalHosts(in)
 	if len(portals) > 0 {
-		sort.Strings(portals)
 		// The page that adds an Authelia passkey from the Marineris web interface is
 		// Marineris': a passkey belongs to the host it is created on.
 		page := func() []obj {
@@ -355,28 +354,15 @@ func servers(in Input) obj {
 		}
 		chain := shield(in, "authelia_portal", nil)
 		chain = append(chain, obj{"handler": "reverse_proxy", "upstreams": []obj{{"dial": in.Env.AutheliaUpstream}}})
-		routes = append(routes, hostRoute(portals, "", chain))
+		routes = append(routes, anchored(AnchorPortal, hostRoute(portals, "", chain)))
 	}
-	// User routes: most specific path first within a host.
-	rs := make([]*store.Route, 0, len(in.Routes))
-	for _, r := range in.Routes {
-		if r.Enabled {
-			rs = append(rs, r)
-		}
-	}
-	sort.SliceStable(rs, func(i, j int) bool {
-		if rs[i].Host != rs[j].Host {
-			return rs[i].Host < rs[j].Host
-		}
-		return len(rs[i].PathPrefix) > len(rs[j].PathPrefix)
-	})
-	for _, r := range rs {
+	for _, r := range servedRoutes(in) {
 		chain := shield(in, fmt.Sprintf("route_%d", r.ID), r.RateLimit)
 		if store.UsesAuthelia(r.Auth) {
 			chain = append(chain, forwardAuth(in.Env.AutheliaUpstream))
 		}
 		chain = append(chain, target(in.Env, r)...)
-		routes = append(routes, hostRoute([]string{r.Host}, r.PathPrefix, chain))
+		routes = append(routes, anchored(RouteAnchor(r), hostRoute([]string{r.Host}, r.PathPrefix, chain)))
 	}
 	// Unknown hosts and paths get a plain 404.
 	routes = append(routes, obj{"handle": []obj{{"handler": "static_response", "status_code": 404}}, "terminal": true})
@@ -404,7 +390,43 @@ func servers(in Input) obj {
 			}},
 		}
 	}
+	for name, srv := range out {
+		srv.(obj)["@id"] = serverAnchor(name)
+	}
 	return out
+}
+
+// anchored names a site's route with its anchor.
+func anchored(anchor string, route obj) obj {
+	route["@id"] = anchor
+	return route
+}
+
+// portalHosts are the hosts of the Authelia portal, one per domain.
+func portalHosts(in Input) []string {
+	var hosts []string
+	for _, d := range in.Domains {
+		hosts = append(hosts, in.Settings.AuthSubdomain+"."+d.Name)
+	}
+	sort.Strings(hosts)
+	return hosts
+}
+
+// servedRoutes are the enabled routes, most specific path first within a host.
+func servedRoutes(in Input) []*store.Route {
+	rs := make([]*store.Route, 0, len(in.Routes))
+	for _, r := range in.Routes {
+		if r.Enabled {
+			rs = append(rs, r)
+		}
+	}
+	sort.SliceStable(rs, func(i, j int) bool {
+		if rs[i].Host != rs[j].Host {
+			return rs[i].Host < rs[j].Host
+		}
+		return len(rs[i].PathPrefix) > len(rs[j].PathPrefix)
+	})
+	return rs
 }
 
 // UIServed reports whether the public UI route is rendered: a UI host is
