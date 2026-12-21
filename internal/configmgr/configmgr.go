@@ -219,26 +219,44 @@ func (m *Manager) CaddyInput(ctx context.Context) (caddy.Input, error) {
 	return in, nil
 }
 
-// RenderCaddy renders (and validates) the Caddy configuration.
-func (m *Manager) RenderCaddy(ctx context.Context) ([]byte, error) {
+// RenderCaddy renders (and validates) the Caddy configuration, with its
+// Override merged in or without it.
+func (m *Manager) RenderCaddy(ctx context.Context, withOverride bool) ([]byte, error) {
 	in, err := m.CaddyInput(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return caddy.Build(in)
+	var from Inputs
+	if withOverride {
+		if from, err = m.storedInputs(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return renderCaddy(in, &from)
 }
 
 // ApplyCaddy renders and applies the Caddy configuration.
 func (m *Manager) ApplyCaddy(ctx context.Context, actor, reason string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	cfg, err := m.RenderCaddy(ctx)
-	if err != nil {
-		return &ApplyError{Component: Caddy, Stage: "validate", Err: err}
-	}
 	from, err := m.storedInputs(ctx)
 	if err != nil {
 		return &ApplyError{Component: Caddy, Stage: "render", Err: err}
+	}
+	return m.applyCaddyInputsLocked(ctx, actor, reason, from)
+}
+
+// applyCaddyInputsLocked renders and applies the Caddy configuration, with
+// the Override of from.
+func (m *Manager) applyCaddyInputsLocked(ctx context.Context, actor, reason string, from Inputs) error {
+	in, err := m.CaddyInput(ctx)
+	if err != nil {
+		return &ApplyError{Component: Caddy, Stage: "validate", Err: err}
+	}
+	cfg, err := renderCaddy(in, &from)
+	if err != nil {
+		var oe *caddy.OverrideError
+		return &ApplyError{Component: Caddy, Stage: "validate", Err: err, Overridden: errors.As(err, &oe)}
 	}
 	return m.applyCaddyLocked(ctx, actor, reason, cfg, from)
 }
@@ -248,10 +266,12 @@ func (m *Manager) applyCaddyLocked(ctx context.Context, actor, reason string, cf
 	if perr != nil && !errors.Is(perr, store.ErrNotFound) {
 		return perr
 	}
+	overridden := from.Overrides[Caddy] != ""
 	if err := m.caddy.Load(ctx, cfg); err != nil {
+		err = m.redactedError(ctx, err)
 		// Caddy keeps running the previous config when a load fails.
 		_, _ = m.record(ctx, Caddy, actor, reason, cfg, from, store.ConfigFailed, err.Error())
-		return &ApplyError{Component: Caddy, Stage: "apply", Err: err}
+		return &ApplyError{Component: Caddy, Stage: "apply", Err: err, Overridden: overridden}
 	}
 	if err := m.waitHealthy(ctx, m.caddy.Healthy); err != nil {
 		rolled := false
@@ -260,7 +280,15 @@ func (m *Manager) applyCaddyLocked(ctx context.Context, actor, reason string, cf
 				if lerr := m.caddy.Load(ctx, old); lerr == nil {
 					rolled = true
 				} else {
-					m.log.Error("caddy rollback failed", "err", lerr)
+					// Its reason goes with the first one, not in a log that
+					// every Administrator reads: it may quote an Override.
+					m.log.Error("caddy rollback failed: the history of its configuration says why")
+					lerr = m.redactedError(ctx, lerr)
+					if prev.Overridden && !overridden {
+						// Nothing would hide it: this version has no Override.
+						lerr = errors.New("it includes an Override")
+					}
+					err = fmt.Errorf("%w; the previous configuration could not be restored: %w", err, lerr)
 				}
 			}
 		}
@@ -269,12 +297,22 @@ func (m *Manager) applyCaddyLocked(ctx context.Context, actor, reason string, cf
 			status = store.ConfigRolledBack
 		}
 		_, _ = m.record(ctx, Caddy, actor, reason, cfg, from, status, err.Error())
-		return &ApplyError{Component: Caddy, Stage: "health", Err: err, RolledBack: rolled}
+		return &ApplyError{Component: Caddy, Stage: "health", Err: err, RolledBack: rolled, Overridden: overridden}
 	}
 	if prev != nil {
 		_ = m.store.SetConfigStatus(ctx, prev.ID, store.ConfigSuperseded, "")
 	}
 	_, err := m.record(ctx, Caddy, actor, reason, cfg, from, store.ConfigApplied, "")
+	return err
+}
+
+// redactedError hides the credentials that Caddy may quote when it refuses a
+// configuration.
+func (m *Manager) redactedError(ctx context.Context, err error) error {
+	var le *caddy.LoadError
+	if errors.As(err, &le) {
+		return &caddy.LoadError{Status: le.Status, Message: string(m.Redact(ctx, []byte(le.Message)))}
+	}
 	return err
 }
 

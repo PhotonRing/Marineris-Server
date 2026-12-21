@@ -839,7 +839,9 @@ func (s *Server) prepareRoute(ctx context.Context, req *routeRequest, rt *store.
 	if err := caddy.ValidateRoute(rt); err != nil {
 		return &Error{Status: http.StatusBadRequest, Code: "invalid", Message: err.Error()}
 	}
-	if err := s.precheck(ctx, func(in *caddy.Input) {
+	own := false
+	err := s.precheck(ctx, func(in *caddy.Input) {
+		own = in.Env.TargetsOwnService(rt)
 		var keep []*store.Route
 		for _, x := range in.Routes {
 			if x.ID != replaceID {
@@ -847,7 +849,11 @@ func (s *Server) prepareRoute(ctx context.Context, req *routeRequest, rt *store.
 			}
 		}
 		in.Routes = append(keep, rt)
-	}); err != nil {
+	})
+	if own {
+		return fieldError("target", "is one of Marineris's own containers, which routes cannot expose")
+	}
+	if err != nil {
 		return err
 	}
 	if rt.Kind == store.RouteContainer && req.ConnectNetwork && s.Docker != nil {
@@ -985,7 +991,7 @@ func (s *Server) handleConfigCurrent(w http.ResponseWriter, r *http.Request, rc 
 	}
 	var content []byte
 	if c == configmgr.Caddy {
-		content, err = s.Configs.RenderCaddy(ctx)
+		content, err = s.Configs.RenderCaddy(ctx, seesOverrides)
 		if err != nil {
 			return err
 		}

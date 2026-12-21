@@ -461,7 +461,7 @@ func TestSecretFilePermissions(t *testing.T) {
 func TestRedact(t *testing.T) {
 	m, _, _, _ := setup(t)
 	ctx := context.Background()
-	cfg, err := m.RenderCaddy(ctx)
+	cfg, err := m.RenderCaddy(ctx, false)
 	if err != nil {
 		t.Fatal(err)
 	}

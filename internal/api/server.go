@@ -93,7 +93,7 @@ type Applier interface {
 	RollbackAuthelia(ctx context.Context, actor string, versionID int64) error
 	CaddyInput(ctx context.Context) (caddy.Input, error)
 	AutheliaInput(ctx context.Context) (authelia.Input, error)
-	RenderCaddy(ctx context.Context) ([]byte, error)
+	RenderCaddy(ctx context.Context, withOverride bool) ([]byte, error)
 	Readable(v *store.ConfigVersion, withOverride bool) ([]byte, error)
 	Redact(ctx context.Context, content []byte) []byte
 }

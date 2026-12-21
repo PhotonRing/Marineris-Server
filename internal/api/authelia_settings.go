@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/photonring/marineris-server/internal/authelia"
+	"github.com/photonring/marineris-server/internal/caddy"
 	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/store"
 )
@@ -64,8 +65,14 @@ func saveError(err error) error {
 	if errors.As(err, &oe) {
 		return &Error{Status: http.StatusBadRequest, Code: "override_refused", Message: oe.Error(), Details: map[string]string{"key": oe.Key}}
 	}
+	var co *caddy.OverrideError
+	if errors.As(err, &co) {
+		return &Error{Status: http.StatusBadRequest, Code: "override_refused", Message: co.Error(),
+			Details: map[string]any{"operation": co.Operation, "action": co.Action, "anchor": co.Anchor, "key": co.Path}}
+	}
 	var ae *configmgr.ApplyError
-	if errors.As(err, &ae) && ae.Stage == "validate" {
+	var le *caddy.LoadError // Caddy validates a configuration by loading it
+	if errors.As(err, &ae) && (ae.Stage == "validate" || errors.As(err, &le) && ae.Stage == "apply") {
 		return &Error{Status: http.StatusBadRequest, Code: "invalid_config",
 			Message: "the change would produce an invalid configuration", Details: []string{ae.Err.Error()}}
 	}

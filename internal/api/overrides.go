@@ -40,13 +40,6 @@ func hideOverrides(seesOverrides bool, vs ...*store.ConfigVersion) {
 	}
 }
 
-func overrideErr(err error) error {
-	if errors.Is(err, configmgr.ErrNoOverride) {
-		return &Error{Status: http.StatusNotFound, Code: "not_found", Message: err.Error()}
-	}
-	return saveError(err)
-}
-
 func (s *Server) handleOverrideGet(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	c, err := component(r)
 	if err != nil {
@@ -86,7 +79,7 @@ func (s *Server) handleOverridePut(w http.ResponseWriter, r *http.Request, rc *r
 	err = s.Configs.SaveOverride(context.WithoutCancel(r.Context()), rc.actor(), c, in.Text)
 	s.audit(r, rc, "override.save", c, err == nil, "")
 	if err != nil {
-		return overrideErr(err)
+		return saveError(err)
 	}
 	return s.answerOverride(w, r, c)
 }
@@ -109,7 +102,7 @@ func (s *Server) handleOverrideDelete(w http.ResponseWriter, r *http.Request, rc
 	}
 	s.audit(r, rc, "override.delete", c, err == nil, "")
 	if err != nil {
-		return overrideErr(err)
+		return saveError(err)
 	}
 	return ok(w, map[string]bool{"ok": true})
 }
@@ -131,6 +124,9 @@ func (s *Server) handleConfigPreview(w http.ResponseWriter, r *http.Request, rc 
 	if (in.Override == nil) == (in.Settings == nil) {
 		return badRequest("give either an override or settings")
 	}
+	if in.Settings != nil && c != configmgr.Authelia {
+		return badRequest("only Authelia has settings to preview")
+	}
 	if in.Override != nil {
 		if err := notEmpty(*in.Override); err != nil {
 			return ok(w, configmgr.Preview{Errors: []string{err.Error()}})
@@ -138,7 +134,7 @@ func (s *Server) handleConfigPreview(w http.ResponseWriter, r *http.Request, rc 
 	}
 	p, err := s.Configs.Preview(r.Context(), c, configmgr.Candidate{Override: in.Override, Settings: in.Settings})
 	if err != nil {
-		return overrideErr(err)
+		return saveError(err)
 	}
 	return ok(w, p)
 }

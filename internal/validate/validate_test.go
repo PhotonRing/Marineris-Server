@@ -123,6 +123,31 @@ func TestAutheliaKey(t *testing.T) {
 	}
 }
 
+func TestCaddyOverrideValues(t *testing.T) {
+	hash := "$2a$14$" + strings.Repeat("a", 53)
+	for name, c := range map[string]struct {
+		check    func(string) error
+		good, no []string
+	}{
+		"header": {HeaderName, []string{"X-Robots-Tag", "a", "X_A"}, []string{"", "*", "Remote*", "Remote.User", "X-A\n", "X A", "{x}", "-a"}},
+		"zone":   {OverrideZone, []string{"override_api"}, []string{"", "override_", "marineris_login", "override_a\n", "override_{x}", "x_override_a"}},
+		"hash":   {BcryptHash, []string{hash}, []string{"", "secret", hash + "a", hash[:59], "$1$" + hash}},
+		"ca":     {CAName, []string{"home", "ca-2"}, []string{"", "..", "a/b", "Home", "-a", strings.Repeat("a", 33)}},
+		"regexp": {Regexp, []string{"^/a{2,3}$"}, []string{"(", "a{2,1}", "(?=a)"}},
+	} {
+		for _, v := range c.good {
+			if err := c.check(v); err != nil {
+				t.Errorf("%s %q refused: %v", name, v, err)
+			}
+		}
+		for _, v := range c.no {
+			if c.check(v) == nil {
+				t.Errorf("%s %q accepted", name, v)
+			}
+		}
+	}
+}
+
 func TestEmail(t *testing.T) {
 	for _, e := range []string{"dave@example.com", "j.doe+home@mail.example.org", "A_B-c@Example.COM"} {
 		if err := Email(e); err != nil {

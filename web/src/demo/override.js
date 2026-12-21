@@ -1,7 +1,9 @@
-// The Authelia Override in the static demo: same answers as
-// internal/api/overrides.go. There is no YAML library here: the demo reads
-// `key: value` lines, nested by indentation, and refuses the same main keys
-// as internal/authelia/override.go.
+// The Overrides in the static demo: same answers as internal/api/overrides.go
+// (override-caddy.js has Caddy's rules). There is no YAML library here: the
+// demo reads the Authelia Override as `key: value` lines, nested by
+// indentation, and refuses the same main keys as internal/authelia/override.go.
+import { generatedCaddy, mergeCaddy } from './override-caddy.js';
+
 const ALLOWED = ['default_2fa_method', 'definitions', 'duo_api', 'identity_providers', 'log', 'ntp', 'privacy_policy', 'theme', 'totp', 'webauthn'];
 const FORM = 'is set in the Sign-in settings form';
 const REFUSED = {
@@ -123,18 +125,27 @@ export function overrides({ db, ok, fail, notFound, audit, applied }) {
   const view = (component) => ok({ ...state(component), text: db.overrides[component]?.text ?? '' });
   // The configuration of a component, with its Override for those who may
   // see it.
-  const content = (component) => (component === 'authelia' && db.overrides.authelia && mayEdit() ? merge(db.configs.authelia, db.overrides.authelia.text) : db.configs[component]);
+  const generated = (component) => (component === 'caddy' ? generatedCaddy(db) : db.configs[component]);
+  const merged = (component, text) => (component === 'caddy' ? mergeCaddy(db, text) : merge(db.configs.authelia, text));
+  const content = (component) => {
+    const o = db.overrides[component];
+    if (!o || !mayEdit()) return generated(component);
+    try {
+      return merged(component, o.text);
+    } catch {
+      return generated(component); // it no longer fits
+    }
+  };
 
-  // The Caddy Override does not exist yet.
   const guarded = (handler) => (p, b) => {
     if (!mayEdit()) return fail(403, 'not_allowed', 'you are not allowed to do this');
-    return p.component === 'authelia' ? handler(p.component, b) : notFound();
+    return db.configs[p.component] ? handler(p.component, b) : notFound();
   };
   const routes = [
     ['GET', '/api/config/overrides/{component}', guarded(view)],
     ['PUT', '/api/config/overrides/{component}', guarded((component, b) => {
       try {
-        merge(db.configs[component], b.text);
+        merged(component, b.text);
       } catch (err) {
         return fail(400, 'override_refused', refusal(err), { key: err.key });
       }
@@ -152,8 +163,7 @@ export function overrides({ db, ok, fail, notFound, audit, applied }) {
     })],
     ['POST', '/api/config/components/{component}/preview', guarded((component, b) => {
       try {
-        const config = db.configs[component];
-        return ok({ valid: true, errors: [], diff: unified(config, merge(config, b.override)) });
+        return ok({ valid: true, errors: [], diff: unified(generated(component), merged(component, b.override)) });
       } catch (err) {
         return ok({ valid: false, errors: [refusal(err)], diff: '' });
       }
