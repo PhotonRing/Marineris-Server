@@ -268,3 +268,21 @@ func TestAutheliaValidateConfig(t *testing.T) {
 		})
 	}
 }
+
+// The default settings render exactly what 0.2.2 did, when these values were
+// hard-coded (testdata/*-0.2.2.yml were rendered by its code).
+func TestDefaultsRenderAsBeforeTheyCouldBeEdited(t *testing.T) {
+	for name, in := range map[string]Input{"configured": input(), "placeholder": {Settings: store.DefaultSettings()}} {
+		cfg, _, err := Render(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := os.ReadFile("testdata/" + name + "-0.2.2.yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(cfg) != string(want) {
+			t.Errorf("%s changed:\n%s", name, cfg)
+		}
+	}
+}
