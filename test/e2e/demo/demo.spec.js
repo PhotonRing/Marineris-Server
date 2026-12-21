@@ -391,6 +391,53 @@ test('sign-in settings: an out-of-range value is refused, a valid one is applied
   expect(problems).toEqual([]);
 });
 
+test('Server e-mail: tested, saved, changed without its password, removed', async ({ page }) => {
+  const problems = watch(page);
+  page.on('dialog', (d) => d.accept());
+  await page.goto('./#/proxy');
+  await page.getByRole('button', { name: /Authelia/ }).click();
+  const form = page.getByRole('form', { name: 'Server e-mail' });
+  await expect(form.getByText('None is set')).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Remove' })).toHaveCount(0);
+
+  await form.getByLabel('SMTP server').fill('smtp.mars.example');
+  await form.getByLabel('SMTP username').fill('wrong@mars.example');
+  await form.getByLabel('Sender').fill('Marineris <server@mars.example>');
+  await form.getByRole('button', { name: 'Send a test e-mail' }).click();
+  await expect(form.getByRole('alert')).toHaveText('is required');
+  await form.getByLabel('SMTP password').fill('demo-password');
+  await form.getByRole('button', { name: 'Send a test e-mail' }).click();
+  await expect(form.getByRole('status')).toContainText('failed: 535 5.7.8');
+  await form.getByLabel('SMTP username').fill('server@mars.example');
+  await form.getByRole('button', { name: 'Send a test e-mail' }).click();
+  await expect(form.getByRole('status')).toContainText('Test e-mail sent to');
+  await form.getByRole('button', { name: 'Save and apply' }).click();
+  await expect(form.getByText(/Leave empty to keep the current one/)).toBeVisible();
+  await expect(form.getByLabel('SMTP password')).toHaveValue('');
+
+  // Another sender keeps the password; another server asks for it again.
+  await form.getByLabel('Sender').fill('server@mars.example');
+  await form.getByRole('button', { name: 'Save and apply' }).click();
+  // Saved: the button is back to its label.
+  await expect(form.getByRole('button', { name: 'Save and apply' })).toBeEnabled();
+  await expect(form.getByRole('alert')).toHaveCount(0);
+  await form.getByLabel('SMTP server').fill('mail.mars.example');
+  await expect(form.getByText('Enter it again: the server or the port changed')).toBeVisible();
+  for (const name of ['Send a test e-mail', 'Save and apply']) {
+    await form.getByRole('button', { name }).click();
+    await expect(form.getByRole('alert')).toHaveText('enter the password again: the host changed');
+  }
+  await page.getByRole('button', { name: 'Generated file' }).click();
+  await expect(page.locator('pre')).toContainText('address: submissions://smtp.mars.example:465');
+
+  await page.getByRole('button', { name: 'Overview' }).click();
+  await form.getByRole('button', { name: 'Remove' }).click();
+  await expect(form.getByText('None is set')).toBeVisible();
+  await page.getByRole('button', { name: 'Generated file' }).click();
+  await expect(page.locator('pre')).toContainText('filename: /notifications/notification.txt');
+  expect(problems).toEqual([]);
+});
+
 test('a service: labels with suggestions, typed mounts', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/stacks/media');

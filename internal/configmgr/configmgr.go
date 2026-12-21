@@ -26,6 +26,7 @@ import (
 	"github.com/photonring/marineris-server/internal/config"
 	"github.com/photonring/marineris-server/internal/dnsprofiles"
 	"github.com/photonring/marineris-server/internal/docker"
+	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/store"
 )
@@ -333,13 +334,8 @@ func (m *Manager) autheliaInput(ctx context.Context, st store.Settings) (autheli
 		return in, err
 	}
 	for _, u := range users {
-		email := u.Email
-		if email == "" {
-			// Users without an e-mail of their own get the server's.
-			email = st.ACMEEmail
-		}
 		in.Users = append(in.Users, authelia.User{
-			Username: u.Username, DisplayName: u.DisplayName, Email: email, PasswordHash: u.PasswordHash,
+			Username: u.Username, DisplayName: u.DisplayName, Email: st.EmailOf(u), PasswordHash: u.PasswordHash,
 			// A Reset link blocks the User until it is used or revoked.
 			Groups: u.Groups, Disabled: u.Disabled || u.ResetPending,
 		})
@@ -423,13 +419,23 @@ func (m *Manager) ApplyAuthelia(ctx context.Context, actor, reason string) error
 // Authelia runs with them: refused or failed settings are never stored, and
 // no other apply can pick them up meanwhile.
 func (m *Manager) SaveAutheliaSettings(ctx context.Context, actor, reason string, next store.AutheliaSettings) error {
+	return m.saveSettings(ctx, actor, reason, func(s *store.Settings) { s.Authelia = next })
+}
+
+// SaveServerEmail does the same for the Server e-mail (nil: remove it).
+func (m *Manager) SaveServerEmail(ctx context.Context, actor, reason string, next *store.ServerEmail) error {
+	return m.saveSettings(ctx, actor, reason, func(s *store.Settings) { s.Email = next })
+}
+
+// saveSettings applies the settings changed by set, then stores them.
+func (m *Manager) saveSettings(ctx context.Context, actor, reason string, set func(*store.Settings)) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	st, err := m.store.GetSettings(ctx)
 	if err != nil {
 		return err
 	}
-	st.Authelia = next
+	set(&st)
 	in, err := m.autheliaInput(ctx, st)
 	if err != nil {
 		return &ApplyError{Component: Authelia, Stage: "render", Err: err}
@@ -438,7 +444,7 @@ func (m *Manager) SaveAutheliaSettings(ctx context.Context, actor, reason string
 		return err
 	}
 	_, err = m.store.UpdateSettings(ctx, func(s *store.Settings) error {
-		s.Authelia = next
+		set(s)
 		return nil
 	})
 	if err == nil {
@@ -461,7 +467,7 @@ func (m *Manager) applyAutheliaInputLocked(ctx context.Context, actor, reason st
 	if err := m.writeAutheliaAssets(ctx); err != nil {
 		return &ApplyError{Component: Authelia, Stage: "render", Err: err}
 	}
-	if err := m.applyAutheliaLocked(ctx, actor, reason, cfg, users); err != nil {
+	if err := m.applyAutheliaLocked(ctx, actor, reason, in.Settings.Email, cfg, users); err != nil {
 		return err
 	}
 	// Authelia knows the users now: give them their authenticators. A failure
@@ -472,12 +478,32 @@ func (m *Manager) applyAutheliaInputLocked(ctx context.Context, actor, reason st
 	return nil
 }
 
-func (m *Manager) applyAutheliaLocked(ctx context.Context, actor, reason string, cfg, users []byte) error {
+// smtpPassword is what Authelia's SMTP password file must hold next to cfg:
+// Authelia refuses to start with a password and the filesystem notifier.
+func (m *Manager) smtpPassword(e *store.ServerEmail, cfg []byte) (string, error) {
+	if e == nil || !authelia.UsesSMTP(cfg) {
+		return "", nil
+	}
+	return email.Password(m.box, *e)
+}
+
+func (m *Manager) smtpPasswordPath() string {
+	return filepath.Join(m.cfg.AutheliaSecrets(), authelia.SMTPPasswordFile)
+}
+
+func (m *Manager) applyAutheliaLocked(ctx context.Context, actor, reason string, mail *store.ServerEmail, cfg, users []byte) error {
 	dir := m.cfg.AutheliaDir()
 	curCfg, _ := os.ReadFile(filepath.Join(dir, autheliaConfigFile))  //nolint:gosec // path from process configuration
 	curUsers, _ := os.ReadFile(filepath.Join(dir, autheliaUsersFile)) //nolint:gosec // path from process configuration
 	bundle, _ := json.Marshal(autheliaBundle{Config: cfg, Users: users})
-	if bytes.Equal(curCfg, cfg) && bytes.Equal(curUsers, users) {
+	password, err := m.smtpPassword(mail, cfg)
+	if err != nil {
+		return &ApplyError{Component: Authelia, Stage: "render", Err: fmt.Errorf("cannot decrypt the SMTP password: %w", err)}
+	}
+	curPassword, _ := secrets.ReadSecretFile(m.smtpPasswordPath())
+	// Authelia reads both only when it starts.
+	needsRestart := !bytes.Equal(curCfg, cfg) || string(curPassword) != password
+	if !needsRestart && bytes.Equal(curUsers, users) {
 		return nil
 	}
 
@@ -500,13 +526,17 @@ func (m *Manager) applyAutheliaLocked(ctx context.Context, actor, reason string,
 	if err := os.MkdirAll(filepath.Join(cand, autheliaAssetsDir), 0o750); err != nil {
 		return err
 	}
+	env := authelia.Env("/secrets")
+	if authelia.UsesSMTP(cfg) {
+		env = append(env, authelia.SMTPPasswordEnv("/secrets"))
+	}
 	code, out, err := m.docker.Run(ctx, docker.RunSpec{
 		Image: m.cfg.AutheliaImage,
 		// Same UID as Marineris and Authelia: the files are not readable by
 		// anyone else, and the helper must not run as root.
 		User:  helperUser(),
 		Cmd:   []string{"authelia", "validate-config", "--config", "/config/" + autheliaConfigFile},
-		Env:   authelia.Env("/secrets"),
+		Env:   env,
 		Binds: []string{cand + ":/config:ro", m.cfg.AutheliaSecrets() + ":/secrets:ro"},
 	})
 	if err != nil || code != 0 {
@@ -521,14 +551,19 @@ func (m *Manager) applyAutheliaLocked(ctx context.Context, actor, reason string,
 	if err := m.writeAutheliaUsers(ctx, users); err != nil {
 		return err
 	}
+	if needsRestart {
+		if err := secrets.WriteSecretFile(m.smtpPasswordPath(), []byte(password), false); err != nil {
+			return err
+		}
+	}
 	if err := writePublic(filepath.Join(dir, autheliaConfigFile), cfg); err != nil {
 		return err
 	}
-	// Users are hot-reloaded by Authelia (watch: true); only a configuration
-	// change needs a restart.
-	if !bytes.Equal(curCfg, cfg) {
+	// Users are hot-reloaded by Authelia (watch: true); only a change of the
+	// configuration or of the SMTP password needs a restart.
+	if needsRestart {
 		if err := m.restartAuthelia(ctx); err != nil {
-			rolled := m.restoreAuthelia(ctx, curCfg, curUsers)
+			rolled := m.restoreAuthelia(ctx, curCfg, curUsers, curPassword)
 			status := store.ConfigFailed
 			if rolled {
 				status = store.ConfigRolledBack
@@ -551,12 +586,15 @@ func (m *Manager) restartAuthelia(ctx context.Context) error {
 	return m.waitHealthy(ctx, m.AutheliaHealth)
 }
 
-func (m *Manager) restoreAuthelia(ctx context.Context, cfg, users []byte) bool {
+func (m *Manager) restoreAuthelia(ctx context.Context, cfg, users, smtpPassword []byte) bool {
 	if cfg == nil {
 		return false
 	}
 	dir := m.cfg.AutheliaDir()
 	if err := m.writeAutheliaUsers(ctx, users); err != nil {
+		return false
+	}
+	if err := secrets.WriteSecretFile(m.smtpPasswordPath(), smtpPassword, false); err != nil {
 		return false
 	}
 	if err := writePublic(filepath.Join(dir, autheliaConfigFile), cfg); err != nil {
@@ -588,7 +626,11 @@ func (m *Manager) RollbackAuthelia(ctx context.Context, actor string, versionID 
 	if err := json.Unmarshal(raw, &b); err != nil {
 		return err
 	}
-	return m.applyAutheliaLocked(ctx, actor, fmt.Sprintf("rollback to version %d", versionID), b.Config, b.Users)
+	st, err := m.store.GetSettings(ctx)
+	if err != nil {
+		return err
+	}
+	return m.applyAutheliaLocked(ctx, actor, fmt.Sprintf("rollback to version %d", versionID), st.Email, b.Config, b.Users)
 }
 
 func (m *Manager) autheliaHealth(ctx context.Context) error {

@@ -247,7 +247,16 @@ func TestAutheliaValidateConfig(t *testing.T) {
 	tuned := input()
 	tuned.Settings.Authelia.RememberMe = 7 * day
 	tuned.Settings.Authelia.PasswordMinScore = 3
-	for name, in := range map[string]Input{"configured": input(), "tuned": tuned, "placeholder": {Settings: store.DefaultSettings()}} {
+	withEmail := func(security string, port int) Input {
+		in := input()
+		in.Settings.Email = &store.ServerEmail{Host: "smtp.example.com", Port: port, Security: security,
+			Username: "server@example.com", Sender: `"Marineris" <server@example.com>`}
+		return in
+	}
+	for name, in := range map[string]Input{
+		"configured": input(), "tuned": tuned, "placeholder": {Settings: store.DefaultSettings()},
+		"email over TLS": withEmail(store.EmailTLS, 465), "email over STARTTLS": withEmail(store.EmailSTARTTLS, 587),
+	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			cfg, users, err := Render(in)
@@ -260,12 +269,14 @@ func TestAutheliaValidateConfig(t *testing.T) {
 			_ = os.Mkdir(filepath.Join(dir, "assets"), 0o755)
 			sec := filepath.Join(dir, "secrets")
 			_ = os.Mkdir(sec, 0o755)
-			for _, f := range []string{"jwt", "session", "storage", SessionStorePasswordFile} {
+			for _, f := range []string{"jwt", "session", "storage", SessionStorePasswordFile, SMTPPasswordFile} {
 				_ = os.WriteFile(filepath.Join(sec, f), []byte(strings.Repeat("x", 64)), 0o644)
 			}
-			out, err := exec.Command("docker", append([]string{"run", "--rm",
-				"-v", dir + ":/config:ro", "-v", sec + ":/secrets:ro"},
-				append(EnvArgs("/secrets"), image, "authelia", "validate-config", "--config", "/config/configuration.yml")...)...).CombinedOutput()
+			args := []string{"run", "--rm", "-v", dir + ":/config:ro", "-v", sec + ":/secrets:ro"}
+			if in.Settings.Email != nil {
+				args = append(args, "-e", SMTPPasswordEnv("/secrets"))
+			}
+			out, err := exec.Command("docker", append(args, append(EnvArgs("/secrets"), image, "authelia", "validate-config", "--config", "/config/configuration.yml")...)...).CombinedOutput()
 			if err != nil || !strings.Contains(string(out), "without errors") {
 				t.Fatalf("authelia rejected config: %v\n%s\n%s", err, out, cfg)
 			}
@@ -274,7 +285,8 @@ func TestAutheliaValidateConfig(t *testing.T) {
 }
 
 // The default settings render exactly what 0.2.2 did, when these values were
-// hard-coded (testdata/*-0.2.2.yml were rendered by its code).
+// hard-coded (testdata/*-0.2.2.yml were rendered by its code), except for
+// authentication_backend.password_change, added on purpose since.
 func TestDefaultsRenderAsBeforeTheyCouldBeEdited(t *testing.T) {
 	for name, in := range map[string]Input{"configured": input(), "placeholder": {Settings: store.DefaultSettings()}} {
 		cfg, _, err := Render(in)

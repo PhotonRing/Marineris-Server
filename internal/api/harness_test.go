@@ -18,6 +18,7 @@ import (
 	"github.com/photonring/marineris-server/internal/config"
 	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/docker"
+	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/setup"
 	"github.com/photonring/marineris-server/internal/stacks"
@@ -64,11 +65,14 @@ type fakeDocker struct {
 	// invalid, when set, is what `authelia validate-config` refuses every
 	// candidate configuration with.
 	invalid string
+	// lastRun is the last helper container started.
+	lastRun docker.RunSpec
 }
 
-func (f *fakeDocker) Run(context.Context, docker.RunSpec) (int64, string, error) {
+func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.lastRun = spec
 	if f.invalid != "" {
 		return 1, f.invalid, nil
 	}
@@ -175,6 +179,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		Passkeys:         auth.NewPasskeys(st, "Marineris"),
 		AutheliaPasskeys: fap,
 		Throttle:         auth.NewThrottle(),
+		Email:            &email.Sender{},
 		Configs:          cm, Docker: fd, Stacks: fakeStacks{},
 		Log: log, Version: "test",
 		UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>ui</html>")) }),

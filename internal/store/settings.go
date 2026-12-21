@@ -55,6 +55,34 @@ type Settings struct {
 
 	// Sign-in, edited on the Proxy & SSO page
 	Authelia AutheliaSettings `json:"authelia"`
+	// Email is the Server e-mail (nil: none, nothing goes out by e-mail).
+	Email *ServerEmail `json:"email,omitempty"`
+}
+
+// EmailOf is the address u gets e-mail at: their own, or the server's when
+// they have none.
+func (s Settings) EmailOf(u *User) string {
+	if u.Email != "" {
+		return u.Email
+	}
+	return s.ACMEEmail
+}
+
+// How the connection to the SMTP server is encrypted; there is no other way.
+const (
+	EmailTLS      = "tls"      // from the first byte
+	EmailSTARTTLS = "starttls" // upgraded before signing in
+)
+
+// ServerEmail is the SMTP account the server sends e-mail from.
+type ServerEmail struct {
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Security string `json:"security"`
+	Username string `json:"username"`
+	// Password is sealed (package email).
+	Password string `json:"password"`
+	Sender   string `json:"sender"`
 }
 
 // AutheliaSettings tune how Authelia signs Users in. Durations are in

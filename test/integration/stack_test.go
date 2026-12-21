@@ -438,6 +438,17 @@ networks:
 		t.Fatalf("traffic broken after rejected config: %d %q", status, out)
 	}
 
+	// --- Server e-mail: Authelia restarts with it, and without it --------
+	// (a 200 means Authelia is healthy again; nothing is sent)
+	a.must("PUT", "/api/config/email", map[string]any{"host": "smtp." + zone, "port": 465, "security": "tls",
+		"username": "server", "password": "it-smtp-password", "sender": "server@" + zone})
+	if cur := a.must("GET", "/api/config/components/authelia/current", nil); !strings.Contains(fmt.Sprint(cur["content"]), "submissions://smtp."+zone) {
+		t.Error("Authelia runs without the Server e-mail")
+	}
+	docker(t, "exec", "marineris-authelia", "test", "-s", "/secrets/smtp")
+	a.must("DELETE", "/api/config/email", nil)
+	docker(t, "exec", "marineris-authelia", "test", "!", "-s", "/secrets/smtp")
+
 	// --- Overview and audit ---------------------------------------------
 	ov := a.must("GET", "/api/overview", nil)
 	if ov["docker_ok"] != true {

@@ -46,7 +46,7 @@ Generated files:
 |---|---|
 | Caddy JSON | pushed through the admin API (unix socket); Caddy persists it in its own volume |
 | `data/authelia/configuration.yml`, `users_database.yml` | Authelia (read-only mount) |
-| `data/secrets/authelia/*` | Authelia `*_FILE` variables; `redis` is also Valkey's password |
+| `data/secrets/authelia/*` | Authelia `*_FILE` variables; `redis` is also Valkey's password; `smtp` is the Server e-mail's password, empty without one |
 | `data/secrets/crowdsec-bouncer.key` (0640) | CrowdSec registers it; Caddy uses it |
 | `data/stacks/<name>/compose.yaml`, `.env` (0600) | Docker Compose SDK |
 
@@ -94,5 +94,6 @@ its image name: the only request it makes without being asked to.
 ## Networks
 
 All networks except `edge` (Caddy's internet side), `crowdsec` (hub updates)
-and `outbound` (Marineris → DNS provider APIs) are `internal: true`. Your
+and `outbound` (Marineris → DNS provider APIs and test e-mails; Authelia → the
+SMTP server of the Server e-mail) are `internal: true`. Your
 applications join `marineris-apps`, shared only with Caddy.
