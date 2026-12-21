@@ -243,7 +243,11 @@ func TestAutheliaValidateConfig(t *testing.T) {
 	if image == "" {
 		image = "authelia/authelia:4.39"
 	}
-	for name, in := range map[string]Input{"configured": input(), "placeholder": {Settings: store.DefaultSettings()}} {
+	// The other form of every setting: "remember me" on, a minimum score.
+	tuned := input()
+	tuned.Settings.Authelia.RememberMe = 7 * day
+	tuned.Settings.Authelia.PasswordMinScore = 3
+	for name, in := range map[string]Input{"configured": input(), "tuned": tuned, "placeholder": {Settings: store.DefaultSettings()}} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			cfg, users, err := Render(in)

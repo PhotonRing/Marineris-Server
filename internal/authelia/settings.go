@@ -138,8 +138,8 @@ func sessionDoc(st store.AutheliaSettings, cookies []m) m {
 }
 
 // passwordPolicyDoc: Authelia accepts a length rule or a strength score, not
-// both. Marineris's own password pages, the only ones that can change a
-// password (the users file is read-only to Authelia), enforce both.
+// both. Marineris's own password pages, the only ones whose passwords are kept
+// (Authelia cannot write its users file), enforce both.
 func passwordPolicyDoc(st store.AutheliaSettings) m {
 	if st.PasswordMinScore != 0 {
 		return m{"zxcvbn": m{"enabled": true, "min_score": st.PasswordMinScore}}
