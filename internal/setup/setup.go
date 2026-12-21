@@ -184,7 +184,7 @@ func (s *Service) Finish(ctx context.Context, req Request) (*Result, error) {
 	if !UsernameRE.MatchString(username) {
 		return nil, &FieldError{"username", "3-32 characters: lowercase letters, digits, '.', '_' or '-'"}
 	}
-	if err := auth.CheckPasswordPolicy(username, req.Password); err != nil {
+	if err := auth.CheckPasswordPolicy(username, req.Password, auth.PolicyOf(store.DefaultAutheliaSettings())); err != nil {
 		return nil, &FieldError{"password", err.Error()}
 	}
 	email := strings.TrimSpace(req.ACMEEmail)

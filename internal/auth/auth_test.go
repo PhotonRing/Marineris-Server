@@ -85,7 +85,7 @@ func TestPasswordPolicy(t *testing.T) {
 		"\xff\xfe invalid utf8 chars": false,
 	}
 	for pw, want := range cases {
-		err := CheckPasswordPolicy("admin", pw)
+		err := CheckPasswordPolicy("admin", pw, PasswordPolicy{MinLength: 12})
 		if (err == nil) != want {
 			t.Errorf("%q: got err=%v, want ok=%v", pw, err, want)
 		}

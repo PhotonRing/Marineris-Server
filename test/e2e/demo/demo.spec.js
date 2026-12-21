@@ -341,6 +341,37 @@ test('proxy & SSO overview: sites and Authelia rules in plain terms', async ({ p
   expect(problems).toEqual([]);
 });
 
+test('sign-in settings: an out-of-range value is refused, a valid one is applied', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/proxy');
+  await page.getByRole('button', { name: /Authelia/ }).click();
+  const form = page.getByRole('form', { name: 'Sign-in settings' });
+  const inactivity = form.getByLabel('Longest inactivity', { exact: true });
+  await expect(inactivity).toHaveValue('30');
+  await expect(form.getByText('5 minutes to 1 day')).toBeVisible();
+
+  await inactivity.fill('2');
+  await form.getByRole('button', { name: 'Save and apply' }).click();
+  await expect(form.getByRole('alert')).toHaveText('must be between 5m and 1d');
+  // Nothing changed.
+  await expect(page.getByText('12h at most, 30m idle')).toBeVisible();
+
+  // A ban shorter than the time failed sign-ins are counted within.
+  await inactivity.fill('1');
+  await form.getByLabel('Longest inactivity: unit').selectOption('hours');
+  await form.getByLabel('Ban lasts', { exact: true }).fill('5');
+  await form.getByRole('button', { name: 'Save and apply' }).click();
+  await expect(form.getByRole('alert')).toContainText('must be at least the window');
+
+  await form.getByLabel('Ban lasts', { exact: true }).fill('45');
+  await form.getByRole('button', { name: 'Save and apply' }).click();
+  await expect(page.getByText('12h at most, 1h idle')).toBeVisible();
+  await expect(page.getByText('5 failed logins in 10m → banned 45m')).toBeVisible();
+  await page.getByRole('button', { name: 'Generated file' }).click();
+  await expect(page.locator('pre')).toContainText('inactivity: 1h');
+  expect(problems).toEqual([]);
+});
+
 test('a service: labels with suggestions, typed mounts', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/stacks/media');

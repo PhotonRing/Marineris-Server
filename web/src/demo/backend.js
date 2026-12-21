@@ -191,6 +191,50 @@ function stackCheck(compose, ack) {
   return { violations: v, blocking: v.filter((x) => !(ack && x.overridable)) };
 }
 
+// The Authelia settings: same ranges and messages as internal/authelia/settings.go.
+const AUTHELIA_LIMITS = {
+  inactivity: { min: 300, max: 86400, duration: true, off: false },
+  expiration: { min: 3600, max: 30 * 86400, duration: true, off: false },
+  remember_me: { min: 86400, max: 30 * 86400, duration: true, off: true },
+  ban_retries: { min: 3, max: 10, duration: false, off: false },
+  ban_window: { min: 60, max: 3600, duration: true, off: false },
+  ban_time: { min: 300, max: 7 * 86400, duration: true, off: false },
+  password_min_length: { min: 12, max: 64, duration: false, off: false },
+  password_min_score: { min: 1, max: 4, duration: false, off: true },
+};
+// Authelia's notation: 30m, 12h, 7d.
+const short = (s) => { const [n, u] = [[86400, 'd'], [3600, 'h'], [60, 'm'], [1, 's']].find(([size]) => s % size === 0); return s / n + u; };
+const autheliaValue = (k, v) => (AUTHELIA_LIMITS[k].off && !v ? 'off' : AUTHELIA_LIMITS[k].duration ? short(v) : String(v));
+
+function saveAuthelia(b) {
+  const refuse = (field, why) => fail(400, 'invalid', `${field}: ${why}`, { field });
+  for (const [k, l] of Object.entries(AUTHELIA_LIMITS)) {
+    const show = l.duration ? short : String;
+    if ((b[k] < l.min || b[k] > l.max) && !(l.off && b[k] === 0)) return refuse(k, `must be between ${show(l.min)} and ${show(l.max)}${l.off ? ', or 0 for off' : ''}`);
+  }
+  if (b.expiration < b.inactivity) return refuse('expiration', `must be at least the inactivity (${short(b.inactivity)})`);
+  if (b.ban_time < b.ban_window) return refuse('ban_time', `must be at least the window failed sign-ins are counted in (${short(b.ban_window)})`);
+  const changed = Object.keys(AUTHELIA_LIMITS).filter((k) => b[k] !== db.authelia[k]);
+  if (changed.length) {
+    audit('authelia.settings', '', changed.map((k) => `${k}: ${autheliaValue(k, db.authelia[k])} → ${autheliaValue(k, b[k])}`).join('; '));
+    db.authelia = { ...b };
+    if (db.session) db.session.password_policy = { min_length: b.password_min_length, min_score: b.password_min_score };
+    const set = (key, v) => { db.configs.authelia = db.configs.authelia.replace(new RegExp(`^(    ${key}: ).*$`, 'm'), `$1${v}`); };
+    set('inactivity', short(b.inactivity));
+    set('expiration', short(b.expiration));
+    set('remember_me', b.remember_me ? short(b.remember_me) : -1);
+    set('max_retries', b.ban_retries);
+    set('find_time', short(b.ban_window));
+    set('ban_time', short(b.ban_time));
+    const policy = b.password_min_score
+      ? `    zxcvbn:\n        enabled: true\n        min_score: ${b.password_min_score}\n`
+      : `    standard:\n        enabled: true\n        max_length: 256\n        min_length: ${b.password_min_length}\n`;
+    db.configs.authelia = db.configs.authelia.replace(/^password_policy:\n(?: .*\n)+/m, `password_policy:\n${policy}`);
+    applied('Authelia settings changed', ['authelia']);
+  }
+  return ok({ settings: db.authelia, limits: AUTHELIA_LIMITS });
+}
+
 // Plain-terms view of the generated configurations (internal/api/config_summary.go).
 function configSummary() {
   const st = db.settings;
@@ -227,8 +271,8 @@ function configSummary() {
       portals: db.domains.map((d) => ({ domain: d.name, url: `https://${st.auth_subdomain}.${d.name}` })),
       users: [{ username: 'admin', groups: ['admins'], disabled: false }],
       second_factors: ['TOTP', 'Passkeys (WebAuthn)'],
-      session: { expiration: '12h', inactivity: '30m' },
-      regulation: { max_retries: 5, find_time: '10m', ban_time: '30m' },
+      session: { expiration: short(db.authelia.expiration), inactivity: short(db.authelia.inactivity) },
+      regulation: { max_retries: db.authelia.ban_retries, find_time: short(db.authelia.ban_window), ban_time: short(db.authelia.ban_time) },
     },
   };
 }
@@ -383,7 +427,7 @@ const routes = [
   ['GET', '/api/account/passkeys', () => ok(db.passkeys)],
   ['POST', '/api/account/passkeys/begin', () => notInDemo('Registering a passkey')],
   ['DELETE', '/api/account/passkeys/{id}', (p) => { db.passkeys = db.passkeys.filter((k) => k.id !== p.id); audit('passkey.delete', 'admin'); return ok({ ok: true }); }],
-  ['POST', '/api/account/password', (p, b) => ((b.new_password || b.password || '').length < 12 ? fail(400, 'invalid', 'password: use at least 12 characters', { field: 'new_password' }) : (audit('password.change', 'admin'), ok({ ok: true })))],
+  ['POST', '/api/account/password', (p, b) => ((b.new_password || b.password || '').length < db.authelia.password_min_length ? fail(400, 'invalid', `new_password: password rejected: must be at least ${db.authelia.password_min_length} characters`, { field: 'new_password' }) : (audit('password.change', 'admin'), ok({ ok: true })))],
   ['POST', '/api/account/recovery-codes', () => { audit('recovery_codes.regenerate', 'admin'); return ok({ recovery_codes: Array.from({ length: 10 }, code) }); }],
   ['POST', '/api/account/totp/begin', () => ok({ totp_secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', otpauth_uri: 'otpauth://totp/Marineris:admin?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Marineris', qr: QR })],
   ['POST', '/api/account/totp/finish', () => { audit('totp.change', 'admin'); return ok({ ok: true }); }],
@@ -704,6 +748,8 @@ const routes = [
   ['GET', '/api/networks', () => ok(db.networks)],
 
   ['GET', '/api/config/summary', () => ok(configSummary())],
+  ['GET', '/api/config/authelia/settings', () => ok({ settings: db.authelia, limits: AUTHELIA_LIMITS })],
+  ['PUT', '/api/config/authelia/settings', (p, b) => saveAuthelia(b)],
   ['GET', '/api/config/components/{component}/current', (p) => (db.configs[p.component] ? ok({ component: p.component, content: db.configs[p.component] }) : notFound())],
   ['GET', '/api/config/components/{component}/history', (p) => ok(db.history.filter((v) => v.component === p.component))],
   ['GET', '/api/config/versions/{id}', (p) => { const v = db.history.find((x) => x.id === +p.id); return v ? ok({ version: v, content: db.configs[v.component] }) : notFound(); }],

@@ -21,6 +21,7 @@ GET    /api/audit                                 authed  admin  both
 GET    /api/auth/session                          authed  user   both
 GET    /api/branding/{asset}                      public  anyone both
 GET    /api/certificates                          authed  admin  both
+GET    /api/config/authelia/settings              authed  admin  both
 GET    /api/config/components/{component}/current authed  admin  both
 GET    /api/config/components/{component}/history authed  admin  both
 GET    /api/config/summary                        authed  admin  both
@@ -102,6 +103,7 @@ POST   /marineris-passkey/api/begin               ticket  anyone edge
 POST   /marineris-passkey/api/finish              ticket  anyone edge
 PUT    /api/branding                              stepup  admin  both
 PUT    /api/branding/{asset}                      stepup  admin  both
+PUT    /api/config/authelia/settings              stepup  proxy  both
 PUT    /api/dns/profiles/{id}                     stepup  admin  both
 PUT    /api/domains/{id}                          authed  admin  both
 PUT    /api/groups/admins/members/{id}            stepup  owner  both

@@ -245,6 +245,8 @@ func (s *Server) table() []Route {
 
 		// Configuration history
 		{G, "/api/config/summary", Authed, Administrator, false, s.handleConfigSummary},
+		{G, "/api/config/authelia/settings", Authed, Administrator, false, s.handleAutheliaSettingsGet},
+		{U, "/api/config/authelia/settings", StepUp, ProxyAdmin, false, s.handleAutheliaSettingsPut},
 		{G, "/api/config/components/{component}/current", Authed, Administrator, false, s.handleConfigCurrent},
 		{G, "/api/config/components/{component}/history", Authed, Administrator, false, s.handleConfigHistory},
 		{G, "/api/config/versions/{id}", Authed, Administrator, false, s.handleConfigVersion},

@@ -52,6 +52,39 @@ type Settings struct {
 	CrowdSecEnabled  bool      `json:"crowdsec_enabled"`
 	DefaultRateLimit RateLimit `json:"default_rate_limit"`
 	LoginRateLimit   RateLimit `json:"login_rate_limit"`
+
+	// Sign-in, edited on the Proxy & SSO page
+	Authelia AutheliaSettings `json:"authelia"`
+}
+
+// AutheliaSettings tune how Authelia signs Users in. Durations are in
+// seconds. Package authelia holds their ranges (ValidateSettings).
+type AutheliaSettings struct {
+	// Sessions: the longest time without activity, the longest in all, and
+	// how long "remember me" lasts (0: not offered).
+	Inactivity int `json:"inactivity"`
+	Expiration int `json:"expiration"`
+	RememberMe int `json:"remember_me"`
+
+	// Login ban: BanRetries failed sign-ins within BanWindow block the
+	// Username for BanTime.
+	BanRetries int `json:"ban_retries"`
+	BanWindow  int `json:"ban_window"`
+	BanTime    int `json:"ban_time"`
+
+	// Password policy: a minimum length, and a minimum zxcvbn score (0: none).
+	PasswordMinLength int `json:"password_min_length"`
+	PasswordMinScore  int `json:"password_min_score"`
+}
+
+// DefaultAutheliaSettings are the values Marineris used before they could be
+// changed.
+func DefaultAutheliaSettings() AutheliaSettings {
+	return AutheliaSettings{
+		Inactivity: 30 * 60, Expiration: 12 * 3600,
+		BanRetries: 5, BanWindow: 10 * 60, BanTime: 30 * 60,
+		PasswordMinLength: 12,
+	}
 }
 
 // DefaultSettings returns the settings of a fresh installation. Certificates
@@ -68,6 +101,7 @@ func DefaultSettings() Settings {
 		HomePage:              "hub",
 		HubTitle:              "Marineris",
 		HubWidgets:            []string{"clock", "cpu", "memory", "disk", "network", "uptime"},
+		Authelia:              DefaultAutheliaSettings(),
 	}
 }
 
@@ -88,18 +122,6 @@ func (s *Store) GetSettings(ctx context.Context) (Settings, error) {
 		return Settings{}, err
 	}
 	return st, nil
-}
-
-// PutSettings stores the global settings.
-func (s *Store) PutSettings(ctx context.Context, st Settings) error {
-	raw, err := json.Marshal(st)
-	if err != nil {
-		return err
-	}
-	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-		settingsKey, string(raw))
-	return err
 }
 
 // UpdateSettings applies fn to the current settings and stores the result.

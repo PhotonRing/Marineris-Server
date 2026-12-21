@@ -61,9 +61,19 @@ func (e *env) settledLoads() int {
 type fakeDocker struct {
 	mu      sync.Mutex
 	actions []string
+	// invalid, when set, is what `authelia validate-config` refuses every
+	// candidate configuration with.
+	invalid string
 }
 
-func (f *fakeDocker) Run(context.Context, docker.RunSpec) (int64, string, error) { return 0, "", nil }
+func (f *fakeDocker) Run(context.Context, docker.RunSpec) (int64, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.invalid != "" {
+		return 1, f.invalid, nil
+	}
+	return 0, "", nil
+}
 func (f *fakeDocker) Action(_ context.Context, ref, action string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -115,6 +125,7 @@ type env struct {
 	local        *httptest.Server
 	setup        *setup.Service
 	autheliaKeys *fakeAutheliaPasskeys
+	configs      *configmgr.Manager
 }
 
 func newEnv(t *testing.T) *env {
@@ -168,7 +179,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		Log: log, Version: "test",
 		UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>ui</html>")) }),
 	})
-	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, setup: sv, autheliaKeys: fap}
+	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, setup: sv, autheliaKeys: fap, configs: cm}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)
 	e.edge = httptest.NewServer(srv.Handler(Edge))

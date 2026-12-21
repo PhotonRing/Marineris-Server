@@ -113,7 +113,7 @@ func Validate(in Input) error {
 	if err := validate.Hostname(in.Settings.AuthSubdomain + ".example.com"); err != nil {
 		return errors.New("invalid auth subdomain")
 	}
-	return nil
+	return ValidateSettings(in.Settings.Authelia)
 }
 
 // validSubject checks an Allow-list subject: "group:<name>" for a built-in
@@ -235,25 +235,12 @@ func configDoc(in Input) m {
 				},
 			},
 		},
-		"password_policy": m{
-			"standard": m{"enabled": true, "min_length": 12, "max_length": 256},
-		},
+		"password_policy": passwordPolicyDoc(in.Settings.Authelia),
 		"access_control": m{
 			"default_policy": "deny",
 			"rules":          rules,
 		},
-		"session": m{
-			"name":        "marineris_auth_session",
-			"same_site":   "lax",
-			"inactivity":  "30m",
-			"expiration":  "12h",
-			"remember_me": -1,
-			"cookies":     cookies,
-			// Sessions live in Valkey, not in Authelia's memory: restarting
-			// Authelia (every configuration change, upgrades) keeps everyone
-			// signed in.
-			"redis": m{"host": SessionStoreHost, "port": 6379},
-		},
+		"session": sessionDoc(in.Settings.Authelia, cookies),
 		// Actions that need a confirmed identity (registering a passkey in
 		// the portal) rely on the second factor of the sign-in instead of a
 		// one-time code sent by e-mail: Marineris registers every user's
@@ -262,9 +249,9 @@ func configDoc(in Input) m {
 			"elevated_session": m{"require_second_factor": true, "skip_second_factor": true},
 		},
 		"regulation": m{
-			"max_retries": 5,
-			"find_time":   "10m",
-			"ban_time":    "30m",
+			"max_retries": in.Settings.Authelia.BanRetries,
+			"find_time":   duration(in.Settings.Authelia.BanWindow),
+			"ban_time":    duration(in.Settings.Authelia.BanTime),
 		},
 		"storage": m{
 			"local": m{"path": DataDir + "/db.sqlite3"},

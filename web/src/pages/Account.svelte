@@ -17,6 +17,8 @@
   let totpCode = $state('');
   let totpOpen = $state(false);
 
+  // Marineris and Authelia ask the same of a new password.
+  const policy = $derived(app.session.password_policy);
   const portalHost = $derived(app.meta.portal_url ? new URL(app.meta.portal_url).host : '');
 
   async function load() {
@@ -231,9 +233,10 @@
     <form onsubmit={changePassword}>
       <div class="grid">
         <div class="field"><label for="cp">Current password</label><input id="cp" type="password" autocomplete="current-password" bind:value={current} required /></div>
-        <div class="field"><label for="np">New password</label><input id="np" type="password" autocomplete="new-password" minlength="12" bind:value={next} required /></div>
-        <div class="field"><label for="np2">Repeat</label><input id="np2" type="password" autocomplete="new-password" minlength="12" bind:value={next2} required /></div>
+        <div class="field"><label for="np">New password</label><input id="np" type="password" autocomplete="new-password" minlength={policy.min_length} bind:value={next} required /></div>
+        <div class="field"><label for="np2">Repeat</label><input id="np2" type="password" autocomplete="new-password" minlength={policy.min_length} bind:value={next2} required /></div>
       </div>
+      <p class="small muted">At least {policy.min_length} characters{policy.min_score ? ', and hard to guess' : ''}. A long passphrase is best.</p>
       <button type="submit">Change password</button>
     </form>
     <p class="small muted mt">The same password is used for the Authelia portal.</p>

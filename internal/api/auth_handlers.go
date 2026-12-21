@@ -386,11 +386,13 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request, rc *reqCt
 			"proxy_admin":   rc.user.IsProxyAdmin(),
 			"owner":         owner == rc.user.ID,
 		},
-		"csrf_token": rc.session.CSRFToken,
-		"method":     rc.session.Method,
-		"auth_at":    rc.session.AuthAt,
-		"expires_at": rc.session.ExpiresAt,
-		"step_up_ok": s.Sessions.RecentlyAuthenticated(rc.session, StepUpWindow),
+		// What a new password must meet, for the Account page.
+		"password_policy": auth.PolicyOf(rc.settings.Authelia),
+		"csrf_token":      rc.session.CSRFToken,
+		"method":          rc.session.Method,
+		"auth_at":         rc.session.AuthAt,
+		"expires_at":      rc.session.ExpiresAt,
+		"step_up_ok":      s.Sessions.RecentlyAuthenticated(rc.session, StepUpWindow),
 	})
 }
 
@@ -523,7 +525,7 @@ func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request, rc
 		s.audit(r, rc, "password.change", rc.actor(), false, "wrong current password")
 		return fieldError("current_password", "is not correct")
 	}
-	if err := auth.CheckPasswordPolicy(rc.user.Username, req.New); err != nil {
+	if err := auth.CheckPasswordPolicy(rc.user.Username, req.New, auth.PolicyOf(rc.settings.Authelia)); err != nil {
 		return fieldError("new_password", err.Error())
 	}
 	hash, err := auth.HashPassword(ctx, req.New)
