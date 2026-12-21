@@ -244,7 +244,9 @@
       } catch (err) {
         toast(`Route saved, but the icon could not be set: ${describe(err)}`, 'error');
       }
-      // Reload before closing, so reopening a route shows what was saved.
+      // Reload before closing, so reopening a route shows what was saved. The
+      // list is already up to date then: busy keeps its buttons off, or the form
+      // opened from there would be closed below.
       await load();
       toast(`Route ${form.name} saved and applied`);
       open = false;
@@ -276,7 +278,7 @@
 <div class="stack">
   <div class="spread">
     <p class="muted small">Every change is validated, applied to Caddy, health-checked and rolled back automatically on failure.</p>
-    <button class="primary" onclick={create} disabled={!loaded || !domains.length} title="Publish a container, a host of your network or a static folder">New route</button>
+    <button class="primary" onclick={create} disabled={!loaded || !domains.length || busy} title="Publish a container, a host of your network or a static folder">New route</button>
   </div>
   {#if !domains.length}
     <div class="alert">Add a domain first on the <a href="/domains" use:link>Domains</a> page.</div>
@@ -298,7 +300,7 @@
               {:else if r.auth === 'authelia'}<span class="badge ok" title="Any User, with two factors">Signed-in</span>{:else}<span class="badge warn" title="Anyone">Public</span>{/if}
               {#if r.rate_limit}<span class="badge">{r.rate_limit.events}/{r.rate_limit.window}</span>{/if}
             </td>
-            <td><div class="row end"><button class="small" onclick={() => edit(r)}>Edit</button><button class="small danger" onclick={() => remove(r)}>Delete</button></div></td>
+            <td><div class="row end"><button class="small" onclick={() => edit(r)} disabled={busy}>Edit</button><button class="small danger" onclick={() => remove(r)} disabled={busy}>Delete</button></div></td>
           </tr>
         {:else}
           <tr><td colspan="5" class="muted">No routes yet.</td></tr>

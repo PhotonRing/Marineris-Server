@@ -126,9 +126,19 @@ func (f *fakeDocker) RemoveVolume(context.Context, string) error       { return 
 
 type fakeStacks struct{}
 
+// marinerisDocker is a server where only Marineris is installed.
+type marinerisDocker struct{}
+
+func (marinerisDocker) List(context.Context) ([]docker.Container, error) {
+	return []docker.Container{{ID: "f00d", Name: "marineris", Stack: "marineris", System: true}}, nil
+}
+func (marinerisDocker) Networks(context.Context) ([]docker.Network, error) {
+	return []docker.Network{{ID: "a1", Name: "marineris_ui", Stack: "marineris"}, {ID: "a2", Name: "marineris-apps", Stack: "marineris"}}, nil
+}
+
 // Check runs the real loader and policy (no Docker involved).
 func (fakeStacks) Check(ctx context.Context, name string, c, e []byte) ([]stacks.Violation, error) {
-	return stacks.NewManager("/srv/marineris-test/stacks", "", []string{"/srv"}, []string{"marineris"}).Check(ctx, name, c, e)
+	return stacks.NewManager("/srv/marineris-test/stacks", "", []string{"/srv"}, []string{"marineris"}, marinerisDocker{}, "marineris-apps").Check(ctx, name, c, e)
 }
 func (fakeStacks) Deploy(context.Context, string, []byte, []byte, bool) error { return nil }
 func (fakeStacks) Recreate(context.Context, string, []byte, []byte, bool, []string, bool) error {
