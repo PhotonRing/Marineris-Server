@@ -25,16 +25,20 @@
   // Who may change the settings of this page (the API checks again).
   const canEdit = $derived(!!(app.session?.rights?.owner || app.session?.rights?.proxy_admin));
 
+  // Only the newest load counts: an older one may answer last, for the other tab.
+  let loads = 0;
   async function load() {
+    const mine = ++loads;
     error = '';
     try {
-      [summary, history, current] = await Promise.all([
+      const answers = await Promise.all([
         get('/api/config/summary'),
         get(`/api/config/components/${component}/history`),
         get(`/api/config/components/${component}/current`).then((r) => r.content),
       ]);
+      if (mine === loads) [summary, history, current] = answers;
     } catch (err) {
-      error = describe(err);
+      if (mine === loads) error = describe(err);
     }
   }
   onMount(load);
@@ -97,6 +101,11 @@
   const policy = { two_factor: ['ok', 'two-factor login'], one_factor: ['warn', 'password only'], deny: ['error', 'deny'], bypass: ['warn', 'no login'] };
 </script>
 
+{#snippet badgeOf(c)}
+  {@const o = summary?.overrides[c]}
+  {#if o?.set}{' '}<span class="badge {o.suspended ? 'warn' : ''}">{o.suspended ? 'Override suspended' : 'Override'}</span>{/if}
+{/snippet}
+
 <div class="stack">
   <p class="muted small">
     What the reverse proxy (Caddy) and the single sign-on (Authelia) do. Both are generated from the
@@ -105,8 +114,8 @@
   </p>
   <div class="spread">
     <div class="tabs no-margin">
-      <button class:active={component === 'caddy'} onclick={() => pick('caddy')}>Caddy — proxy &amp; certificates{#if summary?.overrides.caddy.set}{' '}<span class="badge">Override</span>{/if}</button>
-      <button class:active={component === 'authelia'} onclick={() => pick('authelia')}>Authelia — single sign-on{#if summary?.overrides.authelia.set}{' '}<span class="badge">Override</span>{/if}</button>
+      <button class:active={component === 'caddy'} onclick={() => pick('caddy')}>Caddy — proxy &amp; certificates{@render badgeOf('caddy')}</button>
+      <button class:active={component === 'authelia'} onclick={() => pick('authelia')}>Authelia — single sign-on{@render badgeOf('authelia')}</button>
     </div>
     <button onclick={applyNow} disabled={applying}>{applying ? 'Applying…' : 'Re-apply now'}</button>
   </div>
@@ -289,7 +298,9 @@
       <h2>Current generated file <span class="muted small">(secrets redacted)</span></h2>
       <p class="muted small">
         Read-only: Marineris writes this file again after each change.
-        {#if summary?.overrides[component].set}
+        {#if summary?.overrides[component].suspended}
+          The Override is suspended: this file does not include it.
+        {:else if summary?.overrides[component].set}
           {canEdit ? `It includes the ${component === 'caddy' ? 'Caddy' : 'Authelia'} Override.` : 'An Override is set; it is not shown here.'}
         {:else if component === 'caddy'}
           What the other pages do not offer goes in the Caddy Override, on the Overview.

@@ -9,6 +9,8 @@ const demo = import.meta.env.VITE_DEMO === '1' ? import('../demo/backend.js') : 
 let csrf = '';
 let stepUpHandler = null;
 let unauthenticatedHandler = null;
+let changedHandler = null;
+let slowHandler = null;
 
 export function setCsrf(token) {
   csrf = token || '';
@@ -20,6 +22,34 @@ export function onStepUp(fn) {
 
 export function onUnauthenticated(fn) {
   unauthenticatedHandler = fn;
+}
+
+// onChanged: called after every successful change.
+export function onChanged(fn) {
+  changedHandler = fn;
+}
+
+// onSlow: told how many changes have been going on for more than SLOW.
+export function onSlow(fn) {
+  slowHandler = fn;
+}
+const SLOW = 8000; // ms
+let slow = 0;
+
+// Applying a change usually takes seconds, but minutes when an Override has
+// to be suspended: say that it is still going on.
+async function watched(request) {
+  let late = false;
+  const timer = setTimeout(() => {
+    late = true;
+    slowHandler?.(++slow);
+  }, SLOW);
+  try {
+    return await request;
+  } finally {
+    clearTimeout(timer);
+    if (late) slowHandler?.(--slow);
+  }
 }
 
 export class ApiError extends Error {
@@ -39,7 +69,14 @@ async function send(method, path, body, raw) {
     opts.body = raw ? body : JSON.stringify(body);
   }
   if (method !== 'GET') opts.headers['X-CSRF-Token'] = csrf;
-  const res = await fetch(path, opts);
+  let res;
+  try {
+    res = await fetch(path, opts);
+  } catch (err) {
+    if (method === 'GET') throw err;
+    // The server finishes what it started, whether or not anyone waits.
+    throw new Error('The connection was lost before the answer. The change may still be going on: wait a few minutes and reload the page before trying again.', { cause: err });
+  }
   const text = await res.text();
   let data = null;
   try {
@@ -51,7 +88,7 @@ async function send(method, path, body, raw) {
 }
 
 export async function api(method, path, body, { raw = false, retry = true } = {}) {
-  const { ok, status, data } = await send(method, path, body, raw);
+  const { ok, status, data } = await (method === 'GET' ? send(method, path, body, raw) : watched(send(method, path, body, raw)));
   if (!ok) {
     const err = new ApiError(status, data);
     if (err.code === 'reauth_required' && retry && stepUpHandler) {
@@ -61,6 +98,7 @@ export async function api(method, path, body, { raw = false, retry = true } = {}
     throw err;
   }
   if (data && typeof data === 'object' && data.csrf_token) csrf = data.csrf_token;
+  if (method !== 'GET' && !path.startsWith('/api/auth/')) changedHandler?.();
   return data;
 }
 

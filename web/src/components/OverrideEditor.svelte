@@ -5,7 +5,7 @@
   // exists, never what it says.
   import { onMount } from 'svelte';
   import { get, put, post, del, describe } from '../lib/api.js';
-  import { toast } from '../lib/state.svelte.js';
+  import { suspendedReason, toast } from '../lib/state.svelte.js';
 
   // state: what the summary says of it. help: a snippet on what may be written.
   // accepted: what a good Preview has established.
@@ -79,8 +79,8 @@
   <div class="card">
     <h2>{title}</h2>
     {#if current?.set}
-      <p><span class="badge warn">An Override is set</span> last changed by {current.updated_by}, {when(current.updated_at)}</p>
-      <p class="small muted">It changes the configuration shown on this page. Only the Owner and Proxy &amp; SSO Administrators can read and change it.</p>
+      <p><span class="badge warn">An Override is set</span>{#if current.suspended}{' '}<span class="badge warn">suspended</span>{/if} last changed by {current.updated_by}, {when(current.updated_at)}</p>
+      <p class="small muted">{current.suspended ? `${name} runs without it until it is fixed.` : 'It changes the configuration shown on this page.'} Only the Owner and Proxy &amp; SSO Administrators can read and change it.</p>
     {:else}
       <p>None: {name} runs the configuration Marineris generates.</p>
     {/if}
@@ -88,6 +88,13 @@
 {:else}
   <form class="card" onsubmit={save} novalidate aria-labelledby="ov-{component}-title">
     <h2 id="ov-{component}-title">{title}</h2>
+    {#if current?.suspended}
+      <div class="alert warning suspended">
+        <p><span class="badge warn">Suspended</span> {name} runs the configuration Marineris generates, without this Override.</p>
+        {#if suspendedReason(component)}<p>Reason: {suspendedReason(component)}</p>{/if}
+        <p>Correct the text, or keep it if it fits again, and click Apply. Or delete it.</p>
+      </div>
+    {/if}
     {@render help?.()}
     {#if current?.set}<p class="small muted">Last changed by {current.updated_by}, {when(current.updated_at)}</p>{/if}
     {#if loaded}

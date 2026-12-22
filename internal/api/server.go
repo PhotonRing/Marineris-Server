@@ -88,6 +88,8 @@ type Applier interface {
 	Override(ctx context.Context, component string) (*store.Override, string, error)
 	SaveOverride(ctx context.Context, actor, component, text string) error
 	DeleteOverride(ctx context.Context, actor, component string) error
+	SuspendedOverrides(ctx context.Context) (map[string]string, error)
+	ReinstateOverrides(ctx context.Context, actor string, before map[string]string) error
 	Preview(ctx context.Context, component string, c configmgr.Candidate) (*configmgr.Preview, error)
 	RollbackCaddy(ctx context.Context, actor string, versionID int64) error
 	RollbackAuthelia(ctx context.Context, actor string, versionID int64) error

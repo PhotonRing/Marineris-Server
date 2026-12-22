@@ -120,7 +120,7 @@ export function overrides({ db, ok, fail, notFound, audit, applied }) {
   const refusal = ({ key, why }) => (key ? `${key}: ${why}` : why);
   const state = (component) => {
     const o = db.overrides[component];
-    return o ? { set: true, updated_by: o.updated_by, updated_at: o.updated_at, suspended: false } : { set: false };
+    return o ? { set: true, updated_by: o.updated_by, updated_at: o.updated_at, suspended: !!o.suspended } : { set: false };
   };
   const view = (component) => ok({ ...state(component), text: db.overrides[component]?.text ?? '' });
   // The configuration of a component, with its Override for those who may
@@ -129,13 +129,29 @@ export function overrides({ db, ok, fail, notFound, audit, applied }) {
   const merged = (component, text) => (component === 'caddy' ? mergeCaddy(db, text) : merge(db.configs.authelia, text));
   const content = (component) => {
     const o = db.overrides[component];
-    if (!o || !mayEdit()) return generated(component);
+    if (!o || o.suspended || !mayEdit()) return generated(component);
     try {
       return merged(component, o.text);
     } catch {
       return generated(component); // it no longer fits
     }
   };
+
+  // Like configmgr/suspend.go: after a change, an Override that no longer
+  // fits is suspended, and stays so until it is saved again or deleted.
+  const check = (component, reason) => {
+    const o = db.overrides[component];
+    if (!o || o.suspended) return;
+    try {
+      merged(component, o.text);
+    } catch (err) {
+      o.suspended = refusal(err);
+      audit('override.suspend', component, `after: ${reason}`);
+    }
+  };
+  // What the session says of it, to those who may edit.
+  const suspended = () => (mayEdit() ? { suspended_overrides: Object.entries(db.overrides).filter(([, o]) => o.suspended).map(([component, o]) => ({ component, reason: o.suspended })).sort((a, b) => a.component.localeCompare(b.component)) } : {});
+  const cleared = (component, how) => db.overrides[component]?.suspended && audit('override.unsuspend', component, how);
 
   const guarded = (handler) => (p, b) => {
     if (!mayEdit()) return fail(403, 'not_allowed', 'you are not allowed to do this');
@@ -149,6 +165,7 @@ export function overrides({ db, ok, fail, notFound, audit, applied }) {
       } catch (err) {
         return fail(400, 'override_refused', refusal(err), { key: err.key });
       }
+      cleared(component, 'saved again');
       db.overrides[component] = { text: b.text, updated_by: db.session.user.username, updated_at: new Date().toISOString() };
       audit('override.save', component);
       applied('Override saved', [component]);
@@ -156,6 +173,7 @@ export function overrides({ db, ok, fail, notFound, audit, applied }) {
     })],
     ['DELETE', '/api/config/overrides/{component}', guarded((component) => {
       if (!db.overrides[component]) return notFound();
+      cleared(component, 'deleted');
       delete db.overrides[component];
       audit('override.delete', component);
       applied('Override deleted', [component]);
@@ -169,5 +187,5 @@ export function overrides({ db, ok, fail, notFound, audit, applied }) {
       }
     })],
   ];
-  return { routes, content, states: () => ({ caddy: state('caddy'), authelia: state('authelia') }) };
+  return { routes, content, check, suspended, states: () => ({ caddy: state('caddy'), authelia: state('authelia') }) };
 }

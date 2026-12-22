@@ -471,7 +471,7 @@ func TestCaddyOverrideNeverReachesOtherAdministrators(t *testing.T) {
 	}
 
 	for step, err := range map[string]error{
-		"refused":     &caddy.LoadError{Status: 400, Message: "bad host " + marker},
+		"refused":     &caddy.LoadError{Status: 400, Message: "port in use"},
 		"unreachable": errors.New("lost " + marker),
 	} {
 		e.caddy.mu.Lock()
@@ -486,14 +486,4 @@ func TestCaddyOverrideNeverReachesOtherAdministrators(t *testing.T) {
 	e.caddy.mu.Lock()
 	e.caddy.fail = nil
 	e.caddy.mu.Unlock()
-
-	// A route that takes the added host.
-	if r := owner.do("POST", "/api/domains", map[string]any{"name": "other.org"}); r.Status != 200 {
-		t.Fatalf("domain: %d %s", r.Status, r.Raw)
-	}
-	clash := routeTo("clash", "spa", map[string]any{"folder": "x"})
-	clash["host"] = marker + ".other.org"
-	if r := bob.do("POST", "/api/routes", clash); r.Status != 502 || !strings.Contains(string(r.Raw), "includes an Override") {
-		t.Errorf("clash: %d %s", r.Status, r.Raw)
-	}
 }

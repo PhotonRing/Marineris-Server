@@ -450,6 +450,15 @@ tr:hover td {
   background: color-mix(in srgb, var(--ok) 10%, var(--surface));
 }
 
+.suspended {
+  margin-bottom: 1.5rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.suspended p {
+  margin: 0 0 0.4rem;
+}
+
 /* Auth screens --------------------------------------------------------------- */
 .center {
   min-height: calc(100vh - var(--chrome-top));
@@ -535,6 +544,9 @@ dialog::backdrop {
 }
 .toast.error {
   border-left-color: var(--error);
+}
+.toast.busy {
+  border-left-color: var(--warn);
 }
 
 .tabs {

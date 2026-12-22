@@ -59,12 +59,16 @@ type fakeDocker struct {
 	restarts     int
 	runs         []docker.RunSpec
 	onRun        func(docker.RunSpec)
+	answer       func(docker.RunSpec) (int64, string, error) // replaces the two above
 }
 
 func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string, error) {
 	f.runs = append(f.runs, spec)
 	if f.onRun != nil {
 		f.onRun(spec)
+	}
+	if f.answer != nil {
+		return f.answer(spec)
 	}
 	if f.output != "" {
 		return f.validateCode, f.output, nil

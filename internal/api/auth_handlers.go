@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -378,7 +380,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request, rc *reqCt
 	if err != nil {
 		return err
 	}
-	return ok(w, map[string]any{
+	out := map[string]any{
 		"user": rc.user,
 		// What the UI may offer; the API checks again on every request.
 		"rights": map[string]bool{
@@ -393,7 +395,24 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request, rc *reqCt
 		"auth_at":         rc.session.AuthAt,
 		"expires_at":      rc.session.ExpiresAt,
 		"step_up_ok":      s.Sessions.RecentlyAuthenticated(rc.session, StepUpWindow),
-	})
+	}
+	seesOverrides, err := s.allowed(r.Context(), rc.user, ProxyAdmin)
+	if err != nil {
+		return err
+	}
+	if seesOverrides && s.Configs != nil {
+		// For the banner on every page. A reason may quote the Override.
+		reasons, err := s.Configs.SuspendedOverrides(r.Context())
+		if err != nil {
+			return err
+		}
+		suspended := []map[string]string{}
+		for _, c := range slices.Sorted(maps.Keys(reasons)) {
+			suspended = append(suspended, map[string]string{"component": c, "reason": reasons[c]})
+		}
+		out["suspended_overrides"] = suspended
+	}
+	return ok(w, out)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -615,7 +634,10 @@ func (s *Server) applyAsync(actor, reason string, authelia, caddy bool) {
 	s.bg.Add(1)
 	go func() {
 		defer s.bg.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		// Enough for the health checks of an Override that gets suspended:
+		// cut in the middle, Authelia would stay on a file it does not start
+		// with.
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
 		if authelia {
 			if err := s.Configs.ApplyAuthelia(ctx, actor, reason); err != nil {
