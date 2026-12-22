@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/photonring/marineris-server/internal/authelia"
+	"github.com/photonring/marineris-server/internal/store"
 )
 
 // Apps reach the sign-in portal through aliases of Caddy on the apps network,
@@ -29,7 +30,7 @@ func (m *Manager) syncPortalAliasesLocked(ctx context.Context, in authelia.Input
 	}
 	// Caddy must never stay off the network because the caller ran out of time.
 	ctx = context.WithoutCancel(ctx)
-	given, err := m.store.PortalAliases(ctx)
+	known, err := m.store.PortalAliases(ctx)
 	if err != nil {
 		return err
 	}
@@ -37,8 +38,12 @@ func (m *Manager) syncPortalAliasesLocked(ctx context.Context, in authelia.Input
 	if err != nil {
 		return err
 	}
-	want := slices.DeleteFunc(slices.Clone(at.Aliases), func(name string) bool {
-		return slices.Contains(given, name) && !slices.Contains(hosts, name)
+	has := at.Aliases
+	if !at.Joined {
+		has = known.All // it could not rejoin the last time
+	}
+	want := slices.DeleteFunc(slices.Clone(has), func(name string) bool {
+		return slices.Contains(known.Given, name) && !slices.Contains(hosts, name)
 	})
 	for _, h := range hosts {
 		if !slices.Contains(want, h) {
@@ -46,11 +51,17 @@ func (m *Manager) syncPortalAliasesLocked(ctx context.Context, in authelia.Input
 		}
 	}
 	if at.Joined && slices.Equal(want, at.Aliases) {
-		return m.recordPortalAliases(ctx, given, hosts)
+		return nil
 	}
-	// Both lists, before anything changes: whatever happens next, the names
-	// Marineris gave are known.
-	if err := m.recordPortalAliases(ctx, given, append(slices.Clone(given), hosts...)); err != nil {
+	// Before anything changes: whatever happens next, the names are known. A
+	// host given earlier stays among them until Caddy has left without it.
+	given := slices.Clone(known.Given)
+	for _, h := range hosts {
+		if !slices.Contains(given, h) && !slices.Contains(has, h) {
+			given = append(given, h)
+		}
+	}
+	if err := m.store.SetPortalAliases(ctx, store.PortalAliases{Given: given, All: want}); err != nil {
 		return err
 	}
 	if at.Joined {
@@ -66,17 +77,10 @@ func (m *Manager) syncPortalAliasesLocked(ctx context.Context, in authelia.Input
 		}
 		if err = m.docker.JoinApps(ctx, m.cfg.CaddyContainer, at); err == nil {
 			m.log.Info("the sign-in portal is reachable from the apps network", "hosts", hosts)
-			return m.recordPortalAliases(ctx, nil, hosts)
+			given = slices.DeleteFunc(given, func(name string) bool { return !slices.Contains(hosts, name) })
+			return m.store.SetPortalAliases(ctx, store.PortalAliases{Given: given, All: want})
 		}
 		errs = append(errs, err)
 	}
 	return fmt.Errorf("Caddy could not rejoin the apps network, so no route to a container works: %w", errors.Join(errs...)) //nolint:staticcheck // Caddy is a name
-}
-
-func (m *Manager) recordPortalAliases(ctx context.Context, stored, names []string) error {
-	names = slices.Compact(slices.Sorted(slices.Values(names)))
-	if slices.Equal(stored, names) {
-		return nil
-	}
-	return m.store.SetPortalAliases(ctx, names)
 }

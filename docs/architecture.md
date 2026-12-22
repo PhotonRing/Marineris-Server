@@ -35,7 +35,7 @@
 ## Data and source of truth
 
 Everything an administrator edits lives in SQLite (`data/marineris.db`, mode
-0600). Credentials (DNS API keys, TOTP secrets, the SMTP password, stack `.env`), what
+0600). Credentials (DNS API keys, TOTP secrets, the SMTP password, the OIDC signing key, stack `.env`), what
 the Owner accepted of each Unsafe stack, the Overrides and the configuration history are sealed with AES-256-GCM using the master key
 `data/secrets/master.key` (0600). Each sealed value is bound to its row (the
 GCM additional data), so ciphertexts cannot be swapped between rows.
@@ -47,7 +47,7 @@ Generated files:
 | Caddy JSON | pushed through the admin API (unix socket); Caddy persists it in its own volume |
 | `data/authelia/configuration.yml`, `users_database.yml` | Authelia (read-only mount) |
 | `data/authelia-unfinished` | Marineris itself: Authelia's last good files, sealed, while a change is being applied. Found at startup, it means that the change was interrupted: Authelia is restarted and checked again |
-| `data/secrets/authelia/*` | Authelia `*_FILE` variables; `redis` is also Valkey's password; `smtp` is the Server e-mail's password, empty without one |
+| `data/secrets/authelia/*` | Authelia `*_FILE` variables; `redis` is also Valkey's password; `smtp` is the Server e-mail's password, empty without one; `oidc.yml` is a second configuration file of Authelia with the signing key and HMAC secret of OIDC, empty without an enabled client (compose.yml loads it when it is not) |
 | `data/secrets/crowdsec-bouncer.key` (0640) | CrowdSec registers it; Caddy uses it |
 | `data/stacks/<name>/compose.yaml`, `.env` (0600) | Docker Compose SDK |
 
@@ -70,7 +70,8 @@ change ─▶ validate candidate (allow-list validators + full config build)
 What is saved on the Proxy & SSO page (Overrides, Authelia settings, Server
 e-mail) and what a restore brings back follow another order: the configuration
 made from them is applied first, and they are stored only once the component is
-healthy with it. If storing them fails, the component goes back to what is
+healthy with it. So does a change to the OIDC clients, which are stored as the
+hash of their secret, never the secret. If storing them fails, the component goes back to what is
 stored. Changes are applied one at a time, each one with its undo.
 
 Caddy is checked through its admin API and a plain-HTTP probe listener that
@@ -108,3 +109,10 @@ your stacks the other networks of Marineris, and the names its containers
 answer to (`marineris`, `authelia`, `crowdsec`, `marineris-*`). It also refuses
 them Marineris's volumes, its data folder and the folder it is started from.
 Marineris knows its own containers by their label together with their name.
+
+Apps that are OIDC clients call the sign-in portal from `marineris-apps`, where
+Caddy answers to each portal host (ADR 0005). Docker sets such names only when
+a container joins a network: after an Authelia apply with an enabled client,
+Marineris makes Caddy leave and rejoin the apps network if a name is missing or
+no longer a portal host, keeping its other names. Routes to containers stop for
+that moment. Without an enabled client, Caddy's network is left alone.

@@ -7,6 +7,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './stack',
+  globalSetup: './stack/setup.js',
   fullyParallel: false,
   workers: 1,
   retries: 0,

@@ -465,9 +465,10 @@ func TestSecretFilePermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries, _ := os.ReadDir(m.cfg.AutheliaSecrets())
-	// JWT, session and storage keys, Valkey's password and the SMTP one.
-	if len(entries) != 5 {
-		t.Fatalf("expected 5 secrets, got %d", len(entries))
+	// JWT, session and storage keys, Valkey's password, the SMTP one and
+	// the OIDC clients' second configuration file.
+	if len(entries) != 6 {
+		t.Fatalf("expected 6 secrets, got %d", len(entries))
 	}
 	for _, e := range entries {
 		fi, _ := e.Info()

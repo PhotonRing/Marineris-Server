@@ -119,23 +119,30 @@ func (s *Store) CreateOIDCKeys(ctx context.Context, sealed string) error {
 	return err
 }
 
-// PortalAliases are the names Marineris last gave Caddy on the apps network:
-// among the names Caddy has there, they tell Marineris's own from the others.
-func (s *Store) PortalAliases(ctx context.Context) ([]string, error) {
+// PortalAliases is what Marineris knows of Caddy's names on the apps network.
+type PortalAliases struct {
+	// Given are the names Marineris gave it: they tell its own from the others.
+	Given []string `json:"given"`
+	// All are the names it was last made to join with, in case it could not.
+	All []string `json:"all"`
+}
+
+// PortalAliases returns them (none before the first OIDC client).
+func (s *Store) PortalAliases(ctx context.Context) (PortalAliases, error) {
+	var out PortalAliases
 	v, err := s.getValue(ctx, portalAliasesKey)
 	if errors.Is(err, ErrNotFound) {
-		return nil, nil
+		return out, nil
 	}
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	var out []string
 	return out, json.Unmarshal([]byte(v), &out)
 }
 
 // SetPortalAliases records them.
-func (s *Store) SetPortalAliases(ctx context.Context, names []string) error {
-	b, err := json.Marshal(names)
+func (s *Store) SetPortalAliases(ctx context.Context, a PortalAliases) error {
+	b, err := json.Marshal(a)
 	if err != nil {
 		return err
 	}

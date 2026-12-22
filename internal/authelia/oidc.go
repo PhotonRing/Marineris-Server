@@ -172,3 +172,29 @@ func HashClientSecret(secret string) (string, error) {
 	enc := func(b []byte) string { return strings.ReplaceAll(base64.RawStdEncoding.EncodeToString(b), "+", ".") }
 	return fmt.Sprintf("%s%d$%s$%s", hashPrefix, hashIterations, enc(salt), enc(key)), nil
 }
+
+// SetClients returns the configuration config with these OIDC clients instead
+// of its own. Without any on either side, config is returned as it is.
+func SetClients(config []byte, clients []Client) ([]byte, error) {
+	if len(clients) == 0 && !UsesOIDC(config) {
+		return config, nil
+	}
+	var doc m
+	if err := yaml.Unmarshal(config, &doc); err != nil {
+		return nil, fmt.Errorf("authelia: reading the configuration: %w", err)
+	}
+	delete(doc, "identity_providers")
+	if len(clients) > 0 {
+		for _, c := range clients {
+			if err := validateClient(c); err != nil {
+				return nil, err
+			}
+		}
+		doc["identity_providers"] = m{"oidc": oidcDoc(clients)}
+	}
+	out, err := yaml.Marshal(doc)
+	if err != nil {
+		return nil, err
+	}
+	return append([]byte(generatedHeader), out...), nil
+}

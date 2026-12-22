@@ -3,7 +3,7 @@
 // through Authelia; Disable, Reset links and a passkey Invite.
 import { test, expect } from '@playwright/test';
 import { watchConsole } from '../tests/helpers.js';
-import { DOMAIN, HELLO, OPS, PASSWORD, PORTAL, UI, autheliaFirstFactor, autheliaSecondFactor, autheliaSignIn, freshCode, ownerAPI, setupToken, waitServed } from './helpers.js';
+import { DOMAIN, HELLO, OPS, PASSWORD, PORTAL, UI, autheliaFirstFactor, autheliaSecondFactor, autheliaSignIn, freshCode, openSignIn, owner as OWNER, ownerAPI } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -15,28 +15,15 @@ const leftLinkPage = { timeout: 60_000 };
 const greets = (name) => `Signed in as: ${name}`;
 const FAMILY = `https://family.${DOMAIN}/`;
 
-let ownerCookies = [];
-let ownerSecret = '';
+const { cookies: ownerCookies, secret: ownerSecret } = OWNER;
 let aliceSecret = '';
 let alice; // alice's browser context, signed in through Authelia
 
-// Arrange through the API (not under test): first-run setup, the demo's
-// domain, the UI behind Authelia, a route for everyone signed in, one
-// Restricted to the admins Group and one Restricted to the family Group.
+// Arrange through the API (not under test): a route for everyone signed in,
+// one Restricted to the admins Group and one Restricted to the family Group.
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(10 * 60_000);
   const { ctx, call } = await ownerAPI();
-  const token = setupToken();
-  const begun = await call('POST', '/api/setup/begin', { setup_token: token, username: 'admin' });
-  ownerSecret = begun.totp_secret;
-  await call('POST', '/api/setup/finish', {
-    setup_token: token, username: 'admin', password: PASSWORD,
-    totp_code: await freshCode(ownerSecret), acme_email: 'e2e@example.com',
-  });
-  await call('POST', '/api/domains', { name: DOMAIN });
-  const settings = await call('GET', '/api/settings');
-  delete settings.setup_complete;
-  await call('PUT', '/api/settings', { ...settings, ui_host: DOMAIN, ui_protect_with_authelia: true });
   await call('POST', '/api/groups', { name: 'family' });
   for (const [name, auth, groups] of [['hello', 'authelia'], ['ops', 'restricted', ['admins']], ['family', 'restricted', ['family']]]) {
     await call('POST', '/api/routes', {
@@ -45,7 +32,6 @@ test.beforeAll(async ({ browser }) => {
       ...(groups ? { allow_list: { groups } } : {}),
     });
   }
-  ownerCookies = (await ctx.storageState()).cookies;
   await ctx.dispose();
 
   // Caddy serves the routes and Authelia answers before the tests start.
@@ -53,14 +39,6 @@ test.beforeAll(async ({ browser }) => {
   await openSignIn(page, HELLO);
   await page.context().close();
 });
-
-// Opens url, which leads to Authelia's sign-in page, until that page shows. A
-// container that restarts changes the network interfaces of this computer, and
-// Chromium then drops what it is loading (ERR_NETWORK_CHANGED).
-async function openSignIn(page, url) {
-  await waitServed(page, url, async (p) =>
-    p.url().startsWith(PORTAL) && p.getByRole('textbox', { name: 'Username' }).waitFor({ timeout: 10_000 }).then(() => true, () => false));
-}
 
 // The Owner's browser on the local listener.
 async function ownerPage(browser) {

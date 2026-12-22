@@ -253,6 +253,13 @@ func TestAutheliaValidateConfig(t *testing.T) {
 			Username: "server@example.com", Sender: `"Marineris" <server@example.com>`}
 		return in
 	}
+	withClient := input()
+	secret, hash, err := NewClientSecret()
+	if err != nil || secret == "" {
+		t.Fatal(err)
+	}
+	withClient.Clients = []Client{{ID: "nextcloud", Name: "Family cloud (home)", SecretHash: hash,
+		Callbacks: []string{"https://cloud.example.com/apps/user_oidc/code?a=b%20c", "http://localhost:8080/", "app.cloud:///callback"}}}
 	// What an Override may set.
 	const override = `theme: auto
 default_2fa_method: totp
@@ -266,6 +273,7 @@ definitions: {network: {home: [192.168.1.0/24]}}
 	for name, in := range map[string]Input{
 		"configured": input(), "overridden": input(), "tuned": tuned, "placeholder": {Settings: store.DefaultSettings()},
 		"email over TLS": withEmail(store.EmailTLS, 465), "email over STARTTLS": withEmail(store.EmailSTARTTLS, 587),
+		"OIDC client": withClient,
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -285,11 +293,24 @@ definitions: {network: {home: [192.168.1.0/24]}}
 			for _, f := range []string{"jwt", "session", "storage", SessionStorePasswordFile, SMTPPasswordFile} {
 				_ = os.WriteFile(filepath.Join(sec, f), []byte(strings.Repeat("x", 64)), 0o644)
 			}
+			second := ""
+			if UsesOIDC(cfg) {
+				keys, err := NewOIDCKeys()
+				if err != nil {
+					t.Fatal(err)
+				}
+				file, err := RenderOIDCKeys(keys)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = os.WriteFile(filepath.Join(sec, OIDCFile), file, 0o644)
+				second = "/secrets/" + OIDCFile
+			}
 			args := []string{"run", "--rm", "-v", dir + ":/config:ro", "-v", sec + ":/secrets:ro"}
 			if in.Settings.Email != nil {
 				args = append(args, "-e", SMTPPasswordEnv("/secrets"))
 			}
-			out, err := exec.Command("docker", append(args, append(EnvArgs("/secrets"), image, "authelia", "validate-config", "--config", "/config/configuration.yml")...)...).CombinedOutput()
+			out, err := exec.Command("docker", append(args, append(EnvArgs("/secrets"), image, "authelia", "validate-config", "--config", ConfigFiles("/config/configuration.yml", second))...)...).CombinedOutput()
 			if err != nil || !strings.Contains(string(out), "without errors") {
 				t.Fatalf("authelia rejected config: %v\n%s\n%s", err, out, cfg)
 			}
