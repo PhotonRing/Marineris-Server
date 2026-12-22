@@ -6,4 +6,4 @@ Letting every Administrator accept, with a confirmation of identity, is more con
 
 What a Stack may contain is a list of known settings, each allowed, unsafe or refused; a setting not on the list is refused, as in ADR 0003. What targets Marineris itself (its volumes, containers, networks and names) is refused for the Owner too: no app needs it. The Docker socket also has to be allowed on the server, in `.env`, because the socket proxy refuses it by default and stays a second barrier.
 
-Known limit: folders shared between Stacks (`/srv`, `/mnt`, `/media`) can be written by any Stack that mounts them, an Unsafe one's included. Decided by the Owner for 0.2.4.
+Known limit: folders shared between Stacks (`/srv`, `/mnt`, `/media`) can be written by any Stack that mounts them, an Unsafe one's included.

@@ -29,8 +29,9 @@ of the Docker socket. Edit `.env`:
 - `MARINERIS_IMAGE` / `MARINERIS_CADDY_IMAGE`: pin a release, e.g.
   `ghcr.io/photonring/marineris:0.2.3` (and verify it, see the release notes).
 - `MARINERIS_ALLOWED_BIND_ROOTS`: host folders your stacks may mount
-  (default `/srv,/mnt,/media`). Marineris's own data folder stays refused there,
-  and so does a folder that holds it. For an app that manages Docker, see
+  (default `/srv,/mnt,/media`). Marineris's own data folder and the folder
+  of this `compose.yml` stay refused there, and so does a folder that holds one
+  of them. For an app that manages Docker, see
   [Access to Docker](#6-access-to-docker).
 
 Start:

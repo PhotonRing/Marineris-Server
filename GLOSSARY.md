@@ -35,7 +35,7 @@ The name a User signs in with. It never changes once the User exists; the **disp
 
 **Disabled User**:
 A User who can no longer sign in, kept with everything they had so an Administrator can enable them again. Deleting a User, unlike disabling them, removes them for good.
-_Avoid_: locked, suspended, banned
+_Avoid_: locked (a Stack is, see Unsafe stack), suspended, banned
 
 **Account**:
 The part of Marineris where a User manages their own password, second factor and passkeys. Every User has access to it.
@@ -65,7 +65,7 @@ A set of containers deployed together from one Compose file, which Administrator
 _Avoid_: project, app
 
 **Unsafe stack**:
-A Stack with at least one setting that can give its containers control of the server. It is deployed only once the Owner has accepted each of those settings; until then, or when one is added or changed, it waits for the Owner. Once one is accepted, only the Owner edits, renames or deletes the Stack; other Administrators run it as it is and update its images.
+A Stack with at least one setting that can give its containers control of the server. It is deployed only once the Owner has accepted each of those settings; until then, or when one is added or changed, it waits for the Owner. Once one is accepted, the Stack is **locked**: only the Owner edits, renames or deletes it, and other Administrators run it as it is and update its images.
 _Avoid_: privileged stack, dangerous stack, trusted stack
 
 ## Single sign-on

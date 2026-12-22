@@ -106,4 +106,5 @@ SMTP server of the Server e-mail) are `internal: true`. Your
 applications join `marineris-apps`, shared only with Caddy; the stack policy refuses
 your stacks the other networks of Marineris, and the names its containers
 answer to (`marineris`, `authelia`, `crowdsec`, `marineris-*`). It also refuses
-them Marineris's volumes and data folder.
+them Marineris's volumes, its data folder and the folder it is started from.
+Marineris knows its own containers by their label together with their name.
