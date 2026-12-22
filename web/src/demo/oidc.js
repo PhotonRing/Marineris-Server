@@ -98,14 +98,12 @@ export function atRoute(route, callback) {
 }
 
 // unconfirmed: the answer asking for a step-up, or null after a recent one.
-// resolveAccess: that of the routes.
-export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirmed, newID, resolveAccess }) {
+// resolveAccess, admits: those of the routes.
+export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirmed, newID, resolveAccess, admits }) {
   const refuse = (field, why) => fail(400, 'invalid', `${field}: ${why}`, { field });
   const domainOf = (c) => db.domains.find((d) => d.id === c.domain_id);
   const routeOf = (c) => db.routes.find((r) => r.id === c.route_id);
   const presetOf = (id) => db.oidcPresets.find((p) => p.id === id);
-  // Like Admits in internal/store/access.go.
-  const admits = (c, u) => c.auth !== 'restricted' || c.allow_list.users.some((x) => x.id === u.id) || c.allow_list.groups.some((g) => u.groups.includes(g.name));
   // A User who is disabled or blocked by a Reset link cannot sign in anyway.
   const withoutEmail = (c) => (presetOf(c.preset)?.needs_email
     ? db.users.filter((u) => !u.disabled && !u.reset && (!u.email || emailShared(db.users, u)) && admits(c, u)).map((u) => u.username).sort()

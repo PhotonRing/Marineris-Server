@@ -101,7 +101,7 @@ function api(data) {
   const fail = (status, code, error, details) => ({ ok: false, status, data: { code, error, details } });
   const { routes } = oidcClients({
     db, fail, ok: (answer) => ({ ok: true, data: answer }), notFound: () => fail(404), audit: () => {}, applied: () => {}, unconfirmed: () => null, newID: () => 9,
-    resolveAccess: () => ({ allow: { groups: [], users: [] } }),
+    resolveAccess: () => ({ allow: { groups: [], users: [] } }), admits: () => true,
   });
   return (method, path, body) => routes.find(([m, p]) => m === method && p === path)[2]({ id: 1 }, body);
 }

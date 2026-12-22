@@ -124,10 +124,10 @@ function fitOIDC(patch, hasClients) {
   return some && !hasClients;
 }
 // The generated file has the section only while a client is enabled.
-const withClients = (generated) => generated.split('\n').includes('identity_providers:');
+const hasClients = (generated) => generated.split('\n').includes('identity_providers:');
 
 export const noteAuthelia = (generated, text) =>
-  fitOIDC(parse(text), withClients(generated)) ? 'identity_providers.oidc is left out while no OIDC client is enabled, because Authelia refuses it then. Authelia checks and applies it once a client is enabled' : '';
+  fitOIDC(parse(text), hasClients(generated)) ? 'identity_providers.oidc is left out while no OIDC client is enabled, because Authelia refuses it then. Authelia checks and applies it once a client is enabled' : '';
 
 // The settings of a text, as [path, value] pairs. isSection tells whether the
 // generated file has a mapping at a path.
@@ -185,7 +185,7 @@ export function mergeAuthelia(generated, text) {
     }
     return /:$/.test(lines[at]) && /^ +[a-z0-9_-]+:/.test(lines[at + 1]);
   };
-  for (const [path, value] of settings(text, isSection, withClients(generated))) set(lines, path, value);
+  for (const [path, value] of settings(text, isSection, hasClients(generated))) set(lines, path, value);
   return lines.join('\n');
 }
 
