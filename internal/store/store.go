@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite" // database/sql driver
@@ -29,8 +30,9 @@ var ErrStackChanged = errors.New("store: the stack changed meanwhile")
 
 // Store wraps the SQLite database.
 type Store struct {
-	db  *sql.DB
-	now func() time.Time
+	db *sql.DB
+	// clock is read by requests and background work alike (now, SetClock).
+	clock atomic.Pointer[func() time.Time]
 }
 
 // Open opens (and creates if needed) the database at path and applies
@@ -57,7 +59,8 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	// SQLite allows a single writer; serialising through one connection
 	// avoids SQLITE_BUSY under concurrent requests.
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, now: func() time.Time { return time.Now().UTC() }}
+	s := &Store{db: db}
+	s.SetClock(func() time.Time { return time.Now().UTC() })
 	if err := s.migrate(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -74,7 +77,9 @@ func OpenMemory(ctx context.Context) (*Store, error) {
 func (s *Store) Close() error { return s.db.Close() }
 
 // SetClock overrides the time source, for tests.
-func (s *Store) SetClock(now func() time.Time) { s.now = now }
+func (s *Store) SetClock(now func() time.Time) { s.clock.Store(&now) }
+
+func (s *Store) now() time.Time { return (*s.clock.Load())() }
 
 var migrations = []string{
 	// 1: initial schema
