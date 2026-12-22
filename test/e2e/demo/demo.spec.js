@@ -388,6 +388,27 @@ test('proxy & SSO overview: sites and Authelia rules in plain terms', async ({ p
   expect(problems).toEqual([]);
 });
 
+test('proxy & SSO: only the Owner reads how to delegate the page', async ({ page }) => {
+  const problems = watch(page);
+  page.on('dialog', (d) => d.accept());
+  const hint = page.getByText('To let someone else manage this page');
+  await page.goto('./#/proxy');
+  await expect(hint).toBeVisible();
+  await hint.getByRole('link', { name: 'Users' }).click();
+  await expect(page).toHaveURL(/#\/users$/);
+
+  // Once ownership is handed over, admin no longer reads it.
+  await page.goto('./#/users/2');
+  await page.getByRole('checkbox', { name: 'Administrator (admins)' }).check();
+  await page.getByRole('button', { name: 'Save Groups' }).click();
+  await page.getByRole('button', { name: 'Make Owner…' }).click();
+  await expect(page.locator('.toast', { hasText: 'lea is now the Owner' })).toBeVisible();
+  await page.goto('./#/proxy');
+  await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible();
+  await expect(hint).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
 // The demo waits 60 ms plus Math.random() * 120 ms before each answer.
 const slowBy = (page, seconds) => page.evaluate((r) => { Math.random = () => r; }, (seconds * 1000) / 120);
 
