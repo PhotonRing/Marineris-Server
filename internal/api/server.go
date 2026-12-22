@@ -176,6 +176,10 @@ type Server struct {
 	// stackChanges orders the changes of each stack (changingStack).
 	stackChanges turns
 
+	// trustedMu orders the writes of the file of Trusted addresses
+	// (trusted.go): the last one holds what the database holds.
+	trustedMu sync.Mutex
+
 	// bg tracks background applies (see applyAsync).
 	bg sync.WaitGroup
 }

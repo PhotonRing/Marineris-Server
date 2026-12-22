@@ -294,7 +294,7 @@ services:
           # This one fails until CrowdSec answers.
           lists=$$(cscli allowlists list -o json 2> /dev/null) || return
           yq -e 'any_c(.name == "marineris")' <<< "$$lists" &> /dev/null ||
-            cscli allowlists create marineris -d "Trusted addresses, managed by Marineris" || return
+            cscli allowlists create marineris -d "Trusted addresses of Marineris" || return
           # Only lines made like an address or a range go further.
           wanted=$$(grep -xE '[0-9a-f:.]+(/[0-9]+)?' <<< "$$1")
           known=$$(yq '.[] | select(.name == "marineris") | .items[].value' <<< "$$lists")
