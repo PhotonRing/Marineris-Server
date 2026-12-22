@@ -678,6 +678,23 @@ test('stack buttons fit the state and explain themselves; rename', async ({ page
   expect(problems).toEqual([]);
 });
 
+test('no stack takes the name of the Compose project of Marineris', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks');
+  await page.getByRole('button', { name: 'New stack' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('marineris');
+  await page.getByRole('button', { name: 'Check policy' }).click();
+  await expect(page.getByText(/Compose project.*\(never allowed\)/)).toBeVisible();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/^name: this is the name of Marineris's own Compose project/)).toBeVisible();
+  await page.goto('./#/stacks/media');
+  await page.getByRole('button', { name: 'Rename' }).click();
+  await page.getByLabel('New name').fill('marineris');
+  await page.getByRole('button', { name: 'Rename', exact: true }).last().click();
+  await expect(page.getByRole('dialog').getByText(/Marineris's own Compose project/)).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('route icons follow their service; a route icon of its own can be undone', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/routes');

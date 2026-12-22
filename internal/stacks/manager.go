@@ -58,6 +58,8 @@ type Manager struct {
 
 	mu      sync.Mutex
 	service api.Compose
+	// ownProjects are the Compose projects of Marineris last seen.
+	ownProjects map[string]bool
 }
 
 // NewManager returns a manager storing stacks under root (which must have
@@ -94,12 +96,9 @@ func (m *Manager) existing(ctx context.Context) (containers, networks []Existing
 	if err != nil {
 		return nil, nil, err
 	}
-	projects := map[string]bool{}
+	projects := m.projectsOf(cs)
 	for _, c := range cs {
 		containers = append(containers, Existing{ID: c.ID, Name: c.Name, Own: c.System})
-		if c.System && c.Stack != "" {
-			projects[c.Stack] = true
-		}
 	}
 	for _, n := range nets {
 		networks = append(networks, Existing{ID: n.ID, Name: n.Name, Own: projects[n.Stack] && n.Name != m.appsNetwork})
@@ -203,6 +202,9 @@ func (m *Manager) compose() (api.Compose, error) {
 // Deploy loads, checks and starts (or updates) a stack. unsafeAck accepts
 // overridable violations.
 func (m *Manager) Deploy(ctx context.Context, name string, composeYAML, env []byte, unsafeAck bool) error {
+	if err := m.CheckName(ctx, name); err != nil {
+		return err
+	}
 	project, vs, err := m.Load(ctx, name, composeYAML, env)
 	if err != nil {
 		return err
@@ -232,6 +234,9 @@ func (m *Manager) Deploy(ctx context.Context, name string, composeYAML, env []by
 // is given) from its current definition, pulling their images first when
 // pull is set ("update"). Other services are left as they are.
 func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []byte, unsafeAck bool, services []string, pull bool) error {
+	if err := m.CheckName(ctx, name); err != nil {
+		return err
+	}
 	project, vs, err := m.Load(ctx, name, composeYAML, env)
 	if err != nil {
 		return err
@@ -284,6 +289,9 @@ func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []
 // unless removeVolumes is set.
 func (m *Manager) Down(ctx context.Context, name string, removeVolumes bool) error {
 	if err := validate.StackName(name); err != nil {
+		return err
+	}
+	if err := m.CheckName(ctx, name); err != nil {
 		return err
 	}
 	svc, err := m.compose()

@@ -179,9 +179,10 @@ func (s *Server) handleStackServices(w http.ResponseWriter, r *http.Request, rc 
 	return ok(w, sum)
 }
 
-// lookupService returns a stack and checks that it defines the service.
-func (s *Server) lookupService(ctx context.Context, r *http.Request) (*store.Stack, string, error) {
-	st, err := s.Store.GetStack(ctx, r.PathValue("name"))
+// lookupService returns a stack and checks that it defines the service. stack
+// is storedStack, changeableStack or actionableStack.
+func (s *Server) lookupService(ctx context.Context, r *http.Request, stack func(context.Context, *http.Request) (*store.Stack, error)) (*store.Stack, string, error) {
+	st, err := stack(ctx, r)
 	if err != nil {
 		return nil, "", err
 	}
@@ -212,7 +213,7 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 		return err
 	}
 	ctx := context.WithoutCancel(r.Context())
-	st, svc, err := s.lookupService(ctx, r)
+	st, svc, err := s.lookupService(ctx, r, s.changeableStack)
 	if err != nil {
 		return err
 	}
@@ -280,7 +281,7 @@ func (s *Server) handleServiceAction(action string) func(http.ResponseWriter, *h
 			return err
 		}
 		ctx := context.WithoutCancel(r.Context())
-		st, svc, err := s.lookupService(ctx, r)
+		st, svc, err := s.lookupService(ctx, r, s.actionableStack)
 		if err != nil {
 			return err
 		}
@@ -323,7 +324,7 @@ func (s *Server) handleStackRestart(w http.ResponseWriter, r *http.Request, rc *
 		return err
 	}
 	ctx := context.WithoutCancel(r.Context())
-	st, err := s.Store.GetStack(ctx, r.PathValue("name"))
+	st, err := s.actionableStack(ctx, r)
 	if err != nil {
 		return err
 	}
@@ -349,7 +350,7 @@ func (s *Server) handleStackPull(w http.ResponseWriter, r *http.Request, rc *req
 	if err := s.requireStacks(); err != nil {
 		return err
 	}
-	st, err := s.Store.GetStack(r.Context(), r.PathValue("name"))
+	st, err := s.actionableStack(r.Context(), r)
 	if err != nil {
 		return err
 	}
@@ -367,7 +368,7 @@ func (s *Server) handleStackPull(w http.ResponseWriter, r *http.Request, rc *req
 
 func (s *Server) handleServiceIcon(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	ctx := r.Context()
-	st, svc, err := s.lookupService(ctx, r)
+	st, svc, err := s.lookupService(ctx, r, s.storedStack)
 	if err != nil {
 		return err
 	}
@@ -389,7 +390,7 @@ func (s *Server) handleServiceIconSet(w http.ResponseWriter, r *http.Request, rc
 		return err
 	}
 	ctx := r.Context()
-	st, svc, err := s.lookupService(ctx, r)
+	st, svc, err := s.lookupService(ctx, r, s.changeableStack)
 	if err != nil {
 		return err
 	}
@@ -420,7 +421,7 @@ func (s *Server) handleServiceIconSet(w http.ResponseWriter, r *http.Request, rc
 
 func (s *Server) handleServiceIconDelete(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	ctx := r.Context()
-	st, svc, err := s.lookupService(ctx, r)
+	st, svc, err := s.lookupService(ctx, r, s.changeableStack)
 	if err != nil {
 		return err
 	}
@@ -512,7 +513,7 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	ctx := context.WithoutCancel(r.Context())
-	st, err := s.Store.GetStack(ctx, r.PathValue("name"))
+	st, err := s.actionableStack(ctx, r)
 	if err != nil {
 		return err
 	}
@@ -522,6 +523,11 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 	}
 	if newName == oldName {
 		return ok(w, map[string]string{"name": newName})
+	}
+	if err := s.Stacks.CheckName(ctx, newName); errors.Is(err, stacks.ErrOwnProject) {
+		return fieldError("name", err.Error())
+	} else if err != nil {
+		return err
 	}
 	if _, err := s.Store.GetStack(ctx, newName); err == nil {
 		return &Error{Status: http.StatusConflict, Code: "conflict", Message: "a stack named " + newName + " already exists"}
@@ -637,7 +643,7 @@ func (s *Server) handleStackStart(w http.ResponseWriter, r *http.Request, rc *re
 		return err
 	}
 	ctx := context.WithoutCancel(r.Context())
-	st, err := s.Store.GetStack(ctx, r.PathValue("name"))
+	st, err := s.actionableStack(ctx, r)
 	if err != nil {
 		return err
 	}

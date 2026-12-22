@@ -375,12 +375,19 @@ function stackServices(s) {
   return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: ['/srv', '/mnt', '/media'], pending_changes: pending };
 }
 
+// The name of Marineris's own Compose project: same rule and message as
+// internal/stacks/names.go.
+const OWN_PROJECT = 'marineris';
+const ownProject = "this is the name of Marineris's own Compose project: no stack can use it, and one already stored under it can only be opened and deleted";
+const reservedName = () => fail(400, 'invalid', `name: ${ownProject}`, { field: 'name' });
+
 function stackView(s) {
   const own = db.containers.filter((c) => c.stack === s.name);
   const sum = stackServices(s);
   return {
     name: s.name, containers: own.length, running: own.filter((c) => c.state === 'running').length, unsafe_ack: s.unsafe_ack, created_at: s.created_at, updated_at: s.updated_at, deployed_at: s.deployed_at,
     state: sum.state, main: sum.main, icon: sum.icon, services: sum.services.length, pending_changes: sum.pending_changes,
+    reserved: s.name === OWN_PROJECT,
   };
 }
 
@@ -690,9 +697,14 @@ const routes = [
   }],
 
   ['GET', '/api/stacks', () => ok(db.stacks.map(stackView))],
-  ['POST', '/api/stacks/check', (p, b) => ok(stackCheck(b.compose || '', b.unsafe_ack))],
+  ['POST', '/api/stacks/check', (p, b) => {
+    const res = stackCheck(b.compose || '', b.unsafe_ack);
+    if (b.name === OWN_PROJECT) for (const list of new Set([res.violations, res.blocking])) list.push({ rule: 'name', message: ownProject, overridable: false });
+    return ok(res);
+  }],
   ['POST', '/api/stacks', (p, b) => {
     if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(b.name || '')) return fail(400, 'invalid', 'name: lowercase letters, digits, "-" and "_"', { field: 'name' });
+    if (b.name === OWN_PROJECT) return reservedName();
     if (db.stacks.some((s) => s.name === b.name)) return fail(409, 'conflict', `a stack named "${b.name}" already exists`);
     if (!/^services:/m.test(b.compose || '')) return fail(400, 'bad_request', 'compose: the file must define services');
     const { blocking } = stackCheck(b.compose, b.unsafe_ack);
@@ -702,7 +714,7 @@ const routes = [
     audit('stack.create', s.name);
     return ok(s);
   }],
-  ['GET', '/api/stacks/{name}', (p) => { const s = db.stacks.find((x) => x.name === p.name); return s ? ok(s) : notFound(); }],
+  ['GET', '/api/stacks/{name}', (p) => { const s = db.stacks.find((x) => x.name === p.name); return s ? ok({ ...s, reserved: s.name === OWN_PROJECT }) : notFound(); }],
   ['PUT', '/api/stacks/{name}', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s) return notFound();
@@ -718,6 +730,7 @@ const routes = [
     const to = (b.name || '').trim();
     if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(to)) return fail(400, 'invalid', 'name: lowercase letters, digits, "-" and "_"', { field: 'name' });
     if (to === s.name) return ok({ name: to });
+    if (to === OWN_PROJECT) return reservedName();
     if (db.stacks.some((x) => x.name === to)) return fail(409, 'conflict', `a stack named ${to} already exists`);
     const from = s.name;
     for (const c of db.containers.filter((x) => x.stack === from)) {

@@ -142,7 +142,24 @@ func (f *fakeDocker) Networks(context.Context) ([]docker.Network, error) {
 func (f *fakeDocker) Volumes(context.Context) ([]docker.Volume, error) { return []docker.Volume{}, nil }
 func (f *fakeDocker) RemoveVolume(context.Context, string) error       { return nil }
 
-type fakeStacks struct{}
+// fakeStacks records what would reach Docker through Compose, and the folders
+// removed.
+type fakeStacks struct {
+	mu    sync.Mutex
+	calls []string
+	// server is the Docker the names and policy are checked with.
+	server stacks.Docker
+}
+
+func (f *fakeStacks) record(call string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, call)
+}
+
+func (f *fakeStacks) manager() *stacks.Manager {
+	return stacks.NewManager("/srv/marineris-test/stacks", "", []string{"/srv"}, []string{"marineris"}, f.server, "marineris-apps")
+}
 
 // marinerisDocker is a server where only Marineris is installed.
 type marinerisDocker struct{}
@@ -155,16 +172,32 @@ func (marinerisDocker) Networks(context.Context) ([]docker.Network, error) {
 }
 
 // Check runs the real loader and policy (no Docker involved).
-func (fakeStacks) Check(ctx context.Context, name string, c, e []byte) ([]stacks.Violation, error) {
-	return stacks.NewManager("/srv/marineris-test/stacks", "", []string{"/srv"}, []string{"marineris"}, marinerisDocker{}, "marineris-apps").Check(ctx, name, c, e)
+func (f *fakeStacks) Check(ctx context.Context, name string, c, e []byte) ([]stacks.Violation, error) {
+	return f.manager().Check(ctx, name, c, e)
 }
-func (fakeStacks) Deploy(context.Context, string, []byte, []byte, bool) error { return nil }
-func (fakeStacks) Recreate(context.Context, string, []byte, []byte, bool, []string, bool) error {
+func (f *fakeStacks) CheckName(ctx context.Context, name string) error {
+	return f.manager().CheckName(ctx, name)
+}
+func (f *fakeStacks) OwnProjects(ctx context.Context) (map[string]bool, error) {
+	return f.manager().OwnProjects(ctx)
+}
+func (f *fakeStacks) Deploy(_ context.Context, name string, _, _ []byte, _ bool) error {
+	f.record("deploy:" + name)
 	return nil
 }
-func (fakeStacks) Down(context.Context, string, bool) error { return nil }
-func (fakeStacks) Remove(string) error                      { return nil }
-func (fakeStacks) BindRoots() []string                      { return []string{"/srv"} }
+func (f *fakeStacks) Recreate(_ context.Context, name string, _, _ []byte, _ bool, _ []string, _ bool) error {
+	f.record("recreate:" + name)
+	return nil
+}
+func (f *fakeStacks) Down(_ context.Context, name string, _ bool) error {
+	f.record("down:" + name)
+	return nil
+}
+func (f *fakeStacks) Remove(name string) error {
+	f.record("remove:" + name)
+	return nil
+}
+func (f *fakeStacks) BindRoots() []string { return []string{"/srv"} }
 
 // serverLog keeps what the server logs: every Administrator can read it, as
 // the log of its container.
@@ -191,6 +224,7 @@ type env struct {
 	store        *store.Store
 	caddy        *fakeCaddy
 	docker       *fakeDocker
+	stacks       *fakeStacks
 	edge         *httptest.Server
 	local        *httptest.Server
 	setup        *setup.Service
@@ -237,6 +271,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	out := &serverLog{}
 	log := slog.New(slog.NewTextHandler(out, nil))
 	fc, fd, fap := &fakeCaddy{}, &fakeDocker{}, &fakeAutheliaPasskeys{}
+	fs := &fakeStacks{server: marinerisDocker{}}
 	cm := configmgr.New(cfg, st, box, fc, fd, log)
 	cm.HealthTimeout = time.Second
 	cm.UsersGap = 0 // no real Authelia reads the file
@@ -249,11 +284,11 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		AutheliaPasskeys: fap,
 		Throttle:         auth.NewThrottle(),
 		Email:            &email.Sender{},
-		Configs:          cm, Docker: fd, Stacks: fakeStacks{},
+		Configs:          cm, Docker: fd, Stacks: fs,
 		Log: log, Version: "test",
 		UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>ui</html>")) }),
 	})
-	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, setup: sv, autheliaKeys: fap, configs: cm, log: out}
+	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, stacks: fs, setup: sv, autheliaKeys: fap, configs: cm, log: out}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)
 	e.edge = httptest.NewServer(srv.Handler(Edge))

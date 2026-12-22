@@ -77,6 +77,9 @@ type StacksAPI interface {
 	Down(ctx context.Context, name string, removeVolumes bool) error
 	Remove(name string) error
 	BindRoots() []string
+	// OwnProjects and CheckName tell the names that are Marineris's own.
+	OwnProjects(ctx context.Context) (map[string]bool, error)
+	CheckName(ctx context.Context, name string) error
 }
 
 // Applier applies generated configurations.
@@ -506,6 +509,10 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, fieldError(se.Field, se.Reason))
 	case errors.Is(err, docker.ErrProtected):
 		writeError(w, &Error{Status: http.StatusForbidden, Code: "protected", Message: err.Error()})
+	case errors.Is(err, stacks.ErrOwnProject):
+		writeError(w, &Error{Status: http.StatusForbidden, Code: "protected", Message: err.Error()})
+	case errors.Is(err, stacks.ErrOwnProjectUnknown):
+		writeError(w, &Error{Status: http.StatusServiceUnavailable, Code: "docker_unavailable", Message: err.Error()})
 	case errors.Is(err, context.Canceled):
 	default:
 		s.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
