@@ -1817,3 +1817,15 @@ test('the OIDC clients concerned are named before a deletion, a rename or a new 
   expect(questions).toHaveLength(asked + 2);
   expect(problems).toEqual([]);
 });
+
+test('leaving the OIDC clients page before it has loaded does not lead back to it', async ({ page }) => {
+  await page.goto('./#/account');
+  await expect(page.getByRole('heading', { level: 1, name: 'Account' })).toBeVisible();
+  await slowBy(page, 2);
+  await page.getByRole('link', { name: 'OIDC clients', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'OIDC clients' })).toBeVisible();
+  await page.getByRole('link', { name: 'Routes', exact: true }).click();
+  await expect(page.getByRole('cell', { name: 'media.mars.example' })).toBeVisible();
+  await page.waitForTimeout(1000); // the answers for the page left behind have arrived
+  await expect(page.getByRole('heading', { level: 1, name: 'Routes' })).toBeVisible();
+});

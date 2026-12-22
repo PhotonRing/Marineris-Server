@@ -35,18 +35,23 @@
       error = describe(err);
     }
   }
+  // Only from there: the visitor may have left for another page meanwhile.
+  const starting = () => $path.startsWith('/oidc-clients/new/');
+  const forgetRoute = () => starting() && navigate('/oidc-clients', { replace: true });
+
   // /oidc-clients/new/<route>, from the form of a route, starts a client for it.
   onMount(async () => {
     await load();
+    if (!starting()) return;
     const id = Number($path.match(/^\/oidc-clients\/new\/(\d+)$/)?.[1]);
     const route = routes.find((r) => r.id === id && !r.client);
     if (route) creating = { route };
-    else if (loaded) navigate('/oidc-clients', { replace: true });
+    else if (loaded) forgetRoute();
   });
 
   function closeNew() {
     creating = null;
-    navigate('/oidc-clients', { replace: true });
+    forgetRoute();
   }
 
   const mismatch = (c) => c.warnings.find((w) => w.code === 'address_mismatch')?.values;
