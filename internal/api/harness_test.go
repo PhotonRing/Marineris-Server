@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -474,4 +475,32 @@ func (e *env) autheliaRefuses(problem string, parts ...string) {
 	if problem != "" {
 		e.docker.invalid = "2026-12-21T10:00:00Z  - " + problem
 	}
+}
+
+// appliedEnv is usersEnv with Authelia's configuration applied once.
+func appliedEnv(t *testing.T) (*env, *client) {
+	t.Helper()
+	e := usersEnv(t)
+	owner := e.signedIn(testUser)
+	if r := owner.do("POST", "/api/config/apply", nil); r.Status != 200 {
+		t.Fatalf("first apply: %d %s", r.Status, r.Raw)
+	}
+	return e, owner
+}
+
+// audited lists the audit entries whose action starts with prefix, newest
+// first. The format takes the actor, action, target, success and details.
+func (e *env) audited(prefix, format string) []string {
+	e.t.Helper()
+	entries, err := e.store.ListAudit(context.Background(), 200)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var out []string
+	for _, a := range entries {
+		if strings.HasPrefix(a.Action, prefix) {
+			out = append(out, fmt.Sprintf(format, a.Actor, a.Action, a.Target, a.Success, a.Details))
+		}
+	}
+	return out
 }

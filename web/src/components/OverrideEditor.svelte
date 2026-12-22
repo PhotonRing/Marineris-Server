@@ -4,7 +4,8 @@
   // Administrators edit it (the API checks); other Administrators see that it
   // exists, never what it says.
   import { onMount } from 'svelte';
-  import { get, put, post, del, describe } from '../lib/api.js';
+  import { get, put, post, del } from '../lib/api.js';
+  import { formError } from '../lib/formerror.svelte.js';
   import { suspendedReason, toast } from '../lib/state.svelte.js';
 
   // state: what the summary says of it. help: a snippet on what may be written.
@@ -17,7 +18,7 @@
   let saved = $state('');
   let text = $state('');
   let loaded = $state(false);
-  let error = $state('');
+  const error = formError();
   let preview = $state(null);
   let busy = $state('');
 
@@ -27,18 +28,18 @@
       saved = text = (await get(path)).text;
       loaded = true;
     } catch (err) {
-      error = describe(err);
+      error.set(err);
     }
   });
 
   // Runs an action of the form; its error shows in the form.
   async function run(what, action) {
     busy = what;
-    error = '';
+    error.clear();
     try {
       await action();
     } catch (err) {
-      error = describe(err);
+      error.set(err);
     } finally {
       busy = '';
     }
@@ -116,7 +117,7 @@
         {/if}
       {/if}
     {/if}
-    {#if error}<div class="alert error" role="alert">{error}</div>{/if}
+    {#if error.general}<div class="alert error" role="alert">{error.general}</div>{/if}
     {#if loaded}
       <div class="row mt">
         <button type="button" onclick={check} disabled={!!busy || !text.trim()}>{busy === 'preview' ? 'Checking…' : 'Preview'}</button>

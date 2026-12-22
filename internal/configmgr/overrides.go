@@ -27,6 +27,10 @@ type Inputs struct {
 	Generated []byte `json:"generated,omitempty"`
 }
 
+// recorded is false for the inputs of a version made before 0.2.3, which
+// recorded none: only its files are known.
+func (in Inputs) recorded() bool { return in.Overrides != nil }
+
 func overrideCtx(component string) string { return "override:" + component }
 
 func inputsCtx(component string) string { return "config-history-inputs:" + component }
@@ -57,7 +61,7 @@ func (m *Manager) storedInputs(ctx context.Context) (Inputs, error) {
 }
 
 func (m *Manager) sealInputs(component string, in Inputs) (string, error) {
-	if in.Overrides == nil { // a version from before inputs were recorded
+	if !in.recorded() {
 		return "", nil
 	}
 	b, err := json.Marshal(in)
@@ -67,8 +71,7 @@ func (m *Manager) sealInputs(component string, in Inputs) (string, error) {
 	return m.box.Seal(b, inputsCtx(component))
 }
 
-// versionInputs opens the inputs recorded with a version. Overrides is nil
-// for a version made before they were recorded.
+// versionInputs opens the inputs recorded with a version, if any.
 func (m *Manager) versionInputs(v *store.ConfigVersion) (Inputs, error) {
 	var in Inputs
 	if v.Inputs == "" {
@@ -152,15 +155,15 @@ func (m *Manager) Override(ctx context.Context, component string) (*store.Overri
 
 // SaveOverride applies a component's configuration with a new Override and
 // stores the Override once the component runs with it, which ends a
-// suspension. An empty text is no
-// Override: use DeleteOverride.
+// suspension. An empty text is no Override: use DeleteOverride.
 func (m *Manager) SaveOverride(ctx context.Context, actor, component, text string) error {
 	sealed, err := m.box.Seal([]byte(text), overrideCtx(component))
 	if err != nil {
 		return err
 	}
-	return m.changeOverride(ctx, actor, component, "Override saved", "saved again", text, func() error {
-		return m.store.PutOverride(ctx, component, sealed, actor)
+	return m.changeOverride(ctx, overrideChange{
+		actor: actor, component: component, text: text, reason: "Override saved", cleared: "saved again",
+		store: func() error { return m.store.PutOverride(ctx, component, sealed, actor) },
 	})
 }
 
@@ -169,29 +172,37 @@ func (m *Manager) DeleteOverride(ctx context.Context, actor, component string) e
 	if _, err := m.store.GetOverride(ctx, component); err != nil {
 		return err
 	}
-	return m.changeOverride(ctx, actor, component, "Override deleted", "deleted", "", func() error {
-		return m.store.DeleteOverride(ctx, component)
+	return m.changeOverride(ctx, overrideChange{
+		actor: actor, component: component, reason: "Override deleted", cleared: "deleted",
+		store: func() error { return m.store.DeleteOverride(ctx, component) },
 	})
 }
 
-// changeOverride: cleared is what ended a suspension, for the audit log.
-func (m *Manager) changeOverride(ctx context.Context, actor, component, reason, cleared, text string, store func() error) error {
+type overrideChange struct {
+	actor, component string
+	text             string // "" for no Override
+	reason           string // for the history
+	cleared          string // what ends a suspension, for the audit log
+	store            func() error
+}
+
+func (m *Manager) changeOverride(ctx context.Context, c overrideChange) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	from, err := m.storedInputs(ctx)
 	if err != nil {
 		return err
 	}
-	_, suspended := from.Suspended[component]
+	_, suspended := from.Suspended[c.component]
 	save := func() error {
-		err := store()
+		err := c.store()
 		if err == nil && suspended {
-			m.audit(ctx, actor, "override.unsuspend", component, cleared)
+			m.audit(ctx, c.actor, "override.unsuspend", c.component, c.cleared)
 		}
 		return err
 	}
-	from.set(component, text)
-	return m.saveInputsLocked(ctx, actor, reason, component, from, save)
+	from.set(c.component, c.text)
+	return m.saveInputsLocked(ctx, c.actor, c.reason, c.component, from, save)
 }
 
 // saveInputsLocked applies component's configuration made from from, as it is

@@ -61,18 +61,7 @@ func (e *env) inactivity() int {
 
 // rollbackAudit is the audit log of restores, newest first.
 func (e *env) rollbackAudit() string {
-	e.t.Helper()
-	entries, err := e.store.ListAudit(context.Background(), 200)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	var out []string
-	for _, a := range entries {
-		if a.Action == "config.rollback" {
-			out = append(out, fmt.Sprintf("%s %s %v: %s", a.Actor, a.Target, a.Success, a.Details))
-		}
-	}
-	return strings.Join(out, "\n")
+	return strings.Join(e.audited("config.rollback", "%[1]s %[3]s %[4]v: %[5]s"), "\n")
 }
 
 func TestARestoredAutheliaVersionLasts(t *testing.T) {

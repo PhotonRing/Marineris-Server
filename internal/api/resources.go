@@ -114,13 +114,11 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 			alerts = append(alerts, alert{"error", "DNS profile \"" + p.Name + "\" failed its last test.", "/dns"})
 		}
 	}
-	seesOverrides, err := s.seesOverrides(ctx, rc)
-	if err != nil {
-		return err
-	}
 	for _, comp := range []string{configmgr.Caddy, configmgr.Authelia} {
 		if vs, err := s.Store.ListConfigVersions(ctx, comp, 1); err == nil && len(vs) == 1 && vs[0].Status != store.ConfigApplied {
-			hideOverrides(seesOverrides, vs...)
+			if _, err := s.hideOverrides(ctx, rc, vs...); err != nil {
+				return err
+			}
 			alerts = append(alerts, alert{"error", "The last " + comp + " configuration change failed: " + vs[0].Error, "/config"})
 		}
 	}
@@ -1003,11 +1001,9 @@ func (s *Server) handleConfigHistory(w http.ResponseWriter, r *http.Request, rc 
 	if vs == nil {
 		vs = []*store.ConfigVersion{}
 	}
-	seesOverrides, err := s.seesOverrides(r.Context(), rc)
-	if err != nil {
+	if _, err := s.hideOverrides(r.Context(), rc, vs...); err != nil {
 		return err
 	}
-	hideOverrides(seesOverrides, vs...)
 	return ok(w, vs)
 }
 
@@ -1021,7 +1017,7 @@ func (s *Server) handleConfigVersion(w http.ResponseWriter, r *http.Request, rc 
 	if err != nil {
 		return err
 	}
-	seesOverrides, err := s.seesOverrides(ctx, rc)
+	seesOverrides, err := s.hideOverrides(ctx, rc, v)
 	if err != nil {
 		return err
 	}
@@ -1029,7 +1025,6 @@ func (s *Server) handleConfigVersion(w http.ResponseWriter, r *http.Request, rc 
 	if err != nil {
 		return err
 	}
-	hideOverrides(seesOverrides, v)
 	return ok(w, map[string]any{"version": v, "content": string(s.Configs.Redact(ctx, content))})
 }
 

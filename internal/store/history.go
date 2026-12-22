@@ -68,11 +68,6 @@ func (s *Store) AddConfigVersion(ctx context.Context, v *ConfigVersion) error {
 	})
 }
 
-// SetConfigStatus updates the status of a version.
-func (s *Store) SetConfigStatus(ctx context.Context, id int64, status, errMsg string) error {
-	return s.execOne(ctx, `UPDATE config_history SET status = ?, error = ? WHERE id = ?`, status, errMsg, id)
-}
-
 // GetConfigVersion returns one version.
 func (s *Store) GetConfigVersion(ctx context.Context, id int64) (*ConfigVersion, error) {
 	return scanVersion(s.db.QueryRowContext(ctx, `SELECT `+historyCols+` FROM config_history WHERE id = ?`, id))

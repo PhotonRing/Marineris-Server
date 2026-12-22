@@ -23,17 +23,6 @@ const (
 
 func text(s string) map[string]any { return map[string]any{"text": s} }
 
-// overrideEnv is usersEnv with Authelia's configuration applied once.
-func overrideEnv(t *testing.T) (*env, *client) {
-	t.Helper()
-	e := usersEnv(t)
-	owner := e.signedIn(testUser)
-	if r := owner.do("POST", "/api/config/apply", nil); r.Status != 200 {
-		t.Fatalf("first apply: %d %s", r.Status, r.Raw)
-	}
-	return e, owner
-}
-
 // autheliaFile is the whole configuration.yml, as written.
 func (e *env) autheliaFile() string {
 	e.t.Helper()
@@ -62,7 +51,7 @@ func mustSave(t *testing.T, c *client, override string) {
 }
 
 func TestAutheliaOverrideIsMergedAndKept(t *testing.T) {
-	e, owner := overrideEnv(t)
+	e, owner := appliedEnv(t)
 	const override = `# my options
 theme: light
 totp: {issuer: Olympus, skew: 2, allowed_periods: [30, 60]}
@@ -134,7 +123,7 @@ definitions:
 // The refused keys are listed in internal/authelia's tests; here, what the
 // editor is told.
 func TestARefusedAutheliaOverrideNamesItsKey(t *testing.T) {
-	e, owner := overrideEnv(t)
+	e, owner := appliedEnv(t)
 	generated := e.autheliaFile()
 	for _, tc := range []struct{ override, key string }{
 		{"access_control: {default_policy: bypass}", "access_control.default_policy"},
@@ -168,7 +157,7 @@ func TestARefusedAutheliaOverrideNamesItsKey(t *testing.T) {
 }
 
 func TestAnOverrideAutheliaRefusesIsNotStored(t *testing.T) {
-	e, owner := overrideEnv(t)
+	e, owner := appliedEnv(t)
 	generated := e.autheliaFile()
 	e.docker.invalid = "2026-12-21T10:00:00Z  - totp: option 'algorithm' must be one of"
 	r := owner.do("PUT", autheliaOverridePath, text("totp: {algorithm: md5}"))
@@ -206,7 +195,7 @@ func mustRead(t *testing.T, e *env) string {
 }
 
 func TestPreviewShowsTheDiffAndAppliesNothing(t *testing.T) {
-	e, owner := overrideEnv(t)
+	e, owner := appliedEnv(t)
 	mustSave(t, owner, "totp: {issuer: Olympus}")
 	state := func() string {
 		e.docker.mu.Lock()
@@ -257,7 +246,7 @@ func TestPreviewShowsTheDiffAndAppliesNothing(t *testing.T) {
 }
 
 func TestWhoMayReadAndChangeTheOverride(t *testing.T) {
-	e, owner := overrideEnv(t)
+	e, owner := appliedEnv(t)
 	e.addUser("dave", store.GroupAdmins, store.GroupProxyAdmins)
 	dave := e.signedIn("dave")
 	mustSave(t, owner, "theme: light")
@@ -305,7 +294,7 @@ func TestWhoMayReadAndChangeTheOverride(t *testing.T) {
 // the server's container.
 func TestOverrideTextNeverReachesOtherAdministrators(t *testing.T) {
 	const marker = "Olympus-Marker"
-	e, owner := overrideEnv(t)
+	e, owner := appliedEnv(t)
 	bob := e.signedIn("bob")
 	if r := owner.do("POST", "/api/domains", map[string]any{"name": "example.com"}); r.Status != 200 {
 		t.Fatalf("domain: %d %s", r.Status, r.Raw)
@@ -420,34 +409,25 @@ func TestOverrideTextNeverReachesOtherAdministrators(t *testing.T) {
 }
 
 func TestOverrideChangesAreAuditedWithoutTheirText(t *testing.T) {
-	e, owner := overrideEnv(t)
+	e, owner := appliedEnv(t)
 	mustSave(t, owner, "theme: light")
 	e.docker.invalid = "2026-12-21T10:00:00Z  - option 'theme' cannot be 'grey'"
 	owner.do("PUT", autheliaOverridePath, text("theme: grey"))
 	e.docker.invalid = ""
 	owner.do("DELETE", autheliaOverridePath, nil)
-	entries, err := e.store.ListAudit(context.Background(), 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, a := range entries {
-		if strings.HasPrefix(a.Action, "override.") {
-			got = append(got, fmt.Sprintf("%s %s %s %v %q", a.Actor, a.Action, a.Target, a.Success, a.Details))
-		}
-	}
+	got := strings.Join(e.audited("override.", "%s %s %s %v %q"), "\n")
 	want := `admin override.delete authelia true ""
 admin override.save authelia false ""
 admin override.save authelia true ""`
-	if strings.Join(got, "\n") != want {
-		t.Errorf("audit:\n%s\nwant:\n%s", strings.Join(got, "\n"), want)
+	if got != want {
+		t.Errorf("audit:\n%s\nwant:\n%s", got, want)
 	}
 }
 
 // Each version of both components says what it was made from (restored by a
 // later rollback).
 func TestVersionsRecordTheirInputs(t *testing.T) {
-	e, owner := overrideEnv(t)
+	e, owner := appliedEnv(t)
 	inputs := func(component string) string {
 		t.Helper()
 		v, err := e.store.LastAppliedConfig(context.Background(), component)

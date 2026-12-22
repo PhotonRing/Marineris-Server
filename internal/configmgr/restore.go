@@ -47,7 +47,7 @@ func (m *Manager) Restore(ctx context.Context, actor string, versionID int64) (R
 		return Restored{}, fmt.Errorf("cannot read what version %d was made from: %w", versionID, err)
 	}
 	reason := fmt.Sprintf("rollback to version %d", versionID)
-	if was.Overrides == nil {
+	if !was.recorded() {
 		return Restored{Component: v.Component, Override: OverrideUnchanged}, m.reapplyLocked(ctx, actor, reason, v)
 	}
 

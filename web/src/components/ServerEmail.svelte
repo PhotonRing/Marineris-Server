@@ -3,7 +3,8 @@
   // The Owner and Proxy & SSO Administrators edit and test it (the API
   // checks); other Administrators read it. The password is never sent back.
   import { onMount } from 'svelte';
-  import { get, put, post, del, describe } from '../lib/api.js';
+  import { get, put, post, del } from '../lib/api.js';
+  import { formError } from '../lib/formerror.svelte.js';
   import { toast } from '../lib/state.svelte.js';
 
   let { canEdit = false, onsaved = () => {} } = $props();
@@ -15,8 +16,7 @@
   let loaded = $state(false);
   let saved = $state(null);
   let f = $state(null);
-  let error = $state('');
-  let errorField = $state('');
+  const error = formError();
   let busy = $state(''); // 'save', 'test' or 'remove'
   let tested = $state(null); // the last test's answer
 
@@ -33,7 +33,7 @@
     try {
       take(await get(path));
     } catch (err) {
-      error = describe(err);
+      error.set(err);
     }
   });
 
@@ -46,14 +46,12 @@
 
   async function run(what, fn) {
     busy = what;
-    error = errorField = '';
+    error.clear();
     tested = null;
     try {
       await fn();
     } catch (err) {
-      error = describe(err);
-      errorField = err.details?.field ?? '';
-      if (errorField) error = error.replace(`${errorField}: `, '');
+      error.set(err);
     } finally {
       busy = '';
     }
@@ -78,21 +76,19 @@
       onsaved();
     });
   }
-
-  const errorOf = (field) => (errorField === field ? error : '');
 </script>
 
 {#snippet field(name, label, type, help, autocomplete)}
   <div class="field">
     <label for="se-{name}">{label}</label>
-    <input id="se-{name}" {type} bind:value={f[name]} {autocomplete} spellcheck="false" aria-describedby="se-{name}-help" aria-invalid={!!errorOf(name)} />
+    <input id="se-{name}" {type} bind:value={f[name]} {autocomplete} spellcheck="false" aria-describedby="se-{name}-help" aria-invalid={!!error.of(name)} />
     <div class="help" id="se-{name}-help">{help}</div>
-    {#if errorOf(name)}<div class="field-error" role="alert">{error}</div>{/if}
+    {#if error.of(name)}<div class="field-error" role="alert">{error.of(name)}</div>{/if}
   </div>
 {/snippet}
 
 {#if !loaded}
-  {#if error}<div class="alert error">{error}</div>{/if}
+  {#if error.general}<div class="alert error">{error.general}</div>{/if}
 {:else if !canEdit}
   <div class="card">
     <h2>Server e-mail</h2>
@@ -126,14 +122,14 @@
           <option value="starttls">STARTTLS (required)</option>
         </select>
         <div class="help" id="se-security-help">Usually TLS on port 465, or STARTTLS on port 587</div>
-        {#if errorOf('security')}<div class="field-error" role="alert">{error}</div>{/if}
+        {#if error.of('security')}<div class="field-error" role="alert">{error.of('security')}</div>{/if}
       </div>
       {@render field('port', 'Port', 'number', '1 to 65535', 'off')}
       {@render field('username', 'SMTP username', 'text', 'Often the full e-mail address', 'off')}
       {@render field('password', 'SMTP password', 'password', typePassword ? (saved ? 'Enter it again: the server or the port changed' : 'Stored encrypted, never shown again') : 'Leave empty to keep the current one. Changing the server or the port asks for it again.', 'new-password')}
       {@render field('sender', 'Sender', 'text', 'name@example.com or Name <name@example.com>', 'off')}
     </div>
-    {#if error && !errorField}<div class="alert error">{error}</div>{/if}
+    {#if error.general}<div class="alert error">{error.general}</div>{/if}
     {#if tested}
       <div class="alert {tested.ok ? 'ok' : 'error'}" role="status">
         {tested.ok ? `Test e-mail sent to ${tested.to}.` : `The test e-mail to ${tested.to} failed: ${tested.error}`}
