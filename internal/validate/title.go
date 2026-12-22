@@ -36,7 +36,7 @@ func Title(s string) error {
 		}
 	}
 	if len(bad) > 0 {
-		return fmt.Errorf("must not contain %s; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - .", strings.Join(bad, ", "))
+		return fmt.Errorf("must not contain %s; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -", strings.Join(bad, ", "))
 	}
 	if dot {
 		return errors.New("must not have a dot between two letters, digits or emoji")

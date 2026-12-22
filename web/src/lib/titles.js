@@ -37,7 +37,7 @@ export function titleError(s) {
     letter = isLetter(c);
     word = isWord(c);
   });
-  if (bad.size) return `must not contain ${[...bad].join(', ')}; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - .`;
+  if (bad.size) return `must not contain ${[...bad].join(', ')}; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -`;
   return dot ? 'must not have a dot between two letters, digits or emoji' : '';
 }
 

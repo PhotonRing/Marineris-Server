@@ -24,23 +24,23 @@
     "refused": [
       {
         "text": "https://example.com",
-        "error": "must not contain \":\", \"/\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \":\", \"/\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "me@home",
-        "error": "must not contain \"@\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"@\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "<b>",
-        "error": "must not contain \"<\", \">\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"<\", \">\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "a\"b",
-        "error": "must not contain \"\"\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"\"\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "a;b #1",
-        "error": "must not contain \";\", \"#\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \";\", \"#\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "example.com",
@@ -68,99 +68,99 @@
       },
       {
         "text": "a\u200bb",
-        "error": "must not contain U+200B; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain U+200B; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "a\nb",
-        "error": "must not contain U+000A; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain U+000A; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "a\u00a0b",
-        "error": "must not contain U+00A0; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain U+00A0; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "\u202eab",
-        "error": "must not contain U+202E; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain U+202E; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "a\u3164b",
-        "error": "must not contain U+3164; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain U+3164; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "a\u034fb",
-        "error": "must not contain U+034F; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain U+034F; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "👨\u200d👩",
-        "error": "must not contain U+200D; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain U+200D; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "👍🏽",
-        "error": "must not contain \"🏽\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"🏽\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "🇫🇷",
-        "error": "must not contain \"🇫\", \"🇷\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"🇫\", \"🇷\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "1\u20e3",
-        "error": "must not contain U+20E3; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain U+20E3; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "Ⓐ",
-        "error": "must not contain \"Ⓐ\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"Ⓐ\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "℀",
-        "error": "must not contain \"℀\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"℀\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "™",
-        "error": "must not contain \"™\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"™\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "ａ",
-        "error": "must not contain \"ａ\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"ａ\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "𝐚",
-        "error": "must not contain \"𝐚\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"𝐚\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "ﬁ",
-        "error": "must not contain \"ﬁ\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"ﬁ\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "a．b",
-        "error": "must not contain \"．\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"．\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "a。b",
-        "error": "must not contain \"。\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"。\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "a․b",
-        "error": "must not contain \"․\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"․\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "‼",
-        "error": "must not contain \"‼\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"‼\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "½",
-        "error": "must not contain \"½\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"½\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "²",
-        "error": "must not contain \"²\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"²\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "a.\u0301b",
-        "error": "must not contain U+0301; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain U+0301; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       },
       {
         "text": "♔",
-        "error": "must not contain \"♔\"; allowed: letters, digits, spaces, simple emoji and ' ’ ( ) & ! ? , + _ - ."
+        "error": "must not contain \"♔\"; allowed: letters, digits, spaces, simple emoji and . ' ’ ( ) & ! ? , + _ -"
       }
     ]
   },
