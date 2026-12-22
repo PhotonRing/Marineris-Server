@@ -338,12 +338,14 @@ func checkVolumeName(c *checker, setting, name string) {
 }
 
 // refusedVolume tells why no stack uses the volume of this final name: it is
-// Marineris's, or Docker would read the name as a path of the host.
+// Marineris's, a later version could make it so, or Docker would read the name
+// as a path of the host. One that exists under such a name without being
+// Marineris's stays usable: refusing it would cut a stack from its data.
 func (c *checker) refusedVolume(name string) string {
 	if name != "" && !volumeName.MatchString(name) {
 		return fmt.Sprintf("%q is not a volume name", name)
 	}
-	if v, found := c.existingVolume(name); found && v.Own {
+	if v, found := c.existingVolume(name); found && v.Own || !found && ownVolumeName(name, c.pol.OwnProjects) {
 		return fmt.Sprintf("the volume %q is reserved for Marineris itself", name)
 	}
 	return ""

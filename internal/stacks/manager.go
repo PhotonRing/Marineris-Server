@@ -129,8 +129,8 @@ func (m *Manager) existingAround(ctx context.Context, cs []docker.Container) (Se
 	if err != nil {
 		return Server{}, err
 	}
-	var s Server
 	projects := m.projectsOf(cs)
+	s := Server{OwnProjects: projects}
 	for _, c := range cs {
 		s.Containers = append(s.Containers, Existing{ID: c.ID, Name: c.Name, Own: c.System})
 		if c.System {

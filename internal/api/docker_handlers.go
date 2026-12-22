@@ -397,7 +397,12 @@ func (s *Server) handleStackUpdate(w http.ResponseWriter, r *http.Request, rc *r
 	if err := s.requireStacks(); err != nil {
 		return err
 	}
-	var req stackRequest
+	var req struct {
+		stackRequest
+		// Version is that of the file the editor was filled from, if it is to
+		// be the one that is replaced.
+		Version string `json:"version"`
+	}
 	if err := decode(r, &req); err != nil {
 		return err
 	}
@@ -407,6 +412,15 @@ func (s *Server) handleStackUpdate(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	defer end()
+	if req.Version != "" {
+		stored, err := s.stackEnv(st)
+		if err != nil {
+			return err
+		}
+		if req.Version != stackVersion(st.Compose, stored) {
+			return errStackChanged
+		}
+	}
 	accepted, err := s.acceptances(st)
 	if err != nil {
 		return err

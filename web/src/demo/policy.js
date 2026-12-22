@@ -88,7 +88,9 @@ function judgeBind(path, ctx) {
 // Why no stack uses the volume of this name, if so.
 function refusedVolume(name, { volumes }) {
   if (name && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name)) return `"${name}" is not a volume name`;
-  return volumes.some((v) => v.name === name && v.system) ? `the volume "${name}" is reserved for Marineris itself` : '';
+  // As in internal/stacks/names.go: a later version could create it.
+  const existing = volumes.find((v) => v.name === name);
+  return (existing ? existing.system : /^marineris_[^_]*$/.test(name)) ? `the volume "${name}" is reserved for Marineris itself` : '';
 }
 
 function volumeDriver(v, add) {

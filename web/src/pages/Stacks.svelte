@@ -22,6 +22,7 @@
   let error = $state('');
   let editorOpen = $state(false);
   let editing = $state(null); // existing stack name or null for new
+  let version = ''; // of the stack being edited, as saved here
   let name = $state('');
   let compose = $state('');
   let envText = $state('');
@@ -73,8 +74,9 @@
     busy = true;
     try {
       const body = { name, compose, env: envText };
-      const saved = editing ? await put(`/api/stacks/${encodeURIComponent(editing)}`, body) : await post('/api/stacks', body);
+      const saved = editing ? await put(`/api/stacks/${encodeURIComponent(editing)}`, { ...body, version }) : await post('/api/stacks', body);
       editing = name;
+      version = saved.version;
       const waiting = saved.policy === 'waiting';
       toast(waiting ? `Stack ${name} saved: it waits for the Owner` : `Stack ${name} saved`);
       if (deploy && waiting && isOwner) {

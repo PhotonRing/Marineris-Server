@@ -81,6 +81,8 @@ type Server struct {
 	OwnPaths []string
 	// LockedVolumes are those of the locked stacks (locked.go).
 	LockedVolumes []LockedVolume
+	// OwnProjects are the Compose projects of Marineris (names.go).
+	OwnProjects map[string]bool
 }
 
 // Volume is a volume that exists on the server.

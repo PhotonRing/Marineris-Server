@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"strings"
 	"time"
 
 	"github.com/photonring/marineris-server/internal/docker"
@@ -18,6 +19,15 @@ var (
 	ErrOwnProject        = errors.New("this is the name of Marineris's own Compose project: no stack can use it, and one already stored under it can only be opened and deleted")
 	ErrOwnProjectUnknown = errors.New("Docker does not answer: the name of Marineris's own Compose project could not be checked")
 )
+
+// ownVolumeName tells whether Compose would give this name to a volume of
+// Marineris, of this version or a later one: its project, "_" and a key. The
+// keys of deploy/compose.yml never hold "_", which leaves their default names
+// to the volumes of a stack called <project>_something.
+func ownVolumeName(name string, projects map[string]bool) bool {
+	i := strings.LastIndex(name, "_")
+	return i > 0 && (name[:i] == OwnProject || projects[name[:i]])
+}
 
 // projectsOf returns the Compose projects of Marineris's own containers among
 // cs, and remembers them: they do not change while Marineris runs.
