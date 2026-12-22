@@ -3,6 +3,8 @@
   // background. Changes apply at once, for every visitor (login page too).
   import { put, del, describe } from '../lib/api.js';
   import { app, toast, applyBrand } from '../lib/state.svelte.js';
+  import { titleError } from '../lib/titles.js';
+  import TitleField from './TitleField.svelte';
 
   const images = [
     { id: 'favicon', label: 'Favicon', help: 'Browser tab icon. A square PNG, SVG or ICO (32 × 32 or larger).', fallback: '/branding/favicon-32.png' },
@@ -72,11 +74,7 @@
   <h2>Branding</h2>
   {#if error}<div class="alert error">{error}</div>{/if}
   <div class="grid">
-    <div class="field">
-      <label for="bn">Name</label>
-      <input id="bn" bind:value={name} maxlength="40" placeholder="Marineris" />
-      <div class="help">Page title and header. Empty keeps the Marineris logo.</div>
-    </div>
+    <TitleField id="bn" label="Name" bind:value={name} check={titleError} maxlength="40" placeholder="Marineris" help="Page title and header. Empty keeps the Marineris logo." />
     <div class="field">
       <label for="bc">Accent colour</label>
       <div class="row nowrap">

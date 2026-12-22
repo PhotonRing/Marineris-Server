@@ -38,6 +38,34 @@ test('the dashboard shows the newest released version', async ({ page }) => {
   await expect(page.getByText(`ghcr.io/photonring/marineris:${version}`, { exact: true })).toBeVisible();
 });
 
+test('the forms say which characters a title cannot have, before saving', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/settings');
+  const title = page.getByLabel('Hub title');
+  await title.fill('Home: example.com');
+  await expect(page.getByText('Must not contain ":"; allowed: letters')).toBeVisible();
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(title).toBeFocused();
+  await expect(page.getByText('Settings saved and applied')).toHaveCount(0);
+  await title.fill('Home example.com');
+  await expect(page.getByText('Must not have a dot between two letters, digits or emoji')).toBeVisible();
+  // A phone's emoji carries an invisible variation selector: no error.
+  await title.fill('\u2764\ufe0f Home');
+  await expect(title).toHaveAttribute('aria-invalid', 'false');
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(page.getByText('Settings saved and applied')).toBeVisible();
+  await expect(title).toHaveValue('\u2764 Home');
+
+  await page.getByLabel('Name', { exact: true }).fill('me@mars');
+  await expect(page.getByText('Must not contain "@"; allowed: letters')).toBeVisible();
+
+  await page.goto('./#/routes');
+  await page.getByRole('button', { name: 'Edit' }).first().click();
+  await page.getByLabel('Subtitle').fill('Films\u200b');
+  await expect(page.getByText('Must not contain control or invisible characters (U+200B)')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('a route can be published and shows on the hub', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/routes');
