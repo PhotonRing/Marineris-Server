@@ -1386,6 +1386,70 @@ test('an OIDC client is created, its secret is shown once, and it is deleted', a
   expect(problems).toEqual([]);
 });
 
+test('an OIDC client is changed, turned off and on, and given a new secret', async ({ page }) => {
+  const problems = watch(page);
+  const questions = [];
+  page.on('dialog', (d) => {
+    questions.push(d.message());
+    d.accept();
+  });
+  await page.goto('./#/oidc-clients');
+  const row = page.getByRole('row', { name: /immich/ });
+
+  // The name and the domain: no step-up. The client ID stays.
+  await row.getByRole('button', { name: 'Edit' }).click();
+  const form = page.getByRole('dialog').filter({ hasText: 'Edit Immich' });
+  await expect(form.getByLabel('Client ID')).not.toBeEditable();
+  await form.getByLabel('Name', { exact: true }).fill('Photos');
+  await expect(form.getByLabel('Client ID')).toHaveValue('immich');
+  await form.getByLabel('Domain').selectOption('valles.example');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(row).toContainText('Photos');
+  await expect(row).toContainText('valles.example');
+
+  // The Callback addresses need one; giving it up saves nothing.
+  await row.getByRole('button', { name: 'Edit' }).click();
+  const again = page.getByRole('dialog').filter({ hasText: 'Edit Photos' });
+  await again.getByLabel('Name', { exact: true }).fill('Pictures');
+  await again.getByLabel('Callback address 1').fill('https://photos.valles.example/auth/login');
+  await again.getByRole('button', { name: 'Save' }).click();
+  const stepUp = page.getByRole('dialog').filter({ hasText: "Confirm it's you" });
+  await stepUp.getByRole('button', { name: 'Close' }).click();
+  await expect(stepUp).toHaveCount(0);
+  await expect(again).toBeVisible();
+  await expect(row).toContainText('Photos');
+  await again.getByRole('button', { name: 'Save' }).click();
+  await confirmIdentity(page);
+  await expect(again).toHaveCount(0);
+  await expect(row).toContainText('Pictures');
+
+  // Off and on; only turning off asks.
+  await row.getByRole('button', { name: 'Turn off' }).click();
+  await expect(row.getByText('Off', { exact: true })).toBeVisible();
+  await row.getByRole('button', { name: 'Turn on' }).click();
+  await expect(row.getByText('On', { exact: true })).toBeVisible();
+  expect(questions).toHaveLength(1);
+  expect(questions[0]).toContain('Turn off the OIDC client Pictures?');
+
+  // The new secret is shown once.
+  await row.getByRole('button', { name: 'Instructions' }).click();
+  const setup = page.getByRole('dialog').filter({ hasText: 'Set up Pictures' });
+  await expect(setup).toContainText('https://photos.valles.example/auth/login');
+  await setup.getByRole('button', { name: 'Replace the secret' }).click();
+  await expect(setup.getByLabel('Client secret', { exact: true })).toHaveValue(/^[\w-]{43}$/);
+  expect(questions[1]).toContain('until you paste the new one into it');
+  await setup.getByRole('button', { name: 'Done' }).click();
+  await row.getByRole('button', { name: 'Instructions' }).click();
+  await expect(setup.getByLabel('Client secret', { exact: true })).toHaveCount(0);
+  await setup.getByRole('button', { name: 'Done' }).click();
+
+  await page.goto('./#/audit');
+  await expect(page.getByText('client ID immich; name: Immich → Photos; domain: mars.example → valles.example')).toBeVisible();
+  for (const action of ['callbacks', 'disable', 'enable', 'secret']) await expect(page.getByText(`oidc_client.${action}`, { exact: true })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('deleting an OIDC client asks to confirm, then for a step-up', async ({ page }) => {
   await page.goto('./#/oidc-clients');
   const row = page.getByRole('row', { name: /Grafana/ });
@@ -1424,6 +1488,12 @@ test('the OIDC clients page follows the domains and the certificate authority', 
   await row.getByRole('button', { name: 'Instructions' }).click();
   await expect(page.getByRole('dialog')).toContainText('has no issuer');
   await page.getByRole('button', { name: 'Done' }).click();
+  // Editing gives it another domain.
+  await row.getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByLabel('Domain')).toHaveValue('');
+  await page.getByLabel('Domain').selectOption('mars.example');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(row).toContainText('mars.example');
   // One domain left: nothing to choose.
   await page.getByRole('button', { name: 'New client' }).click();
   await expect(page.getByLabel('Name', { exact: true })).toBeVisible();

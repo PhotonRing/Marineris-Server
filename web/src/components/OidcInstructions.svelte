@@ -3,8 +3,8 @@
   import CopyField from './CopyField.svelte';
   import Modal from './Modal.svelte';
 
-  // secret: only right after the client was created.
-  let { client, secret = '', onclose } = $props();
+  // secret: only right after it was made. onreplace replaces it.
+  let { client, secret = '', busy = false, onreplace, onclose } = $props();
   let open = $state(true);
 </script>
 
@@ -12,7 +12,7 @@
   {#if client.issuer}
     <p class="muted">Paste these values into the single sign-on (OpenID Connect) settings of the app.</p>
   {:else}
-    <div class="alert error">The domain of this client was removed: it has no issuer, and the app cannot be set up with it.</div>
+    <div class="alert error">The domain of this client was removed: it has no issuer, and the app cannot be set up with it. Edit the client to choose another domain.</div>
   {/if}
   {#if secret}
     <div class="alert warning">Copy the Client secret now: it will not be shown again.</div>
@@ -25,7 +25,10 @@
     {#if secret}
       <CopyField label="Client secret" value={secret} />
     {:else}
-      <p class="small muted">The Client secret was shown when the client was created and cannot be shown again. If it is lost, delete the client and create it again.</p>
+      <div class="field">
+        <p class="small muted">The Client secret was shown when it was made and cannot be shown again. If it is lost or leaked, replace it.</p>
+        <button type="button" onclick={onreplace} disabled={busy}>{busy ? 'Applying…' : 'Replace the secret'}</button>
+      </div>
     {/if}
     {#if client.issuer}
       <CopyField label="Discovery address" value="{client.issuer}/.well-known/openid-configuration" help="Only for apps that ask for it instead of the issuer" />

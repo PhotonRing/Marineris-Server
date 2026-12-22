@@ -1,8 +1,10 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -96,33 +98,75 @@ func callbackAddresses(in []string) ([]string, error) {
 	return out, nil
 }
 
+// oidcClientFields are what the creation of a client and its general update
+// both set. A field added here is also added to applyTo, which checks it, and to
+// oidcClientValues, for the audit log.
+type oidcClientFields struct {
+	Name     string `json:"name"`
+	DomainID *int64 `json:"domain_id"`
+}
+
+// applyTo sets the fields on c, once checked.
+func (f oidcClientFields) applyTo(c *store.OIDCClient, domains []*store.Domain) error {
+	name := strings.TrimSpace(f.Name)
+	if err := validate.DisplayName(name); err != nil {
+		return fieldError("name", err.Error())
+	}
+	// A client whose domain was removed may stay without one.
+	if (f.DomainID != nil || c.DomainID != nil || c.ID == 0) && domainName(domains, f.DomainID) == "" {
+		return fieldError("domain_id", "choose one of your domains")
+	}
+	c.Name, c.DomainID = name, f.DomainID
+	return nil
+}
+
+// domainName is "" when the domain does not exist (any more).
+func domainName(domains []*store.Domain, id *int64) string {
+	for _, d := range domains {
+		if id != nil && d.ID == *id {
+			return d.Name
+		}
+	}
+	return ""
+}
+
+// oidcClientValues are the values of a client that can change, as the audit
+// log names them; never its secret nor the hash.
+func oidcClientValues(c *store.OIDCClient, domains []*store.Domain) [][2]string {
+	state := "off"
+	if c.Enabled {
+		state = "on"
+	}
+	return [][2]string{
+		{"name", c.Name},
+		{"domain", cmp.Or(domainName(domains, c.DomainID), "none")},
+		{"Callback addresses", strings.Join(c.Callbacks, ", ")},
+		{"state", state},
+	}
+}
+
 func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	var req struct {
+		oidcClientFields
 		ClientID  string   `json:"client_id"`
-		Name      string   `json:"name"`
-		DomainID  int64    `json:"domain_id"`
 		Callbacks []string `json:"callback_addresses"`
 	}
 	if err := decode(r, &req); err != nil {
 		return err
 	}
-	c := &store.OIDCClient{ClientID: strings.TrimSpace(req.ClientID), Name: strings.TrimSpace(req.Name), DomainID: &req.DomainID, Enabled: true}
-	if err := validate.DisplayName(c.Name); err != nil {
-		return fieldError("name", err.Error())
+	ctx := context.WithoutCancel(r.Context())
+	domains, err := s.Store.ListDomains(ctx)
+	if err != nil {
+		return err
+	}
+	c := &store.OIDCClient{ClientID: strings.TrimSpace(req.ClientID), Enabled: true}
+	if err := req.applyTo(c, domains); err != nil {
+		return err
 	}
 	if err := validate.ClientID(c.ClientID); err != nil {
 		return fieldError("client_id", err.Error())
 	}
-	var err error
 	if c.Callbacks, err = callbackAddresses(req.Callbacks); err != nil {
-		return err
-	}
-	ctx := context.WithoutCancel(r.Context())
-	domain, err := s.Store.GetDomain(ctx, req.DomainID)
-	if errors.Is(err, store.ErrNotFound) {
-		return fieldError("domain_id", "choose one of your domains")
-	}
-	if err != nil {
 		return err
 	}
 	secret, hash, err := authelia.NewClientSecret()
@@ -139,19 +183,157 @@ func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, 
 		return append(slices.Clone(all), c), nil
 	}, func(ctx context.Context) error { return s.Store.CreateOIDCClient(ctx, c) })
 	s.audit(r, rc, "oidc_client.create", c.Name, err == nil,
-		"client ID "+c.ClientID+"; domain "+domain.Name+"; Callback addresses: "+strings.Join(c.Callbacks, ", "))
+		"client ID "+c.ClientID+"; domain "+domainName(domains, c.DomainID)+"; Callback addresses: "+strings.Join(c.Callbacks, ", "))
 	if err != nil {
 		return err
 	}
+	return s.answerWithSecret(ctx, w, rc, c, secret)
+}
+
+// answerWithSecret describes a client with its new Client secret, shown this
+// once.
+func (s *Server) answerWithSecret(ctx context.Context, w http.ResponseWriter, rc *reqCtx, c *store.OIDCClient, secret string) error {
 	views, err := s.oidcClientViews(ctx, rc, c)
 	if err != nil {
 		return err
 	}
 	return ok(w, struct {
 		oidcClientView
-		// ClientSecret is shown this once.
 		ClientSecret string `json:"client_secret"`
 	}{views[0], secret})
+}
+
+// errUnchanged stops a change that changes nothing.
+var errUnchanged = errors.New("nothing to change")
+
+// changeOIDCClient changes the client of the request with edit and returns it
+// as it is stored, once Authelia runs with it. edit works on a copy; its error
+// refuses the change. The audit entry (oidc_client.<action>) has the old and new
+// values; a change that changes nothing has none. done says what happened, for
+// the history.
+func (s *Server) changeOIDCClient(r *http.Request, rc *reqCtx, action, done string,
+	edit func(c *store.OIDCClient, domains []*store.Domain) error) (*store.OIDCClient, error) {
+	id, err := idParam(r)
+	if err != nil {
+		return nil, err
+	}
+	ctx := context.WithoutCancel(r.Context())
+	old, err := s.Store.GetOIDCClient(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var c *store.OIDCClient
+	details := ""
+	err = s.Configs.ChangeOIDCClients(ctx, rc.actor(), "OIDC client "+old.Name+" "+done, func(all []*store.OIDCClient) ([]*store.OIDCClient, error) {
+		i := slices.IndexFunc(all, func(o *store.OIDCClient) bool { return o.ID == id })
+		if i < 0 {
+			return nil, store.ErrNotFound
+		}
+		domains, err := s.Store.ListDomains(ctx)
+		if err != nil {
+			return nil, err
+		}
+		old = all[i]
+		next := *old
+		if err := edit(&next, domains); err != nil {
+			return nil, err
+		}
+		c = &next
+		parts := []string{"client ID " + c.ClientID}
+		after := oidcClientValues(c, domains)
+		for i, v := range oidcClientValues(old, domains) {
+			if v != after[i] {
+				parts = append(parts, fmt.Sprintf("%s: %s → %s", v[0], v[1], after[i][1]))
+			}
+		}
+		if len(parts) == 1 && c.SecretHash == old.SecretHash {
+			return nil, errUnchanged
+		}
+		details = strings.Join(parts, "; ")
+		all = slices.Clone(all)
+		all[i] = c
+		return all, nil
+	}, func(ctx context.Context) error { return s.Store.UpdateOIDCClient(ctx, c) })
+	if errors.Is(err, errUnchanged) {
+		return c, nil
+	}
+	if details != "" { // else it was refused before anything was tried
+		s.audit(r, rc, "oidc_client."+action, old.Name, err == nil, details)
+	}
+	return c, err
+}
+
+// answerChanged describes the client that changeOIDCClient returns.
+func (s *Server) answerChanged(w http.ResponseWriter, r *http.Request, rc *reqCtx, c *store.OIDCClient, err error) error {
+	if err != nil {
+		return err
+	}
+	views, err := s.oidcClientViews(r.Context(), rc, c)
+	if err != nil {
+		return err
+	}
+	return ok(w, views[0])
+}
+
+// handleOIDCClientUpdate is the general update. What it does not know, it
+// refuses: the client ID, the type, and the Callback addresses, which need a
+// step-up.
+func (s *Server) handleOIDCClientUpdate(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	var req oidcClientFields
+	if err := decode(r, &req); err != nil {
+		return err
+	}
+	c, err := s.changeOIDCClient(r, rc, "update", "changed", req.applyTo)
+	return s.answerChanged(w, r, rc, c, err)
+}
+
+func (s *Server) handleOIDCClientCallbacks(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	var req struct {
+		Callbacks []string `json:"callback_addresses"`
+	}
+	if err := decode(r, &req); err != nil {
+		return err
+	}
+	callbacks, err := callbackAddresses(req.Callbacks)
+	if err != nil {
+		return err
+	}
+	c, err := s.changeOIDCClient(r, rc, "callbacks", "has other Callback addresses", func(c *store.OIDCClient, _ []*store.Domain) error {
+		c.Callbacks = callbacks
+		return nil
+	})
+	return s.answerChanged(w, r, rc, c, err)
+}
+
+// handleOIDCClientSecret replaces the Client secret: the app cannot sign anyone
+// in until it is given the new one.
+func (s *Server) handleOIDCClientSecret(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	secret, hash, err := authelia.NewClientSecret()
+	if err != nil {
+		return err
+	}
+	c, err := s.changeOIDCClient(r, rc, "secret", "has a new secret", func(c *store.OIDCClient, _ []*store.Domain) error {
+		c.SecretHash = hash
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return s.answerWithSecret(context.WithoutCancel(r.Context()), w, rc, c, secret)
+}
+
+func (s *Server) handleOIDCClientEnable(on bool) func(http.ResponseWriter, *http.Request, *reqCtx) error {
+	action, done := "disable", "turned off"
+	if on {
+		action, done = "enable", "turned on"
+	}
+	return func(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+		c, err := s.changeOIDCClient(r, rc, action, done, func(c *store.OIDCClient, _ []*store.Domain) error {
+			c.Enabled = on
+			return nil
+		})
+		return s.answerChanged(w, r, rc, c, err)
+	}
 }
 
 func (s *Server) handleOIDCClientDelete(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {

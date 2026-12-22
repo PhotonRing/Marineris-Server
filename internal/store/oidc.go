@@ -66,6 +66,25 @@ func (s *Store) CreateOIDCClient(ctx context.Context, c *OIDCClient) error {
 	return err
 }
 
+// UpdateOIDCClient stores everything that can change of a client: not its
+// client ID. ErrNotFound when the client or its domain does not exist.
+func (s *Store) UpdateOIDCClient(ctx context.Context, c *OIDCClient) error {
+	callbacks, err := json.Marshal(c.Callbacks)
+	if err != nil {
+		return err
+	}
+	now := s.now()
+	err = s.execOne(ctx, `UPDATE oidc_clients SET name = ?, secret_hash = ?, callbacks = ?, domain_id = ?, enabled = ?, updated_at = ? WHERE id = ?`,
+		c.Name, c.SecretHash, string(callbacks), c.DomainID, c.Enabled, now, c.ID)
+	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
+		return ErrNotFound
+	}
+	if err == nil {
+		c.UpdatedAt = now
+	}
+	return err
+}
+
 // GetOIDCClient returns a client by ID.
 func (s *Store) GetOIDCClient(ctx context.Context, id int64) (*OIDCClient, error) {
 	return scanOIDCClient(s.db.QueryRowContext(ctx, `SELECT `+oidcCols+` FROM oidc_clients WHERE id = ?`, id))

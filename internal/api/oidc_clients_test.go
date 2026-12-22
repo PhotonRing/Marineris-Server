@@ -638,6 +638,10 @@ func TestTokenLifetimesOutliveTheLastClient(t *testing.T) {
 	check("without a client", false)
 	path, _ := mustCreateClient(t, owner, cloudClient(domain, nil))
 	check("with the first client", true)
+	mustDo(t, owner, "POST", path+"/disable", nil)
+	check("with the last client off", false)
+	mustDo(t, owner, "POST", path+"/enable", nil)
+	check("with it on again", true)
 	if r := owner.do("DELETE", path, nil); r.Status != 200 {
 		t.Fatalf("delete: %d %s", r.Status, r.Raw)
 	}

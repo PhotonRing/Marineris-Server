@@ -85,6 +85,9 @@ POST   /api/domains                               authed  admin  both
 POST   /api/groups                                authed  admin  both
 POST   /api/invites                               stepup  admin  both
 POST   /api/oidc-clients                          stepup  admin  both
+POST   /api/oidc-clients/{id}/disable             authed  admin  both
+POST   /api/oidc-clients/{id}/enable              authed  admin  both
+POST   /api/oidc-clients/{id}/secret              stepup  admin  both
 POST   /api/owner                                 stepup  owner  both
 POST   /api/routes                                authed  admin  both
 POST   /api/setup/begin                           setup   anyone local
@@ -123,6 +126,8 @@ PUT    /api/groups/admins/members/{id}            stepup  owner  both
 PUT    /api/groups/proxy-admins/members/{id}      stepup  owner  both
 PUT    /api/groups/{name}                         authed  admin  both
 PUT    /api/groups/{name}/members/{id}            authed  admin  both
+PUT    /api/oidc-clients/{id}                     authed  admin  both
+PUT    /api/oidc-clients/{id}/callback-addresses  stepup  admin  both
 PUT    /api/routes/{id}                           authed  admin  both
 PUT    /api/routes/{id}/icon                      authed  admin  both
 PUT    /api/settings                              stepup  admin  both
