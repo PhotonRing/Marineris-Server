@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -126,8 +127,12 @@ func countSettings(list []Setting) map[Setting]int {
 	return n
 }
 
-// KeepAccepted returns the acceptances that still match a finding.
+// KeepAccepted returns the acceptances that still match a finding. A check that
+// did not go to its end cannot tell: they are all kept.
 func KeepAccepted(vs []Violation, accepted []Acceptance) []Acceptance {
+	if slices.ContainsFunc(vs, func(v Violation) bool { return v.Partial }) {
+		return accepted
+	}
 	found := countSettings(UnsafeSettings(vs))
 	var out []Acceptance
 	for _, a := range accepted {

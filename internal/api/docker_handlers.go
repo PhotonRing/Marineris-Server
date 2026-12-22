@@ -164,11 +164,13 @@ type stackView struct {
 	// Version identifies the file and the .env shown: accepting the stack
 	// sends it back.
 	Version string `json:"version"`
+	// Locked: only the Owner edits, renames and deletes it.
+	Locked bool `json:"locked"`
 	stacks.Review
 }
 
 func newStackView(st *store.Stack, env string, review stacks.Review) stackView {
-	return stackView{Stack: st, Env: env, Version: stackVersion(st.Compose, env), Review: review}
+	return stackView{Stack: st, Env: env, Version: stackVersion(st.Compose, env), Locked: locked(st), Review: review}
 }
 
 // storedStack returns the stack of the request, to read it.
@@ -244,7 +246,7 @@ func (s *Server) handleStackList(w http.ResponseWriter, r *http.Request, rc *req
 		item := map[string]any{
 			"name": st.Name, "created_at": st.CreatedAt, "updated_at": st.UpdatedAt, "deployed_at": st.DeployedAt,
 			"containers": total[st.Name], "running": running[st.Name],
-			"reserved": reserved[st.Name],
+			"reserved": reserved[st.Name], "locked": locked(st),
 		}
 		// A stack whose file cannot be read is still listed, without details.
 		if sum, err := s.stackServices(r.Context(), st, cs); err == nil {
@@ -366,8 +368,16 @@ func (s *Server) handleStackUpdate(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	ctx := r.Context()
+	end, err := s.changingStack(r.Context(), r)
+	if err != nil {
+		return err
+	}
+	defer end()
 	st, err := s.changeableStack(ctx, r)
 	if err != nil {
+		return err
+	}
+	if err := s.ownerIfLocked(r, rc, st); err != nil {
 		return err
 	}
 	accepted, err := s.acceptances(st)
@@ -442,7 +452,16 @@ func (s *Server) handleStackDelete(w http.ResponseWriter, r *http.Request, rc *r
 	}
 	name := r.PathValue("name")
 	ctx := context.WithoutCancel(r.Context())
-	if _, err := s.Store.GetStack(ctx, name); err != nil {
+	end, err := s.changingStack(r.Context(), r)
+	if err != nil {
+		return err
+	}
+	defer end()
+	st, err := s.Store.GetStack(ctx, name)
+	if err != nil {
+		return err
+	}
+	if err := s.ownerIfLocked(r, rc, st); err != nil {
 		return err
 	}
 	removeVolumes := r.URL.Query().Get("volumes") == "true"
@@ -455,6 +474,21 @@ func (s *Server) handleStackDelete(w http.ResponseWriter, r *http.Request, rc *r
 	case err != nil:
 		return err
 	default:
+		if removeVolumes {
+			// Docker files volumes under the name their stack had when it was
+			// first deployed: they can be another one's by now.
+			vols, err := s.Stacks.LockedVolumes(ctx)
+			if err != nil {
+				return dockerErr(err)
+			}
+			for _, v := range vols {
+				if v.Project == name && v.Stack != name {
+					if err := s.ownerOfVolume(r, rc, v); err != nil {
+						return err
+					}
+				}
+			}
+		}
 		if err := s.Stacks.Down(ctx, name, removeVolumes); err != nil {
 			return dockerErr(err)
 		}
@@ -492,6 +526,19 @@ func (s *Server) handleVolumeDelete(w http.ResponseWriter, r *http.Request, rc *
 	name := r.PathValue("name")
 	if err := validate.ContainerName(name); err != nil {
 		return badRequest("invalid volume name")
+	}
+	if s.Stacks != nil {
+		vols, err := s.Stacks.LockedVolumes(r.Context())
+		if err != nil {
+			return dockerErr(err)
+		}
+		for _, v := range vols {
+			if v.Name == name {
+				if err := s.ownerOfVolume(r, rc, v); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	err := s.Docker.RemoveVolume(r.Context(), name)
 	s.audit(r, rc, "volume.remove", name, err == nil, errString(err))

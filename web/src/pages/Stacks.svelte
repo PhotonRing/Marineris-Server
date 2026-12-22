@@ -170,7 +170,7 @@
                   {#if s.pending_changes}<button class="small" onclick={() => action(s, 'deploy')} title="compose.yaml changed since the last deployment: recreate the services whose definition changed">Apply changes</button>{/if}
                   <button class="small" onclick={() => action(s, 'down')} title="Stop and remove the containers. Volumes, files and settings are kept">Stop</button>
                 {/if}
-                <button class="small danger" onclick={() => askDelete(s)} title={s.reserved ? 'Remove the entry and the files of this stack; containers and volumes are not touched' : 'Remove the containers and files of the stack (volumes only if you choose so)'}>Delete</button>
+                <button class="small danger" disabled={s.locked && !isOwner} onclick={() => askDelete(s)} title={s.locked && !isOwner ? 'Only the Owner can delete this stack: they accepted unsafe settings of it' : s.reserved ? 'Remove the entry and the files of this stack; containers and volumes are not touched' : 'Remove the containers and files of the stack (volumes only if you choose so)'}>Delete</button>
               </div>
             </td>
           </tr>

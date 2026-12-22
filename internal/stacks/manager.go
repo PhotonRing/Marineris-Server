@@ -74,6 +74,9 @@ type Manager struct {
 	service api.Compose
 	// ownProjects are the Compose projects of Marineris last seen.
 	ownProjects map[string]bool
+
+	// locked is the source of the locked stacks (SetLocked).
+	locked func(context.Context) ([]LockedStack, error)
 }
 
 // NewManager returns a manager storing stacks under root (which must have
@@ -139,7 +142,8 @@ func (m *Manager) existing(ctx context.Context) (Server, error) {
 			}
 		}
 	}
-	return s, nil
+	s.LockedVolumes, err = m.lockedVolumes(ctx, vols)
+	return s, err
 }
 
 // hostPaths returns where on the host a folder seen by a container is,
@@ -167,7 +171,7 @@ func (m *Manager) Load(ctx context.Context, name string, composeYAML, env []byte
 	var derr error
 	if pol.Server, derr = m.existing(ctx); derr != nil {
 		// Refuse rather than deploy unchecked; the stack can still be saved.
-		return project, append(Check(project, pol), Violation{Setting: "networks", Level: Refused, Message: "Docker does not answer: the networks and volumes of this stack could not be checked"}), nil //nolint:nilerr // reported as a violation
+		return project, append(Check(project, pol), Violation{Setting: "networks", Level: Refused, Partial: true, Message: "Docker does not answer: the networks and volumes of this stack could not be checked"}), nil //nolint:nilerr // reported as a violation
 	}
 	return project, Check(project, pol), nil
 }
@@ -182,6 +186,9 @@ func (m *Manager) parse(ctx context.Context, name string, composeYAML, env []byt
 		return nil, nil, errors.New("compose file or .env too large")
 	}
 	if vs := PreScan(composeYAML); len(vs) > 0 {
+		for i := range vs {
+			vs[i].Partial = true
+		}
 		return nil, vs, nil
 	}
 	envMap, err := parseEnv(env)
@@ -197,7 +204,7 @@ func (m *Manager) parse(ctx context.Context, name string, composeYAML, env []byt
 	project, lerr := loadFromDetails(ctx, cd, name)
 	if lerr != nil {
 		// An invalid document is a finding for the user, not a server error.
-		return nil, []Violation{{Message: lerr.Error(), Level: Refused}}, nil //nolint:nilerr // reported as a violation
+		return nil, []Violation{{Message: lerr.Error(), Level: Refused, Partial: true}}, nil //nolint:nilerr // reported as a violation
 	}
 	for svcName, s := range project.Services {
 		s.CustomLabels = map[string]string{

@@ -71,7 +71,8 @@ func (s *Server) reviewStack(ctx context.Context, name, compose, env string, acc
 
 // saveStack stores a new file and sealed .env for the stack that was read, and
 // drops the acceptances that match no finding any more. Every edit of a stack
-// ends here.
+// ends here. When the file could not be fully checked they all stay: the next
+// save that can be checked drops them.
 func (s *Server) saveStack(ctx context.Context, read *store.Stack, compose, env string, review stacks.Review) (*store.Stack, error) {
 	accepted, err := s.acceptances(read)
 	if err != nil {
@@ -97,6 +98,11 @@ func (s *Server) handleStackAccept(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	ctx := r.Context()
+	end, err := s.changingStack(r.Context(), r)
+	if err != nil {
+		return err
+	}
+	defer end()
 	st, err := s.changeableStack(ctx, r)
 	if err != nil {
 		return err

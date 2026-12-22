@@ -207,6 +207,35 @@ test('the Owner accepts what the server shows, and sees it again when it changed
   expect(problems).toEqual([]);
 });
 
+test('a stack the Owner accepted while someone else edits it becomes read-only', async ({ page }) => {
+  watchConsole(page);
+  const service = { name: 'app', image: 'nginx', restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'running', containers: [] };
+  const stack = { name: 'home', compose: 'services: {}', env: '', reserved: false, locked: false, deployed_at: null, version: 'v1', policy: 'waiting', findings: [] };
+  // The session of an Administrator who is not the Owner.
+  await page.route('**/api/auth/session', async (r) => {
+    const response = await r.fetch();
+    const json = await response.json();
+    if (json.rights) json.rights.owner = false;
+    await r.fulfill({ response, json });
+  });
+  await page.route('**/api/stacks/home/services', (r) =>
+    r.fulfill({ json: { main: 'app', icon: '', state: 'running', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
+  );
+  await page.route('**/api/stacks/home/services/app', (r) => {
+    Object.assign(stack, { locked: true, policy: 'accepted' });
+    return r.fulfill({ status: 403, json: { code: 'stack_locked', error: 'only the Owner can edit it' } });
+  });
+  await page.route(/\/api\/stacks\/home$/, (r) => r.fulfill({ json: stack }));
+  await login(page, 1);
+  await page.goto('/stacks/home');
+  await page.getByLabel('Image', { exact: true }).fill('nginx:2');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('only the Owner can edit it')).toBeVisible();
+  await expect(page.getByText(/^Only the Owner can edit, rename or delete this stack/)).toBeVisible();
+  await expect(page.getByLabel('Image', { exact: true })).toBeDisabled();
+  for (const name of ['Rename', 'Delete']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+});
+
 test('session cookie is hardened', async ({ page, context }) => {
   await login(page, 1);
   const cookie = (await context.cookies()).find((c) => c.name === '__Host-marineris_session');

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkStack } from './policy.js';
+import { checkStack, isReadable, lockedVolumes } from './policy.js';
 import { parseYaml } from './yaml.js';
 
 const recorded = JSON.parse(readFileSync(new URL('../../../internal/stacks/testdata/policy.golden.json', import.meta.url), 'utf8'));
@@ -33,6 +33,15 @@ test('the stack policy: every finding of the server, in its words', () => {
 test('values are read after interpolation, and hooks reported once', () => {
   const compose = 'services:\n  a:\n    image: x\n    privileged: ${P}\n    pre_start:\n      - command: x\n        privileged: true\n        cap_add:\n        - ${C:-SYS_ADMIN}\n';
   assert.deepEqual(checkStack({ name: 's', compose, env: 'P=true', ...server }).map((f) => [f.setting, f.value]), [['privileged', 'true'], ['pre_start.cap_add', 'SYS_ADMIN']]);
+});
+
+test('the volumes of a locked stack need the Owner', () => {
+  const home = { name: 'home', compose: 'services: {a: {image: x}}\nvolumes: {data: {}, shared: {external: true}, theirs: {name: other}}', acceptances: [{ setting: 'volumes.theirs.name', value: 'other' }] };
+  const locked = lockedVolumes(home);
+  assert.deepEqual(locked.map((v) => v.name), ['home_data']);
+  const compose = 'services: {a: {image: x}}\nvolumes: {v: {external: true, name: home_data}, w: {external: true, name: shared}}';
+  assert.deepEqual(checkStack({ name: 's', compose, ...server, locked }).map((f) => [f.level, f.setting, f.value]), [['unsafe', 'volumes.v.name', 'home_data']]);
+  assert.ok(isReadable(compose) && !isReadable('services: ['));
 });
 
 test('the YAML the demo reads', () => {

@@ -224,7 +224,10 @@ const CONTAINER = {
         if (m.source && !ctx.declares(m.source)) {
           const why = refusedVolume(m.source, ctx);
           if (why) add('refused', m.value, why);
-          else existingVolume(m.source, (level, value, message, more) => add(level, value, message, `.${m.source}${more}`), ctx);
+          else {
+            ctx.lockedVolume(m.source, (level, value, message) => add(level, value, message, `.${m.source}`));
+            existingVolume(m.source, (level, value, message, more) => add(level, value, message, `.${m.source}${more}`), ctx);
+          }
         }
       } else if (!['tmpfs', 'image'].includes(m.type)) add('unsafe', `${m.type}:${m.value}`, 'type of mount that Marineris does not know');
       labels(m.volume?.labels, (level, value, why) => add(level, value, why, '.volume.labels'));
@@ -329,23 +332,44 @@ function readEnv(env) {
   return Object.fromEntries(env.split('\n').map((l) => l.trim().match(/^(?:export\s+)?(\w+)\s*=\s*(.*)$/)).filter(Boolean).map(([, k, v]) => [k, v.replace(/^(["'])(.*)\1$/, '$2')]));
 }
 
-// The findings of a stack. networks, containers and volumes are those of the
-// server.
-export function checkStack({ name, compose, env = '', roots, networks, containers, volumes }) {
+// The document of a compose file, after interpolation, or the findings that
+// prevent reading it.
+function load(compose, env) {
   let doc;
   try {
     doc = parseYaml(compose);
   } catch (err) {
-    return [{ setting: '', value: '', message: err.message, level: 'refused' }];
+    return { findings: [{ setting: '', value: '', message: err.message, level: 'refused' }] };
   }
-  if (!isMap(doc)) return [{ setting: '', value: '', message: 'the compose file is empty', level: 'refused' }];
-  const early = preScan(doc);
-  if (early.length) return early;
-  doc = interpolate(doc, readEnv(env));
-  const finalName = (section, key) => text(doc[section]?.[key]?.name) || (doc[section]?.[key]?.external ? key : `${name}_${key}`);
+  if (!isMap(doc)) return { findings: [{ setting: '', value: '', message: 'the compose file is empty', level: 'refused' }] };
+  const findings = preScan(doc);
+  return findings.length ? { findings } : { doc: interpolate(doc, readEnv(env)) };
+}
+
+const nameIn = (doc, stack, section, key) => text(doc[section]?.[key]?.name) || (doc[section]?.[key]?.external ? key : `${stack}_${key}`);
+
+export const isReadable = (compose, env = '') => !load(compose, env).findings;
+
+// The volumes of a locked stack, as in internal/stacks/locked.go.
+export function lockedVolumes({ name, compose, env = '', acceptances }) {
+  const { doc } = load(compose, env);
+  return entries(doc?.volumes)
+    .map(([key, v]) => ({ key, name: nameIn(doc, name, 'volumes', key), stack: name, external: v?.external }))
+    .filter((v) => !v.external && !acceptances.some((a) => !a.service && a.setting === `volumes.${v.key}.name` && a.value === v.name));
+}
+
+// The findings of a stack. networks, containers and volumes are those of the
+// server, locked the volumes of the other stacks that are locked.
+export function checkStack({ name, compose, env = '', roots, networks, containers, volumes, locked = [] }) {
+  const { doc, findings: unread } = load(compose, env);
+  if (unread) return unread;
+  const lockedVolume = (volume, add) => {
+    const v = locked.find((x) => x.name === volume);
+    if (v) add('unsafe', volume, `the volume "${volume}" belongs to the stack "${v.stack}", whose unsafe settings the Owner accepted`);
+  };
   const ctx = {
-    dir: `${STACKS}/${name}`, roots, networks, containers, volumes,
-    networkName: (key) => finalName('networks', key),
+    dir: `${STACKS}/${name}`, roots, networks, containers, volumes, lockedVolume,
+    networkName: (key) => nameIn(doc, name, 'networks', key),
     declares: (volume) => Object.hasOwn(doc.volumes || {}, volume),
   };
   // Applies the rules of an object to each setting it holds.
@@ -377,11 +401,12 @@ export function checkStack({ name, compose, env = '', roots, networks, container
         continue;
       }
       // Every volume has a name, and Compose completes the path of a folder.
-      const volume = { ...declared, name: finalName('volumes', key) };
+      const volume = { ...declared, name: nameIn(doc, name, 'volumes', key) };
       const o = volume.driver_opts;
       if (volume.driver === 'local' && o?.o === 'bind' && o.device && !text(o.device).startsWith('/')) volume.driver_opts = { ...o, device: clean(`${ctx.dir}/${o.device}`) };
       const found = apply(rules, volume, `volumes.${key}.`);
       if (!refusedVolume(volume.name, ctx)) {
+        lockedVolume(volume.name, (level, value, message) => found.push({ setting: `volumes.${key}.name`, value, message, level }));
         existingVolume(volume.name, (level, value, message, more) => {
           const setting = `volumes.${key}${more}`;
           if (!found.some((f) => f.setting === setting && f.value === value)) found.push({ setting, value, message, level });

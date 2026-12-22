@@ -279,6 +279,7 @@ func checkMounts(c *checker, setting string, mounts []types.ServiceVolumeConfig)
 			if why := c.refusedVolume(m.Source); why != "" {
 				c.report(Refused, setting, m.String(), why)
 			} else {
+				c.checkLockedVolume(setting+"."+m.Source, m.Source)
 				c.checkExistingVolume(setting+"."+m.Source, m.Source)
 			}
 		case types.VolumeTypeTmpfs, types.VolumeTypeImage:
@@ -303,6 +304,7 @@ func checkVolumes(c *checker, setting string, v reflect.Value) {
 		if c.refusedVolume(volumes[key].Name) != "" {
 			continue // reported with its name
 		}
+		c.checkLockedVolume(volumeNameSetting(key), volumes[key].Name)
 		existing := len(c.out)
 		c.checkExistingVolume(at, volumes[key].Name)
 		c.out = append(c.out[:existing], slices.DeleteFunc(slices.Clone(c.out[existing:]), func(v Violation) bool {

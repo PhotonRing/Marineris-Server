@@ -65,7 +65,7 @@ A set of containers deployed together from one Compose file, which Administrator
 _Avoid_: project, app
 
 **Unsafe stack**:
-A Stack with at least one setting that can give its containers control of the server. It is deployed only once the Owner has accepted each of those settings; until then, or when one is added or changed, it waits for the Owner.
+A Stack with at least one setting that can give its containers control of the server. It is deployed only once the Owner has accepted each of those settings; until then, or when one is added or changed, it waits for the Owner. Once one is accepted, only the Owner edits, renames or deletes the Stack; other Administrators run it as it is and update its images.
 _Avoid_: privileged stack, dangerous stack, trusted stack
 
 ## Single sign-on

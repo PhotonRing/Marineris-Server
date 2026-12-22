@@ -7,7 +7,7 @@ import { seed } from './data.js';
 import { emailRoutes } from './email.js';
 import { overrides } from './override.js';
 import { parseServices, editService, topVolumes } from './compose.js';
-import { checkStack } from './policy.js';
+import { checkStack, isReadable, lockedVolumes } from './policy.js';
 import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from './acceptance.js';
 import { sharedText, titleError, visibleTextError } from '../lib/titles.js';
 
@@ -206,8 +206,10 @@ function hub() {
   };
 }
 
-const stackFindings = ({ name, compose, env }) => {
-  const found = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers, volumes: db.volumes });
+// The volumes of the locked stacks, besides the one named self.
+const othersVolumes = (self) => db.stacks.filter((s) => s.acceptances.length && s.name !== self).flatMap(lockedVolumes);
+const stackFindings = ({ name, compose, env }, self = name) => {
+  const found = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers, volumes: db.volumes, locked: othersVolumes(self) });
   return name === OWN_PROJECT ? [...found, { setting: 'name', value: name, message: ownProject, level: 'refused' }] : found;
 };
 // The findings of a stack and its state, given what the Owner accepted.
@@ -225,13 +227,20 @@ const stackVersion = (s) => JSON.stringify([s.compose, s.env]);
 
 function stackDetail(s) {
   const { acceptances: _, ...shown } = s;
-  return { ...shown, reserved: s.name === OWN_PROJECT, version: stackVersion(s), ...stackReview(s) };
+  return { ...shown, reserved: s.name === OWN_PROJECT, version: stackVersion(s), locked: !!s.acceptances.length, ...stackReview(s) };
 }
 
-// Saves a stack, without the acceptances that match no finding any more.
+// Saves a stack, without the acceptances that match no finding any more. A file
+// that cannot be read keeps them all.
 function saveStack(s, change) {
   Object.assign(s, change, { updated_at: iso() });
-  s.acceptances = keepAccepted(stackFindings(s), s.acceptances);
+  const findings = stackFindings(s);
+  if (isReadable(s.compose, s.env) && findings.every((f) => f.setting)) s.acceptances = keepAccepted(findings, s.acceptances);
+}
+
+// Refuses a change of a locked stack to anyone but the Owner.
+function lockedOut(s) {
+  if (s.acceptances.length && !db.session?.rights?.owner) return fail(403, 'stack_locked', 'the Owner accepted unsafe settings of this stack: only the Owner can edit, rename or delete it');
 }
 
 // The Authelia settings: same ranges and messages as internal/authelia/settings.go.
@@ -418,7 +427,7 @@ function stackView(s) {
   return {
     name: s.name, containers: own.length, running: own.filter((c) => c.state === 'running').length, created_at: s.created_at, updated_at: s.updated_at, deployed_at: s.deployed_at,
     state: sum.state, main: sum.main, icon: sum.icon, services: sum.services.length, pending_changes: sum.pending_changes,
-    reserved: s.name === OWN_PROJECT,
+    reserved: s.name === OWN_PROJECT, locked: !!s.acceptances.length,
   };
 }
 
@@ -753,6 +762,8 @@ const routes = [
   ['PUT', '/api/stacks/{name}', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s) return notFound();
+    const locked = lockedOut(s);
+    if (locked) return locked;
     saveStack(s, { compose: b.compose, env: b.env || '' });
     audit('stack.update', s.name);
     return ok(stackDetail(s));
@@ -776,12 +787,14 @@ const routes = [
   ['POST', '/api/stacks/{name}/rename', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s) return notFound();
+    const locked = lockedOut(s);
+    if (locked) return locked;
     const to = (b.name || '').trim();
     if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(to)) return fail(400, 'invalid', 'name: lowercase letters, digits, "-" and "_"', { field: 'name' });
     if (to === s.name) return ok({ name: to });
     if (to === OWN_PROJECT) return reservedName();
     if (db.stacks.some((x) => x.name === to)) return fail(409, 'conflict', `a stack named ${to} already exists`);
-    const blocked = stackBlocked(stackReview({ ...s, name: to }).findings);
+    const blocked = stackBlocked(review(stackFindings({ ...s, name: to }, s.name), s.acceptances).findings);
     if (blocked) return blocked;
     const from = s.name;
     for (const c of db.containers.filter((x) => x.stack === from)) {
@@ -827,6 +840,8 @@ const routes = [
   ['PUT', '/api/stacks/{name}/services/{service}', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s || !parseServices(s.compose).some((d) => d.name === p.service)) return notFound();
+    const locked = lockedOut(s);
+    if (locked) return locked;
     const { deploy, ...edit } = b;
     let compose;
     try {
@@ -876,6 +891,10 @@ const routes = [
   }],
   ['DELETE', '/api/stacks/{name}/icons/{service}', (p) => { db.serviceIcons.delete(`${p.name}/${p.service}`); return ok({ ok: true }); }],
   ['DELETE', '/api/stacks/{name}', (p) => {
+    const s = db.stacks.find((x) => x.name === p.name);
+    if (!s) return notFound();
+    const locked = lockedOut(s);
+    if (locked) return locked;
     db.stacks = db.stacks.filter((x) => x.name !== p.name);
     db.containers = db.containers.filter((c) => c.stack !== p.name);
     audit('stack.delete', p.name);
@@ -887,6 +906,8 @@ const routes = [
     const v = db.volumes.find((x) => x.name === p.name);
     if (!v) return notFound();
     if (v.system) return fail(403, 'forbidden', 'system volumes cannot be removed');
+    const locked = db.stacks.filter((s) => s.acceptances.length).flatMap(lockedVolumes).find((x) => x.name === v.name);
+    if (locked && !db.session?.rights?.owner) return fail(403, 'stack_locked', `the volume ${v.name} belongs to the stack ${locked.stack}, whose unsafe settings the Owner accepted: only the Owner can delete it`);
     if (v.stack && db.containers.some((c) => c.stack === v.stack)) return fail(409, 'conflict', 'the volume is in use');
     db.volumes = db.volumes.filter((x) => x !== v);
     audit('volume.delete', v.name);

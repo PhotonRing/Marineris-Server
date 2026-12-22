@@ -45,6 +45,11 @@ type Violation struct {
 	Level   Level  `json:"level"`
 	// Accepted: the Owner accepted this unsafe setting (NewReview).
 	Accepted bool `json:"accepted,omitempty"`
+	// LockedBy is the locked stack whose volume this finding is about.
+	LockedBy string `json:"-"`
+	// Partial: the check could not go to its end, so that other findings may
+	// be missing.
+	Partial bool `json:"-"`
 }
 
 // Policy configures the checks.
@@ -70,6 +75,8 @@ type Server struct {
 	// OwnPaths are the folders of the host that Docker says Marineris uses:
 	// its data folder and those behind its volumes.
 	OwnPaths []string
+	// LockedVolumes are those of the locked stacks (locked.go).
+	LockedVolumes []LockedVolume
 }
 
 // Volume is a volume that exists on the server.

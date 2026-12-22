@@ -229,7 +229,7 @@ func TestEditingAServiceSavesWhatWaitsForTheOwner(t *testing.T) {
 		t.Errorf("refused edit: %d %s", r.Status, r.Raw)
 	}
 	mustAccept(t, owner, "home")
-	if r := edit(map[string]any{"image": "x:4", "deploy": true}); r.Status != 200 || r.Body["policy"] != "accepted" || r.Body["deployed"] != true {
+	if r := owner.do("PUT", "/api/stacks/home/services/app", map[string]any{"image": "x:4", "deploy": true}); r.Status != 200 || r.Body["policy"] != "accepted" || r.Body["deployed"] != true {
 		t.Errorf("edit once accepted: %d %s", r.Status, r.Raw)
 	}
 	if got := reached(e); !slices.Contains(got, "recreate:home") {
@@ -284,7 +284,7 @@ func TestAcceptancesAreAudited(t *testing.T) {
 // overwritten, nor accepted.
 func TestStackChangesDoNotCross(t *testing.T) {
 	t.Parallel()
-	e, owner, bob := acceptEnv(t)
+	e, owner, _ := acceptEnv(t)
 	read, err := e.store.GetStack(t.Context(), "home")
 	if err != nil {
 		t.Fatal(err)
@@ -296,7 +296,7 @@ func TestStackChangesDoNotCross(t *testing.T) {
 		t.Errorf("written over an acceptance: %v", err)
 	}
 	read, _ = e.store.GetStack(t.Context(), "home")
-	mustSaveStack(t, bob, usbCompose, "DEVICE=/dev/sda")
+	mustSaveStack(t, owner, usbCompose, "DEVICE=/dev/sda")
 	next = *read
 	if err := e.store.UpdateStack(t.Context(), read, &next); !errors.Is(err, store.ErrChanged) {
 		t.Errorf("written over an edit: %v", err)

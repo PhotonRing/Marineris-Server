@@ -82,6 +82,10 @@ type StacksAPI interface {
 	// OwnProjects and CheckName tell the names that are Marineris's own.
 	OwnProjects(ctx context.Context) (map[string]bool, error)
 	CheckName(ctx context.Context, name string) error
+	// SetLocked gives the source of the stacks only the Owner changes;
+	// LockedVolumes lists their volumes.
+	SetLocked(source func(context.Context) ([]stacks.LockedStack, error))
+	LockedVolumes(ctx context.Context) ([]stacks.LockedVolume, error)
 }
 
 // Applier applies generated configurations.
@@ -158,6 +162,9 @@ type Server struct {
 	// Authelia before it answers (applyNow).
 	linkWait time.Duration
 
+	// stackChanges orders the changes of each stack (changingStack).
+	stackChanges turns
+
 	// bg tracks background applies (see applyAsync).
 	bg sync.WaitGroup
 }
@@ -169,6 +176,9 @@ func (s *Server) Wait() { s.bg.Wait() }
 func New(d Deps) *Server {
 	s := &Server{Deps: d, mfa: map[string]*mfaPending{}, totpEnrol: map[int64]*totpPending{}, tickets: map[string]*portalTicket{},
 		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second}
+	if d.Stacks != nil {
+		d.Stacks.SetLocked(s.lockedStacks)
+	}
 	s.routes = s.table()
 	mustValidRoutes(s.routes)
 	return s

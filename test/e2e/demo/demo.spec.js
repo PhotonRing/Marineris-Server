@@ -794,15 +794,54 @@ test('the Owner accepts an Unsafe stack, then deploys it', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-test('an Unsafe stack waits for the Owner when someone else writes it', async ({ page }) => {
-  const problems = watch(page);
-  // Once ownership is handed over, admin is any other Administrator.
+// Once ownership is handed over, admin is any other Administrator.
+async function handOver(page) {
   await page.goto('./#/users/2');
   page.on('dialog', (d) => d.accept());
   await page.getByRole('checkbox', { name: 'Administrator (admins)' }).check();
   await page.getByRole('button', { name: 'Save Groups' }).click();
   await page.getByRole('button', { name: 'Make Owner…' }).click();
   await expect(page.locator('.toast', { hasText: 'lea is now the Owner' })).toBeVisible();
+}
+
+test('other Administrators run an accepted stack, and only the Owner changes it', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks/home');
+  await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+  await page.getByRole('button', { name: 'Accept and deploy' }).click();
+  await confirmIdentity(page);
+  await expect(page.getByText('home deployed')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Rename' })).toBeEnabled();
+  await handOver(page);
+
+  await page.goto('./#/stacks');
+  const row = page.getByRole('row', { name: /home/ });
+  await expect(row.getByRole('button', { name: 'Delete' })).toBeDisabled();
+  await expect(page.getByRole('row', { name: /media/ }).getByRole('button', { name: 'Delete' })).toBeEnabled();
+  await row.getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByText(/^Only the Owner can edit, rename or delete this stack/)).toBeVisible();
+  for (const name of ['Rename', 'Delete']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+  await expect(page.getByLabel('Image', { exact: true })).toBeDisabled();
+  await page.getByRole('tab', { name: 'Mounts' }).click();
+  await expect(page.getByLabel('Mount 1 path in the container')).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^Save/ })).toHaveCount(0);
+  await page.getByRole('button', { name: /compose\.yaml/ }).click();
+  await expect(page.getByLabel('compose.yaml', { exact: true })).not.toBeEditable();
+  await expect(page.getByLabel(/^\.env/)).not.toBeEditable();
+  await expect(page.getByRole('button', { name: /^Save/ })).toHaveCount(0);
+  for (const [name, done] of [['Apply changes', 'home: changes applied'], ['Restart', 'home restarted'], ['Update images', 'home updated']]) {
+    await page.getByRole('button', { name }).click();
+    await expect(page.getByText(done)).toBeVisible();
+  }
+  // A stack nobody accepted anything of is still everyone's.
+  await page.goto('./#/stacks/monitoring');
+  await expect(page.getByRole('button', { name: 'Rename' })).toBeEnabled();
+  expect(problems).toEqual([]);
+});
+
+test('an Unsafe stack waits for the Owner when someone else writes it', async ({ page }) => {
+  const problems = watch(page);
+  await handOver(page);
   await page.goto('./#/stacks');
   await page.getByRole('button', { name: 'New stack' }).click();
   await page.getByLabel('Name', { exact: true }).fill('vpn');

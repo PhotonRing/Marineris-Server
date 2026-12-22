@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -213,8 +214,16 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 		return err
 	}
 	ctx := context.WithoutCancel(r.Context())
+	end, err := s.changingStack(r.Context(), r)
+	if err != nil {
+		return err
+	}
+	defer end()
 	st, svc, err := s.lookupService(ctx, r, s.changeableStack)
 	if err != nil {
+		return err
+	}
+	if err := s.ownerIfLocked(r, rc, st); err != nil {
 		return err
 	}
 	compose, err := stacks.EditService([]byte(st.Compose), svc, req.ServiceEdit)
@@ -239,6 +248,7 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 	if st, err = s.saveStack(ctx, st, string(compose), st.Env, review); err != nil {
 		return err
 	}
+	end() // pulling an image can take minutes
 	s.audit(r, rc, "stack.service.update", st.Name+"/"+svc, true, "")
 	// Saved all the same when it waits for the Owner: the answer says so.
 	deploy := req.Deploy && review.Err() == nil
@@ -521,8 +531,16 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	ctx := context.WithoutCancel(r.Context())
+	end, err := s.changingStack(r.Context(), r)
+	if err != nil {
+		return err
+	}
+	defer end()
 	st, err := s.actionableStack(ctx, r)
 	if err != nil {
+		return err
+	}
+	if err := s.ownerIfLocked(r, rc, st); err != nil {
 		return err
 	}
 	oldName, newName := st.Name, strings.TrimSpace(req.Name)
@@ -566,6 +584,8 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return badRequest(err.Error())
 	}
+	// Its volumes are still those of the stack it is about to stop being.
+	review = stacks.NewReview(slices.DeleteFunc(review.Findings, func(v stacks.Violation) bool { return v.LockedBy == oldName }), accepted)
 	if err := review.Err(); err != nil {
 		return err
 	}

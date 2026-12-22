@@ -149,6 +149,8 @@ type fakeStacks struct {
 	calls []string
 	// server is the Docker the names and policy are checked with.
 	server stacks.Docker
+	// locked is the source of the locked stacks the server gave.
+	locked func(context.Context) ([]stacks.LockedStack, error)
 }
 
 func (f *fakeStacks) record(call string) {
@@ -158,7 +160,15 @@ func (f *fakeStacks) record(call string) {
 }
 
 func (f *fakeStacks) manager() *stacks.Manager {
-	return stacks.NewManager("/srv/marineris-test/stacks", "", []string{"/srv"}, []string{"marineris"}, f.server, "marineris-apps")
+	m := stacks.NewManager("/srv/marineris-test/stacks", "", []string{"/srv"}, []string{"marineris"}, f.server, "marineris-apps")
+	m.SetLocked(f.locked)
+	return m
+}
+func (f *fakeStacks) SetLocked(source func(context.Context) ([]stacks.LockedStack, error)) {
+	f.locked = source
+}
+func (f *fakeStacks) LockedVolumes(ctx context.Context) ([]stacks.LockedVolume, error) {
+	return f.manager().LockedVolumes(ctx)
 }
 
 // marinerisDocker is a server where only Marineris is installed.

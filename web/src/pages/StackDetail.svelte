@@ -181,6 +181,9 @@
   });
 
   let isOwner = $derived(!!app.session?.rights?.owner);
+  // The Owner accepted settings of this stack: the others only run it.
+  let lockedOut = $derived(!!stack?.locked && !isOwner);
+  let readOnly = $derived(!!stack?.reserved || lockedOut);
   let acceptOpen = $state(false);
   let afterAccept = $state(null); // the deployment the acceptance was for
 
@@ -189,10 +192,14 @@
     acceptOpen = true;
   }
 
-  async function accepted() {
-    toast(`Unsafe settings of ${name} accepted`);
+  async function reloadState() {
     const { compose: _, env: __, ...rest } = await get(base); // keeps the editors as they are
     stack = { ...stack, ...rest };
+  }
+
+  async function accepted() {
+    toast(`Unsafe settings of ${name} accepted`);
+    await reloadState();
     await afterAccept?.();
   }
 
@@ -204,10 +211,16 @@
       await loadSummary();
     } catch (err) {
       if (err.code === 'waits_for_owner' && isOwner) askAccept(() => run(key, fn, done));
-      else toast(describe(err), 'error');
+      else await failed(err);
     } finally {
       busy = '';
     }
+  }
+
+  // Tells an error. The Owner may have accepted the stack while it was open here.
+  async function failed(err) {
+    toast(describe(err), 'error');
+    if (err.code === 'stack_locked') await reloadState().catch(() => {});
   }
 
   const stackAction = (action, done) => run(action, () => post(`${base}/${action}`), done);
@@ -223,6 +236,7 @@
       navigate(`/stacks/${encodeURIComponent(res.name)}`, { replace: true });
     } catch (err) {
       renameError = describe(err);
+      if (err.code === 'stack_locked') await reloadState().catch(() => {});
     } finally {
       busy = '';
     }
@@ -283,7 +297,7 @@
       check = null;
       if (deploy && waiting && isOwner) askAccept(() => stackAction('deploy', `Stack ${name} deployed`));
     } catch (err) {
-      toast(describe(err), 'error');
+      await failed(err);
       await runCheck();
     } finally {
       busy = '';
@@ -319,7 +333,7 @@
       deleteOpen = false;
       navigate('/stacks');
     } catch (err) {
-      toast(describe(err), 'error');
+      await failed(err);
     }
   }
 
@@ -363,9 +377,9 @@
           <button disabled={!!busy} onclick={() => stackAction('down', `${name} stopped`)} title="Stop and remove the containers. Volumes, files and settings are kept: Deploy starts the stack again"><Square size={16} aria-hidden="true" />Stop</button>
         {/if}
         {#if !stack.reserved}
-          <button class="ghost" disabled={!!busy} onclick={() => ((renameOpen = true), (newName = name), (renameError = ''))} title="Give the stack another name (a running stack is restarted under its new name; its data is kept)"><Pencil size={16} aria-hidden="true" />Rename</button>
+          <button class="ghost" disabled={!!busy || lockedOut} onclick={() => ((renameOpen = true), (newName = name), (renameError = ''))} title={lockedOut ? 'Only the Owner can rename this stack' : 'Give the stack another name (a running stack is restarted under its new name; its data is kept)'}><Pencil size={16} aria-hidden="true" />Rename</button>
         {/if}
-        <button class="danger" onclick={() => ((deleteOpen = true), (deleteConfirm = ''), (deleteVolumes = false))} title={stack.reserved ? 'Remove the entry and the files of this stack; containers and volumes are not touched' : 'Remove the containers and files of the stack (volumes only if you choose so)'}><Trash2 size={16} aria-hidden="true" />Delete</button>
+        <button class="danger" disabled={lockedOut} onclick={() => ((deleteOpen = true), (deleteConfirm = ''), (deleteVolumes = false))} title={lockedOut ? 'Only the Owner can delete this stack' : stack.reserved ? 'Remove the entry and the files of this stack; containers and volumes are not touched' : 'Remove the containers and files of the stack (volumes only if you choose so)'}><Trash2 size={16} aria-hidden="true" />Delete</button>
       </div>
     </div>
 
@@ -376,13 +390,20 @@
       </div>
     {/if}
 
+    {#if lockedOut && !stack.reserved}
+      <div class="alert">
+        Only the Owner can edit, rename or delete this stack: they accepted settings that can give its containers control of the server. You can
+        still start, stop, restart and deploy it as it is, update its images and change its icons.
+      </div>
+    {/if}
+
     {#if stack.policy === 'waiting'}
       <div class="alert warning spread">
         {#if isOwner}
           <span>This stack waits for you: it has settings that can give its containers control of the server. It is deployed only once you accept them.</span>
           <button onclick={() => askAccept()} title="See the unsafe settings of this stack and accept them">Review and accept</button>
         {:else}
-          <span>This stack waits for the Owner, who alone can accept the settings below. Until then it can be edited, not deployed.</span>
+          <span>This stack waits for the Owner, who alone can accept the settings below. Until then it {lockedOut ? 'cannot be deployed' : 'can be edited, not deployed'}.</span>
         {/if}
       </div>
       {#if !isOwner}<PolicyFindings check={stack} />{/if}
@@ -413,13 +434,13 @@
           <h3>compose.yaml</h3>
           <div class="field">
             <label for="sc">compose.yaml</label>
-            <textarea id="sc" class="code tall" bind:value={compose} readonly={stack.reserved} spellcheck="false"></textarea>
+            <textarea id="sc" class="code tall" bind:value={compose} readonly={readOnly} spellcheck="false"></textarea>
           </div>
           <div class="field">
             <label for="se">.env <span class="muted small">(encrypted at rest; used for ${'{'}VARIABLE{'}'} interpolation)</span></label>
-            <textarea id="se" class="code" bind:value={envText} readonly={stack.reserved} spellcheck="false" placeholder="TZ=Europe/Paris"></textarea>
+            <textarea id="se" class="code" bind:value={envText} readonly={readOnly} spellcheck="false" placeholder="TZ=Europe/Paris"></textarea>
           </div>
-          {#if !stack.reserved}
+          {#if !readOnly}
             <div class="help small muted mt">Labels: <code>io.marineris.main: "true"</code> picks the service whose icon represents the stack; <code>io.marineris.icon: jellyfin</code> (a <a href="https://dashboardicons.com" target="_blank" rel="noopener noreferrer">dashboard-icons</a> name or an https URL) sets a service's icon.</div>
             <PolicyFindings {check} />
             <div class="row end mt">
@@ -459,11 +480,11 @@
             <div class="grid">
               <div class="field">
                 <label for="img">Image</label>
-                <input id="img" class="mono" bind:value={form.image} disabled={svc.build} />
+                <input id="img" class="mono" bind:value={form.image} disabled={svc.build || lockedOut} />
               </div>
               <div class="field">
                 <label for="rp">Restart policy</label>
-                <select id="rp" bind:value={form.restart}>
+                <select id="rp" bind:value={form.restart} disabled={lockedOut}>
                   {#each restartPolicies as p (p)}<option value={p}>{p || '(not set: no)'}</option>{/each}
                 </select>
               </div>
@@ -504,24 +525,24 @@
               <div class="alert warning">The environment is written in a form this editor cannot change: edit it in compose.yaml.</div>
             {/if}
             <p class="muted small">Values are stored in compose.yaml. For secrets, tick “.env” and put the value in the stack's .env (encrypted at rest).</p>
-            <EnvEditor bind:vars={form.environment} disabled={long.has('environment')} />
+            <EnvEditor bind:vars={form.environment} disabled={long.has('environment') || lockedOut} />
           {:else if tab === 'mounts'}
             {#if long.has('volumes')}
               <div class="alert warning">Some mounts use the long syntax, with options this editor does not know: edit them in compose.yaml.</div>
             {/if}
-            <MountsEditor bind:mounts={form.mounts} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={long.has('volumes')} />
+            <MountsEditor bind:mounts={form.mounts} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={long.has('volumes') || lockedOut} />
           {:else if tab === 'network'}
             <div class="grid">
               <div class="field">
                 <span class="label">Networks</span>
                 {#if long.has('networks')}<div class="alert warning">Networks use the long syntax: edit them in compose.yaml.</div>{/if}
-                <ListEditor bind:items={form.networks} placeholder="default" addLabel="Add network" disabled={long.has('networks')} suggestions={['default', ...networkNames]} />
+                <ListEditor bind:items={form.networks} placeholder="default" addLabel="Add network" disabled={long.has('networks') || lockedOut} suggestions={['default', ...networkNames]} />
                 <div class="help small muted">To publish the service with a route, attach it to <code>marineris-apps</code> (declared as an external network) or let the Routes page attach it.</div>
               </div>
               <div class="field">
                 <span class="label">Published ports</span>
                 {#if long.has('ports')}<div class="alert warning">Ports use the long syntax: edit them in compose.yaml.</div>{/if}
-                <ListEditor bind:items={form.ports} placeholder="127.0.0.1:8080:80" addLabel="Add port" disabled={long.has('ports')} />
+                <ListEditor bind:items={form.ports} placeholder="127.0.0.1:8080:80" addLabel="Add port" disabled={long.has('ports') || lockedOut} />
                 <div class="help small muted">Usually not needed: routes reach the container directly. A published port bypasses Caddy, Authelia and CrowdSec.</div>
               </div>
             </div>
@@ -530,7 +551,7 @@
               <div class="alert warning">The labels are written in a form this editor cannot change: edit them in compose.yaml.</div>
             {/if}
             <p class="muted small">Docker labels of the service's containers. Start typing <code>io.marineris</code> for the ones Marineris reads.</p>
-            <EnvEditor bind:vars={form.labels} unsetOption={false} suggestions={labelSuggestions} keyPlaceholder="io.marineris.main" addLabel="Add label" disabled={long.has('labels')} />
+            <EnvEditor bind:vars={form.labels} unsetOption={false} suggestions={labelSuggestions} keyPlaceholder="io.marineris.main" addLabel="Add label" disabled={long.has('labels') || lockedOut} />
           {:else if tab === 'icon'}
             <div class="row">
               <AppIcon src={svc.icon} name={svc.name} size={64} />
@@ -565,7 +586,7 @@
             </div>
           {/if}
 
-          {#if ['overview', 'env', 'mounts', 'network', 'labels'].includes(tab)}
+          {#if !lockedOut && ['overview', 'env', 'mounts', 'network', 'labels'].includes(tab)}
             <div class="row end mt">
               {#if dirty}<span class="muted small">Unsaved changes</span>{/if}
               <button onclick={resetForm} disabled={!dirty || !!busy} title="Discard the changes made in this form">Reset</button>
