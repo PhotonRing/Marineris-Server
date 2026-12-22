@@ -61,7 +61,7 @@ type Input struct {
 func (in Input) PortalHosts() []string {
 	var out []string
 	for _, d := range in.Domains {
-		out = append(out, in.Settings.AuthSubdomain+"."+d)
+		out = append(out, in.Settings.PortalHost(d))
 	}
 	slices.Sort(out)
 	return out
@@ -166,7 +166,7 @@ func configDoc(in Input) m {
 	for _, d := range domains {
 		cookies = append(cookies, m{
 			"domain":       d,
-			"authelia_url": "https://" + in.Settings.AuthSubdomain + "." + d,
+			"authelia_url": "https://" + in.Settings.PortalHost(d),
 		})
 	}
 	if len(cookies) == 0 {

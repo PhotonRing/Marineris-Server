@@ -75,7 +75,7 @@ func (s *Server) portalURL(ctx context.Context, st store.Settings) string {
 	}
 	for _, d := range domains {
 		if st.UIHost == d.Name || strings.HasSuffix(st.UIHost, "."+d.Name) {
-			return "https://" + st.AuthSubdomain + "." + d.Name
+			return "https://" + st.PortalHost(d.Name)
 		}
 	}
 	return ""

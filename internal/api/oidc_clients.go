@@ -45,7 +45,7 @@ func (s *Server) oidcClientViews(ctx context.Context, rc *reqCtx, clients ...*st
 		v := oidcClientView{OIDCClient: c, Warnings: warnings.of(c)}
 		for _, d := range domains {
 			if c.DomainID != nil && *c.DomainID == d.ID {
-				v.Domain, v.Issuer = d.Name, "https://"+rc.settings.AuthSubdomain+"."+d.Name
+				v.Domain, v.Issuer = d.Name, "https://"+rc.settings.PortalHost(d.Name)
 			}
 		}
 		out = append(out, v)

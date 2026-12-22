@@ -108,7 +108,7 @@ func (s *Server) handleConfigSummary(w http.ResponseWriter, r *http.Request, rc 
 			Access: access, AllowList: []string{}, RateLimit: rateText(&st.LoginRateLimit) + " (login)", TLS: certFor(st.UIHost, cin.Domains), Enabled: true, Link: "/settings"})
 	}
 	for _, d := range cin.Domains {
-		host := st.AuthSubdomain + "." + d.Name
+		host := st.PortalHost(d.Name)
 		sites = append(sites, site{Address: host, Role: "portal", Name: "Authelia portal", Target: "Authelia login portal",
 			Access: "none", AllowList: []string{}, TLS: certFor(host, cin.Domains), Enabled: true, Link: "/domains"})
 	}

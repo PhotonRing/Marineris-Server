@@ -95,7 +95,7 @@ func (s *Server) portalHosts(ctx context.Context, st store.Settings) (map[string
 	}
 	out := map[string]bool{}
 	for _, d := range domains {
-		out[st.AuthSubdomain+"."+d.Name] = true
+		out[st.PortalHost(d.Name)] = true
 	}
 	return out, nil
 }

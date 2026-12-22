@@ -674,7 +674,7 @@ func (s *Server) handleCertificates(w http.ResponseWriter, r *http.Request, rc *
 		return err
 	}
 	for _, d := range ds {
-		hosts = append(hosts, rc.settings.AuthSubdomain+"."+d.Name)
+		hosts = append(hosts, rc.settings.PortalHost(d.Name))
 	}
 	rs, err := s.Store.ListRoutes(ctx)
 	if err != nil {
