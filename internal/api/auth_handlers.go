@@ -396,7 +396,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request, rc *reqCt
 		"expires_at":      rc.session.ExpiresAt,
 		"step_up_ok":      s.Sessions.RecentlyAuthenticated(rc.session, StepUpWindow),
 	}
-	seesOverrides, err := s.allowed(r.Context(), rc.user, ProxyAdmin)
+	seesOverrides, err := s.seesOverrides(r.Context(), rc)
 	if err != nil {
 		return err
 	}

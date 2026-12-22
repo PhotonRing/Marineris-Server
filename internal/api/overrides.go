@@ -30,6 +30,11 @@ func (s *Server) overrideStates(ctx context.Context) (map[string]overrideState, 
 	return out, err
 }
 
+// seesOverrides tells whether the signed-in User may see what Overrides say.
+func (s *Server) seesOverrides(ctx context.Context, rc *reqCtx) (bool, error) {
+	return s.allowed(ctx, rc.user, ProxyAdmin)
+}
+
 // hideOverrides replaces the errors of versions made with an Override for an
 // Administrator who may not see it.
 func hideOverrides(seesOverrides bool, vs ...*store.ConfigVersion) {

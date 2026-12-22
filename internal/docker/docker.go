@@ -29,6 +29,7 @@ const (
 	// can be restarted but never stopped or removed from the UI, so the
 	// admin cannot lock themselves out.
 	SystemLabel  = "io.marineris.system"
+	HelperLabel  = "io.marineris.helper"
 	ProjectLabel = "com.docker.compose.project"
 	ServiceLabel = "com.docker.compose.service"
 )
@@ -74,6 +75,8 @@ type Container struct {
 	Service  string   `json:"service,omitempty"` // compose service
 	Networks []string `json:"networks"`
 	System   bool     `json:"system"`
+	// Helper marks the short-lived containers of Run.
+	Helper bool `json:"-"`
 	// Routable is true when Caddy can reach the container (it is attached
 	// to the apps network).
 	Routable bool `json:"routable"`
@@ -96,6 +99,7 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 			Stack:   s.Labels[ProjectLabel],
 			Service: s.Labels[ServiceLabel],
 			System:  s.Labels[SystemLabel] == "true",
+			Helper:  s.Labels[HelperLabel] == "true",
 		}
 		if len(s.Names) > 0 {
 			ct.Name = strings.TrimPrefix(s.Names[0], "/")
@@ -183,6 +187,7 @@ func (c *Client) Inspect(ctx context.Context, ref string) (*Detail, error) {
 		d.Stack = in.Config.Labels[ProjectLabel]
 		d.Service = in.Config.Labels[ServiceLabel]
 		d.System = in.Config.Labels[SystemLabel] == "true"
+		d.Helper = in.Config.Labels[HelperLabel] == "true"
 		d.Command = append(append(d.Command, in.Config.Entrypoint...), in.Config.Cmd...)
 		for _, e := range in.Config.Env {
 			k, _, _ := strings.Cut(e, "=")
@@ -424,7 +429,7 @@ func (c *Client) Run(ctx context.Context, spec RunSpec) (int64, string, error) {
 			User:   spec.User,
 			Cmd:    spec.Cmd,
 			Env:    spec.Env,
-			Labels: map[string]string{"io.marineris.helper": "true"},
+			Labels: map[string]string{HelperLabel: "true"},
 		},
 		HostConfig: &container.HostConfig{
 			Binds:          spec.Binds,

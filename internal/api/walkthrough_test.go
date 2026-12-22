@@ -198,7 +198,7 @@ func TestWalkthrough(t *testing.T) {
 	// Containers, volumes, networks.
 	must("GET", "/api/containers", nil)
 	must("GET", "/api/containers/web", nil)
-	if r := must("GET", "/api/containers/web/logs?tail=10", nil); r.Body["logs"] != "log line" {
+	if r := must("GET", "/api/containers/web/logs?tail=10", nil); !strings.HasPrefix(r.Body["logs"].(string), "log line of ") {
 		t.Fatal("logs")
 	}
 	must("POST", "/api/containers/web/start", nil)

@@ -114,7 +114,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 			alerts = append(alerts, alert{"error", "DNS profile \"" + p.Name + "\" failed its last test.", "/dns"})
 		}
 	}
-	seesOverrides, err := s.allowed(ctx, rc.user, ProxyAdmin)
+	seesOverrides, err := s.seesOverrides(ctx, rc)
 	if err != nil {
 		return err
 	}
@@ -963,7 +963,7 @@ func (s *Server) handleConfigCurrent(w http.ResponseWriter, r *http.Request, rc 
 		return err
 	}
 	ctx := r.Context()
-	seesOverrides, err := s.allowed(ctx, rc.user, ProxyAdmin)
+	seesOverrides, err := s.seesOverrides(ctx, rc)
 	if err != nil {
 		return err
 	}
@@ -1003,7 +1003,7 @@ func (s *Server) handleConfigHistory(w http.ResponseWriter, r *http.Request, rc 
 	if vs == nil {
 		vs = []*store.ConfigVersion{}
 	}
-	seesOverrides, err := s.allowed(r.Context(), rc.user, ProxyAdmin)
+	seesOverrides, err := s.seesOverrides(r.Context(), rc)
 	if err != nil {
 		return err
 	}
@@ -1021,7 +1021,7 @@ func (s *Server) handleConfigVersion(w http.ResponseWriter, r *http.Request, rc 
 	if err != nil {
 		return err
 	}
-	seesOverrides, err := s.allowed(ctx, rc.user, ProxyAdmin)
+	seesOverrides, err := s.seesOverrides(ctx, rc)
 	if err != nil {
 		return err
 	}

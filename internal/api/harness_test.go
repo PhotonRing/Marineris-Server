@@ -73,6 +73,8 @@ type fakeDocker struct {
 	refuses []string
 	// onRun, when set, is called at the start of every validation.
 	onRun func()
+	// system are the containers of Marineris itself, when a test has them.
+	system []docker.Container
 	// lastRun is the last helper container started.
 	lastRun docker.RunSpec
 }
@@ -113,19 +115,26 @@ func (f *fakeDocker) Action(_ context.Context, ref, action string) error {
 }
 func (f *fakeDocker) Ping(context.Context) error { return nil }
 func (f *fakeDocker) List(context.Context) ([]docker.Container, error) {
-	return []docker.Container{
+	return append([]docker.Container{
 		{ID: "abc", Name: "web", State: "running", Ports: []int{80}, Networks: []string{}},
 		{ID: "def", Name: "media-jellyfin-1", Stack: "media", Service: "jellyfin", State: "running", Health: "healthy", Ports: []int{8096}, Networks: []string{}},
 		{ID: "ghi", Name: "media-helper-1", Stack: "media", Service: "helper", State: "exited", Ports: []int{}, Networks: []string{}},
 		{ID: "jkl", Name: "tools-app-1", Stack: "tools", Service: "app", State: "running", Ports: []int{80}, Networks: []string{}},
-	}, nil
+	}, f.system...), nil
 }
 func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, error) {
+	for _, c := range f.system {
+		if ref == c.Name || strings.HasPrefix(c.ID, ref) {
+			return &docker.Detail{Container: c}, nil
+		}
+	}
 	return &docker.Detail{Container: docker.Container{ID: "abc", Name: ref}}, nil
 }
-func (f *fakeDocker) Remove(context.Context, string) error              { return nil }
-func (f *fakeDocker) Logs(context.Context, string, int) (string, error) { return "log line", nil }
-func (f *fakeDocker) ConnectToApps(context.Context, string) error       { return nil }
+func (f *fakeDocker) Remove(context.Context, string) error { return nil }
+func (f *fakeDocker) Logs(_ context.Context, ref string, _ int) (string, error) {
+	return "log line of " + ref, nil
+}
+func (f *fakeDocker) ConnectToApps(context.Context, string) error { return nil }
 func (f *fakeDocker) Networks(context.Context) ([]docker.Network, error) {
 	return []docker.Network{}, nil
 }
