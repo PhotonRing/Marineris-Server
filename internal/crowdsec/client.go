@@ -25,6 +25,10 @@ import (
 // Account is the name of Marineris's machine account (compose.yml).
 const Account = "marineris"
 
+// TrustedAllowlist is the allowlist that CrowdSec's container keeps equal to
+// Marineris's Trusted addresses (compose.yml).
+const TrustedAllowlist = "marineris"
+
 // Timeout bounds a call, signing in included.
 const Timeout = 5 * time.Second
 

@@ -1,0 +1,240 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/photonring/marineris-server/internal/crowdsec"
+	"github.com/photonring/marineris-server/internal/secrets"
+	"github.com/photonring/marineris-server/internal/store"
+	"github.com/photonring/marineris-server/internal/validate"
+)
+
+// Trusted addresses: the database holds them, a file gives those in force to
+// CrowdSec's container, and the container makes CrowdSec's allowlist the same
+// (compose.yml, ADR 0006).
+
+const (
+	// maxTrusted bounds the list: the container handles it on command lines.
+	maxTrusted     = 1000
+	maxTrustedNote = 200
+	// trustedEvery is how often ends are looked for: an address leaves the
+	// file within a minute of its end.
+	trustedEvery = 30 * time.Second
+)
+
+// KeepTrustedAddresses writes the file at start-up, then whenever an address
+// has ended or the file is not what it should be, until ctx ends.
+func (s *Server) KeepTrustedAddresses(ctx context.Context) {
+	t := time.NewTicker(trustedEvery)
+	defer t.Stop()
+	for {
+		s.syncTrusted(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// syncTrusted is writeTrusted for a change that is already saved: a failure
+// goes to the log, and KeepTrustedAddresses tries again.
+func (s *Server) syncTrusted(ctx context.Context) {
+	if err := s.writeTrusted(context.WithoutCancel(ctx)); err != nil {
+		s.Log.Error("the Trusted addresses could not be given to CrowdSec, trying again soon", "err", err)
+	}
+}
+
+// writeTrusted forgets the addresses whose end has come and gives the others
+// to CrowdSec's container: canonical addresses, one per line, and nothing else
+// that a person typed.
+func (s *Server) writeTrusted(ctx context.Context) error {
+	s.trustedMu.Lock()
+	defer s.trustedMu.Unlock()
+	ended, err := s.Store.EndTrustedAddresses(ctx)
+	if err != nil {
+		return err
+	}
+	for _, a := range ended {
+		if err := s.Store.Audit(ctx, store.AuditEntry{Actor: "system", Action: "trusted_address.end", Target: a.Address, Success: true}); err != nil {
+			s.Log.Error("audit write failed", "err", err)
+		}
+	}
+	list, err := s.Store.TrustedAddresses(ctx)
+	if err != nil {
+		return err
+	}
+	var file bytes.Buffer
+	for _, a := range list {
+		where, err := validate.ParseAddressRange(a.Address)
+		if err != nil {
+			return fmt.Errorf("trusted address %d: %w", a.ID, err)
+		}
+		fmt.Fprintln(&file, where)
+	}
+	path := s.Config.TrustedAddressesPath()
+	if now, err := os.ReadFile(path); err == nil && bytes.Equal(now, file.Bytes()) { //nolint:gosec // path from the process configuration
+		return nil
+	}
+	return secrets.WriteFileAtomic(path, file.Bytes(), 0o640, false)
+}
+
+// trustedView is a Trusted address with what CrowdSec knows of it.
+type trustedView struct {
+	*store.TrustedAddress
+	IsRange bool `json:"is_range"`
+	// Applied: CrowdSec has it. Otherwise it waits.
+	Applied bool `json:"applied"`
+}
+
+func viewTrusted(a *store.TrustedAddress, applied map[validate.AddressRange]bool) trustedView {
+	where, err := validate.ParseAddressRange(a.Address)
+	return trustedView{TrustedAddress: a, IsRange: where.IsRange(), Applied: err == nil && applied[where]}
+}
+
+// appliedTrusted asks CrowdSec which Trusted addresses it has.
+func (s *Server) appliedTrusted(ctx context.Context) (map[validate.AddressRange]bool, error) {
+	lists, err := s.CrowdSec.Allowlists(ctx)
+	if err != nil {
+		return nil, s.failedCrowdSec(err)
+	}
+	applied := map[validate.AddressRange]bool{}
+	for _, l := range lists {
+		if l.Name != crowdsec.TrustedAllowlist {
+			continue
+		}
+		for _, item := range l.Items {
+			if where, err := validate.ParseAddressRange(item.Value); err == nil && item.Holds() {
+				applied[where] = true
+			}
+		}
+	}
+	return applied, nil
+}
+
+// handleTrustedList lists the Trusted addresses. "problem" is the code of why
+// CrowdSec could not be asked: they all show as waiting then.
+func (s *Server) handleTrustedList(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
+	list, err := s.Store.TrustedAddresses(r.Context())
+	if err != nil {
+		return err
+	}
+	problem := ""
+	applied, err := s.appliedTrusted(r.Context())
+	var failed *Error
+	if errors.As(err, &failed) {
+		problem = failed.Code
+	}
+	out := make([]trustedView, 0, len(list))
+	for _, a := range list {
+		out = append(out, viewTrusted(a, applied))
+	}
+	return ok(w, map[string]any{"addresses": out, "problem": problem})
+}
+
+// handleTrustedAdd saves a Trusted address, whether CrowdSec answers or not:
+// its container applies it as soon as it can.
+func (s *Server) handleTrustedAdd(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	const action = "trusted_address.add"
+	var req struct {
+		Address string     `json:"address"`
+		Note    string     `json:"note"`
+		EndsAt  *time.Time `json:"ends_at"`
+	}
+	if err := decode(r, &req); err != nil {
+		return err
+	}
+	typed := strings.TrimSpace(req.Address)
+	where, err := validate.ParseAddressRange(typed)
+	if err != nil {
+		return s.auditRefusal(r, rc, action, auditedAddress(typed), "", fieldError("address", err.Error()))
+	}
+	a := &store.TrustedAddress{Address: where.String(), CreatedBy: rc.actor()}
+	refuse := func(err error) error { return s.auditRefusal(r, rc, action, a.Address, "", err) }
+	if err := where.CheckWidth(); err != nil {
+		return refuse(fieldError("address", err.Error()))
+	}
+	if a.Note, err = trustedNote(req.Note); err != nil {
+		return refuse(err)
+	}
+	if a.EndsAt, err = trustedEnd(req.EndsAt); err != nil {
+		return refuse(err)
+	}
+	s.syncTrusted(r.Context()) // one that has just ended is not in the way
+	list, err := s.Store.TrustedAddresses(r.Context())
+	if err != nil {
+		return err
+	}
+	if len(list) >= maxTrusted {
+		return refuse(&Error{Status: http.StatusConflict, Code: "too_many", Message: fmt.Sprintf("there are already %d Trusted addresses, the most there can be", maxTrusted)})
+	}
+	err = s.Store.AddTrustedAddress(r.Context(), a)
+	if errors.Is(err, store.ErrConflict) {
+		return refuse(&Error{Status: http.StatusConflict, Code: "already_trusted", Message: a.Address + " is already a Trusted address"})
+	}
+	if err != nil {
+		return err
+	}
+	details := "no end"
+	if a.EndsAt != nil {
+		details = "until " + a.EndsAt.Format(time.RFC3339)
+	}
+	s.audit(r, rc, action, a.Address, true, details)
+	s.syncTrusted(r.Context())
+	return ok(w, viewTrusted(a, nil))
+}
+
+// trustedNote is a note as it is stored: plain, visible text.
+func trustedNote(typed string) (string, error) {
+	note := sharedText(typed)
+	if utf8.RuneCountInString(note) > maxTrustedNote {
+		return "", fieldError("note", fmt.Sprintf("is limited to %d characters", maxTrustedNote))
+	}
+	if err := validate.VisibleText(note); err != nil {
+		return "", fieldError("note", err.Error())
+	}
+	return note, nil
+}
+
+// trustedEnd is an end date as it is stored; nil for none.
+func trustedEnd(asked *time.Time) (*time.Time, error) {
+	if asked == nil {
+		return nil, nil //nolint:nilnil // no end is a valid answer
+	}
+	end, now := asked.UTC().Truncate(time.Second), time.Now()
+	switch {
+	case !end.After(now):
+		return nil, fieldError("ends_at", "must be in the future")
+	case end.After(now.AddDate(100, 0, 0)):
+		return nil, fieldError("ends_at", "is too far away: leave it empty for no end")
+	}
+	return &end, nil
+}
+
+// handleTrustedRemove ends the trust in an address: CrowdSec may ban it again
+// once its container has taken it out.
+func (s *Server) handleTrustedRemove(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	const action = "trusted_address.remove"
+	id, err := idParam(r)
+	if err != nil {
+		return err
+	}
+	gone, err := s.Store.RemoveTrustedAddress(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		return s.auditRefusal(r, rc, action, fmt.Sprintf("#%d", id), "", &Error{Status: http.StatusNotFound, Code: "not_found", Message: "this Trusted address is no longer there"})
+	}
+	if err != nil {
+		return err
+	}
+	s.audit(r, rc, action, gone.Address, true, "")
+	s.syncTrusted(r.Context())
+	return ok(w, map[string]any{"address": gone.Address})
+}

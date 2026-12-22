@@ -29,7 +29,7 @@
 | `caddy` | Edge proxy, ACME (DNS-01/HTTP-01), CrowdSec bouncer, rate limits | custom xcaddy build, UID 65532 |
 | `authelia` | Forward-auth portal (2FA, passkeys) and OpenID Connect provider of the OIDC clients | upstream, UID 65532 |
 | `valkey` | Authelia's session store: signing in survives Authelia's restarts (configuration changes, upgrades) | upstream, UID 65532 |
-| `crowdsec` | Log analysis and ban decisions; Marineris lists, searches and lifts Bans through its API | upstream |
+| `crowdsec` | Log analysis and ban decisions; Marineris lists, searches and lifts Bans through its API, and gives it the Trusted addresses in a file | upstream |
 | `socket-proxy` | Allow-list in front of the Docker API | wollomatic/socket-proxy |
 
 ## Data and source of truth
@@ -50,6 +50,7 @@ Generated files:
 | `data/secrets/authelia/*` | Authelia `*_FILE` variables; `redis` is also Valkey's password; `smtp` is the Server e-mail's password, empty without one; `oidc.yml` is a second configuration file of Authelia with the signing key and HMAC secret of OIDC, empty without an enabled client (compose.yml loads it when it is not) |
 | `data/secrets/crowdsec-bouncer.key` (0640) | CrowdSec registers it; Caddy uses it, and Marineris to search for a banned address and count the Community list |
 | `data/secrets/crowdsec-machine.password` (0640) | password of Marineris's own account in CrowdSec, which registers it at each start: after replacing it, restart CrowdSec's container |
+| `data/crowdsec/trusted-addresses` (0640) | CrowdSec's container, which mounts the folder `data/crowdsec` read-only: the Trusted addresses in force, one per line, and nothing else. Written again when one is added, removed or ends, and at start-up |
 | `data/stacks/<name>/compose.yaml`, `.env` (0600) | Docker Compose SDK |
 
 The data directory is mounted at the **same absolute path** in the Marineris
@@ -115,6 +116,14 @@ your stacks the other networks of Marineris, and the names its containers
 answer to (`marineris`, `authelia`, `crowdsec`, `marineris-*`). It also refuses
 them Marineris's volumes, its data folder and the folder it is started from.
 Marineris knows its own containers by their label together with their name.
+
+CrowdSec's API only reads its allowlists, and the socket proxy offers no `exec`.
+Trusted addresses therefore go through that file ([ADR
+0006](adr/0006-trusted-addresses-go-through-a-file.md)): a loop in the start
+command of CrowdSec's container (`compose.yml`) gives CrowdSec's allowlist
+`marineris` the same content, within a few seconds, and touches no other
+allowlist. Marineris reads the allowlist back through the API to tell a Trusted
+address that is applied from one that waits.
 
 Marineris is on the `crowdsec` network to call CrowdSec's API, and its listeners
 refuse the connections that arrive through it (`internal/netguard`). Docker gives

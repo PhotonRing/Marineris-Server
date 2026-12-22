@@ -3,8 +3,9 @@
 // the others.
 import { demoBans } from './bans.js';
 import { COMMUNITY_COUNT, demoSearch } from './search.js';
+import { demoSwitch } from './switch.js';
 
-export function crowdsecRoutes({ db, ok, fail, audit }) {
+export function crowdsec({ db, ok, fail, audit, applied, unconfirmed }) {
   // A refusal, in the audit log too.
   function refused(action, target, answer) {
     audit(action, target, answer.data.code);
@@ -13,9 +14,12 @@ export function crowdsecRoutes({ db, ok, fail, audit }) {
   }
   const bans = demoBans({ ok, fail, audit, refused });
   const search = demoSearch({ ok, fail, bans });
-  return [
+  const onOff = demoSwitch({ db, ok, fail, audit, applied, unconfirmed });
+  const routes = [
     ['GET', '/api/crowdsec/status', () => ok({ enabled: db.settings.crowdsec_enabled, answering: true, problem: '', community_count: COMMUNITY_COUNT })],
+    ...onOff.routes,
     ...bans.routes,
     ...search.routes,
   ];
+  return { routes, refusedInSettings: onOff.refusedInSettings };
 }

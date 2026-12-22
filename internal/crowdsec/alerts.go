@@ -92,3 +92,32 @@ func (c *Client) Alerts(ctx context.Context, f AlertFilter) ([]Alert, error) {
 func (c *Client) DeleteDecision(ctx context.Context, id int64) error {
 	return c.call(ctx, http.MethodDelete, "/v1/decisions/"+strconv.FormatInt(id, 10), nil, nil)
 }
+
+// Allowlist is a named list of addresses and ranges that CrowdSec never bans.
+type Allowlist struct {
+	Name  string          `json:"name"`
+	Items []AllowlistItem `json:"items"`
+}
+
+// AllowlistItem is an address or a range, written as it was typed: compare it
+// with validate.ParseAddressRange.
+type AllowlistItem struct {
+	Value string `json:"value"`
+	// Expiration is the zero time for an item that never ends.
+	Expiration time.Time `json:"expiration"`
+}
+
+// Holds tells whether the item has not ended.
+func (i AllowlistItem) Holds() bool {
+	return i.Expiration.IsZero() || i.Expiration.After(time.Now())
+}
+
+// Allowlists returns every allowlist with its items: Marineris's own
+// (TrustedAllowlist) and those made with cscli. The API only reads them.
+func (c *Client) Allowlists(ctx context.Context) ([]Allowlist, error) {
+	var out []Allowlist
+	if err := c.call(ctx, http.MethodGet, "/v1/allowlists", url.Values{"with_content": {"true"}}, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

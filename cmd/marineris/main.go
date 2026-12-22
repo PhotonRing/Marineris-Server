@@ -103,6 +103,14 @@ func prepare(cfg *config.Config) error {
 			return err
 		}
 	}
+	// CrowdSec's container mounts this folder, and reads it through the 65532
+	// group. Docker would create a missing one as root's.
+	if err := os.MkdirAll(cfg.CrowdSecDir(), 0o750); err != nil {
+		return err
+	}
+	if err := os.Chmod(cfg.CrowdSecDir(), 0o750); err != nil { //nolint:gosec // directory: needs the x bit
+		return err
+	}
 	// Before Authelia and Valkey start: Valkey mounts its password file, and
 	// Docker would create a missing one as a directory.
 	if err := authelia.EnsureSecrets(cfg.AutheliaSecrets()); err != nil {
@@ -287,6 +295,7 @@ func serve() error {
 
 	go a.applyOnStartup(ctx)
 	go a.housekeeping(ctx)
+	go srv.KeepTrustedAddresses(ctx)
 	go func() {
 		// One-time data migrations that need Docker: retried until Docker
 		// (the socket proxy) answers, for a while after startup.
