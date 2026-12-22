@@ -118,7 +118,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 			if _, err := s.hideOverrides(ctx, rc, vs...); err != nil {
 				return err
 			}
-			alerts = append(alerts, alert{"error", "The last " + comp + " configuration change failed: " + vs[0].Error, "/config"})
+			alerts = append(alerts, alert{"error", "The last " + comp + " configuration change failed: " + vs[0].Error, "/proxy"})
 		}
 	}
 	containers := map[string]int{"total": 0, "running": 0}
