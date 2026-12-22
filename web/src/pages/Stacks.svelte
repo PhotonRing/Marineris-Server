@@ -29,6 +29,7 @@
   let busy = $state(false);
   let deleteOpen = $state(false);
   let deleteName = $state('');
+  let deleteReserved = $state(false);
   let deleteConfirm = $state('');
   let deleteVolumes = $state(false);
 
@@ -95,6 +96,7 @@
 
   function askDelete(s) {
     deleteName = s.name;
+    deleteReserved = s.reserved;
     deleteConfirm = '';
     deleteVolumes = false;
     deleteOpen = true;
@@ -129,6 +131,7 @@
                 <AppIcon src={s.icon} name={s.name} size={36} />
                 <span><strong>{s.name}</strong>{#if s.services !== undefined}<span class="muted small">&nbsp;· {s.services} service{s.services === 1 ? '' : 's'}</span>{/if}</span>
               </a>
+              {#if s.reserved}<span class="badge warn" title="This is the name of Marineris's own Compose project: this stack can only be opened and deleted">reserved name</span>{/if}
               {#if s.unsafe_ack}<span class="badge warn">unsafe allowed</span>{/if}
             </td>
             <td><StateBadge state={s.state} /></td>
@@ -137,13 +140,15 @@
             <td>
               <div class="row end">
                 <button class="small" onclick={() => open(s)} title="Services, logs, settings and compose.yaml of this stack">Open</button>
-                {#if s.state === 'not_deployed' || !s.containers}
+                {#if s.reserved}
+                  <!-- Its name is Marineris's: nothing else is possible. -->
+                {:else if s.state === 'not_deployed' || !s.containers}
                   <button class="small" onclick={() => action(s, 'deploy')} title="Create and start the containers described in compose.yaml">Deploy</button>
                 {:else}
                   {#if s.pending_changes}<button class="small" onclick={() => action(s, 'deploy')} title="compose.yaml changed since the last deployment: recreate the services whose definition changed">Apply changes</button>{/if}
                   <button class="small" onclick={() => action(s, 'down')} title="Stop and remove the containers. Volumes, files and settings are kept">Stop</button>
                 {/if}
-                <button class="small danger" onclick={() => askDelete(s)} title="Remove the containers and files of the stack (volumes only if you choose so)">Delete</button>
+                <button class="small danger" onclick={() => askDelete(s)} title={s.reserved ? 'Remove the entry and the files of this stack; containers and volumes are not touched' : 'Remove the containers and files of the stack (volumes only if you choose so)'}>Delete</button>
               </div>
             </td>
           </tr>
@@ -178,8 +183,12 @@
 </Modal>
 
 <Modal bind:open={deleteOpen} title="Delete stack">
-  <p>This stops and removes the containers of <strong>{deleteName}</strong> and deletes its files.</p>
-  <label class="check"><input type="checkbox" bind:checked={deleteVolumes} /> Also delete its named volumes (data loss)</label>
+  {#if deleteReserved}
+    <p>This removes <strong>{deleteName}</strong> from the list and deletes its files. No container or volume is touched.</p>
+  {:else}
+    <p>This stops and removes the containers of <strong>{deleteName}</strong> and deletes its files.</p>
+    <label class="check"><input type="checkbox" bind:checked={deleteVolumes} /> Also delete its named volumes (data loss)</label>
+  {/if}
   <div class="field">
     <label for="dc">Type the stack name to confirm</label>
     <input id="dc" bind:value={deleteConfirm} autocomplete="off" />

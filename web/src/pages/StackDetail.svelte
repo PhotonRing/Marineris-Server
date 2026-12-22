@@ -110,7 +110,8 @@
       return;
     }
     await loadSummary();
-    if (summary) pick(summary.main || summary.services[0]?.name || '');
+    // Under a reserved name there is only the file to read.
+    if (summary) pick(stack.reserved ? '' : summary.main || summary.services[0]?.name || '');
     get('/api/networks')
       .then((ns) => (networkNames = ns.map((n) => n.name)))
       .catch(() => {});
@@ -320,13 +321,16 @@
           <div class="row small">
             <StateBadge state={summary.state} />
             <span class="muted">{summary.services.length} service{summary.services.length === 1 ? '' : 's'} · deployed {stack.deployed_at ? new Date(stack.deployed_at).toLocaleString() : 'never'}</span>
+            {#if stack.reserved}<span class="badge warn">reserved name</span>{/if}
             {#if stack.unsafe_ack}<span class="badge warn" title="This stack may use settings the security policy blocks by default">unsafe allowed</span>{/if}
             {#if summary.pending_changes}<span class="badge warn" title="compose.yaml was saved after the last deployment: press Apply changes">changes not applied</span>{/if}
           </div>
         </div>
       </div>
       <div class="row">
-        {#if !deployed}
+        {#if stack.reserved}
+          <!-- Its name is Marineris's: it can only be deleted. -->
+        {:else if !deployed}
           <button class="primary" disabled={!!busy} onclick={() => stackAction('deploy', `${name} deployed`)} title="Create and start the containers described in compose.yaml"><Rocket size={16} aria-hidden="true" />{busy === 'deploy' ? 'Deploying…' : 'Deploy'}</button>
         {:else}
           <button class:primary={summary.pending_changes} disabled={!!busy} onclick={() => stackAction('deploy', `${name}: changes applied`)}
@@ -339,48 +343,61 @@
           <button disabled={!!busy} onclick={() => stackAction('pull', `${name} updated`)} title="Download newer versions of the images, then recreate every service (volumes keep their data)"><Download size={16} aria-hidden="true" />{busy === 'pull' ? 'Updating…' : 'Update images'}</button>
           <button disabled={!!busy} onclick={() => stackAction('down', `${name} stopped`)} title="Stop and remove the containers. Volumes, files and settings are kept: Deploy starts the stack again"><Square size={16} aria-hidden="true" />Stop</button>
         {/if}
-        <button class="ghost" disabled={!!busy} onclick={() => ((renameOpen = true), (newName = name), (renameError = ''))} title="Give the stack another name (a running stack is restarted under its new name; its data is kept)"><Pencil size={16} aria-hidden="true" />Rename</button>
-        <button class="danger" onclick={() => ((deleteOpen = true), (deleteConfirm = ''), (deleteVolumes = false))} title="Remove the containers and files of the stack (volumes only if you choose so)"><Trash2 size={16} aria-hidden="true" />Delete</button>
+        {#if !stack.reserved}
+          <button class="ghost" disabled={!!busy} onclick={() => ((renameOpen = true), (newName = name), (renameError = ''))} title="Give the stack another name (a running stack is restarted under its new name; its data is kept)"><Pencil size={16} aria-hidden="true" />Rename</button>
+        {/if}
+        <button class="danger" onclick={() => ((deleteOpen = true), (deleteConfirm = ''), (deleteVolumes = false))} title={stack.reserved ? 'Remove the entry and the files of this stack; containers and volumes are not touched' : 'Remove the containers and files of the stack (volumes only if you choose so)'}><Trash2 size={16} aria-hidden="true" />Delete</button>
       </div>
     </div>
 
-    <div class="stack-layout">
-      <nav class="card service-list" aria-label="Services">
-        {#each summary.services as s (s.name)}
-          <button class="service-item" class:active={selected === s.name} onclick={() => pick(s.name)}>
-            <AppIcon src={s.icon} name={s.name} size={32} />
-            <span class="service-text">
-              <span class="service-name">{s.name}{#if s.main}<span class="main-star" title="Main service: its icon is the stack's"><Star size={13} aria-label="main service" /></span>{/if}</span>
-              <span class="muted small service-image">{s.image}</span>
-            </span>
-            <span class="dot {s.state === 'running' ? 'ok' : s.state === 'not_deployed' ? '' : s.state === 'stopped' || s.state === 'unhealthy' ? 'error' : 'warn'}" title={s.state}></span>
+    {#if stack.reserved}
+      <div class="alert warning">
+        “{name}” is the name of Marineris's own Compose project, so this stack can only be read and deleted. To keep it, create a stack under
+        another name from this file, then delete this one: no container or volume is touched.
+      </div>
+    {/if}
+
+    <div class={{ 'stack-layout': !stack.reserved }}>
+      {#if !stack.reserved}
+        <nav class="card service-list" aria-label="Services">
+          {#each summary.services as s (s.name)}
+            <button class="service-item" class:active={selected === s.name} onclick={() => pick(s.name)}>
+              <AppIcon src={s.icon} name={s.name} size={32} />
+              <span class="service-text">
+                <span class="service-name">{s.name}{#if s.main}<span class="main-star" title="Main service: its icon is the stack's"><Star size={13} aria-label="main service" /></span>{/if}</span>
+                <span class="muted small service-image">{s.image}</span>
+              </span>
+              <span class="dot {s.state === 'running' ? 'ok' : s.state === 'not_deployed' ? '' : s.state === 'stopped' || s.state === 'unhealthy' ? 'error' : 'warn'}" title={s.state}></span>
+            </button>
+          {/each}
+          <button class="service-item" class:active={selected === ''} onclick={() => pick('')}>
+            <span class="app-icon tile-initials file-icon" aria-hidden="true">{'{ }'}</span>
+            <span class="service-text"><span class="service-name">compose.yaml</span><span class="muted small">whole stack and .env</span></span>
           </button>
-        {/each}
-        <button class="service-item" class:active={selected === ''} onclick={() => pick('')}>
-          <span class="app-icon tile-initials file-icon" aria-hidden="true">{'{ }'}</span>
-          <span class="service-text"><span class="service-name">compose.yaml</span><span class="muted small">whole stack and .env</span></span>
-        </button>
-      </nav>
+        </nav>
+      {/if}
 
       <section class="card service-panel">
         {#if selected === ''}
           <h3>compose.yaml</h3>
           <div class="field">
             <label for="sc">compose.yaml</label>
-            <textarea id="sc" class="code tall" bind:value={compose} spellcheck="false"></textarea>
+            <textarea id="sc" class="code tall" bind:value={compose} readonly={stack.reserved} spellcheck="false"></textarea>
           </div>
           <div class="field">
             <label for="se">.env <span class="muted small">(encrypted at rest; used for ${'{'}VARIABLE{'}'} interpolation)</span></label>
-            <textarea id="se" class="code" bind:value={envText} spellcheck="false" placeholder="TZ=Europe/Paris"></textarea>
+            <textarea id="se" class="code" bind:value={envText} readonly={stack.reserved} spellcheck="false" placeholder="TZ=Europe/Paris"></textarea>
           </div>
-          <label class="check"><input type="checkbox" bind:checked={unsafeAck} /> Allow unsafe settings (privileged, host namespaces, dangerous capabilities, devices) — requires confirming your identity</label>
-          <div class="help small muted mt">Labels: <code>io.marineris.main: "true"</code> picks the service whose icon represents the stack; <code>io.marineris.icon: jellyfin</code> (a <a href="https://dashboardicons.com" target="_blank" rel="noopener noreferrer">dashboard-icons</a> name or an https URL) sets a service's icon.</div>
-          <PolicyFindings {check} />
-          <div class="row end mt">
-            <button onclick={runCheck} title="Check the file against the security policy without saving it">Check policy</button>
-            <button onclick={() => saveCompose(false)} disabled={!!busy} title="Save the file; running containers are not changed until you apply">Save</button>
-            <button class="primary" onclick={() => saveCompose(true)} disabled={!!busy} title="Save the file and apply it: services whose definition changed are recreated">{busy === 'compose' ? 'Applying…' : deployed ? 'Save & apply' : 'Save & deploy'}</button>
-          </div>
+          {#if !stack.reserved}
+            <label class="check"><input type="checkbox" bind:checked={unsafeAck} /> Allow unsafe settings (privileged, host namespaces, dangerous capabilities, devices) — requires confirming your identity</label>
+            <div class="help small muted mt">Labels: <code>io.marineris.main: "true"</code> picks the service whose icon represents the stack; <code>io.marineris.icon: jellyfin</code> (a <a href="https://dashboardicons.com" target="_blank" rel="noopener noreferrer">dashboard-icons</a> name or an https URL) sets a service's icon.</div>
+            <PolicyFindings {check} />
+            <div class="row end mt">
+              <button onclick={runCheck} title="Check the file against the security policy without saving it">Check policy</button>
+              <button onclick={() => saveCompose(false)} disabled={!!busy} title="Save the file; running containers are not changed until you apply">Save</button>
+              <button class="primary" onclick={() => saveCompose(true)} disabled={!!busy} title="Save the file and apply it: services whose definition changed are recreated">{busy === 'compose' ? 'Applying…' : deployed ? 'Save & apply' : 'Save & deploy'}</button>
+            </div>
+          {/if}
         {:else if svc && form}
           <div class="spread">
             <div class="row">
@@ -535,8 +552,12 @@
 </div>
 
 <Modal bind:open={deleteOpen} title="Delete stack">
-  <p>This stops and removes the containers of <strong>{name}</strong> and deletes its files.</p>
-  <label class="check"><input type="checkbox" bind:checked={deleteVolumes} /> Also delete its named volumes (data loss)</label>
+  {#if stack?.reserved}
+    <p>This removes <strong>{name}</strong> from the list and deletes its files. No container or volume is touched.</p>
+  {:else}
+    <p>This stops and removes the containers of <strong>{name}</strong> and deletes its files.</p>
+    <label class="check"><input type="checkbox" bind:checked={deleteVolumes} /> Also delete its named volumes (data loss)</label>
+  {/if}
   <div class="field">
     <label for="dc">Type the stack name to confirm</label>
     <input id="dc" bind:value={deleteConfirm} autocomplete="off" />

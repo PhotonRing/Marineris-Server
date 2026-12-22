@@ -38,9 +38,12 @@
   }
   li {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: 4.2rem 1fr;
     gap: 0.6rem;
     align-items: start;
+  }
+  .badge {
+    justify-self: start;
   }
   li > div {
     min-width: 0;

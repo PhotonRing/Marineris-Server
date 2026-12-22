@@ -212,7 +212,13 @@ const plain = textOf(anyName);
 const oneOf = (...values) => textOf((s) => (values.includes(s) ? '' : `must be one of: ${values.join(', ')}`));
 const number = (lo, hi) => (db, at, v) => (Number.isInteger(v) && v >= lo && v <= hi) || refuse(at, `must be a number between ${lo} and ${hi}`);
 const fraction = (db, at, v) => (typeof v === 'number' && v > 0 && v < 1) || refuse(at, 'must be a number between 0 and 1');
-const duration = textOf((s) => (/^\+?((\d+(\.\d*)?|\.\d+)(ns|us|µs|μs|ms|s|m|h))+$/.test(s) && /[1-9]/.test(s) ? '' : 'must be a duration such as "30s", "5m" or "24h"'));
+// Amounts, each followed by its unit: cut at the units, only amounts are left,
+// and nothing after the last unit.
+const duration = textOf((s) => {
+  const amounts = s.replace(/^\+/, '').split(/ns|us|µs|μs|ms|s|m|h/);
+  const good = amounts.pop() === '' && amounts.every((n) => /^(\d+(\.\d*)?|\.\d+)$/.test(n)) && /[1-9]/.test(s);
+  return good ? '' : 'must be a duration such as "30s", "5m" or "24h"';
+});
 const flushInterval = (db, at, v) => v === -1 || duration(db, at, v);
 const status = (db, at, v) => number(100, 599)(db, at, typeof v === 'string' && /^\d+$/.test(v) ? +v : v);
 const pattern = (db, at, v) => {

@@ -38,6 +38,34 @@ test('the dashboard shows the newest released version', async ({ page }) => {
   await expect(page.getByText(`ghcr.io/photonring/marineris:${version}`, { exact: true })).toBeVisible();
 });
 
+test('the forms say which characters a title cannot have, before saving', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/settings');
+  const title = page.getByLabel('Hub title');
+  await title.fill('Home: example.com');
+  await expect(page.getByText('Must not contain ":"; allowed: letters')).toBeVisible();
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(title).toBeFocused();
+  await expect(page.getByText('Settings saved and applied')).toHaveCount(0);
+  await title.fill('Home example.com');
+  await expect(page.getByText('Must not have a dot between two letters, digits or emoji')).toBeVisible();
+  // A phone's emoji carries an invisible variation selector: no error.
+  await title.fill('\u2764\ufe0f Home');
+  await expect(title).toHaveAttribute('aria-invalid', 'false');
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(page.getByText('Settings saved and applied')).toBeVisible();
+  await expect(title).toHaveValue('\u2764 Home');
+
+  await page.getByLabel('Name', { exact: true }).fill('me@mars');
+  await expect(page.getByText('Must not contain "@"; allowed: letters')).toBeVisible();
+
+  await page.goto('./#/routes');
+  await page.getByRole('button', { name: 'Edit' }).first().click();
+  await page.getByLabel('Subtitle').fill('Films\u200b');
+  await expect(page.getByText('Must not contain control or invisible characters (U+200B)')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('a route can be published and shows on the hub', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/routes');
@@ -357,6 +385,27 @@ test('proxy & SSO overview: sites and Authelia rules in plain terms', async ({ p
   await expect(page.getByRole('row', { name: /nas\.mars\.example.*anyone.*deny/ })).toBeVisible();
   await page.getByRole('button', { name: 'Generated file' }).click();
   await expect(page.getByText('The Override is suspended: this file does not include it.')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('proxy & SSO: only the Owner reads how to delegate the page', async ({ page }) => {
+  const problems = watch(page);
+  page.on('dialog', (d) => d.accept());
+  const hint = page.getByText('To let someone else manage this page');
+  await page.goto('./#/proxy');
+  await expect(hint).toBeVisible();
+  await hint.getByRole('link', { name: 'Users' }).click();
+  await expect(page).toHaveURL(/#\/users$/);
+
+  // Once ownership is handed over, admin no longer reads it.
+  await page.goto('./#/users/2');
+  await page.getByRole('checkbox', { name: 'Administrator (admins)' }).check();
+  await page.getByRole('button', { name: 'Save Groups' }).click();
+  await page.getByRole('button', { name: 'Make Owner…' }).click();
+  await expect(page.locator('.toast', { hasText: 'lea is now the Owner' })).toBeVisible();
+  await page.goto('./#/proxy');
+  await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible();
+  await expect(hint).toHaveCount(0);
   expect(problems).toEqual([]);
 });
 
@@ -699,6 +748,23 @@ test('stack buttons fit the state and explain themselves; rename', async ({ page
   await page.getByRole('link', { name: 'All stacks' }).click();
   await expect(page.getByRole('link', { name: /films/ })).toBeVisible();
   await expect(page.getByRole('link', { name: /^media/ })).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test('no stack takes the name of the Compose project of Marineris', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks');
+  await page.getByRole('button', { name: 'New stack' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('marineris');
+  await page.getByRole('button', { name: 'Check policy' }).click();
+  await expect(page.getByText(/Compose project.*\(never allowed\)/)).toBeVisible();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/^name: this is the name of Marineris's own Compose project/)).toBeVisible();
+  await page.goto('./#/stacks/media');
+  await page.getByRole('button', { name: 'Rename' }).click();
+  await page.getByLabel('New name').fill('marineris');
+  await page.getByRole('button', { name: 'Rename', exact: true }).last().click();
+  await expect(page.getByRole('dialog').getByText(/Marineris's own Compose project/)).toBeVisible();
   expect(problems).toEqual([]);
 });
 

@@ -8,6 +8,7 @@ import { emailRoutes } from './email.js';
 import { overrides } from './override.js';
 import { parseServices, editService, topVolumes } from './compose.js';
 import { checkStack } from './policy.js';
+import { sharedText, titleError, visibleTextError } from '../lib/titles.js';
 
 const BIND_ROOTS = ['/srv', '/mnt', '/media'];
 
@@ -71,6 +72,17 @@ function groupId(name) {
 // Like store.AllowList.Names: Group names, then usernames.
 const allowNames = (r) => [...r.allow_list.groups.map((g) => g.name), ...r.allow_list.users.map((u) => u.username)];
 const accessText = (r) => (r.auth === 'none' ? 'Public' : r.auth === 'authelia' ? 'Signed-in' : allowNames(r).length ? `Restricted to ${allowNames(r).join(', ')}` : 'Restricted to no one');
+
+// The Hub texts as the server stores them, or why it refuses them.
+function hubTexts(b) {
+  if (!b.hub) return { hub: {} };
+  const hub = { ...b.hub, title: sharedText(b.hub.title), subtitle: sharedText(b.hub.subtitle) };
+  let why = '';
+  if ([...hub.title].length > 64 || [...hub.subtitle].length > 120) why = 'title is limited to 64 characters and subtitle to 120';
+  else if (visibleTextError(hub.title)) why = `title ${visibleTextError(hub.title)}`;
+  else if (visibleTextError(hub.subtitle)) why = `subtitle ${visibleTextError(hub.subtitle)}`;
+  return { hub, err: why ? fail(400, 'invalid', `hub: ${why}`, { field: 'hub' }) : null };
+}
 
 function validateRoute(b, self) {
   const errors = [];
@@ -369,12 +381,19 @@ function stackServices(s) {
   return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pending };
 }
 
+// The name of Marineris's own Compose project: same rule and message as
+// internal/stacks/names.go.
+const OWN_PROJECT = 'marineris';
+const ownProject = "this is the name of Marineris's own Compose project: no stack can use it, and one already stored under it can only be opened and deleted";
+const reservedName = () => fail(400, 'invalid', `name: ${ownProject}`, { field: 'name' });
+
 function stackView(s) {
   const own = db.containers.filter((c) => c.stack === s.name);
   const sum = stackServices(s);
   return {
     name: s.name, containers: own.length, running: own.filter((c) => c.state === 'running').length, unsafe_ack: s.unsafe_ack, created_at: s.created_at, updated_at: s.updated_at, deployed_at: s.deployed_at,
     state: sum.state, main: sum.main, icon: sum.icon, services: sum.services.length, pending_changes: sum.pending_changes,
+    reserved: s.name === OWN_PROJECT,
   };
 }
 
@@ -456,8 +475,9 @@ const routes = [
   ['GET', '/api/health', () => ok({ status: 'ok' })],
   ['GET', '/api/meta', () => ok({ ...db.meta, setup_complete: true, brand: brand() })],
   ['PUT', '/api/branding', (p, b) => {
-    const name = (b.name || '').trim();
-    if (name.length > 40 || /[<>\r\n\t]/.test(name)) return fail(400, 'invalid', 'name: is limited to 40 characters, without < > or line breaks', { field: 'name' });
+    const name = sharedText(b.name);
+    const why = [...name].length > 40 ? 'is limited to 40 characters' : titleError(name);
+    if (why) return fail(400, 'invalid', `name: ${why}`, { field: 'name' });
     const accent = (b.accent || '').trim().toLowerCase();
     if (accent && !/^#[0-9a-f]{6}$/.test(accent)) return fail(400, 'invalid', 'accent: must be a colour like #e8743b', { field: 'accent' });
     Object.assign(db.brand, { name: name === 'Marineris' ? '' : name, accent });
@@ -537,7 +557,10 @@ const routes = [
   ['PUT', '/api/settings', (p, b) => {
     if (b.ui_host && !inDomain(b.ui_host)) return fail(400, 'invalid', 'ui_host: must belong to one of your domains (add the domain first)', { field: 'ui_host' });
     if (db.routes.some((r) => r.host === b.ui_host)) return fail(400, 'invalid', 'ui_host: already used by a route', { field: 'ui_host' });
-    db.settings = { ...db.settings, ...b, setup_complete: true };
+    const title = sharedText(b.hub_title);
+    const why = [...title].length > 64 ? 'is limited to 64 characters' : titleError(title);
+    if (why) return fail(400, 'invalid', `hub_title: ${why}`, { field: 'hub_title' });
+    db.settings = { ...db.settings, ...b, hub_title: title, setup_complete: true };
     db.meta.ui_host = db.settings.ui_host;
     applied('settings updated', ['caddy', 'authelia']);
     audit('settings.update', 'settings');
@@ -619,9 +642,11 @@ const routes = [
   ['POST', '/api/routes', (p, b) => {
     const { err: accessErr, allow } = routeAccess(b);
     if (accessErr) return accessErr;
+    const { err: hubErr, hub } = hubTexts(b);
+    if (hubErr) return hubErr;
     const err = validateRoute(b, 0);
     if (err) return err;
-    const r = { id: nextId++, name: b.name, host: b.host, path_prefix: b.path_prefix || '', kind: b.kind, target: b.target, auth: b.auth, allow_list: allow, rate_limit: b.rate_limit ?? null, enabled: b.enabled !== false, created_at: iso(), updated_at: iso(), hub: { visible: true, title: '', subtitle: '', ...(b.hub || {}), has_icon: false, icon_link: '' } };
+    const r = { id: nextId++, name: b.name, host: b.host, path_prefix: b.path_prefix || '', kind: b.kind, target: b.target, auth: b.auth, allow_list: allow, rate_limit: b.rate_limit ?? null, enabled: b.enabled !== false, created_at: iso(), updated_at: iso(), hub: { visible: true, title: '', subtitle: '', ...hub, has_icon: false, icon_link: '' } };
     db.routes.push(r);
     applied(`route ${r.name} added`, r.auth !== 'none' ? ['caddy', 'authelia'] : ['caddy']);
     audit('route.create', r.name, r.host);
@@ -633,12 +658,14 @@ const routes = [
     if (!r) return notFound();
     const { err: accessErr, allow } = routeAccess(b);
     if (accessErr) return accessErr;
+    const { err: hubErr, hub } = hubTexts(b);
+    if (hubErr) return hubErr;
     const err = validateRoute(b, r.id);
     if (err) return err;
     const before = accessText(r);
     const prev = { kind: r.kind, container: r.target?.container };
     Object.assign(r, { name: b.name, host: b.host, path_prefix: b.path_prefix || '', kind: b.kind, target: b.target, auth: b.auth, allow_list: allow, rate_limit: b.rate_limit ?? null, enabled: b.enabled !== false, updated_at: iso() });
-    if (b.hub) r.hub = { ...r.hub, ...b.hub, has_icon: r.hub.has_icon, icon_link: r.hub.icon_link };
+    if (b.hub) r.hub = { ...r.hub, ...hub, has_icon: r.hub.has_icon, icon_link: r.hub.icon_link };
     // A new target in another stack (or none) drops a link to the old one.
     const moved = prev.kind !== r.kind || prev.container !== r.target?.container;
     if (moved && r.hub.icon_link && r.hub.icon_link.split('/')[0] !== routeStack(r)) r.hub.icon_link = '';
@@ -684,9 +711,14 @@ const routes = [
   }],
 
   ['GET', '/api/stacks', () => ok(db.stacks.map(stackView))],
-  ['POST', '/api/stacks/check', (p, b) => ok(stackCheck(b, b.unsafe_ack))],
+  ['POST', '/api/stacks/check', (p, b) => {
+    const res = stackCheck(b, b.unsafe_ack);
+    if (b.name === OWN_PROJECT) for (const list of new Set([res.violations, res.blocking])) list.push({ setting: 'name', value: b.name, message: ownProject, level: 'refused' });
+    return ok(res);
+  }],
   ['POST', '/api/stacks', (p, b) => {
     if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(b.name || '')) return fail(400, 'invalid', 'name: lowercase letters, digits, "-" and "_"', { field: 'name' });
+    if (b.name === OWN_PROJECT) return reservedName();
     if (db.stacks.some((s) => s.name === b.name)) return fail(409, 'conflict', `a stack named "${b.name}" already exists`);
     if (!/^services:/m.test(b.compose || '')) return fail(400, 'bad_request', 'compose: the file must define services');
     const { blocking } = stackCheck(b, b.unsafe_ack);
@@ -696,7 +728,7 @@ const routes = [
     audit('stack.create', s.name);
     return ok(s);
   }],
-  ['GET', '/api/stacks/{name}', (p) => { const s = db.stacks.find((x) => x.name === p.name); return s ? ok(s) : notFound(); }],
+  ['GET', '/api/stacks/{name}', (p) => { const s = db.stacks.find((x) => x.name === p.name); return s ? ok({ ...s, reserved: s.name === OWN_PROJECT }) : notFound(); }],
   ['PUT', '/api/stacks/{name}', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s) return notFound();
@@ -712,6 +744,7 @@ const routes = [
     const to = (b.name || '').trim();
     if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(to)) return fail(400, 'invalid', 'name: lowercase letters, digits, "-" and "_"', { field: 'name' });
     if (to === s.name) return ok({ name: to });
+    if (to === OWN_PROJECT) return reservedName();
     if (db.stacks.some((x) => x.name === to)) return fail(409, 'conflict', `a stack named ${to} already exists`);
     const from = s.name;
     for (const c of db.containers.filter((x) => x.stack === from)) {

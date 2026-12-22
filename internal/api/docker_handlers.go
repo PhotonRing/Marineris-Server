@@ -139,7 +139,7 @@ func (s *Server) handleContainerRemove(w http.ResponseWriter, r *http.Request, r
 // and are needed to understand failures.
 func dockerErr(err error) error {
 	var ae *Error
-	if errors.As(err, &ae) {
+	if errors.As(err, &ae) || errors.Is(err, stacks.ErrOwnProject) || errors.Is(err, stacks.ErrOwnProjectUnknown) {
 		return err
 	}
 	msg := err.Error()
@@ -157,6 +157,41 @@ func dockerErr(err error) error {
 type stackView struct {
 	*store.Stack
 	Env string `json:"env"`
+	// Reserved: the stack has the name of Marineris's own Compose project, so
+	// it can only be opened and deleted.
+	Reserved bool `json:"reserved"`
+}
+
+// storedStack returns the stack of the request, to read it.
+func (s *Server) storedStack(ctx context.Context, r *http.Request) (*store.Stack, error) {
+	return s.Store.GetStack(ctx, r.PathValue("name"))
+}
+
+// changeableStack returns the stack of the request, unless its name is
+// Marineris's own: such a stack is only opened and deleted. Every handler that
+// changes a stack without acting on Docker starts here.
+func (s *Server) changeableStack(ctx context.Context, r *http.Request) (*store.Stack, error) {
+	st, err := s.actionableStack(ctx, r)
+	if errors.Is(err, stacks.ErrOwnProjectUnknown) {
+		return s.storedStack(ctx, r)
+	}
+	return st, err
+}
+
+// actionableStack is changeableStack for the handlers that act on Docker: they
+// also need to know what Marineris's own project is called.
+func (s *Server) actionableStack(ctx context.Context, r *http.Request) (*store.Stack, error) {
+	if err := s.requireStacks(); err != nil {
+		return nil, err
+	}
+	st, err := s.storedStack(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Stacks.CheckName(ctx, st.Name); err != nil {
+		return nil, err
+	}
+	return st, nil
 }
 
 func (s *Server) stackEnv(st *store.Stack) (string, error) {
@@ -191,10 +226,16 @@ func (s *Server) handleStackList(w http.ResponseWriter, r *http.Request, rc *req
 			}
 		}
 	}
+	reserved := map[string]bool{}
+	if s.Stacks != nil {
+		// Without an answer from Docker, those that are known.
+		reserved, _ = s.Stacks.OwnProjects(r.Context())
+	}
 	for _, st := range list {
 		item := map[string]any{
 			"name": st.Name, "created_at": st.CreatedAt, "updated_at": st.UpdatedAt, "deployed_at": st.DeployedAt,
 			"unsafe_ack": st.UnsafeAck, "containers": total[st.Name], "running": running[st.Name],
+			"reserved": reserved[st.Name],
 		}
 		// A stack whose file cannot be read is still listed, without details.
 		if sum, err := s.stackServices(r.Context(), st, cs); err == nil {
@@ -248,6 +289,9 @@ func (s *Server) handleStackCheck(w http.ResponseWriter, r *http.Request, rc *re
 	if err != nil {
 		return badRequest(err.Error())
 	}
+	if err := s.Stacks.CheckName(r.Context(), req.Name); errors.Is(err, stacks.ErrOwnProject) {
+		vs = append(vs, stacks.Violation{Setting: "name", Value: req.Name, Message: err.Error(), Level: stacks.Refused})
+	}
 	return ok(w, map[string]any{"violations": vs, "blocking": nonNilV(stacks.Blocking(vs, req.UnsafeAck))})
 }
 
@@ -269,10 +313,14 @@ func (s *Server) handleStackCreate(w http.ResponseWriter, r *http.Request, rc *r
 	if err := validate.StackName(req.Name); err != nil {
 		return fieldError("name", err.Error())
 	}
+	ctx := r.Context()
+	// Saving acts on no container: it does not wait for Docker to answer.
+	if err := s.Stacks.CheckName(ctx, req.Name); errors.Is(err, stacks.ErrOwnProject) {
+		return fieldError("name", err.Error())
+	}
 	if err := s.checkUnsafe(rc, &req, nil); err != nil {
 		return err
 	}
-	ctx := r.Context()
 	if _, err := s.Stacks.Check(ctx, req.Name, []byte(req.Compose), []byte(req.Env)); err != nil {
 		return badRequest(err.Error())
 	}
@@ -297,7 +345,8 @@ func (s *Server) handleStackGet(w http.ResponseWriter, r *http.Request, rc *reqC
 	if err != nil {
 		return err
 	}
-	return ok(w, stackView{Stack: st, Env: env})
+	reserved := s.Stacks != nil && errors.Is(s.Stacks.CheckName(r.Context(), st.Name), stacks.ErrOwnProject)
+	return ok(w, stackView{Stack: st, Env: env, Reserved: reserved})
 }
 
 func (s *Server) handleStackUpdate(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -309,7 +358,7 @@ func (s *Server) handleStackUpdate(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	ctx := r.Context()
-	st, err := s.Store.GetStack(ctx, r.PathValue("name"))
+	st, err := s.changeableStack(ctx, r)
 	if err != nil {
 		return err
 	}
@@ -336,7 +385,7 @@ func (s *Server) handleStackDeploy(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	ctx := context.WithoutCancel(r.Context())
-	st, err := s.Store.GetStack(ctx, r.PathValue("name"))
+	st, err := s.actionableStack(ctx, r)
 	if err != nil {
 		return err
 	}
@@ -364,11 +413,13 @@ func (s *Server) handleStackDown(w http.ResponseWriter, r *http.Request, rc *req
 	if err := s.requireStacks(); err != nil {
 		return err
 	}
-	name := r.PathValue("name")
-	if _, err := s.Store.GetStack(r.Context(), name); err != nil {
+	ctx := context.WithoutCancel(r.Context())
+	st, err := s.actionableStack(ctx, r)
+	if err != nil {
 		return err
 	}
-	err := s.Stacks.Down(context.WithoutCancel(r.Context()), name, false)
+	name := st.Name
+	err = s.Stacks.Down(ctx, name, false)
 	s.audit(r, rc, "stack.down", name, err == nil, errString(err))
 	if err != nil {
 		return dockerErr(err)
@@ -386,8 +437,18 @@ func (s *Server) handleStackDelete(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	removeVolumes := r.URL.Query().Get("volumes") == "true"
-	if err := s.Stacks.Down(ctx, name, removeVolumes); err != nil {
-		return dockerErr(err)
+	detail := "volumes removed: " + strconv.FormatBool(removeVolumes)
+	switch err := s.Stacks.CheckName(ctx, name); {
+	case errors.Is(err, stacks.ErrOwnProject):
+		// Containers and volumes of that name may be Marineris's: only the
+		// entry and the folder go.
+		detail = "containers and volumes left untouched"
+	case err != nil:
+		return err
+	default:
+		if err := s.Stacks.Down(ctx, name, removeVolumes); err != nil {
+			return dockerErr(err)
+		}
 	}
 	if err := s.Stacks.Remove(name); err != nil {
 		return err
@@ -398,7 +459,7 @@ func (s *Server) handleStackDelete(w http.ResponseWriter, r *http.Request, rc *r
 	if err := s.Store.DeleteImagesWithPrefix(ctx, store.ImageService, name+"/"); err != nil {
 		return err
 	}
-	s.audit(r, rc, "stack.delete", name, true, "volumes removed: "+strconv.FormatBool(removeVolumes))
+	s.audit(r, rc, "stack.delete", name, true, detail)
 	return ok(w, map[string]bool{"ok": true})
 }
 

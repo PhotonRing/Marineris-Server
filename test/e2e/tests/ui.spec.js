@@ -122,6 +122,54 @@ test('branding: name, accent colour and header icon from the settings', async ({
   expect(problems).toEqual([]);
 });
 
+// Such a stack can no longer be created: the answers describe one stored by an
+// earlier version.
+test('a stack named like the project of Marineris can only be read and deleted', async ({ page }) => {
+  const problems = watchConsole(page);
+  const at = '2026-01-02T03:04:05Z';
+  const compose = 'services:\n  app:\n    image: nginx\n';
+  const container = { id: 'a', name: 'marineris', image: 'nginx', state: 'running', status: 'Up', ports: [], networks: [], system: true };
+  const service = { name: 'app', image: 'nginx', restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'running', containers: [container] };
+  let stored = true;
+  let deleted = '';
+  await page.route('**/api/stacks', (r) =>
+    r.fulfill({ json: stored ? [{ name: 'marineris', reserved: true, state: 'running', running: 1, containers: 1, services: 1, icon: '', main: 'app', unsafe_ack: false, pending_changes: true, deployed_at: at }] : [] }),
+  );
+  await page.route('**/api/stacks/marineris/services', (r) =>
+    r.fulfill({ json: { main: 'app', icon: '', state: 'running', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
+  );
+  await page.route(/\/api\/stacks\/marineris(\?.*)?$/, (r) => {
+    if (r.request().method() === 'DELETE') {
+      stored = false;
+      deleted = new URL(r.request().url()).search;
+      return r.fulfill({ json: { ok: true } });
+    }
+    return r.fulfill({ json: { name: 'marineris', compose, env: '', unsafe_ack: false, reserved: true, deployed_at: at } });
+  });
+  await login(page, 1);
+  await page.getByRole('link', { name: 'Stacks', exact: true }).click();
+  const row = page.getByRole('row', { name: /marineris/ });
+  await expect(row.getByText('reserved name')).toBeVisible();
+  await expect(row.getByRole('button')).toHaveText(['Open', 'Delete']);
+
+  await row.getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByText(/can only be read and deleted/)).toBeVisible();
+  await expect(page.getByLabel('compose.yaml')).toHaveValue(compose);
+  await expect(page.getByLabel('compose.yaml')).not.toBeEditable();
+  await expect(page.getByLabel(/^\.env/)).not.toBeEditable();
+  await expect(page.locator('.stack').first().getByRole('button')).toHaveText(['Delete']);
+
+  await page.locator('.stack').first().getByRole('button', { name: 'Delete' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('No container or volume is touched.')).toBeVisible();
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+  await dialog.getByLabel('Type the stack name to confirm').fill('marineris');
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('No stacks yet.')).toBeVisible();
+  expect(deleted).toBe('?volumes=false');
+  expect(problems).toEqual([]);
+});
+
 test('session cookie is hardened', async ({ page, context }) => {
   await login(page, 1);
   const cookie = (await context.cookies()).find((c) => c.name === '__Host-marineris_session');
