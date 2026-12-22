@@ -5,13 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/compose-spec/compose-go/v2/loader"
+	"github.com/compose-spec/compose-go/v2/template"
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/cli/cli/command"
 	"github.com/docker/cli/cli/flags"
@@ -26,25 +29,39 @@ import (
 // MaxComposeSize bounds compose and .env documents.
 const MaxComposeSize = 256 << 10
 
-// PolicyError reports blocking policy violations.
+// PolicyError reports the findings that prevent a deployment.
 type PolicyError struct{ Violations []Violation }
 
+// State tells whether the Owner can accept what blocks the stack
+// (StateWaiting) or nobody can (StateRefused).
+func (e *PolicyError) State() State { return NewReview(e.Violations, nil).Policy }
+
+// Error names the settings only: it goes to the audit log, and values and
+// messages can quote the stack's .env.
 func (e *PolicyError) Error() string {
-	msgs := make([]string, 0, len(e.Violations))
+	names := make([]string, 0, len(e.Violations))
 	for _, v := range e.Violations {
-		if v.Service != "" {
-			msgs = append(msgs, v.Service+": "+v.Message)
-		} else {
-			msgs = append(msgs, v.Message)
+		switch {
+		case v.Setting == "":
+			names = append(names, "invalid compose file")
+		case v.Service == "":
+			names = append(names, v.Setting)
+		default:
+			names = append(names, v.Service+": "+v.Setting)
 		}
 	}
-	return "stack refused by policy: " + strings.Join(msgs, "; ")
+	why := "refused by the policy: "
+	if e.State() == StateWaiting {
+		why = "waits for the Owner: "
+	}
+	return why + strings.Join(names, "; ")
 }
 
 // Docker lists what already exists on the server (docker.Client).
 type Docker interface {
 	List(ctx context.Context) ([]docker.Container, error)
 	Networks(ctx context.Context) ([]docker.Network, error)
+	Volumes(ctx context.Context) ([]docker.Volume, error)
 }
 
 // Manager loads, checks and deploys stacks.
@@ -58,60 +75,156 @@ type Manager struct {
 
 	mu      sync.Mutex
 	service api.Compose
+	// ownProjects are the Compose projects of Marineris last seen.
+	ownProjects map[string]bool
+
+	// locked is the source of the locked stacks (SetLocked).
+	locked func(context.Context) ([]LockedStack, error)
 }
 
 // NewManager returns a manager storing stacks under root (which must have
-// the same absolute path on the host and in the Marineris container).
+// the same absolute path on the host and in the Marineris container). The
+// folder that holds root is Marineris's data folder: apart from the stacks,
+// everything in it is Marineris's own.
 // appsNetwork is the only network of Marineris that stacks may join.
 func NewManager(root, dockerHost string, bindRoots, reservedNames []string, dk Docker, appsNetwork string) *Manager {
 	return &Manager{root: root, dockerHost: dockerHost, bindRoots: bindRoots, reservedNames: reservedNames, docker: dk, appsNetwork: appsNetwork}
 }
 
 // BindRoots returns the host directories bind mounts may come from (besides
-// the stack's own directory).
-func (m *Manager) BindRoots() []string { return append([]string(nil), m.bindRoots...) }
+// the stack's own directory). The Docker socket is not one.
+func (m *Manager) BindRoots() []string {
+	return slices.DeleteFunc(slices.Clone(m.bindRoots), func(root string) bool { return root == dockerSocket })
+}
 
 // Dir returns the directory of a stack.
 func (m *Manager) Dir(name string) string { return filepath.Join(m.root, name) }
 
 func (m *Manager) policy(name string) Policy {
-	return Policy{StackDir: m.Dir(name), AllowedBindRoots: m.bindRoots, ReservedNames: m.reservedNames, AppsNetwork: m.appsNetwork}
+	return Policy{StacksDir: m.root, StackDir: m.Dir(name), AllowedBindRoots: m.bindRoots, ReservedNames: m.reservedNames, AppsNetwork: m.appsNetwork}
 }
 
-// existing lists the containers and networks of the server, telling which ones
-// are Marineris's own. Its networks are those created by the compose project of
-// its containers, whatever that project is called. The networks its containers
-// are attached to would be the wrong list: the Owner may have connected Caddy
-// to an application's network.
-func (m *Manager) existing(ctx context.Context) (containers, networks []Existing, err error) {
+// existing lists what the server has, telling what is Marineris's own. Its
+// networks and volumes are those created by the compose project of its
+// containers, whatever that project is called and whichever of them run. What
+// its containers are attached to would be the wrong list: the Owner may have
+// connected Caddy to an application's network.
+func (m *Manager) existing(ctx context.Context) (Server, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	cs, err := m.docker.List(ctx)
 	if err != nil {
-		return nil, nil, err
+		return Server{}, err
 	}
+	return m.existingAround(ctx, cs)
+}
+
+// existingAround is existing for the containers Docker already listed.
+func (m *Manager) existingAround(ctx context.Context, cs []docker.Container) (Server, error) {
 	nets, err := m.docker.Networks(ctx)
 	if err != nil {
-		return nil, nil, err
+		return Server{}, err
 	}
-	projects := map[string]bool{}
+	vols, err := m.docker.Volumes(ctx)
+	if err != nil {
+		return Server{}, err
+	}
+	var s Server
+	projects := m.projectsOf(cs)
 	for _, c := range cs {
-		containers = append(containers, Existing{ID: c.ID, Name: c.Name, Own: c.System})
-		if c.System && c.Stack != "" {
-			projects[c.Stack] = true
+		s.Containers = append(s.Containers, Existing{ID: c.ID, Name: c.Name, Own: c.System})
+		if c.System {
+			s.OwnPaths = append(s.OwnPaths, m.hostFiles(c)...)
 		}
 	}
 	for _, n := range nets {
-		networks = append(networks, Existing{ID: n.ID, Name: n.Name, Own: projects[n.Stack] && n.Name != m.appsNetwork})
+		s.Networks = append(s.Networks, Existing{ID: n.ID, Name: n.Name, Own: projects[n.Stack] && n.Name != m.appsNetwork})
 	}
-	return containers, networks, nil
+	for _, v := range vols {
+		own := projects[v.Stack] || v.System
+		s.Volumes = append(s.Volumes, Volume{Name: v.Name, Own: own, Driver: v.Driver, Options: v.Options})
+		if own {
+			// Docker's folder may be inside an allowed root, and so may the
+			// folder of a volume the Owner has moved to another disk.
+			s.OwnPaths = append(s.OwnPaths, v.Mountpoint)
+			if isBound(v.Options) {
+				s.OwnPaths = append(s.OwnPaths, v.Options["device"])
+			}
+		}
+	}
+	slices.Sort(s.OwnPaths)
+	s.OwnPaths = slices.Compact(s.OwnPaths) // its containers share most of them
+	s.LockedVolumes, err = m.lockedVolumes(ctx, vols)
+	return s, err
+}
+
+// hostFiles returns what one of Marineris's containers has on the host: the data
+// folder, what else it mounts, and the folder and files of its Compose project,
+// whose .env says what the server allows.
+func (m *Manager) hostFiles(c docker.Container) []string {
+	out := hostPaths(c.Mounts, filepath.Dir(m.root))
+	folders := []string{c.ProjectDir}
+	for _, mt := range c.Mounts {
+		folders = append(folders, mt.Source)
+	}
+	for _, folder := range folders {
+		if folder != "" && !m.isShared(folder) {
+			out = append(out, folder)
+		}
+	}
+	if c.ProjectDir != "" {
+		out = append(out, filepath.Join(c.ProjectDir, ".env"))
+	}
+	for _, f := range c.ProjectFiles {
+		if !filepath.IsAbs(f) {
+			f = filepath.Join(c.ProjectDir, f)
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// isShared tells whether a folder is an allowed root, or holds one: were all of
+// it Marineris's, stacks could no longer use what the server allows them.
+func (m *Manager) isShared(folder string) bool {
+	return filepath.Clean(folder) == "/" || slices.ContainsFunc(m.BindRoots(), func(root string) bool {
+		return filepath.Clean(root) != filepath.Clean(m.root) && within(root, folder)
+	})
+}
+
+// hostPaths returns where on the host a folder seen by a container is,
+// according to its mounts.
+func hostPaths(mounts []docker.Mount, folder string) []string {
+	var out []string
+	for _, mt := range mounts {
+		if rel, err := filepath.Rel(mt.Destination, folder); err == nil && within(folder, mt.Destination) {
+			out = append(out, filepath.Join(mt.Source, rel))
+		}
+	}
+	return out
 }
 
 // Load parses a compose document for stack name and checks it against the
-// policy. Docker is only asked for the existing containers and networks.
+// policy. Docker is only asked for the existing containers, networks and volumes.
 // Interpolation only sees the stack's own .env content: never the
 // environment of the Marineris process.
 func (m *Manager) Load(ctx context.Context, name string, composeYAML, env []byte) (*types.Project, []Violation, error) {
+	project, vs, err := m.parse(ctx, name, composeYAML, env)
+	if project == nil {
+		return nil, vs, err
+	}
+	pol := m.policy(name)
+	var derr error
+	if pol.Server, derr = m.existing(ctx); derr != nil {
+		// Refuse rather than deploy unchecked; the stack can still be saved.
+		return project, append(Check(project, pol), Violation{Setting: "networks", Level: Refused, Partial: true, Message: "Docker does not answer: the networks and volumes of this stack could not be checked"}), nil //nolint:nilerr // reported as a violation
+	}
+	return project, Check(project, pol), nil
+}
+
+// parse loads a compose document. Without a project, the findings or the error
+// say why.
+func (m *Manager) parse(ctx context.Context, name string, composeYAML, env []byte) (*types.Project, []Violation, error) {
 	if err := validate.StackName(name); err != nil {
 		return nil, nil, fmt.Errorf("stack name %w", err)
 	}
@@ -119,6 +232,9 @@ func (m *Manager) Load(ctx context.Context, name string, composeYAML, env []byte
 		return nil, nil, errors.New("compose file or .env too large")
 	}
 	if vs := PreScan(composeYAML); len(vs) > 0 {
+		for i := range vs {
+			vs[i].Partial = true
+		}
 		return nil, vs, nil
 	}
 	envMap, err := parseEnv(env)
@@ -134,7 +250,7 @@ func (m *Manager) Load(ctx context.Context, name string, composeYAML, env []byte
 	project, lerr := loadFromDetails(ctx, cd, name)
 	if lerr != nil {
 		// An invalid document is a finding for the user, not a server error.
-		return nil, []Violation{{Rule: "syntax", Message: lerr.Error()}}, nil //nolint:nilerr // reported as a violation
+		return nil, []Violation{{Message: lerr.Error(), Level: Refused, Partial: true}}, nil //nolint:nilerr // reported as a violation
 	}
 	for svcName, s := range project.Services {
 		s.CustomLabels = map[string]string{
@@ -147,13 +263,7 @@ func (m *Manager) Load(ctx context.Context, name string, composeYAML, env []byte
 		}
 		project.Services[svcName] = s
 	}
-	pol := m.policy(name)
-	var derr error
-	if pol.Containers, pol.Networks, derr = m.existing(ctx); derr != nil {
-		// Refuse rather than deploy unchecked; the stack can still be saved.
-		return project, append(Check(project, pol), Violation{Rule: "networks", Message: "Docker does not answer: the networks of this stack could not be checked"}), nil //nolint:nilerr // reported as a violation
-	}
-	return project, Check(project, pol), nil
+	return project, nil, nil
 }
 
 // Write stores the compose file and .env of a stack on disk (the .env with
@@ -200,15 +310,28 @@ func (m *Manager) compose() (api.Compose, error) {
 	return svc, nil
 }
 
-// Deploy loads, checks and starts (or updates) a stack. unsafeAck accepts
-// overridable violations.
-func (m *Manager) Deploy(ctx context.Context, name string, composeYAML, env []byte, unsafeAck bool) error {
+// Deployable loads a stack and returns it only if it may be deployed: its name
+// is free, nothing in it is refused, and the Owner accepted what is unsafe.
+// What is deployed is the project returned, not the files read again.
+func (m *Manager) Deployable(ctx context.Context, name string, composeYAML, env []byte, accepted []Acceptance) (*types.Project, error) {
+	if err := m.CheckName(ctx, name); err != nil {
+		return nil, err
+	}
 	project, vs, err := m.Load(ctx, name, composeYAML, env)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if blocking := Blocking(vs, unsafeAck); len(blocking) > 0 {
-		return &PolicyError{Violations: blocking}
+	if err := NewReview(vs, accepted).Err(); err != nil {
+		return nil, err
+	}
+	return project, nil
+}
+
+// Deploy checks (Deployable) and starts, or updates, a stack.
+func (m *Manager) Deploy(ctx context.Context, name string, composeYAML, env []byte, accepted []Acceptance) error {
+	project, err := m.Deployable(ctx, name, composeYAML, env, accepted)
+	if err != nil {
+		return err
 	}
 	if err := m.Write(name, composeYAML, env); err != nil {
 		return err
@@ -231,13 +354,10 @@ func (m *Manager) Deploy(ctx context.Context, name string, composeYAML, env []by
 // Recreate recreates services of a deployed stack (every service when none
 // is given) from its current definition, pulling their images first when
 // pull is set ("update"). Other services are left as they are.
-func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []byte, unsafeAck bool, services []string, pull bool) error {
-	project, vs, err := m.Load(ctx, name, composeYAML, env)
+func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []byte, accepted []Acceptance, services []string, pull bool) error {
+	project, err := m.Deployable(ctx, name, composeYAML, env, accepted)
 	if err != nil {
 		return err
-	}
-	if blocking := Blocking(vs, unsafeAck); len(blocking) > 0 {
-		return &PolicyError{Violations: blocking}
 	}
 	for _, s := range services {
 		if _, ok := project.Services[s]; !ok {
@@ -286,6 +406,9 @@ func (m *Manager) Down(ctx context.Context, name string, removeVolumes bool) err
 	if err := validate.StackName(name); err != nil {
 		return err
 	}
+	if err := m.CheckName(ctx, name); err != nil {
+		return err
+	}
 	svc, err := m.compose()
 	if err != nil {
 		return err
@@ -305,6 +428,11 @@ func (m *Manager) Remove(name string) error {
 // include/extends files are disabled (PreScan also refuses them).
 func loadFromDetails(ctx context.Context, cd types.ConfigDetails, name string) (*types.Project, error) {
 	return loader.LoadWithContext(ctx, cd, func(o *loader.Options) {
+		// A file is loaded each time its stack is shown or listed: a variable
+		// that .env does not set is not worth a line in the log every time.
+		o.Interpolate.Substitute = func(s string, mapping template.Mapping) (string, error) {
+			return template.SubstituteWithOptions(s, mapping, template.WithoutLogging)
+		}
 		o.SetProjectName(name, true)
 		o.ResolvePaths = true
 		o.SkipInclude = true
@@ -332,6 +460,26 @@ func parseEnv(env []byte) (map[string]string, error) {
 		out[k] = v
 	}
 	return out, nil
+}
+
+// ServiceImage is the image of a service.
+type ServiceImage struct {
+	Service string `json:"service"`
+	Image   string `json:"image"`
+}
+
+// Images returns the image of each service, after interpolation: none when the
+// file cannot be read.
+func (m *Manager) Images(ctx context.Context, name string, composeYAML, env []byte) []ServiceImage {
+	out := []ServiceImage{}
+	project, _, err := m.parse(ctx, name, composeYAML, env)
+	if err != nil || project == nil {
+		return out
+	}
+	for _, service := range slices.Sorted(maps.Keys(project.Services)) {
+		out = append(out, ServiceImage{Service: service, Image: project.Services[service].Image})
+	}
+	return out
 }
 
 // Check loads a stack and returns its policy findings without deploying.

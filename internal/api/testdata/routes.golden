@@ -87,6 +87,7 @@ POST   /api/setup/begin                           setup   anyone local
 POST   /api/setup/finish                          setup   anyone local
 POST   /api/stacks                                authed  admin  both
 POST   /api/stacks/check                          authed  admin  both
+POST   /api/stacks/{name}/accept                  stepup  owner  both
 POST   /api/stacks/{name}/deploy                  authed  admin  both
 POST   /api/stacks/{name}/down                    authed  admin  both
 POST   /api/stacks/{name}/pull                    authed  admin  both

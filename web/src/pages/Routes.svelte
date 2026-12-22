@@ -3,8 +3,10 @@
   import { get, post, put, del, describe } from '../lib/api.js';
   import { toast } from '../lib/state.svelte.js';
   import { link } from '../lib/router.js';
+  import { visibleTextError } from '../lib/titles.js';
   import Modal from '../components/Modal.svelte';
   import MultiSelect from '../components/MultiSelect.svelte';
+  import TitleField from '../components/TitleField.svelte';
   import UsersIcon from '@lucide/svelte/icons/users';
   import UserIcon from '@lucide/svelte/icons/user';
 
@@ -420,14 +422,8 @@
     <label class="check"><input type="checkbox" bind:checked={form.hub_visible} /> Show this app on the hub</label>
     {#if form.hub_visible}
       <div class="grid mt">
-        <div class="field">
-          <label for="hbt">Title</label>
-          <input id="hbt" bind:value={form.hub_title} placeholder={form.name || 'App name'} maxlength="64" />
-        </div>
-        <div class="field">
-          <label for="hbs">Subtitle</label>
-          <input id="hbs" bind:value={form.hub_subtitle} placeholder="Films & séries" maxlength="120" />
-        </div>
+        <TitleField id="hbt" label="Title" bind:value={form.hub_title} check={visibleTextError} placeholder={form.name || 'App name'} maxlength="64" />
+        <TitleField id="hbs" label="Subtitle" bind:value={form.hub_subtitle} check={visibleTextError} placeholder="Films & séries" maxlength="120" />
       </div>
       <div class="field">
         <label for="hbi">Icon</label>

@@ -11,6 +11,7 @@ import (
 
 	"github.com/photonring/marineris-server/internal/icons"
 	"github.com/photonring/marineris-server/internal/store"
+	"github.com/photonring/marineris-server/internal/validate"
 )
 
 // Branding the administrator can change from the UI: a name, an accent
@@ -68,9 +69,12 @@ func (s *Server) handleBrandingPut(w http.ResponseWriter, r *http.Request, rc *r
 	if err := decode(r, &req); err != nil {
 		return err
 	}
-	name := strings.TrimSpace(req.Name)
-	if utf8.RuneCountInString(name) > 40 || strings.ContainsAny(name, "<>\r\n\t") {
-		return fieldError("name", "is limited to 40 characters, without < > or line breaks")
+	name := sharedText(req.Name)
+	if utf8.RuneCountInString(name) > 40 {
+		return fieldError("name", "is limited to 40 characters")
+	}
+	if err := validate.Title(name); err != nil {
+		return fieldError("name", err.Error())
 	}
 	if name == DefaultBrandName {
 		name = ""

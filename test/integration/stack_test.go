@@ -217,6 +217,17 @@ func servedIssuer(host string) (string, error) {
 	return conn.ConnectionState().PeerCertificates[0].Issuer.CommonName, nil
 }
 
+// caddyAdminVolume returns the name Docker gives the volume of Caddy's
+// administration socket.
+func caddyAdminVolume(t *testing.T) string {
+	t.Helper()
+	name := strings.TrimSpace(docker(t, "inspect", "-f", `{{range .Mounts}}{{if eq .Destination "/run/caddy-admin"}}{{.Name}}{{end}}{{end}}`, "marineris-caddy"))
+	if name == "" {
+		t.Fatal("marineris-caddy has no volume on /run/caddy-admin")
+	}
+	return name
+}
+
 func TestStack(t *testing.T) {
 	a := &api{t: t}
 	waitFor(t, "marineris", 2*time.Minute, func() error {
@@ -272,9 +283,32 @@ func TestStack(t *testing.T) {
 	a.must("POST", "/api/domains", map[string]any{"name": zone})
 
 	// The policy refuses dangerous stacks before anything reaches Docker.
-	c, body, _ := a.do("POST", "/api/stacks/check", map[string]any{"name": "evil", "compose": "services:\n  x:\n    image: alpine:3\n    volumes: ['/var/run/docker.sock:/var/run/docker.sock']\n"})
-	if c != 200 || len(body["blocking"].([]any)) == 0 {
-		t.Fatalf("docker.sock mount not flagged: %v", body)
+	for _, access := range []string{"volumes: ['/var/run/docker.sock:/var/run/docker.sock']", "use_api_socket: true"} {
+		c, body, raw := a.do("POST", "/api/stacks/check", map[string]any{"name": "manager", "compose": "services:\n  x:\n    image: alpine:3\n    " + access + "\n"})
+		if c != 200 || body["policy"] != "refused" || !strings.Contains(string(raw), "MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/media,/var/run/docker.sock ") {
+			t.Fatalf("access to Docker with %s: HTTP %d: %s", access, c, raw)
+		}
+	}
+	a.must("POST", "/api/stacks", map[string]any{"name": "names", "compose": "services:\n  authelia:\n    image: alpine:3\n    command: [sleep, infinity]\n"})
+	if c, _, raw := a.do("POST", "/api/stacks/names/deploy", nil); c == 200 || !strings.Contains(string(raw), "reserved for Marineris itself") {
+		t.Fatalf("a service named authelia: HTTP %d: %s", c, raw)
+	}
+	if out := docker(t, "ps", "-aq", "--filter", "label=com.docker.compose.project=names"); strings.TrimSpace(out) != "" {
+		t.Fatalf("containers of the refused stack: %s", out)
+	}
+	a.must("DELETE", "/api/stacks/names", nil)
+	// Neither its volumes nor its data folder can be mounted; the volumes are
+	// compared with those Docker lists.
+	for setting, compose := range map[string]string{
+		"volumes.v.name": "services:\n  x:\n    image: alpine:3\n    volumes: ['v:/v']\nvolumes:\n  v: {external: true, name: " + caddyAdminVolume(t) + "}\n",
+		"volumes":        "services:\n  x:\n    image: alpine:3\n    volumes: ['../../secrets:/s:ro']\n",
+	} {
+		a.must("POST", "/api/stacks", map[string]any{"name": "mounts", "compose": compose})
+		c, _, raw := a.do("POST", "/api/stacks/mounts/deploy", nil)
+		if c == 200 || !strings.Contains(string(raw), `"setting":"`+setting+`"`) || !strings.Contains(string(raw), "Marineris itself") {
+			t.Fatalf("a stack mounting what belongs to Marineris (%s): %d %s", setting, c, raw)
+		}
+		a.must("DELETE", "/api/stacks/mounts", nil)
 	}
 
 	compose := `services:
@@ -290,6 +324,23 @@ networks:
 `
 	a.must("POST", "/api/stacks", map[string]any{"name": "demo", "compose": compose})
 	a.must("POST", "/api/stacks/demo/deploy", nil)
+
+	// An unsafe setting waits for the Owner, then the stack deploys.
+	saved := a.must("POST", "/api/stacks", map[string]any{"name": "unsafe",
+		"compose": "services:\n  app:\n    image: caddy:2.11-alpine\n    container_name: it-unsafe\n    command: [caddy, respond]\n    cap_add: [SYS_PTRACE]\n"})
+	if c, body, _ := a.do("POST", "/api/stacks/unsafe/deploy", nil); saved["policy"] != "waiting" || c != 422 || body["code"] != "waits_for_owner" {
+		t.Fatalf("unsafe stack: saved as %v, deployment answered %d %v", saved["policy"], c, body)
+	}
+	if c, _, _ := a.do("GET", "/api/containers/it-unsafe", nil); c != 404 {
+		t.Fatalf("the unsafe stack has a container before it is accepted (HTTP %d)", c)
+	}
+	a.must("POST", "/api/stacks/unsafe/accept", map[string]any{"version": saved["version"],
+		"settings": []map[string]string{{"service": "app", "setting": "cap_add", "value": "SYS_PTRACE"}}})
+	a.must("POST", "/api/stacks/unsafe/deploy", nil)
+	if d := a.must("GET", "/api/containers/it-unsafe", nil); d["state"] != "running" {
+		t.Fatalf("the accepted stack is %v", d["state"])
+	}
+	a.must("DELETE", "/api/stacks/unsafe", nil)
 
 	a.must("POST", "/api/routes", map[string]any{"name": "web", "host": "web." + zone, "kind": "container",
 		"target": map[string]any{"container": "it-web", "port": 8000}, "auth": "none", "enabled": true})

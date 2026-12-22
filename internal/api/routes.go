@@ -220,6 +220,7 @@ func (s *Server) table() []Route {
 		{P, "/api/stacks/check", Authed, Administrator, false, s.handleStackCheck},
 		{G, "/api/stacks/{name}", Authed, Administrator, false, s.handleStackGet},
 		{U, "/api/stacks/{name}", Authed, Administrator, false, s.handleStackUpdate},
+		{P, "/api/stacks/{name}/accept", StepUp, Owner, false, s.handleStackAccept},
 		{P, "/api/stacks/{name}/deploy", Authed, Administrator, false, s.handleStackDeploy},
 		{P, "/api/stacks/{name}/down", Authed, Administrator, false, s.handleStackDown},
 		{P, "/api/stacks/{name}/restart", Authed, Administrator, false, s.handleStackRestart},

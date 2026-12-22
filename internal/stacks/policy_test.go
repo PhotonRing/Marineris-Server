@@ -1,6 +1,8 @@
 package stacks
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -9,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirupsen/logrus"
 	"gopkg.in/yaml.v3"
 
 	"github.com/photonring/marineris-server/internal/docker"
@@ -24,11 +27,16 @@ const uiNetworkID = "beefc0ffee00112233445566778899aabbccddeeff00112233445566778
 type fakeDocker struct {
 	containers []docker.Container
 	networks   []docker.Network
+	volumes    []docker.Volume
 	err        error
+	volumesErr error
 }
 
 func (f fakeDocker) List(context.Context) ([]docker.Container, error)   { return f.containers, f.err }
 func (f fakeDocker) Networks(context.Context) ([]docker.Network, error) { return f.networks, f.err }
+func (f fakeDocker) Volumes(context.Context) ([]docker.Volume, error) {
+	return f.volumes, cmp.Or(f.err, f.volumesErr)
+}
 
 // installation is a server running deploy/compose.yml under a compose project,
 // next to another stack.
@@ -36,7 +44,7 @@ func installation(t *testing.T, project, apps string) fakeDocker {
 	t.Helper()
 	f := fakeDocker{
 		containers: []docker.Container{
-			{ID: "abad1dea0000", Name: "marineris", Stack: project, System: true},
+			{ID: "abad1dea0000", Name: "marineris", Stack: project, System: true, ProjectDir: "/srv/marineris/deploy"},
 			{ID: "0123456789ab", Name: "vpn", Stack: "vpn"},
 			{ID: "5555", Name: "by-hand"},
 		},
@@ -46,6 +54,19 @@ func installation(t *testing.T, project, apps string) fakeDocker {
 			{ID: "3333", Name: "vpn_default", Stack: "vpn"},
 			{ID: "4444", Name: "beef"},
 		},
+		volumes: []docker.Volume{
+			{Name: "vpn_data", Driver: "local", Stack: "vpn"},
+			{Name: "by-label", Driver: "local", System: true},
+			{Name: "cloud", Driver: "rclone"},
+			{Name: "s_disk", Driver: "local", Stack: "s", Options: map[string]string{"type": "ext4", "device": "/dev/sdb1"}},
+			{Name: "s_docker", Driver: "local", Stack: "s", Options: map[string]string{"type": "none", "o": "bind", "device": "/var/run/docker.sock"}},
+			{Name: "s_etc", Driver: "local", Stack: "s", Options: map[string]string{"type": "none", "o": "bind", "device": "/etc"}},
+			{Name: "s_media", Driver: "local", Stack: "s", Options: map[string]string{"type": "none", "o": "bind", "device": "/srv/media"}},
+			{Name: "s_nas", Driver: "local", Stack: "s", Options: map[string]string{"type": "nfs", "o": "addr=192.168.1.2,rw", "device": ":/media"}},
+		},
+	}
+	for _, key := range ownKeys(t, "volumes", "caddy-admin", "crowdsec-db") {
+		f.volumes = append(f.volumes, docker.Volume{Name: project + "_" + key, Driver: "local", Stack: project, Mountpoint: "/var/lib/docker/volumes/" + project + "_" + key + "/_data"})
 	}
 	for _, key := range ownNetworkKeys(t) {
 		n := docker.Network{ID: "id-of-" + key, Name: project + "_" + key, Stack: project}
@@ -63,21 +84,49 @@ func installation(t *testing.T, project, apps string) fakeDocker {
 // ownNetworkKeys reads the networks of deploy/compose.yml.
 func ownNetworkKeys(t *testing.T) []string {
 	t.Helper()
+	return ownKeys(t, "networks", "ui", "apps")
+}
+
+// ownKeys reads what a section of deploy/compose.yml declares.
+func ownKeys(t *testing.T, section string, expected ...string) []string {
+	t.Helper()
 	raw, err := os.ReadFile("../../deploy/compose.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var doc struct {
-		Networks map[string]any `yaml:"networks"`
-	}
+	var doc map[string]any
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	keys := slices.Sorted(maps.Keys(doc.Networks))
-	if !slices.Contains(keys, "ui") || !slices.Contains(keys, "apps") {
-		t.Fatalf("unexpected networks in deploy/compose.yml: %v", keys)
+	declared, _ := doc[section].(map[string]any)
+	keys := slices.Sorted(maps.Keys(declared))
+	for _, key := range expected {
+		if !slices.Contains(keys, key) {
+			t.Fatalf("unexpected %s in deploy/compose.yml: %v", section, keys)
+		}
 	}
 	return keys
+}
+
+func mustCheck(t *testing.T, m *Manager, compose string) []Violation {
+	t.Helper()
+	vs, err := m.Check(t.Context(), "s", []byte(compose), nil)
+	if err != nil {
+		t.Fatalf("%s\n%v", compose, err)
+	}
+	return vs
+}
+
+// withoutHook returns the findings of a file besides the refusal of its hook,
+// which has to be there if it has one: what is in a hook is judged all the same.
+func withoutHook(t *testing.T, compose string, vs []Violation) []Violation {
+	t.Helper()
+	isHook := func(v Violation) bool { return v.Setting == "pre_start" && v.Level == Refused }
+	partial := slices.ContainsFunc(vs, func(v Violation) bool { return v.Partial })
+	if !partial && strings.Contains(compose, "pre_start") != slices.ContainsFunc(vs, isHook) {
+		t.Errorf("%s\nfindings %+v: the refusal of the hook", compose, vs)
+	}
+	return slices.DeleteFunc(slices.Clone(vs), isHook)
 }
 
 // refusals returns the messages of the findings that cannot be accepted.
@@ -88,8 +137,10 @@ func refusals(t *testing.T, m *Manager, stack, compose, env string) string {
 		t.Fatal(err)
 	}
 	var out []string
-	for _, v := range Blocking(vs, true) {
-		out = append(out, v.Message)
+	for _, v := range vs {
+		if v.Level != Unsafe {
+			out = append(out, v.Message)
+		}
 	}
 	return strings.Join(out, "\n")
 }
@@ -153,7 +204,7 @@ func TestStacksCannotShareTheNetworkOfAMarinerisContainer(t *testing.T) {
 	}
 	// Any other container stays a choice of the administrator.
 	vs, err := m.Check(context.Background(), "s", []byte("services: {a: {image: x, network_mode: 'container:vpn'}}"), nil)
-	if err != nil || len(vs) != 1 || !vs[0].Overridable {
+	if err != nil || len(vs) != 1 || vs[0].Level != Unsafe {
 		t.Errorf("container:vpn: %+v %v", vs, err)
 	}
 }
@@ -178,10 +229,13 @@ func TestStacksJoinTheAppsAndOtherNetworks(t *testing.T) {
 	}
 }
 
-func TestStacksAreRefusedWhenDockerCannotListNetworks(t *testing.T) {
-	m := NewManager("/stacks", "", nil, nil, fakeDocker{err: errors.New("connection refused")}, "marineris-apps")
-	if got := refusals(t, m, "s", "services: {a: {image: x}}", ""); !strings.Contains(got, "Docker does not answer") {
-		t.Fatalf("refusals %q", got)
+func TestStacksAreRefusedWhenDockerDoesNotAnswer(t *testing.T) {
+	down := errors.New("connection refused")
+	for _, d := range []fakeDocker{{err: down}, {volumesErr: down}} {
+		m := NewManager("/stacks", "", nil, nil, d, "marineris-apps")
+		if got := refusals(t, m, "s", "services: {a: {image: x}}", ""); !strings.Contains(got, "Docker does not answer") {
+			t.Fatalf("refusals %q", got)
+		}
 	}
 }
 
@@ -227,53 +281,6 @@ services:
 	}
 }
 
-func TestDangerousStacksAreFlagged(t *testing.T) {
-	cases := map[string]struct {
-		yaml        string
-		rule        string
-		overridable bool
-	}{
-		"privileged":    {"services: {a: {image: x, privileged: true}}", "privileged", true},
-		"host network":  {"services: {a: {image: x, network_mode: host}}", "network_mode", true},
-		"host pid":      {"services: {a: {image: x, pid: host}}", "pid", true},
-		"sys_admin":     {"services: {a: {image: x, cap_add: [SYS_ADMIN]}}", "cap_add", true},
-		"cap_all":       {"services: {a: {image: x, cap_add: [ALL]}}", "cap_add", true},
-		"devices":       {"services: {a: {image: x, devices: ['/dev/sda:/dev/sda']}}", "devices", true},
-		"unconfined":    {"services: {a: {image: x, security_opt: ['seccomp:unconfined']}}", "security_opt", true},
-		"docker socket": {"services: {a: {image: x, volumes: ['/var/run/docker.sock:/var/run/docker.sock']}}", "bind_mount", false},
-		"root bind":     {"services: {a: {image: x, volumes: ['/:/host']}}", "bind_mount", false},
-		"etc bind":      {"services: {a: {image: x, volumes: ['/etc:/etc']}}", "bind_mount", false},
-		"outside roots": {"services: {a: {image: x, volumes: ['/opt/other:/data']}}", "bind_mount", false},
-		"traversal":     {"services: {a: {image: x, volumes: ['./../../secrets:/s']}}", "bind_mount", false},
-		"marineris dir": {"services: {a: {image: x, volumes: ['/opt/marineris/data:/d']}}", "bind_mount", false},
-		"build":         {"services: {a: {build: .}}", "build", false},
-		"reserved name": {"services: {a: {image: x, container_name: marineris}}", "container_name", false},
-		"volumes_from":  {"services: {a: {image: x}, b: {image: x, volumes_from: [a]}}", "volumes_from", true},
-		"system label":  {"services: {a: {image: x, labels: {io.marineris.system: 'true'}}}", "label", false},
-		"system volume": {"services: {a: {image: x}}\nvolumes: {v: {labels: [io.marineris.system=true]}}", "label", false},
-	}
-	m := manager(t)
-	for name, c := range cases {
-		_, vs, err := m.Load(context.Background(), "s", []byte(c.yaml), nil)
-		if err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
-		}
-		found := false
-		for _, v := range vs {
-			if v.Rule == c.rule {
-				found = true
-				if v.Overridable != c.overridable {
-					t.Errorf("%s: overridable=%v, want %v", name, v.Overridable, c.overridable)
-				}
-			}
-		}
-		if !found {
-			t.Errorf("%s: expected rule %s, got %+v", name, c.rule, vs)
-		}
-	}
-}
-
 func TestPreScanBlocksFileReadsOutsideStack(t *testing.T) {
 	m := manager(t)
 	for name, y := range map[string]string{
@@ -285,7 +292,11 @@ func TestPreScanBlocksFileReadsOutsideStack(t *testing.T) {
 		"env_file var":    "services: {a: {image: x, env_file: ${HOME}/.env}}",
 		"secret file":     "services: {a: {image: x}}\nsecrets: {s: {file: /etc/shadow}}",
 		"config file":     "services: {a: {image: x}}\nconfigs: {c: {file: ../x}}",
-		"unknown key":     "services: {a: {image: x}}\nmodels: {}",
+		"hook env_file":   "services: {a: {image: x, pre_start: [{command: [x], env_file: [/etc/shadow]}]}}",
+		"hook label_file": "services: {a: {image: x, pre_start: [{command: [x], label_file: ../x}]}}",
+		"second document": "services: {a: {image: x}}\n---\nservices: {a: {env_file: /etc/shadow}}",
+		"jobs":            "services: {a: {image: x}}\njobs: {j: {image: x}}",
+		"unknown key":     "services: {a: {image: x}}\nunknown: {}",
 		"no services":     "volumes: {}",
 		"not yaml":        "{{{",
 	} {
@@ -296,19 +307,26 @@ func TestPreScanBlocksFileReadsOutsideStack(t *testing.T) {
 	}
 }
 
-func TestBlocking(t *testing.T) {
-	vs := []Violation{{Rule: "privileged", Overridable: true}, {Rule: "bind_mount"}}
-	if len(Blocking(vs, false)) != 2 || len(Blocking(vs, true)) != 1 {
-		t.Fatal("unsafe ack must only lift overridable findings")
-	}
-}
-
 func TestStackNameValidated(t *testing.T) {
 	m := manager(t)
 	for _, n := range []string{"", "../x", "a/b", "UPPER", strings.Repeat("a", 64)} {
 		if _, _, err := m.Load(context.Background(), n, []byte("services: {a: {image: x}}"), nil); err == nil {
 			t.Errorf("name %q accepted", n)
 		}
+	}
+}
+
+// The list of stacks loads every file, each time it is shown.
+func TestAVariableThatIsNotSetIsNotLogged(t *testing.T) {
+	var log bytes.Buffer
+	logrus.SetOutput(&log)
+	t.Cleanup(func() { logrus.SetOutput(os.Stderr) })
+	p, vs, err := manager(t).Load(t.Context(), "s", []byte("services: {a: {image: 'x:${TAG}', environment: {A: '${B:-c}', D: $$E}}}"), nil)
+	if err != nil || len(vs) != 0 || p.Services["a"].Image != "x:" || *p.Services["a"].Environment["A"] != "c" || *p.Services["a"].Environment["D"] != "$E" {
+		t.Fatalf("%+v %+v %v", p, vs, err)
+	}
+	if log.Len() != 0 {
+		t.Errorf("logged: %s", &log)
 	}
 }
 

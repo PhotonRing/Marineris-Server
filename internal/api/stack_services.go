@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -179,23 +180,30 @@ func (s *Server) handleStackServices(w http.ResponseWriter, r *http.Request, rc 
 	return ok(w, sum)
 }
 
-// lookupService returns a stack and checks that it defines the service.
-func (s *Server) lookupService(ctx context.Context, r *http.Request) (*store.Stack, string, error) {
-	st, err := s.Store.GetStack(ctx, r.PathValue("name"))
+// lookupService returns a stack and checks that it defines the service. stack
+// is storedStack, changeableStack or actionableStack.
+func (s *Server) lookupService(ctx context.Context, r *http.Request, stack stackLoader) (*store.Stack, string, error) {
+	st, err := stack(ctx, r)
 	if err != nil {
 		return nil, "", err
 	}
+	svc, err := serviceOf(st, r)
+	return st, svc, err
+}
+
+// serviceOf returns the service of the request, which the stack has to define.
+func serviceOf(st *store.Stack, r *http.Request) (string, error) {
 	name := r.PathValue("service")
 	defs, err := stacks.Services([]byte(st.Compose))
 	if err != nil {
-		return nil, "", badRequest(err.Error())
+		return "", badRequest(err.Error())
 	}
 	for _, d := range defs {
 		if d.Name == name {
-			return st, name, nil
+			return name, nil
 		}
 	}
-	return nil, "", &Error{Status: http.StatusNotFound, Code: "not_found", Message: "no such service in this stack"}
+	return "", &Error{Status: http.StatusNotFound, Code: "not_found", Message: "no such service in this stack"}
 }
 
 // handleServiceUpdate changes one service of a stack's compose file (the
@@ -207,46 +215,70 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 	var req struct {
 		stacks.ServiceEdit
 		Deploy bool `json:"deploy"`
+		// Version is that of the file the form was filled from, if it is to be
+		// the one that changes.
+		Version string `json:"version"`
 	}
 	if err := decode(r, &req); err != nil {
 		return err
 	}
 	ctx := context.WithoutCancel(r.Context())
-	st, svc, err := s.lookupService(ctx, r)
+	st, end, err := s.stackToChange(ctx, r, rc, s.changeableStack)
 	if err != nil {
 		return err
 	}
-	compose, err := stacks.EditService([]byte(st.Compose), svc, req.ServiceEdit)
+	defer end()
+	svc, err := serviceOf(st, r)
 	if err != nil {
-		return badRequest(err.Error())
+		return err
 	}
 	env, err := s.stackEnv(st)
 	if err != nil {
 		return err
 	}
-	vs, err := s.Stacks.Check(ctx, st.Name, compose, []byte(env))
+	if req.Version != "" && req.Version != stackVersion(st.Compose, env) {
+		return errStackChanged
+	}
+	compose, err := stacks.EditService([]byte(st.Compose), svc, req.ServiceEdit)
 	if err != nil {
 		return badRequest(err.Error())
 	}
-	if blocking := stacks.Blocking(vs, st.UnsafeAck); len(blocking) > 0 {
-		return &stacks.PolicyError{Violations: blocking}
-	}
-	st.Compose = string(compose)
-	if err := s.Store.UpdateStack(ctx, st); err != nil {
+	accepted, err := s.acceptances(st)
+	if err != nil {
 		return err
 	}
+	review, err := s.reviewStack(ctx, st.Name, string(compose), env, accepted)
+	if err != nil {
+		return badRequest(err.Error())
+	}
+	if err := review.Refusal(); err != nil {
+		return err
+	}
+	if st, err = s.saveStack(ctx, st, string(compose), st.Env, review); err != nil {
+		return err
+	}
+	end() // pulling an image can take minutes
 	s.audit(r, rc, "stack.service.update", st.Name+"/"+svc, true, "")
-	if req.Deploy {
+	// Saved all the same when it waits for the Owner: the answer says so.
+	deploy := req.Deploy && review.Err() == nil
+	if deploy {
 		if err := s.recreate(r, rc, st, env, []string{svc}, false); err != nil {
 			return err
 		}
 	}
-	return ok(w, map[string]any{"ok": true, "compose": st.Compose})
+	return ok(w, struct {
+		stackView
+		Deployed bool `json:"deployed"`
+	}{s.stackView(ctx, st, env, review), deploy})
 }
 
 func (s *Server) recreate(r *http.Request, rc *reqCtx, st *store.Stack, env string, services []string, pull bool) error {
 	ctx := context.WithoutCancel(r.Context())
-	err := s.Stacks.Recreate(ctx, st.Name, []byte(st.Compose), []byte(env), st.UnsafeAck, services, pull)
+	accepted, err := s.acceptances(st)
+	if err != nil {
+		return err
+	}
+	err = s.Stacks.Recreate(ctx, st.Name, []byte(st.Compose), []byte(env), accepted, services, pull)
 	action, target := "stack.recreate", st.Name
 	if pull {
 		action = "stack.update"
@@ -256,10 +288,6 @@ func (s *Server) recreate(r *http.Request, rc *reqCtx, st *store.Stack, env stri
 	}
 	s.audit(r, rc, action, target, err == nil, errString(err))
 	if err != nil {
-		var pe *stacks.PolicyError
-		if errors.As(err, &pe) {
-			return err
-		}
 		return dockerErr(err)
 	}
 	if err := s.Store.MarkStackDeployed(ctx, st.Name); err != nil {
@@ -280,7 +308,7 @@ func (s *Server) handleServiceAction(action string) func(http.ResponseWriter, *h
 			return err
 		}
 		ctx := context.WithoutCancel(r.Context())
-		st, svc, err := s.lookupService(ctx, r)
+		st, svc, err := s.lookupService(ctx, r, s.actionableStack)
 		if err != nil {
 			return err
 		}
@@ -323,7 +351,7 @@ func (s *Server) handleStackRestart(w http.ResponseWriter, r *http.Request, rc *
 		return err
 	}
 	ctx := context.WithoutCancel(r.Context())
-	st, err := s.Store.GetStack(ctx, r.PathValue("name"))
+	st, err := s.actionableStack(ctx, r)
 	if err != nil {
 		return err
 	}
@@ -349,7 +377,7 @@ func (s *Server) handleStackPull(w http.ResponseWriter, r *http.Request, rc *req
 	if err := s.requireStacks(); err != nil {
 		return err
 	}
-	st, err := s.Store.GetStack(r.Context(), r.PathValue("name"))
+	st, err := s.actionableStack(r.Context(), r)
 	if err != nil {
 		return err
 	}
@@ -367,7 +395,7 @@ func (s *Server) handleStackPull(w http.ResponseWriter, r *http.Request, rc *req
 
 func (s *Server) handleServiceIcon(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	ctx := r.Context()
-	st, svc, err := s.lookupService(ctx, r)
+	st, svc, err := s.lookupService(ctx, r, s.storedStack)
 	if err != nil {
 		return err
 	}
@@ -389,7 +417,7 @@ func (s *Server) handleServiceIconSet(w http.ResponseWriter, r *http.Request, rc
 		return err
 	}
 	ctx := r.Context()
-	st, svc, err := s.lookupService(ctx, r)
+	st, svc, err := s.lookupService(ctx, r, s.changeableStack)
 	if err != nil {
 		return err
 	}
@@ -420,7 +448,7 @@ func (s *Server) handleServiceIconSet(w http.ResponseWriter, r *http.Request, rc
 
 func (s *Server) handleServiceIconDelete(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	ctx := r.Context()
-	st, svc, err := s.lookupService(ctx, r)
+	st, svc, err := s.lookupService(ctx, r, s.changeableStack)
 	if err != nil {
 		return err
 	}
@@ -512,16 +540,22 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	ctx := context.WithoutCancel(r.Context())
-	st, err := s.Store.GetStack(ctx, r.PathValue("name"))
+	st, end, err := s.stackToChange(ctx, r, rc, s.actionableStack)
 	if err != nil {
 		return err
 	}
+	defer end()
 	oldName, newName := st.Name, strings.TrimSpace(req.Name)
 	if err := validate.StackName(newName); err != nil {
 		return fieldError("name", err.Error())
 	}
 	if newName == oldName {
 		return ok(w, map[string]string{"name": newName})
+	}
+	if err := s.Stacks.CheckName(ctx, newName); errors.Is(err, stacks.ErrOwnProject) {
+		return fieldError("name", err.Error())
+	} else if err != nil {
+		return err
 	}
 	if _, err := s.Store.GetStack(ctx, newName); err == nil {
 		return &Error{Status: http.StatusConflict, Code: "conflict", Message: "a stack named " + newName + " already exists"}
@@ -544,15 +578,26 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 			return badRequest(err.Error())
 		}
 	}
-	vs, err := s.Stacks.Check(ctx, newName, compose, []byte(env))
+	accepted, err := s.acceptances(st)
+	if err != nil {
+		return err
+	}
+	review, err := s.reviewStack(ctx, newName, string(compose), env, accepted)
 	if err != nil {
 		return badRequest(err.Error())
 	}
-	if blocking := stacks.Blocking(vs, st.UnsafeAck); len(blocking) > 0 {
-		return &stacks.PolicyError{Violations: blocking}
+	// Its volumes are still those of the stack it is about to stop being.
+	review = stacks.NewReview(slices.DeleteFunc(review.Findings, func(v stacks.Violation) bool { return v.LockedBy == oldName }), accepted)
+	if err := review.Err(); err != nil {
+		return err
 	}
-	sealed, err := s.sealEnv(newName, env)
-	if err != nil {
+	accepted = stacks.KeepAccepted(review.Findings, accepted)
+	next := *st
+	next.Name, next.Compose = newName, string(compose)
+	if next.Env, err = s.sealEnv(newName, env); err != nil {
+		return err
+	}
+	if next.Acceptances, err = s.sealAcceptances(newName, accepted); err != nil {
 		return err
 	}
 	if deployed {
@@ -560,9 +605,7 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 			return dockerErr(err)
 		}
 	}
-	next := *st
-	next.Name, next.Compose, next.Env = newName, string(compose), sealed
-	if err := s.Store.RenameStack(ctx, oldName, &next); err != nil {
+	if err := s.Store.RenameStack(ctx, st, &next); err != nil {
 		return err
 	}
 	if err := s.Stacks.Remove(oldName); err != nil {
@@ -583,7 +626,7 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 		return ok(w, map[string]string{"name": newName})
 	}
 
-	if err := s.Stacks.Deploy(ctx, newName, compose, []byte(env), next.UnsafeAck); err != nil {
+	if err := s.Stacks.Deploy(ctx, newName, compose, []byte(env), accepted); err != nil {
 		s.audit(r, rc, "stack.deploy", newName, false, err.Error())
 		return dockerErr(err)
 	}
@@ -637,7 +680,7 @@ func (s *Server) handleStackStart(w http.ResponseWriter, r *http.Request, rc *re
 		return err
 	}
 	ctx := context.WithoutCancel(r.Context())
-	st, err := s.Store.GetStack(ctx, r.PathValue("name"))
+	st, err := s.actionableStack(ctx, r)
 	if err != nil {
 		return err
 	}

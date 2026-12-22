@@ -27,9 +27,12 @@ sudo ./install.sh
 of the Docker socket. Edit `.env`:
 
 - `MARINERIS_IMAGE` / `MARINERIS_CADDY_IMAGE`: pin a release, e.g.
-  `ghcr.io/photonring/marineris:0.2.3` (and verify it, see the release notes).
+  `ghcr.io/photonring/marineris:0.2.4` (and verify it, see the release notes).
 - `MARINERIS_ALLOWED_BIND_ROOTS`: host folders your stacks may mount
-  (default `/srv,/mnt,/media`).
+  (default `/srv,/mnt,/media`). Marineris's own data folder and the folder
+  of this `compose.yml` stay refused there, and so does a folder that holds one
+  of them. For an app that manages Docker, see
+  [Access to Docker](#6-access-to-docker).
 
 Start:
 
@@ -85,3 +88,38 @@ host → **store the recovery codes**.
 - Backups (until Phase 3 automates them): [backup and restore](runbooks/backup-restore.md).
 - If anything goes wrong: [rollback](runbooks/rollback.md),
   [break-glass](runbooks/break-glass.md), [locked out](runbooks/lockout.md).
+
+## 6. Access to Docker
+
+Some apps, such as container managers, ask for the Docker socket (a mount of
+`/var/run/docker.sock`, or `use_api_socket: true`). **A container that has it
+controls the whole server, Marineris included**: it can read every file and
+secret, start a container with any right and change or remove the others.
+Mounting it read-only (`:ro`) changes nothing to that. No stack gets it until
+two things are done:
+
+1. The server allows it. In `.env`, add the socket to the folders already
+   there, without spaces, then start again:
+
+   ```sh
+   MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/media,/var/run/docker.sock
+   ```
+
+   ```sh
+   cd /opt/marineris/src/deploy
+   sudo docker compose up -d
+   ```
+
+   Marineris gives this line, with your own folders, when it refuses such a
+   stack. It opens the socket only, no folder around it.
+2. The Owner accepts it for each stack that asks, as for any unsafe setting.
+
+Only `/var/run/docker.sock` is accepted: write that path, even if your system
+also has the socket elsewhere (`/run/docker.sock`). Marineris gives the
+container no registry credentials with `use_api_socket`.
+
+Without this line the socket proxy also refuses the socket, whatever a stack
+says. With it, that second barrier is gone for the socket: only the Owner's
+acceptance is left. Remove the path and run `docker compose up -d` again when
+no stack needs it any more; containers already created keep their access until
+their stack is stopped or deleted.

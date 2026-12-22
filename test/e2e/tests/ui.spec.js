@@ -122,6 +122,147 @@ test('branding: name, accent colour and header icon from the settings', async ({
   expect(problems).toEqual([]);
 });
 
+// Such a stack can no longer be created: the answers describe one stored by an
+// earlier version.
+test('a stack named like the project of Marineris can only be read and deleted', async ({ page }) => {
+  const problems = watchConsole(page);
+  const at = '2026-01-02T03:04:05Z';
+  const compose = 'services:\n  app:\n    image: nginx\n';
+  const container = { id: 'a', name: 'marineris', image: 'nginx', state: 'running', status: 'Up', ports: [], networks: [], system: true };
+  const service = { name: 'app', image: 'nginx', restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'running', containers: [container] };
+  let stored = true;
+  let deleted = '';
+  await page.route('**/api/stacks', (r) =>
+    r.fulfill({ json: stored ? [{ name: 'marineris', reserved: true, state: 'running', running: 1, containers: 1, services: 1, icon: '', main: 'app', pending_changes: true, deployed_at: at }] : [] }),
+  );
+  await page.route('**/api/stacks/marineris/services', (r) =>
+    r.fulfill({ json: { main: 'app', icon: '', state: 'running', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
+  );
+  await page.route(/\/api\/stacks\/marineris(\?.*)?$/, (r) => {
+    if (r.request().method() === 'DELETE') {
+      stored = false;
+      deleted = new URL(r.request().url()).search;
+      return r.fulfill({ json: { ok: true } });
+    }
+    return r.fulfill({ json: { name: 'marineris', compose, env: '', reserved: true, deployed_at: at } });
+  });
+  await login(page, 1);
+  await page.getByRole('link', { name: 'Stacks', exact: true }).click();
+  const row = page.getByRole('row', { name: /marineris/ });
+  await expect(row.getByText('reserved name')).toBeVisible();
+  await expect(row.getByRole('button')).toHaveText(['Open', 'Delete']);
+
+  await row.getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByText(/can only be read and deleted/)).toBeVisible();
+  await expect(page.getByLabel('compose.yaml')).toHaveValue(compose);
+  await expect(page.getByLabel('compose.yaml')).not.toBeEditable();
+  await expect(page.getByLabel(/^\.env/)).not.toBeEditable();
+  await expect(page.locator('.stack').first().getByRole('button')).toHaveText(['Delete']);
+
+  await page.locator('.stack').first().getByRole('button', { name: 'Delete' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('No container or volume is touched.')).toBeVisible();
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+  await dialog.getByLabel('Type the stack name to confirm').fill('marineris');
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('No stacks yet.')).toBeVisible();
+  expect(deleted).toBe('?volumes=false');
+  expect(problems).toEqual([]);
+});
+
+// The answers are made up: without Docker, no stack can be accepted.
+test('the Owner accepts what the server shows, and sees it again when it changed', async ({ page }) => {
+  const problems = watchConsole(page);
+  const service = { name: 'app', image: 'nginx', restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'not_deployed', containers: [] };
+  const finding = (value) => ({ service: 'app', setting: 'devices', value, message: 'direct access to host devices', level: 'unsafe' });
+  const stack = { name: 'home', compose: 'services: {}', env: '', reserved: false, deployed_at: null, version: 'v1', policy: 'waiting', images: [{ service: 'app', image: 'nginx:1' }], findings: [finding('/dev/a:/dev/a:rwm')] };
+  const accepted = [];
+  await page.route('**/api/stacks/home/services', (r) =>
+    r.fulfill({ json: { main: 'app', icon: '', state: 'not_deployed', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
+  );
+  await page.route(/\/api\/stacks\/home$/, (r) => r.fulfill({ json: stack }));
+  await page.route('**/api/stacks/home/accept', (r) => {
+    accepted.push(r.request().postDataJSON());
+    if (accepted.length === 1) {
+      Object.assign(stack, { version: 'v2', images: [{ service: 'app', image: 'nginx:2' }], findings: [finding('/dev/b:/dev/b:rwm')] });
+      return r.fulfill({ status: 409, json: { code: 'stack_changed', error: 'the stack changed' } });
+    }
+    Object.assign(stack, { policy: 'accepted', findings: stack.findings.map((f) => ({ ...f, accepted: true })) });
+    return r.fulfill({ json: stack });
+  });
+  await login(page, 1);
+  await page.goto('/stacks/home');
+  await page.getByRole('button', { name: 'Review and accept' }).click();
+  const dialog = page.getByRole('dialog', { includeHidden: false });
+  await expect(dialog.getByRole('cell', { name: '/dev/a:/dev/a:rwm' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(dialog.getByText(/changed since it was shown, and nothing was accepted/)).toBeVisible();
+  await expect(dialog.getByRole('cell', { name: '/dev/b:/dev/b:rwm' })).toBeVisible();
+  await expect(dialog.getByRole('cell', { name: 'nginx:2' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(page.getByText('unsafe, accepted')).toBeVisible();
+  expect(accepted).toEqual([
+    { version: 'v1', settings: [{ service: 'app', setting: 'devices', value: '/dev/a:/dev/a:rwm' }] },
+    { version: 'v2', settings: [{ service: 'app', setting: 'devices', value: '/dev/b:/dev/b:rwm' }] },
+  ]);
+  expect(problems).toEqual([]);
+});
+
+test('a stack the Owner accepted while someone else edits it becomes read-only', async ({ page }) => {
+  watchConsole(page);
+  const service = { name: 'app', image: 'nginx', restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'running', containers: [] };
+  const stack = { name: 'home', compose: 'services: {}', env: '', reserved: false, locked: false, deployed_at: null, version: 'v1', policy: 'waiting', findings: [] };
+  // The session of an Administrator who is not the Owner.
+  await page.route('**/api/auth/session', async (r) => {
+    const response = await r.fetch();
+    const json = await response.json();
+    if (json.rights) json.rights.owner = false;
+    await r.fulfill({ response, json });
+  });
+  await page.route('**/api/stacks/home/services', (r) =>
+    r.fulfill({ json: { main: 'app', icon: '', state: 'running', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
+  );
+  await page.route('**/api/stacks/home/services/app', (r) => {
+    Object.assign(stack, { locked: true, policy: 'accepted' });
+    return r.fulfill({ status: 403, json: { code: 'stack_locked', error: 'only the Owner can edit it' } });
+  });
+  await page.route(/\/api\/stacks\/home$/, (r) => r.fulfill({ json: stack }));
+  await login(page, 1);
+  await page.goto('/stacks/home');
+  await page.getByLabel('Image', { exact: true }).fill('nginx:2');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('only the Owner can edit it')).toBeVisible();
+  await expect(page.getByText(/^Only the Owner can edit, rename or delete this stack/)).toBeVisible();
+  await expect(page.getByLabel('Image', { exact: true })).toBeDisabled();
+  for (const name of ['Rename', 'Delete']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+});
+
+test('accepting access to Docker has its own warning', async ({ page }) => {
+  const problems = watchConsole(page);
+  const service = { name: 'manager', image: 'x', restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'not_deployed', containers: [] };
+  const socket = { service: 'manager', setting: 'use_api_socket', value: 'true', message: 'gives access to Docker: the container will control the whole server, Marineris included', level: 'unsafe', docker_access: true };
+  const device = { service: 'manager', setting: 'devices', value: '/dev/a:/dev/a:rwm', message: 'direct access to host devices', level: 'unsafe' };
+  const stack = { name: 'manager', compose: 'services: {}', env: '', reserved: false, deployed_at: null, version: 'v1', policy: 'waiting', findings: [device] };
+  await page.route('**/api/stacks/manager/services', (r) =>
+    r.fulfill({ json: { main: 'manager', icon: '', state: 'not_deployed', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
+  );
+  await page.route(/\/api\/stacks\/manager$/, (r) => r.fulfill({ json: stack }));
+  await login(page, 1);
+  await page.goto('/stacks/manager');
+  const dialog = page.getByRole('dialog', { includeHidden: false });
+  const warning = dialog.getByRole('alert');
+  await page.getByRole('button', { name: 'Review and accept' }).click();
+  await expect(dialog.getByRole('cell', { name: '/dev/a:/dev/a:rwm' })).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  stack.findings = [device, socket];
+  await page.reload();
+  await page.getByRole('button', { name: 'Review and accept' }).click();
+  await expect(warning).toContainText('full control of the whole server, Marineris included');
+  await expect(warning).toContainText('The containers of manager will');
+  expect(problems).toEqual([]);
+});
+
 test('session cookie is hardened', async ({ page, context }) => {
   await login(page, 1);
   const cookie = (await context.cookies()).find((c) => c.name === '__Host-marineris_session');

@@ -7,9 +7,15 @@ import { seed } from './data.js';
 import { emailRoutes } from './email.js';
 import { overrides } from './override.js';
 import { parseServices, editService, topVolumes } from './compose.js';
+import { checkStack, imagesOf, isReadable, lockedVolumes } from './policy.js';
+import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from './acceptance.js';
+import { sharedText, titleError, visibleTextError } from '../lib/titles.js';
+
+const BIND_ROOTS = ['/srv', '/mnt', '/media'];
 
 const db = seed();
 let nextId = 100;
+let confirmedAt = 0; // the last time the visitor confirmed their identity
 
 const ok = (data) => ({ ok: true, status: 200, data });
 const fail = (status, code, error, details) => ({ ok: false, status, data: { code, error, ...(details ? { details } : {}) } });
@@ -68,6 +74,17 @@ function groupId(name) {
 // Like store.AllowList.Names: Group names, then usernames.
 const allowNames = (r) => [...r.allow_list.groups.map((g) => g.name), ...r.allow_list.users.map((u) => u.username)];
 const accessText = (r) => (r.auth === 'none' ? 'Public' : r.auth === 'authelia' ? 'Signed-in' : allowNames(r).length ? `Restricted to ${allowNames(r).join(', ')}` : 'Restricted to no one');
+
+// The Hub texts as the server stores them, or why it refuses them.
+function hubTexts(b) {
+  if (!b.hub) return { hub: {} };
+  const hub = { ...b.hub, title: sharedText(b.hub.title), subtitle: sharedText(b.hub.subtitle) };
+  let why = '';
+  if ([...hub.title].length > 64 || [...hub.subtitle].length > 120) why = 'title is limited to 64 characters and subtitle to 120';
+  else if (visibleTextError(hub.title)) why = `title ${visibleTextError(hub.title)}`;
+  else if (visibleTextError(hub.subtitle)) why = `subtitle ${visibleTextError(hub.subtitle)}`;
+  return { hub, err: why ? fail(400, 'invalid', `hub: ${why}`, { field: 'hub' }) : null };
+}
 
 function validateRoute(b, self) {
   const errors = [];
@@ -189,18 +206,42 @@ function hub() {
   };
 }
 
-function stackCheck(compose, ack) {
-  const v = [];
-  const service = (compose.match(/^ {2}([a-z0-9_-]+):/m) || [])[1] || 'service';
-  const add = (rule, message, overridable) => v.push({ service, rule, message, overridable });
-  if (/privileged:\s*true/.test(compose)) add('privileged', 'privileged mode gives the container full control of the host', true);
-  if (/docker\.sock/.test(compose)) add('bind_mount', 'mounting the Docker socket is never allowed', false);
-  if (/network_mode:\s*["']?host/.test(compose)) add('host_network', "the host network bypasses Marineris' isolation", true);
-  if (/pid:\s*["']?host/.test(compose)) add('host_pid', 'the host PID namespace exposes every process of the host', true);
-  if (/cap_add:[\s\S]*SYS_ADMIN/.test(compose)) add('capability', 'SYS_ADMIN is almost equivalent to root on the host', true);
-  if (/-\s*\/(etc|proc|sys|boot|root)(\/|:)/.test(compose)) add('bind_mount', 'host system folders cannot be mounted', false);
-  if (/io\.marineris\.system/.test(compose)) add('label', 'the io.marineris.system label is reserved for the containers of Marineris itself', false);
-  return { violations: v, blocking: v.filter((x) => !(ack && x.overridable)) };
+// The volumes of the locked stacks, besides the one named self.
+const othersVolumes = (self) => db.stacks.filter((s) => s.acceptances.length && s.name !== self).flatMap(lockedVolumes);
+const stackFindings = ({ name, compose, env }, self = name) => {
+  const found = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers, volumes: db.volumes, ownPaths: ['/opt/marineris/src/deploy'], locked: othersVolumes(self) });
+  return name === OWN_PROJECT ? [...found, { setting: 'name', value: name, message: ownProject, level: 'refused' }] : found;
+};
+// The findings of a stack and its state, given what the Owner accepted.
+const stackReview = (s, accepted = s.acceptances) => review(stackFindings(s), accepted);
+
+// Why a stack is not deployed, or undefined.
+function stackBlocked(findings) {
+  const blocking = findings.filter((f) => !f.accepted);
+  if (!blocking.length) return;
+  if (blocking.every((f) => f.level === 'unsafe')) return fail(422, 'waits_for_owner', 'the stack waits for the Owner, who alone can accept its unsafe settings', blocking);
+  return fail(422, 'policy', 'the stack violates the security policy', blocking);
+}
+
+const stackChanged = () => fail(409, 'stack_changed', 'the stack changed meanwhile, nothing was saved: reload it and try again');
+const stackVersion = (s) => JSON.stringify([s.compose, s.env]);
+
+function stackDetail(s) {
+  const { acceptances: _, ...shown } = s;
+  return { ...shown, reserved: s.name === OWN_PROJECT, version: stackVersion(s), locked: !!s.acceptances.length, images: imagesOf(s.compose, s.env), ...stackReview(s) };
+}
+
+// Saves a stack, without the acceptances that match no finding any more. A file
+// that cannot be read keeps them all.
+function saveStack(s, change) {
+  Object.assign(s, change, { updated_at: iso() });
+  const findings = stackFindings(s);
+  if (isReadable(s.compose, s.env) && findings.every((f) => f.setting)) s.acceptances = keepAccepted(findings, s.acceptances);
+}
+
+// Refuses a change of a locked stack to anyone but the Owner.
+function lockedOut(s) {
+  if (s.acceptances.length && !db.session?.rights?.owner) return fail(403, 'stack_locked', 'the Owner accepted unsafe settings of this stack: only the Owner can edit, rename or delete it');
 }
 
 // The Authelia settings: same ranges and messages as internal/authelia/settings.go.
@@ -372,15 +413,22 @@ function stackServices(s) {
   let state = containersState(services.flatMap((v) => v.containers));
   if ((state === 'running' || state === 'starting') && services.some((v) => !v.containers.length)) state = 'partial';
   const pending = !!s.deployed_at && s.updated_at > s.deployed_at;
-  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: ['/srv', '/mnt', '/media'], pending_changes: pending };
+  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pending };
 }
+
+// The name of Marineris's own Compose project: same rule and message as
+// internal/stacks/names.go.
+const OWN_PROJECT = 'marineris';
+const ownProject = "this is the name of Marineris's own Compose project: no stack can use it, and one already stored under it can only be opened and deleted";
+const reservedName = () => fail(400, 'invalid', `name: ${ownProject}`, { field: 'name' });
 
 function stackView(s) {
   const own = db.containers.filter((c) => c.stack === s.name);
   const sum = stackServices(s);
   return {
-    name: s.name, containers: own.length, running: own.filter((c) => c.state === 'running').length, unsafe_ack: s.unsafe_ack, created_at: s.created_at, updated_at: s.updated_at, deployed_at: s.deployed_at,
+    name: s.name, containers: own.length, running: own.filter((c) => c.state === 'running').length, created_at: s.created_at, updated_at: s.updated_at, deployed_at: s.deployed_at,
     state: sum.state, main: sum.main, icon: sum.icon, services: sum.services.length, pending_changes: sum.pending_changes,
+    reserved: s.name === OWN_PROJECT, policy: stackReview(s).policy, locked: !!s.acceptances.length,
   };
 }
 
@@ -462,8 +510,9 @@ const routes = [
   ['GET', '/api/health', () => ok({ status: 'ok' })],
   ['GET', '/api/meta', () => ok({ ...db.meta, setup_complete: true, brand: brand() })],
   ['PUT', '/api/branding', (p, b) => {
-    const name = (b.name || '').trim();
-    if (name.length > 40 || /[<>\r\n\t]/.test(name)) return fail(400, 'invalid', 'name: is limited to 40 characters, without < > or line breaks', { field: 'name' });
+    const name = sharedText(b.name);
+    const why = [...name].length > 40 ? 'is limited to 40 characters' : titleError(name);
+    if (why) return fail(400, 'invalid', `name: ${why}`, { field: 'name' });
     const accent = (b.accent || '').trim().toLowerCase();
     if (accent && !/^#[0-9a-f]{6}$/.test(accent)) return fail(400, 'invalid', 'accent: must be a colour like #e8743b', { field: 'accent' });
     Object.assign(db.brand, { name: name === 'Marineris' ? '' : name, accent });
@@ -494,7 +543,7 @@ const routes = [
   ['POST', '/api/auth/passkey/begin', () => notInDemo('Signing in with a passkey')],
   ['GET', '/api/auth/session', () => (db.session ? ok({ ...db.session, ...override.suspended() }) : unauthenticated())],
   ['POST', '/api/auth/logout', () => { db.session = null; return ok({ ok: true }); }],
-  ['POST', '/api/auth/reauth', () => ok({ ok: true })],
+  ['POST', '/api/auth/reauth', () => { confirmedAt = Date.now(); return ok({ ok: true }); }],
 
   ['GET', '/api/account/passkeys', () => ok(db.passkeys)],
   ['POST', '/api/account/passkeys/begin', () => notInDemo('Registering a passkey')],
@@ -543,7 +592,10 @@ const routes = [
   ['PUT', '/api/settings', (p, b) => {
     if (b.ui_host && !inDomain(b.ui_host)) return fail(400, 'invalid', 'ui_host: must belong to one of your domains (add the domain first)', { field: 'ui_host' });
     if (db.routes.some((r) => r.host === b.ui_host)) return fail(400, 'invalid', 'ui_host: already used by a route', { field: 'ui_host' });
-    db.settings = { ...db.settings, ...b, setup_complete: true };
+    const title = sharedText(b.hub_title);
+    const why = [...title].length > 64 ? 'is limited to 64 characters' : titleError(title);
+    if (why) return fail(400, 'invalid', `hub_title: ${why}`, { field: 'hub_title' });
+    db.settings = { ...db.settings, ...b, hub_title: title, setup_complete: true };
     db.meta.ui_host = db.settings.ui_host;
     applied('settings updated', ['caddy', 'authelia']);
     audit('settings.update', 'settings');
@@ -625,9 +677,11 @@ const routes = [
   ['POST', '/api/routes', (p, b) => {
     const { err: accessErr, allow } = routeAccess(b);
     if (accessErr) return accessErr;
+    const { err: hubErr, hub } = hubTexts(b);
+    if (hubErr) return hubErr;
     const err = validateRoute(b, 0);
     if (err) return err;
-    const r = { id: nextId++, name: b.name, host: b.host, path_prefix: b.path_prefix || '', kind: b.kind, target: b.target, auth: b.auth, allow_list: allow, rate_limit: b.rate_limit ?? null, enabled: b.enabled !== false, created_at: iso(), updated_at: iso(), hub: { visible: true, title: '', subtitle: '', ...(b.hub || {}), has_icon: false, icon_link: '' } };
+    const r = { id: nextId++, name: b.name, host: b.host, path_prefix: b.path_prefix || '', kind: b.kind, target: b.target, auth: b.auth, allow_list: allow, rate_limit: b.rate_limit ?? null, enabled: b.enabled !== false, created_at: iso(), updated_at: iso(), hub: { visible: true, title: '', subtitle: '', ...hub, has_icon: false, icon_link: '' } };
     db.routes.push(r);
     applied(`route ${r.name} added`, r.auth !== 'none' ? ['caddy', 'authelia'] : ['caddy']);
     audit('route.create', r.name, r.host);
@@ -639,12 +693,14 @@ const routes = [
     if (!r) return notFound();
     const { err: accessErr, allow } = routeAccess(b);
     if (accessErr) return accessErr;
+    const { err: hubErr, hub } = hubTexts(b);
+    if (hubErr) return hubErr;
     const err = validateRoute(b, r.id);
     if (err) return err;
     const before = accessText(r);
     const prev = { kind: r.kind, container: r.target?.container };
     Object.assign(r, { name: b.name, host: b.host, path_prefix: b.path_prefix || '', kind: b.kind, target: b.target, auth: b.auth, allow_list: allow, rate_limit: b.rate_limit ?? null, enabled: b.enabled !== false, updated_at: iso() });
-    if (b.hub) r.hub = { ...r.hub, ...b.hub, has_icon: r.hub.has_icon, icon_link: r.hub.icon_link };
+    if (b.hub) r.hub = { ...r.hub, ...hub, has_icon: r.hub.has_icon, icon_link: r.hub.icon_link };
     // A new target in another stack (or none) drops a link to the old one.
     const moved = prev.kind !== r.kind || prev.container !== r.target?.container;
     if (moved && r.hub.icon_link && r.hub.icon_link.split('/')[0] !== routeStack(r)) r.hub.icon_link = '';
@@ -690,35 +746,57 @@ const routes = [
   }],
 
   ['GET', '/api/stacks', () => ok(db.stacks.map(stackView))],
-  ['POST', '/api/stacks/check', (p, b) => ok(stackCheck(b.compose || '', b.unsafe_ack))],
+  ['POST', '/api/stacks/check', (p, b) => {
+    return ok(stackReview(b, db.stacks.find((s) => s.name === b.name)?.acceptances));
+  }],
   ['POST', '/api/stacks', (p, b) => {
     if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(b.name || '')) return fail(400, 'invalid', 'name: lowercase letters, digits, "-" and "_"', { field: 'name' });
+    if (b.name === OWN_PROJECT) return reservedName();
     if (db.stacks.some((s) => s.name === b.name)) return fail(409, 'conflict', `a stack named "${b.name}" already exists`);
     if (!/^services:/m.test(b.compose || '')) return fail(400, 'bad_request', 'compose: the file must define services');
-    const { blocking } = stackCheck(b.compose, b.unsafe_ack);
-    if (blocking.length) return fail(422, 'policy', 'the stack violates the security policy', blocking);
-    const s = { name: b.name, compose: b.compose, env: b.env || '', unsafe_ack: !!b.unsafe_ack, created_at: iso(), updated_at: iso(), deployed_at: null };
+    const s = { name: b.name, compose: b.compose, env: b.env || '', acceptances: [], created_at: iso(), updated_at: iso(), deployed_at: null };
     db.stacks.push(s);
     audit('stack.create', s.name);
-    return ok(s);
+    return ok(stackDetail(s));
   }],
-  ['GET', '/api/stacks/{name}', (p) => { const s = db.stacks.find((x) => x.name === p.name); return s ? ok(s) : notFound(); }],
+  ['GET', '/api/stacks/{name}', (p) => { const s = db.stacks.find((x) => x.name === p.name); return s ? ok(stackDetail(s)) : notFound(); }],
   ['PUT', '/api/stacks/{name}', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s) return notFound();
-    const { blocking } = stackCheck(b.compose || '', b.unsafe_ack);
-    if (blocking.length) return fail(422, 'policy', 'the stack violates the security policy', blocking);
-    Object.assign(s, { compose: b.compose, env: b.env || '', unsafe_ack: !!b.unsafe_ack, updated_at: iso() });
+    const locked = lockedOut(s);
+    if (locked) return locked;
+    saveStack(s, { compose: b.compose, env: b.env || '' });
     audit('stack.update', s.name);
-    return ok(s);
+    return ok(stackDetail(s));
+  }],
+  ['POST', '/api/stacks/{name}/accept', (p, b) => {
+    if (!db.session?.rights?.owner) return fail(403, 'not_allowed', 'you are not allowed to do this');
+    if (Date.now() - confirmedAt > 10 * 60000) return fail(403, 'reauth_required', 'confirm your identity to continue');
+    const s = db.stacks.find((x) => x.name === p.name);
+    if (!s) return notFound();
+    const { findings } = stackReview(s);
+    const current = unsafeSettings(findings);
+    if (b.version !== stackVersion(s) || !sameSettings(b.settings || [], current)) return stackChanged();
+    if (findings.some((f) => f.level !== 'unsafe')) return stackBlocked(findings);
+    if (!current.length) return fail(400, 'bad_request', 'the stack has no unsafe setting to accept');
+    s.acceptances = current;
+    // Only values the file holds by itself are logged, as on the server.
+    const literal = unsafeSettings(stackFindings({ ...s, env: '' })).map(settingKey);
+    audit('stack.accept', s.name, current.map((f) => `${f.service ? `${f.service}: ` : ''}${f.setting} = ${literal.includes(settingKey(f)) ? f.value : '(value not in the file)'}`).join('; '));
+    return ok(stackDetail(s));
   }],
   ['POST', '/api/stacks/{name}/rename', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s) return notFound();
+    const locked = lockedOut(s);
+    if (locked) return locked;
     const to = (b.name || '').trim();
     if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(to)) return fail(400, 'invalid', 'name: lowercase letters, digits, "-" and "_"', { field: 'name' });
     if (to === s.name) return ok({ name: to });
+    if (to === OWN_PROJECT) return reservedName();
     if (db.stacks.some((x) => x.name === to)) return fail(409, 'conflict', `a stack named ${to} already exists`);
+    const blocked = stackBlocked(review(stackFindings({ ...s, name: to }, s.name), s.acceptances).findings);
+    if (blocked) return blocked;
     const from = s.name;
     for (const c of db.containers.filter((x) => x.stack === from)) {
       c.stack = to;
@@ -738,6 +816,10 @@ const routes = [
   ['POST', '/api/stacks/{name}/{action}', (p) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s || !['deploy', 'down', 'restart', 'pull', 'start'].includes(p.action)) return notFound();
+    if (p.action === 'deploy' || p.action === 'pull') {
+      const blocked = stackBlocked(stackReview(s).findings);
+      if (blocked) return blocked;
+    }
     if (p.action === 'down') db.containers = db.containers.filter((c) => c.stack !== s.name);
     else if (p.action === 'restart' || p.action === 'start') for (const c of db.containers.filter((x) => x.stack === s.name)) Object.assign(c, { state: 'running', status: 'Up less than a second' });
     else converge(s);
@@ -759,24 +841,30 @@ const routes = [
   ['PUT', '/api/stacks/{name}/services/{service}', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s || !parseServices(s.compose).some((d) => d.name === p.service)) return notFound();
-    const { deploy, ...edit } = b;
+    const locked = lockedOut(s);
+    if (locked) return locked;
+    const { deploy, version, ...edit } = b;
+    if (version && version !== stackVersion(s)) return stackChanged();
     let compose;
     try {
       compose = editService(s.compose, p.service, edit);
     } catch (err) {
       return fail(400, 'bad_request', err.message);
     }
-    const { blocking } = stackCheck(compose, s.unsafe_ack);
-    if (blocking.length) return fail(422, 'policy', 'the stack violates the security policy', blocking);
-    Object.assign(s, { compose, updated_at: iso() });
+    const refused = stackFindings({ ...s, compose }).filter((f) => f.level !== 'unsafe');
+    if (refused.length) return stackBlocked(refused);
+    saveStack(s, { compose });
     audit('stack.service.update', `${s.name}/${p.service}`);
-    if (deploy) converge(s, [p.service]);
-    return ok({ ok: true, compose });
+    const deployed = !!deploy && !stackBlocked(stackReview(s).findings);
+    if (deployed) converge(s, [p.service]);
+    return ok({ ...stackDetail(s), deployed });
   }],
   ['POST', '/api/stacks/{name}/services/{service}/{action}', (p) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s || !parseServices(s.compose).some((d) => d.name === p.service)) return notFound();
     const own = db.containers.filter((c) => c.stack === s.name && c.service === p.service);
+    const blocked = p.action === 'recreate' || p.action === 'update' ? stackBlocked(stackReview(s).findings) : undefined;
+    if (blocked) return blocked;
     if (p.action === 'recreate' || p.action === 'update') converge(s, [p.service]);
     else if (!['start', 'stop', 'restart'].includes(p.action)) return notFound();
     else if (!own.length) return fail(409, 'not_deployed', 'the service has no container: deploy the stack first');
@@ -805,6 +893,10 @@ const routes = [
   }],
   ['DELETE', '/api/stacks/{name}/icons/{service}', (p) => { db.serviceIcons.delete(`${p.name}/${p.service}`); return ok({ ok: true }); }],
   ['DELETE', '/api/stacks/{name}', (p) => {
+    const s = db.stacks.find((x) => x.name === p.name);
+    if (!s) return notFound();
+    const locked = lockedOut(s);
+    if (locked) return locked;
     db.stacks = db.stacks.filter((x) => x.name !== p.name);
     db.containers = db.containers.filter((c) => c.stack !== p.name);
     audit('stack.delete', p.name);
@@ -816,6 +908,8 @@ const routes = [
     const v = db.volumes.find((x) => x.name === p.name);
     if (!v) return notFound();
     if (v.system) return fail(403, 'forbidden', 'system volumes cannot be removed');
+    const locked = db.stacks.filter((s) => s.acceptances.length).flatMap(lockedVolumes).find((x) => x.name === v.name);
+    if (locked && !db.session?.rights?.owner) return fail(403, 'stack_locked', `the volume ${v.name} belongs to the stack ${locked.stack}, whose unsafe settings the Owner accepted: only the Owner can delete it`);
     if (v.stack && db.containers.some((c) => c.stack === v.stack)) return fail(409, 'conflict', 'the volume is in use');
     db.volumes = db.volumes.filter((x) => x !== v);
     audit('volume.delete', v.name);

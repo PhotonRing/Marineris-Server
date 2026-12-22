@@ -112,7 +112,7 @@ export const del = (p) => api('DELETE', p);
 export function describe(err) {
   if (!(err instanceof ApiError)) return err?.message || String(err);
   if (Array.isArray(err.details)) {
-    const lines = err.details.map((d) => (typeof d === 'string' ? d : d.service ? `${d.service}: ${d.message}` : d.message));
+    const lines = err.details.map((d) => (typeof d === 'string' ? d : [d.service, d.setting, d.message].filter(Boolean).join(': ')));
     return `${err.message}:\n• ${lines.join('\n• ')}`;
   }
   return err.message;

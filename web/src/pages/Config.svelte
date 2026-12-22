@@ -128,6 +128,11 @@
     <a href="/routes" use:link>Routes</a>, <a href="/domains" use:link>Domains</a> and <a href="/settings" use:link>Settings</a> pages: change things there.
     How people sign in (sessions, Login ban, passwords) and the Server e-mail are set here, under Authelia. Every change is validated, applied and rolled back automatically if it fails.
   </p>
+  {#if app.session?.rights?.owner}
+    <p class="muted small">
+      To let someone else manage this page, open them in <a href="/users" use:link>Users</a> and make them an Administrator, then a Proxy &amp; SSO Administrator.
+    </p>
+  {/if}
   <div class="spread">
     <div class="tabs no-margin">
       <button class:active={component === 'caddy'} onclick={() => pick('caddy')}>Caddy — proxy &amp; certificates{@render badgeOf('caddy')}</button>

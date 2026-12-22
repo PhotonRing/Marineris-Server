@@ -45,9 +45,12 @@
   policy and an e-mail server there, and add your own Caddy or Authelia
   configuration as **Overrides**, kept when the rest is generated again.
 - **Containers & stacks.** List, start, stop, restart, logs and details;
-  docker-compose stacks (Docker Compose SDK) with a **security policy**: no
-  `privileged`, host namespaces, dangerous capabilities, devices, Docker socket
-  or host-system mounts unless you explicitly allow the overridable ones.
+  docker-compose stacks (Docker Compose SDK) with a **security policy**: every
+  Compose setting is allowed, unsafe (`privileged`, host namespaces, dangerous
+  capabilities, devices, GPUs...) or refused (host-system mounts, any setting
+  Marineris does not know). Unsafe ones are deployed only once the Owner has
+  accepted each of them; the Docker socket also has to be [allowed on the
+  server](docs/install.md#6-access-to-docker).
   Each stack has its own page: the status and icon of every service; start,
   stop, restart, recreate or update one service or the whole stack; tabs to
   follow a service's logs and edit its image, environment, mounts (volume —

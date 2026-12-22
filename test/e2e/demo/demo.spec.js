@@ -38,6 +38,34 @@ test('the dashboard shows the newest released version', async ({ page }) => {
   await expect(page.getByText(`ghcr.io/photonring/marineris:${version}`, { exact: true })).toBeVisible();
 });
 
+test('the forms say which characters a title cannot have, before saving', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/settings');
+  const title = page.getByLabel('Hub title');
+  await title.fill('Home: example.com');
+  await expect(page.getByText('Must not contain ":"; allowed: letters')).toBeVisible();
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(title).toBeFocused();
+  await expect(page.getByText('Settings saved and applied')).toHaveCount(0);
+  await title.fill('Home example.com');
+  await expect(page.getByText('Must not have a dot between two letters, digits or emoji')).toBeVisible();
+  // A phone's emoji carries an invisible variation selector: no error.
+  await title.fill('\u2764\ufe0f Home');
+  await expect(title).toHaveAttribute('aria-invalid', 'false');
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(page.getByText('Settings saved and applied')).toBeVisible();
+  await expect(title).toHaveValue('\u2764 Home');
+
+  await page.getByLabel('Name', { exact: true }).fill('me@mars');
+  await expect(page.getByText('Must not contain "@"; allowed: letters')).toBeVisible();
+
+  await page.goto('./#/routes');
+  await page.getByRole('button', { name: 'Edit' }).first().click();
+  await page.getByLabel('Subtitle').fill('Films\u200b');
+  await expect(page.getByText('Must not contain control or invisible characters (U+200B)')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('a route can be published and shows on the hub', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/routes');
@@ -329,6 +357,8 @@ test('a stack: services with status and icons, editing a service, actions', asyn
   await page.getByLabel('Mount 2 path in the container').fill('/var/run/docker.sock');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText(/security policy/)).toBeVisible();
+  // The server does not allow access to Docker: the line that would is given.
+  await expect(page.getByText(/MARINERIS_ALLOWED_BIND_ROOTS=\/srv,\/mnt,\/media,\/var\/run\/docker\.sock and run 'docker compose up -d' again/)).toBeVisible();
   // A refused change stays in the form, to be corrected.
   await expect(page.getByLabel('Mount 2 host folder')).toHaveValue('/var/run/docker.sock');
   expect(problems).toEqual([]);
@@ -357,6 +387,27 @@ test('proxy & SSO overview: sites and Authelia rules in plain terms', async ({ p
   await expect(page.getByRole('row', { name: /nas\.mars\.example.*anyone.*deny/ })).toBeVisible();
   await page.getByRole('button', { name: 'Generated file' }).click();
   await expect(page.getByText('The Override is suspended: this file does not include it.')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('proxy & SSO: only the Owner reads how to delegate the page', async ({ page }) => {
+  const problems = watch(page);
+  page.on('dialog', (d) => d.accept());
+  const hint = page.getByText('To let someone else manage this page');
+  await page.goto('./#/proxy');
+  await expect(hint).toBeVisible();
+  await hint.getByRole('link', { name: 'Users' }).click();
+  await expect(page).toHaveURL(/#\/users$/);
+
+  // Once ownership is handed over, admin no longer reads it.
+  await page.goto('./#/users/2');
+  await page.getByRole('checkbox', { name: 'Administrator (admins)' }).check();
+  await page.getByRole('button', { name: 'Save Groups' }).click();
+  await page.getByRole('button', { name: 'Make Owner…' }).click();
+  await expect(page.locator('.toast', { hasText: 'lea is now the Owner' })).toBeVisible();
+  await page.goto('./#/proxy');
+  await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible();
+  await expect(hint).toHaveCount(0);
   expect(problems).toEqual([]);
 });
 
@@ -650,6 +701,31 @@ test('a service: labels with suggestions, typed mounts', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test('both stack editors show each policy finding with its level', async ({ page }) => {
+  const problems = watch(page);
+  const compose = 'services:\n  app:\n    image: alpine:3\n    cap_add: [NET_ADMIN]\n    pre_start:\n      - command: ["true"]\n        volumes:\n          - /etc:/host\n';
+  const findings = page.getByRole('list', { name: 'Policy findings' }).getByRole('listitem');
+  const shown = async () => {
+    await page.getByRole('button', { name: 'Check policy' }).click();
+    await expect(findings).toHaveCount(3);
+    await expect(findings.nth(1)).toContainText(/refused\s*app\s*pre_start: true\s*'pre_start' cannot work here.*nobody can accept it/);
+    await expect(findings.nth(0)).toContainText(/unsafe\s*app\s*cap_add: NET_ADMIN\s*capability NET_ADMIN .*the Owner can accept it/);
+    await expect(findings.nth(2)).toContainText(/refused\s*app\s*pre_start\.volumes: \/etc:\/host:rw\s*bind mount of \/etc .*nobody can accept it/);
+  };
+  await page.goto('./#/stacks/media');
+  await page.getByRole('button', { name: /compose\.yaml/ }).click();
+  await page.getByRole('button', { name: 'Check policy' }).click();
+  await expect(page.getByText('No policy findings.')).toBeVisible();
+  await page.getByLabel('compose.yaml').fill(compose);
+  await shown();
+  await page.goto('./#/stacks');
+  await page.getByRole('button', { name: 'New stack' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('app');
+  await page.getByLabel('compose.yaml').fill(compose);
+  await shown();
+  expect(problems).toEqual([]);
+});
+
 test('stack buttons fit the state and explain themselves; rename', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/stacks/media');
@@ -675,6 +751,288 @@ test('stack buttons fit the state and explain themselves; rename', async ({ page
   await page.getByRole('link', { name: 'All stacks' }).click();
   await expect(page.getByRole('link', { name: /films/ })).toBeVisible();
   await expect(page.getByRole('link', { name: /^media/ })).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+// Confirms the visitor's identity: the demo takes any password and code.
+async function confirmIdentity(page) {
+  const dialog = page.getByRole('dialog').filter({ hasText: "Confirm it's you" });
+  await dialog.getByLabel('Password').fill('demo');
+  await dialog.getByLabel('Authenticator code').fill('123456');
+  await dialog.getByRole('button', { name: 'Confirm' }).click();
+}
+
+test('the Owner accepts an Unsafe stack, then deploys it', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks');
+  const row = page.getByRole('row', { name: /home/ });
+  await row.getByRole('button', { name: 'Deploy' }).click();
+  const list = page.getByRole('table', { name: 'Unsafe settings' });
+  await expect(list.getByRole('row')).toHaveCount(3);
+  await expect(page.getByRole('table', { name: 'Images' }).getByRole('cell')).toHaveText(['home-assistant', 'ghcr.io/home-assistant/home-assistant:2026.12']);
+  await expect(list.getByRole('row').nth(2)).toContainText(/home-assistant\s*devices\s*\/dev\/ttyACM0:\/dev\/ttyUSB0:rwm\s*direct access to host devices/);
+  // Nothing happens without accepting.
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(row).toContainText('0 / 0 running');
+  await row.getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByText('waits for the Owner', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+  await page.getByRole('button', { name: 'Accept and deploy' }).click();
+  await confirmIdentity(page);
+  await expect(page.getByText('home deployed')).toBeVisible();
+  await expect(page.getByText('unsafe, accepted')).toBeVisible();
+  // An edit that changes nothing unsafe is not asked about.
+  await page.getByLabel('Image', { exact: true }).fill('ghcr.io/home-assistant/home-assistant:2027.1');
+  await page.getByRole('button', { name: 'Save & recreate' }).click();
+  await expect(page.getByText('home-assistant saved and recreated')).toBeVisible();
+  // A value changed in .env is.
+  await page.getByRole('button', { name: /compose\.yaml/ }).click();
+  await page.getByLabel(/^\.env/).fill('ZIGBEE_STICK=/dev/sda');
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(list.getByRole('row', { name: /sda/ })).not.toContainText('already accepted');
+  await expect(list.getByRole('row', { name: /NET_ADMIN/ })).toContainText('already accepted');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('waits for the Owner', { exact: true })).toBeVisible();
+  await page.goto('./#/audit');
+  await expect(page.getByText('home-assistant: cap_add = NET_ADMIN; home-assistant: devices = (value not in the file)')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+// Somebody else changes a stack while this page is open: the answers of the
+// demo come from a module of the page.
+const elsewhere = (page, name, from, to) =>
+  page.evaluate(
+    async ([name, from, to]) => {
+      const { handle } = await import(performance.getEntriesByType('resource').find((r) => /\/backend-[^/]*\.js$/.test(r.name)).name);
+      const { data: s } = await handle('GET', `/api/stacks/${name}`);
+      await handle('PUT', `/api/stacks/${name}`, { compose: s.compose.replace(from, to), env: s.env });
+    },
+    [name, from, to],
+  );
+
+test('the Owner accepts the file the page shows, not one saved since', async ({ page }) => {
+  const problems = watch(page);
+  const dialog = page.getByRole('dialog');
+  const images = dialog.getByRole('table', { name: 'Images' });
+  await page.goto('./#/stacks/home');
+  await page.getByRole('button', { name: /compose\.yaml/ }).click();
+  const file = page.getByLabel('compose.yaml', { exact: true });
+  await expect(file).toHaveValue(/home-assistant:2026\.12/);
+  // Before the dialog opens.
+  await elsewhere(page, 'home', 'home-assistant:2026.12', 'home-assistant:other');
+  await page.getByRole('button', { name: 'Review and accept' }).click();
+  await expect(images).toContainText('home-assistant:2026.12');
+  await dialog.getByRole('button', { name: 'Accept', exact: true }).click();
+  await confirmIdentity(page);
+  await expect(dialog.getByText(/changed since it was shown, and nothing was accepted/)).toBeVisible();
+  await expect(images).toContainText('home-assistant:other');
+  await expect(file).toHaveValue(/home-assistant:other/);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('waits for the Owner', { exact: true })).toBeVisible();
+  // From the button that deploys: the page shows the file first.
+  await elsewhere(page, 'home', 'home-assistant:other', 'home-assistant:third');
+  await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+  await expect(page.getByText(/changed since this page showed it/)).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(file).toHaveValue(/home-assistant:third/);
+  await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+  await expect(images).toContainText('home-assistant:third');
+  await dialog.getByRole('button', { name: 'Accept and deploy' }).click();
+  await expect(page.getByText('home deployed')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('from the list, the Owner sees the images of a stack that changed', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks');
+  const row = page.getByRole('row', { name: /home/ });
+  await row.getByRole('button', { name: 'Deploy' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('table', { name: 'Images' })).toContainText('home-assistant:2026.12');
+  await elsewhere(page, 'home', 'home-assistant:2026.12', 'home-assistant:other');
+  await dialog.getByRole('button', { name: 'Accept and deploy' }).click();
+  await confirmIdentity(page);
+  await expect(dialog.getByText(/changed since it was shown, and nothing was accepted/)).toBeVisible();
+  await expect(dialog.getByRole('table', { name: 'Images' })).toContainText('home-assistant:other');
+  await dialog.getByRole('button', { name: 'Accept and deploy' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row).toContainText('1 / 1 running');
+  expect(problems).toEqual([]);
+});
+
+test('unsaved text stays when the stored file changes, and the page says so', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks/home');
+  await page.getByRole('button', { name: /compose\.yaml/ }).click();
+  const file = page.getByLabel('compose.yaml', { exact: true });
+  const mine = '# mine\n' + (await file.inputValue());
+  await file.fill(mine);
+  await elsewhere(page, 'home', 'home-assistant:2026.12', 'home-assistant:other');
+  await page.getByRole('button', { name: 'Review and accept' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Accept', exact: true }).click();
+  await confirmIdentity(page);
+  await expect(page.getByRole('dialog').getByText(/nothing was accepted/)).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(file).toHaveValue(mine);
+  const notice = page.getByRole('status').filter({ hasText: 'no longer the one you started from' });
+  await notice.getByText('Stored file', { exact: true }).click();
+  await expect(notice.getByLabel('Stored compose.yaml')).toContainText('home-assistant:other');
+  await notice.getByRole('button', { name: 'Discard my text' }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(file).toHaveValue(/home-assistant:other/);
+  // The form of a service neither replaces that text, nor a file it did not show.
+  await file.fill(mine);
+  await elsewhere(page, 'home', 'unless-stopped', 'always');
+  await page.getByRole('button', { name: /^home-assistant/ }).click();
+  await page.getByLabel('Image', { exact: true }).fill('x:1');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/changed since this page showed it/)).toBeVisible();
+  await expect(page.getByLabel('Image', { exact: true })).toHaveValue('x:1');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('home-assistant saved: the stack waits for the Owner')).toBeVisible();
+  await page.getByRole('button', { name: /compose\.yaml/ }).click();
+  await expect(file).toHaveValue(mine);
+  await expect(notice).toBeVisible();
+  // Saved, it is the stored file.
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Stack home saved: it waits for the Owner')).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await expect(file).toHaveValue(mine);
+  expect(problems).toEqual([]);
+});
+
+test('access to Docker that the server does not allow says who can', async ({ page }) => {
+  await page.goto('./#/stacks/media');
+  await page.getByRole('button', { name: /compose\.yaml/ }).click();
+  await page.getByLabel('compose.yaml', { exact: true }).fill('services:\n  a:\n    image: x\n    volumes: ["/var/run/docker.sock:/s"]\n');
+  await page.getByRole('button', { name: 'Check policy' }).click();
+  await expect(page.getByRole('list', { name: 'Policy findings' })).toContainText(/MARINERIS_ALLOWED_BIND_ROOTS=.*\(the Owner can accept it once the server allows it\)/);
+});
+
+// Once ownership is handed over, admin is any other Administrator.
+async function handOver(page) {
+  await page.goto('./#/users/2');
+  page.on('dialog', (d) => d.accept());
+  await page.getByRole('checkbox', { name: 'Administrator (admins)' }).check();
+  await page.getByRole('button', { name: 'Save Groups' }).click();
+  await page.getByRole('button', { name: 'Make Owner…' }).click();
+  await expect(page.locator('.toast', { hasText: 'lea is now the Owner' })).toBeVisible();
+}
+
+test('other Administrators run an accepted stack, and only the Owner changes it', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks/home');
+  await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+  await page.getByRole('button', { name: 'Accept and deploy' }).click();
+  await confirmIdentity(page);
+  await expect(page.getByText('home deployed')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Rename' })).toBeEnabled();
+  await handOver(page);
+
+  await page.goto('./#/stacks');
+  const row = page.getByRole('row', { name: /home/ });
+  await expect(row.getByRole('button', { name: 'Delete' })).toBeDisabled();
+  await expect(page.getByRole('row', { name: /media/ }).getByRole('button', { name: 'Delete' })).toBeEnabled();
+  await row.getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByText(/^Only the Owner can edit, rename or delete this stack/)).toBeVisible();
+  for (const name of ['Rename', 'Delete']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+  await expect(page.getByLabel('Image', { exact: true })).toBeDisabled();
+  await page.getByRole('tab', { name: 'Mounts' }).click();
+  await expect(page.getByLabel('Mount 1 path in the container')).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^Save/ })).toHaveCount(0);
+  await page.getByRole('button', { name: /compose\.yaml/ }).click();
+  await expect(page.getByLabel('compose.yaml', { exact: true })).not.toBeEditable();
+  await expect(page.getByLabel(/^\.env/)).not.toBeEditable();
+  await expect(page.getByRole('button', { name: /^Save/ })).toHaveCount(0);
+  for (const [name, done] of [['Apply changes', 'home: changes applied'], ['Restart', 'home restarted'], ['Update images', 'home updated']]) {
+    await page.getByRole('button', { name }).click();
+    await expect(page.getByText(done)).toBeVisible();
+  }
+  // A stack nobody accepted anything of is still everyone's.
+  await page.goto('./#/stacks/monitoring');
+  await expect(page.getByRole('button', { name: 'Rename' })).toBeEnabled();
+  expect(problems).toEqual([]);
+});
+
+test('a stack both accepted and refused says who can correct it', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks/home');
+  await page.getByRole('button', { name: 'Review and accept' }).click();
+  await page.getByRole('button', { name: 'Accept', exact: true }).click();
+  await confirmIdentity(page);
+  await expect(page.getByText('unsafe, accepted')).toBeVisible();
+  await page.getByRole('button', { name: /compose\.yaml/ }).click();
+  const file = page.getByLabel('compose.yaml', { exact: true });
+  await file.fill((await file.inputValue()).replace('    restart:', '    volumes_from: [other]\n    restart:'));
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/It can still be edited, started/)).toBeVisible();
+  await handOver(page);
+  await page.goto('./#/stacks/home');
+  await expect(page.getByText(/Only the Owner can correct or delete it/)).toBeVisible();
+  await expect(page.getByText(/It can still be edited/)).toHaveCount(0);
+  await expect(page.getByText(/^Only the Owner can edit, rename or delete this stack/)).not.toContainText('deploy');
+  await expect(page.getByLabel('Image', { exact: true })).toBeDisabled();
+  expect(problems).toEqual([]);
+});
+
+test('an Unsafe stack waits for the Owner when someone else writes it', async ({ page }) => {
+  const problems = watch(page);
+  await handOver(page);
+  await page.goto('./#/stacks');
+  await page.getByRole('button', { name: 'New stack' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('vpn');
+  await page.getByLabel('compose.yaml').fill('services:\n  vpn:\n    image: vpn:1\n    cap_add: [NET_ADMIN]\n');
+  await page.getByRole('button', { name: 'Save & deploy' }).click();
+  await expect(page.getByText('Stack vpn saved: it waits for the Owner')).toBeVisible();
+  await expect(page.getByText(/waits for the Owner, who alone can accept the settings below/)).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Policy findings' }).getByRole('listitem')).toHaveText(/unsafe\s*vpn\s*cap_add: NET_ADMIN/);
+  await expect(page.getByRole('button', { name: 'Review and accept' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+  await expect(page.getByText(/^the stack waits for the Owner/)).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('the list marks the stacks to accept and those the rules refuse', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks');
+  await expect(page.getByRole('row', { name: /home/ }).getByText('to accept', { exact: true })).toBeVisible();
+  const row = page.getByRole('row', { name: /backup/ });
+  await expect(row.getByText('refused', { exact: true })).toBeVisible();
+  await expect(page.getByRole('row', { name: /media|monitoring/ }).locator('.badge', { hasText: /to accept|refused/ })).toHaveCount(0);
+  // The reasons are on its own page, with what can still be done.
+  await row.getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByText(/cannot be deployed as it is.*Stopping it removes its containers: it then needs a deployment/s)).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Policy findings' }).getByRole('listitem')).toHaveText(/refused\s*restic\s*volumes_from/);
+  await page.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(page.getByText(/^the stack violates the security policy/)).toBeVisible();
+  const header = page.locator('.card').first();
+  await header.getByRole('button', { name: 'Restart' }).click();
+  await expect(page.getByText('backup restarted')).toBeVisible();
+  // Once corrected it is deployed like any other.
+  await page.getByRole('button', { name: /compose\.yaml/ }).click();
+  await page.getByLabel('compose.yaml').fill('services:\n  restic:\n    image: mazzolino/restic:1.8\n');
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(page.getByText('Stack backup deployed')).toBeVisible();
+  await page.getByRole('link', { name: 'All stacks' }).click();
+  await expect(row).toBeVisible();
+  await expect(row.getByText('refused', { exact: true })).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test('no stack takes the name of the Compose project of Marineris', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks');
+  await page.getByRole('button', { name: 'New stack' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('marineris');
+  await page.getByRole('button', { name: 'Check policy' }).click();
+  await expect(page.getByText(/Compose project.*\(nobody can accept it\)/)).toBeVisible();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/^name: this is the name of Marineris's own Compose project/)).toBeVisible();
+  await page.goto('./#/stacks/media');
+  await page.getByRole('button', { name: 'Rename' }).click();
+  await page.getByLabel('New name').fill('marineris');
+  await page.getByRole('button', { name: 'Rename', exact: true }).last().click();
+  await expect(page.getByRole('dialog').getByText(/Marineris's own Compose project/)).toBeVisible();
   expect(problems).toEqual([]);
 });
 
@@ -888,4 +1246,22 @@ test('restoring a version: its Override and Authelia settings come back and stay
   await nav('Audit log');
   await expect(page.getByRole('row', { name: /config\.rollback authelia version 4; inactivity: 30m → 1h; Override removed/ }).first()).toBeVisible();
   expect(problems).toEqual([]);
+});
+
+test('the page of a stack fits the width of a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const name of ['media', 'backup', 'home']) {
+    await page.goto('./#/stacks');
+    await page.goto(`./#/stacks/${name}`);
+    await expect(page.getByRole('navigation', { name: 'Services' })).toBeVisible();
+    // Fonts differ between computers: leave room for wider ones.
+    await page.addStyleTag({ content: '* { letter-spacing: 1px }' });
+    const tabs = page.locator('.service-panel .tabs button');
+    for (let i = 0; i < await tabs.count(); i++) {
+      await tabs.nth(i).click();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name}, ${await tabs.nth(i).innerText()}`).toBeLessThanOrEqual(390);
+    }
+    await page.getByRole('button', { name: /compose\.yaml/ }).first().click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name}, compose.yaml`).toBeLessThanOrEqual(390);
+  }
 });

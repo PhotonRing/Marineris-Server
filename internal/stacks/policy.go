@@ -3,42 +3,93 @@
 package stacks
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/compose-spec/compose-go/v2/types"
 	"gopkg.in/yaml.v3"
 )
 
+// Level tells whether a finding can be accepted.
+type Level string
+
+const (
+	// Refused settings are never deployed: they cannot work here, would hand
+	// the host to the stack, or would reach Marineris itself.
+	Refused Level = "refused"
+	// Unsafe settings give a container more control of the server: the Owner
+	// has to accept them.
+	Unsafe Level = "unsafe"
+)
+
 // Violation is a policy finding for a stack.
 type Violation struct {
+	// Service is empty for what the services share (networks, volumes...).
 	Service string `json:"service,omitempty"`
-	Rule    string `json:"rule"`
+	// Setting is the path of the setting, inside the service when there is
+	// one: "cap_add", "deploy.resources.reservations.devices",
+	// "pre_start.privileged", "volumes.data.driver". It has no list index.
+	Setting string `json:"setting"`
+	// Value is what the file sets, after interpolation, written the same way
+	// whatever the syntax used and the order of a list. A list of values gives
+	// one finding each.
+	Value   string `json:"value"`
 	Message string `json:"message"`
-	// Overridable findings may be accepted explicitly by the admin
-	// (unsafe_ack, with step-up authentication). The others are always
-	// refused because the socket proxy would reject them anyway or because
-	// they would hand the host to the stack.
-	Overridable bool `json:"overridable"`
+	Level   Level  `json:"level"`
+	// Accepted: the Owner accepted this unsafe setting (NewReview).
+	Accepted bool `json:"accepted,omitempty"`
+	// LockedBy is the locked stack whose volume this finding is about.
+	LockedBy string `json:"-"`
+	// Partial: the check could not go to its end, so that other findings may
+	// be missing.
+	Partial bool `json:"-"`
+	// DockerAccess: the setting gives the container Docker, and with it the
+	// whole server. Refused, it can be accepted once the server allows it.
+	DockerAccess bool `json:"docker_access,omitempty"`
 }
 
 // Policy configures the checks.
 type Policy struct {
-	// StackDir is the stack's own directory on the host.
-	StackDir string
+	// StackDir is the stack's own directory on the host, and StacksDir the one
+	// that holds those of all stacks, in Marineris's data folder.
+	StackDir, StacksDir string
 	// AllowedBindRoots are host directories bind mounts may come from, in
 	// addition to StackDir. Must match the socket proxy's allow-list.
 	AllowedBindRoots []string
-	// ReservedNames are container names used by the Marineris stack.
+	// ReservedNames are container names used by the Marineris stack, besides
+	// the names no container of a stack takes (ownNames).
 	ReservedNames []string
-	// Containers and Networks are the ones that exist on the server.
-	Containers, Networks []Existing
 	// AppsNetwork is the network stacks join to be published.
 	AppsNetwork string
+	Server
+}
+
+// Server is what exists on the server when a stack is checked.
+type Server struct {
+	Containers, Networks []Existing
+	Volumes              []Volume
+	// OwnPaths are the folders and files of the host that Docker says Marineris
+	// uses: its data folder, those behind its volumes, what else it mounts, and
+	// what it was started from.
+	OwnPaths []string
+	// LockedVolumes are those of the locked stacks (locked.go).
+	LockedVolumes []LockedVolume
+}
+
+// Volume is a volume that exists on the server.
+type Volume struct {
+	Name string
+	// Own is set for Marineris's own, which stacks may not use.
+	Own     bool
+	Driver  string
+	Options map[string]string
 }
 
 // Existing is a container or network that exists on the server.
@@ -48,80 +99,110 @@ type Existing struct {
 	Own bool
 }
 
-// Capabilities that effectively grant control of the host.
-var dangerousCaps = map[string]bool{
-	"ALL": true, "SYS_ADMIN": true, "SYS_MODULE": true, "SYS_PTRACE": true, "SYS_RAWIO": true,
-	"SYS_BOOT": true, "SYS_TIME": true, "NET_ADMIN": true, "DAC_READ_SEARCH": true, "DAC_OVERRIDE": true,
-	"BPF": true, "PERFMON": true, "MAC_ADMIN": true, "MAC_OVERRIDE": true, "SYSLOG": true,
-}
-
 // Host paths that may never be bind mounted, even inside an allowed root.
 var forbiddenPaths = []string{
 	"/", "/etc", "/root", "/home", "/boot", "/dev", "/proc", "/sys", "/run", "/var/run",
 	"/var/lib/docker", "/var/lib/containerd", "/usr", "/bin", "/sbin", "/lib", "/lib64",
 }
 
+// Models pass here to be refused with their reason by Check.
 var allowedTopLevel = map[string]bool{
 	"services": true, "networks": true, "volumes": true, "secrets": true, "configs": true,
-	"name": true, "version": true,
+	"name": true, "version": true, "models": true,
 }
 
-// PreScan inspects the raw compose document before it is loaded. It refuses
+// PreScan inspects the raw compose file before it is loaded. It refuses
 // constructs that make the loader read files outside the stack directory
 // (include, extends from another file) and unknown top-level keys.
 func PreScan(raw []byte) []Violation {
-	var doc map[string]any
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return []Violation{{Rule: "syntax", Message: "invalid YAML: " + err.Error()}}
+	invalid := func(msg string) []Violation {
+		return []Violation{{Message: msg, Level: Refused}}
 	}
-	if doc == nil {
-		return []Violation{{Rule: "syntax", Message: "the compose file is empty"}}
+	docs, err := documents(raw)
+	if err != nil {
+		return invalid("invalid YAML: " + err.Error())
+	}
+	if len(docs) == 0 {
+		return invalid("the compose file is empty")
 	}
 	var out []Violation
-	keys := make([]string, 0, len(doc))
-	for k := range doc {
-		keys = append(keys, k)
+	services := 0
+	for _, doc := range docs {
+		out = append(out, preScanDocument(doc)...)
+		s, _ := doc["services"].(map[string]any)
+		services += len(s)
 	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		if strings.HasPrefix(k, "x-") {
-			continue
+	if services == 0 {
+		out = append(out, invalid("the compose file defines no services")...)
+	}
+	return out
+}
+
+// documents decodes the YAML documents of a compose file, without the empty
+// ones.
+func documents(raw []byte) ([]map[string]any, error) {
+	var docs []map[string]any
+	for dec := yaml.NewDecoder(bytes.NewReader(raw)); ; {
+		var doc map[string]any
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			return docs, nil
 		}
-		if k == "include" {
-			out = append(out, Violation{Rule: "include", Message: "'include' is not supported: put everything in one compose file"})
-			continue
+		if err != nil {
+			return nil, err
 		}
-		if !allowedTopLevel[k] {
-			out = append(out, Violation{Rule: "syntax", Message: fmt.Sprintf("unknown top-level key %q", k)})
+		if doc != nil {
+			docs = append(docs, doc)
 		}
 	}
-	services, _ := doc["services"].(map[string]any)
-	if len(services) == 0 {
-		out = append(out, Violation{Rule: "syntax", Message: "the compose file defines no services"})
+}
+
+func preScanDocument(doc map[string]any) []Violation {
+	var out []Violation
+	refuse := func(service, setting, value, msg string) {
+		out = append(out, Violation{Service: service, Setting: setting, Value: value, Message: msg, Level: Refused})
 	}
-	for name, raw := range services {
-		svc, _ := raw.(map[string]any)
-		if ext, ok := svc["extends"].(map[string]any); ok {
-			if _, hasFile := ext["file"]; hasFile {
-				out = append(out, Violation{Service: name, Rule: "extends", Message: "'extends' from another file is not supported"})
-			}
+	for _, k := range slices.Sorted(maps.Keys(doc)) {
+		switch {
+		case strings.HasPrefix(k, "x-") || allowedTopLevel[k]:
+		case k == "include":
+			refuse("", k, "", "'include' is not supported: put everything in one compose file")
+		default:
+			refuse("", k, "", fmt.Sprintf("unknown top-level key %q", k))
 		}
-		// The loader reads these files while loading; refuse paths that
-		// could point outside the stack directory before that happens.
+	}
+	// The loader reads these files while loading; refuse paths that could
+	// point outside the stack directory before that happens.
+	readsFiles := func(service, prefix string, spec map[string]any) {
 		for _, key := range []string{"env_file", "label_file"} {
-			for _, p := range filePaths(svc[key]) {
+			for _, p := range filePaths(spec[key]) {
 				if !relativeInside(p) {
-					out = append(out, Violation{Service: name, Rule: key, Message: fmt.Sprintf("%s %q must be a relative path inside the stack directory", key, p)})
+					refuse(service, prefix+key, p, fmt.Sprintf("%s %q must be a relative path inside the stack directory", key, p))
 				}
 			}
 		}
 	}
+	services, _ := doc["services"].(map[string]any)
+	for _, name := range slices.Sorted(maps.Keys(services)) {
+		svc, _ := services[name].(map[string]any)
+		if ext, ok := svc["extends"].(map[string]any); ok {
+			if file, hasFile := ext["file"]; hasFile {
+				refuse(name, "extends", fmt.Sprint(file), "'extends' from another file is not supported")
+			}
+		}
+		readsFiles(name, "", svc)
+		hooks, _ := svc["pre_start"].([]any)
+		for _, h := range hooks {
+			hook, _ := h.(map[string]any)
+			readsFiles(name, hookPrefix, hook)
+		}
+	}
 	for _, section := range []string{"secrets", "configs"} {
 		entries, _ := doc[section].(map[string]any)
-		for name, raw := range entries {
-			e, _ := raw.(map[string]any)
+		for _, name := range slices.Sorted(maps.Keys(entries)) {
+			e, _ := entries[name].(map[string]any)
 			if f, ok := e["file"].(string); ok && !relativeInside(f) {
-				out = append(out, Violation{Rule: section, Message: fmt.Sprintf("%s %q: file must be a relative path inside the stack directory", section, name)})
+				refuse("", section+"."+name+".file", f, fmt.Sprintf("%s %q: file must be a relative path inside the stack directory", section, name))
 			}
 		}
 	}
@@ -163,157 +244,29 @@ func relativeInside(p string) bool {
 // networks (protected from the UI); user stacks may not claim it.
 const systemLabel = "io.marineris.system"
 
-// Check applies the security policy to a loaded project.
+// Check applies the security policy to a loaded project: every setting it
+// holds goes through its classification (settings.go).
 func Check(p *types.Project, pol Policy) []Violation {
-	var out []Violation
-	add := func(svc, rule, msg string, overridable bool) {
-		out = append(out, Violation{Service: svc, Rule: rule, Message: msg, Overridable: overridable})
-	}
-	reserved := map[string]bool{}
-	for _, n := range pol.ReservedNames {
-		reserved[n] = true
-	}
-	names := make([]string, 0, len(p.Services))
-	for n := range p.Services {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		s := p.Services[name]
-		if s.Build != nil {
-			add(name, "build", "building images is not allowed; use a published image", false)
-		}
-		if s.Image == "" {
-			add(name, "image", "an image is required", false)
-		}
-		if reserved[s.ContainerName] {
-			add(name, "container_name", fmt.Sprintf("container name %q is reserved for Marineris", s.ContainerName), false)
-		}
-		if s.Privileged {
-			add(name, "privileged", "privileged mode gives the container full control of the host", true)
-		}
-		for field, v := range map[string]string{"network_mode": s.NetworkMode, "pid": s.Pid, "ipc": s.Ipc, "uts": s.Uts, "userns_mode": s.UserNSMode, "cgroup": s.Cgroup} {
-			if v == "host" {
-				add(name, field, fmt.Sprintf("%s: host shares a host namespace with the container", field), true)
-			}
-		}
-		if strings.HasPrefix(s.NetworkMode, "container:") || strings.HasPrefix(s.Pid, "container:") || strings.HasPrefix(s.Ipc, "container:") {
-			add(name, "namespace", "joining another container's namespaces is not allowed", true)
-		}
-		for _, msg := range joinsMarineris(p, s, pol) {
-			add(name, "networks", msg, false)
-		}
-		if len(s.VolumesFrom) > 0 {
-			add(name, "volumes_from", "volumes_from can expose other containers' data", true)
-		}
-		for _, c := range s.CapAdd {
-			cc := strings.TrimPrefix(strings.ToUpper(c), "CAP_")
-			if dangerousCaps[cc] {
-				add(name, "cap_add", fmt.Sprintf("capability %s grants control over the host", cc), true)
-			}
-		}
-		if len(s.Devices) > 0 {
-			add(name, "devices", "direct access to host devices", true)
-		}
-		for _, o := range s.SecurityOpt {
-			lo := strings.ToLower(o)
-			if strings.Contains(lo, "unconfined") || strings.Contains(lo, "label=disable") || strings.Contains(lo, "label:disable") {
-				add(name, "security_opt", fmt.Sprintf("security option %q disables a protection", o), true)
-			}
-		}
-		if s.Runtime != "" && s.Runtime != "runc" {
-			add(name, "runtime", fmt.Sprintf("custom runtime %q", s.Runtime), true)
-		}
-		for _, v := range s.Volumes {
-			if v.Type != types.VolumeTypeBind {
-				continue
-			}
-			if msg := checkBind(v.Source, pol); msg != "" {
-				add(name, "bind_mount", msg, false)
-			}
-		}
-		for _, ef := range s.EnvFiles {
-			if !within(ef.Path, pol.StackDir) {
-				add(name, "env_file", fmt.Sprintf("env_file %q must be inside the stack directory", ef.Path), false)
-			}
-		}
-		if _, ok := s.Labels[systemLabel]; ok {
-			add(name, "label", "the "+systemLabel+" label is reserved for the containers of Marineris itself", false)
-		}
-		for _, lf := range s.LabelFiles {
-			if !within(lf, pol.StackDir) {
-				add(name, "label_file", fmt.Sprintf("label_file %q must be inside the stack directory", lf), false)
-			}
-		}
-	}
-	for n, v := range p.Volumes {
-		if _, ok := v.Labels[systemLabel]; ok {
-			add("", "label", fmt.Sprintf("volume %q: the %s label is reserved", n, systemLabel), false)
-		}
-	}
-	for n, nw := range p.Networks {
-		if _, ok := nw.Labels[systemLabel]; ok {
-			add("", "label", fmt.Sprintf("network %q: the %s label is reserved", n, systemLabel), false)
-		}
-	}
-	for n, sec := range p.Secrets {
-		if sec.File != "" && !within(sec.File, pol.StackDir) {
-			add("", "secrets", fmt.Sprintf("secret %q file must be inside the stack directory", n), false)
-		}
-	}
-	for n, cfg := range p.Configs {
-		if cfg.File != "" && !within(cfg.File, pol.StackDir) {
-			add("", "configs", fmt.Sprintf("config %q file must be inside the stack directory", n), false)
-		}
-	}
-	return out
+	c := &checker{pol: pol, project: p, settings: settings}
+	c.fields("", reflect.ValueOf(*p))
+	return c.out
 }
 
-// joinsMarineris describes how the containers of a service, the ones its
-// pre_start hooks run included, would join the networks of Marineris itself.
-func joinsMarineris(p *types.Project, s types.ServiceConfig, pol Policy) []string {
-	var out []string
-	refuse := func(what string) {
-		if msg := what + " is reserved for Marineris itself; to publish a service with a route, use the apps network (" + pol.AppsNetwork + ")"; !slices.Contains(out, msg) {
-			out = append(out, msg)
-		}
-	}
-	specs := []types.ContainerSpec{s.ContainerSpec}
-	for _, h := range s.PreStart {
-		specs = append(specs, h.ContainerSpec)
-	}
-	for _, spec := range specs {
-		for _, key := range slices.Sorted(maps.Keys(spec.Networks)) {
-			// Compose finds declared networks by name or whole ID.
-			ref := p.Networks[key].Name
-			for _, n := range pol.Networks {
-				if n.Own && (n.Name == ref || n.ID == ref) {
-					refuse(fmt.Sprintf("network %q", n.Name))
-				}
-			}
-		}
-		if ref, ok := strings.CutPrefix(spec.NetworkMode, types.NetworkModeContainerPrefix); ok {
-			if c, own := findOwn(pol.Containers, strings.TrimPrefix(ref, "/")); own {
-				refuse("the network of the container " + c.Name)
-			}
-		} else if n, own := findOwn(pol.Networks, spec.NetworkMode); own {
-			refuse(fmt.Sprintf("network %q", n.Name))
-		}
-	}
-	return out
-}
-
-// findOwn looks a reference up as Docker does (a name or a whole ID first,
-// then the start of an ID) and tells whether it leads to one of Marineris's
-// own.
+// findOwn tells whether a reference leads to one of Marineris's own.
 func findOwn(list []Existing, ref string) (Existing, bool) {
+	return find(list, ref, func(e Existing) bool { return e.Own })
+}
+
+// find looks a reference up as Docker does (a name or a whole ID first, then
+// the start of an ID) among the entries wanted.
+func find(list []Existing, ref string, wanted func(Existing) bool) (Existing, bool) {
 	if ref == "" {
 		return Existing{}, false
 	}
 	exact := false
 	for _, e := range list {
 		if e.Name == ref || e.ID == ref {
-			if e.Own {
+			if wanted(e) {
 				return e, true
 			}
 			exact = true
@@ -321,7 +274,7 @@ func findOwn(list []Existing, ref string) (Existing, bool) {
 	}
 	if !exact {
 		for _, e := range list {
-			if e.Own && strings.HasPrefix(e.ID, ref) {
+			if wanted(e) && strings.HasPrefix(e.ID, ref) {
 				return e, true
 			}
 		}
@@ -329,28 +282,86 @@ func findOwn(list []Existing, ref string) (Existing, bool) {
 	return Existing{}, false
 }
 
-func checkBind(src string, pol Policy) string {
+// verdict is what a rule says of a value; the zero one allows it.
+type verdict struct {
+	level        Level
+	why          string
+	dockerAccess bool
+	lockedBy     string
+}
+
+func (v verdict) allows() bool { return v == verdict{} }
+
+func refusal(format string, args ...any) verdict {
+	return verdict{level: Refused, why: fmt.Sprintf(format, args...)}
+}
+
+// checkBind judges a folder or file of the host that a stack mounts. The path is
+// compared as written: symlinks are not followed.
+func checkBind(src string, pol Policy) verdict {
 	if !filepath.IsAbs(src) {
-		return fmt.Sprintf("bind mount %q is not an absolute path", src)
+		return refusal("bind mount %q is not an absolute path", src)
 	}
 	clean := filepath.Clean(src)
 	for _, f := range forbiddenPaths {
 		if clean == f {
-			return fmt.Sprintf("bind mount of %s is never allowed", clean)
+			return refusal("bind mount of %s is never allowed", clean)
 		}
 	}
 	if strings.HasSuffix(clean, "docker.sock") || strings.Contains(clean, "/docker.sock") {
-		return "mounting the Docker socket is never allowed"
+		if src != dockerSocket {
+			return refusal("the Docker socket is only accepted under its usual path: write %s instead of %s", dockerSocket, src)
+		}
+		return judgeDockerAccess(pol)
 	}
 	if within(clean, pol.StackDir) {
-		return ""
+		return verdict{}
+	}
+	if within(clean, pol.StacksDir) {
+		return verdict{level: Unsafe, why: fmt.Sprintf("bind mount %s gives access to the folders of other stacks", clean)}
+	}
+	if reachesOwnPath(clean, pol) {
+		return refusal("bind mount %s reaches the files of Marineris itself", clean)
 	}
 	for _, root := range pol.AllowedBindRoots {
 		if within(clean, root) {
-			return ""
+			return verdict{}
 		}
 	}
-	return fmt.Sprintf("bind mount %s is outside the stack directory and the allowed roots (%s)", clean, strings.Join(pol.AllowedBindRoots, ", "))
+	return refusal("bind mount %s is outside the stack directory and the allowed roots (%s)", clean, strings.Join(pol.AllowedBindRoots, ", "))
+}
+
+// dockerSocket is the one path that leads a stack to Docker. Compose mounts it
+// for use_api_socket.
+const dockerSocket = "/var/run/docker.sock"
+
+// judgeDockerAccess lets the Owner accept access to Docker once the server
+// allows it: the socket itself is among the allowed roots, not a folder that
+// holds it. The socket proxy has the same list.
+func judgeDockerAccess(pol Policy) verdict {
+	if slices.Contains(pol.AllowedBindRoots, dockerSocket) {
+		return verdict{level: Unsafe, why: "gives access to Docker: the container will control the whole server, Marineris included", dockerAccess: true}
+	}
+	// deploy/compose.yml adds the folder of the stacks to the list of .env.
+	roots := slices.DeleteFunc(slices.Clone(pol.AllowedBindRoots), func(root string) bool { return root == pol.StacksDir })
+	v := refusal("access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: %s=%s and run 'docker compose up -d' again",
+		"MARINERIS_ALLOWED_BIND_ROOTS", strings.Join(append(roots, dockerSocket), ","))
+	v.dockerAccess = true
+	return v
+}
+
+// reachesOwnPath tells whether a path is one of Marineris's, is inside one, or
+// holds one. Its data folder is known without Docker: it holds the stacks.
+func reachesOwnPath(path string, pol Policy) bool {
+	if filepath.Clean(path) == "/" {
+		return true
+	}
+	for _, own := range append([]string{filepath.Dir(pol.StacksDir)}, pol.OwnPaths...) {
+		if within(path, own) || within(own, path) {
+			return true
+		}
+	}
+	return false
 }
 
 // within reports whether p is root or inside root (lexically, after Clean).
@@ -360,16 +371,4 @@ func within(p, root string) bool {
 	}
 	p, root = filepath.Clean(p), filepath.Clean(root)
 	return p == root || strings.HasPrefix(p, root+string(filepath.Separator))
-}
-
-// Blocking returns the violations that prevent deployment given whether the
-// admin acknowledged the overridable ones.
-func Blocking(vs []Violation, unsafeAck bool) []Violation {
-	var out []Violation
-	for _, v := range vs {
-		if !v.Overridable || !unsafeAck {
-			out = append(out, v)
-		}
-	}
-	return out
 }

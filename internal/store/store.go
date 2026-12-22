@@ -24,6 +24,9 @@ var ErrNotFound = errors.New("store: not found")
 // ErrConflict is returned when a unique constraint would be violated.
 var ErrConflict = errors.New("store: already exists")
 
+// ErrStackChanged is returned when a stack is no longer what the caller read.
+var ErrStackChanged = errors.New("store: the stack changed meanwhile")
+
 // Store wraps the SQLite database.
 type Store struct {
 	db  *sql.DB
@@ -284,6 +287,20 @@ CREATE TABLE overrides (
 ALTER TABLE config_history ADD COLUMN inputs TEXT NOT NULL DEFAULT '';
 ALTER TABLE config_history ADD COLUMN overridden INTEGER NOT NULL DEFAULT 0;
 `,
+	// 9: stored titles follow the rules of package validate (cleanTitles).
+	``,
+	// 10: the Owner accepts the unsafe settings of a stack one by
+	// one: each waits until it is accepted by name.
+	`
+ALTER TABLE stacks DROP COLUMN unsafe_ack;
+ALTER TABLE stacks ADD COLUMN acceptances TEXT NOT NULL DEFAULT '';
+`,
+}
+
+// migrationSteps are the parts of migrations, by number, that SQL cannot
+// express. Each runs after the SQL of its migration, in its transaction.
+var migrationSteps = map[int]func(context.Context, *sql.Tx) error{
+	9: cleanTitles,
 }
 
 func (s *Store) migrate(ctx context.Context) error {
@@ -306,6 +323,11 @@ func (s *Store) migrate(ctx context.Context) error {
 		if err := s.tx(ctx, func(tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx, migrations[i]); err != nil {
 				return fmt.Errorf("migration %d: %w", i+1, err)
+			}
+			if step := migrationSteps[i+1]; step != nil {
+				if err := step(ctx, tx); err != nil {
+					return fmt.Errorf("migration %d: %w", i+1, err)
+				}
 			}
 			_, err := tx.ExecContext(ctx, `UPDATE schema_version SET version = ?`, i+1)
 			return err

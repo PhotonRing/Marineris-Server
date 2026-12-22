@@ -15,13 +15,15 @@
   import { onMount, onDestroy } from 'svelte';
   import { get, post, put, del, describe } from '../lib/api.js';
   import { path, navigate, link } from '../lib/router.js';
-  import { toast } from '../lib/state.svelte.js';
+  import { app, toast } from '../lib/state.svelte.js';
   import Modal from '../components/Modal.svelte';
   import AppIcon from '../components/AppIcon.svelte';
   import StateBadge from '../components/StateBadge.svelte';
   import ListEditor from '../components/ListEditor.svelte';
   import EnvEditor from '../components/EnvEditor.svelte';
   import MountsEditor from '../components/MountsEditor.svelte';
+  import PolicyFindings from '../components/PolicyFindings.svelte';
+  import AcceptDialog from '../components/AcceptDialog.svelte';
 
   const name = decodeURIComponent($path.split('/')[2] || '');
   const base = `/api/stacks/${encodeURIComponent(name)}`;
@@ -58,8 +60,8 @@
   // Compose editor (whole stack).
   let compose = $state('');
   let envText = $state('');
-  let unsafeAck = $state(false);
   let check = $state(null);
+  let outdated = $state(false); // unsaved text, of a file that changed since
 
   // Logs.
   let logs = $state('');
@@ -94,12 +96,22 @@
     }
   }
 
-  async function loadStack() {
-    stack = await get(base);
+  // Shows the stored stack. Text that was not saved stays in the editors, which
+  // then tell that the stored file is another one.
+  function show(next) {
+    const unsaved = !!stack && (compose !== stack.compose || envText !== stack.env) && (compose !== next.compose || envText !== next.env);
+    outdated = unsaved && (outdated || next.version !== stack.version);
+    stack = next;
+    if (!unsaved) showStored();
+  }
+
+  function showStored() {
     compose = stack.compose;
     envText = stack.env;
-    unsafeAck = stack.unsafe_ack;
+    outdated = false;
   }
+
+  const loadStack = async () => show(await get(base));
 
   onMount(async () => {
     try {
@@ -109,7 +121,8 @@
       return;
     }
     await loadSummary();
-    if (summary) pick(summary.main || summary.services[0]?.name || '');
+    // Under a reserved name there is only the file to read.
+    if (summary) pick(stack.reserved ? '' : summary.main || summary.services[0]?.name || '');
     get('/api/networks')
       .then((ns) => (networkNames = ns.map((n) => n.name)))
       .catch(() => {});
@@ -179,6 +192,24 @@
     if (follow && tab === 'logs') logsTimer = setInterval(() => !document.hidden && loadLogs(), 3000);
   });
 
+  let isOwner = $derived(!!app.session?.rights?.owner);
+  // The Owner accepted settings of this stack: the others only run it.
+  let lockedOut = $derived(!!stack?.locked && !isOwner);
+  let readOnly = $derived(!!stack?.reserved || lockedOut);
+  let acceptOpen = $state(false);
+  let afterAccept = $state(null); // the deployment the acceptance was for
+
+  function askAccept(then = null) {
+    afterAccept = then;
+    acceptOpen = true;
+  }
+
+  async function accepted(now) {
+    toast(`Unsafe settings of ${name} accepted`);
+    show(now);
+    await afterAccept?.();
+  }
+
   async function run(key, fn, done) {
     busy = key;
     try {
@@ -186,10 +217,32 @@
       if (done) toast(done);
       await loadSummary();
     } catch (err) {
-      toast(describe(err), 'error');
+      if (err.code === 'waits_for_owner' && isOwner) await askAcceptShown(() => run(key, fn, done));
+      else await failed(err);
     } finally {
       busy = '';
     }
+  }
+
+  // The Owner accepts the file this page shows, not one stored since.
+  async function askAcceptShown(then) {
+    const { version } = stack;
+    try {
+      await loadStack();
+    } catch (err) {
+      return toast(describe(err), 'error');
+    }
+    if (stack.version === version) askAccept(then);
+    else toast(changed, 'error');
+  }
+
+  const changed = 'The stack changed since this page showed it, and nothing was done. The page now has the stored file: read it, then try again.';
+
+  // Tells an error. Someone else may have changed the stack, or the Owner
+  // accepted it, while it was open here.
+  async function failed(err) {
+    toast(err.code === 'stack_changed' ? changed : describe(err), 'error');
+    if (['stack_changed', 'stack_locked'].includes(err.code)) await loadStack().catch(() => {});
   }
 
   const stackAction = (action, done) => run(action, () => post(`${base}/${action}`), done);
@@ -205,6 +258,7 @@
       navigate(`/stacks/${encodeURIComponent(res.name)}`, { replace: true });
     } catch (err) {
       renameError = describe(err);
+      if (err.code === 'stack_locked') await loadStack().catch(() => {});
     } finally {
       busy = '';
     }
@@ -212,12 +266,13 @@
 
   // What the stack buttons can do in its current state.
   let deployed = $derived(summary && summary.state !== 'not_deployed');
+  const stopNote = 'Stopping it removes its containers: it then needs a deployment to run again.';
   let anyRunning = $derived(!!summary?.services.some((s) => s.containers.some((c) => c.state === 'running')));
   let anyStopped = $derived(!!summary?.services.some((s) => s.containers.some((c) => c.state !== 'running')));
   const serviceAction = (action, done) => run(action, () => post(`${base}/services/${encodeURIComponent(selected)}/${action}`), done);
 
   async function saveService(deploy) {
-    const body = { deploy };
+    const body = { deploy, version: stack.version };
     for (const k of ['image', 'restart', 'environment', 'ports', 'networks', 'labels']) {
       if (!long.has(k)) body[k] = $state.snapshot(form[k]);
     }
@@ -228,23 +283,22 @@
     // the form of the service that was saved, and only when it was saved
     // (a refused change stays in the form to be corrected).
     const service = selected;
-    let stored = false;
-    await run(
-      'save',
-      async () => {
-        const res = await put(`${base}/services/${encodeURIComponent(service)}`, body);
-        compose = res.compose;
-        stack = { ...stack, compose: res.compose };
-        stored = true;
-      },
-      deploy ? `${service} saved and recreated` : `${service} saved — recreate it to apply`,
-    );
+    let stored = null;
+    await run('save', async () => {
+      stored = await put(`${base}/services/${encodeURIComponent(service)}`, body);
+      show(stored);
+      if (stored.policy === 'waiting') toast(`${service} saved: the stack waits for the Owner`);
+      else toast(stored.deployed ? `${service} saved and recreated` : `${service} saved — recreate it to apply`);
+    });
     if (stored && selected === service) resetForm();
+    if (stored?.policy === 'waiting' && deploy && isOwner) {
+      askAccept(() => run('recreate', () => post(`${base}/services/${encodeURIComponent(service)}/recreate`), `${service} recreated`));
+    }
   }
 
   async function runCheck() {
     try {
-      check = await post('/api/stacks/check', { name, compose, env: envText, unsafe_ack: unsafeAck });
+      check = await post('/api/stacks/check', { name, compose, env: envText });
     } catch (err) {
       check = { error: describe(err) };
     }
@@ -253,17 +307,21 @@
   async function saveCompose(deploy) {
     busy = 'compose';
     try {
-      await put(base, { name, compose, env: envText, unsafe_ack: unsafeAck });
-      toast(`Stack ${name} saved`);
-      if (deploy) {
+      const saved = await put(base, { name, compose, env: envText });
+      outdated = false;
+      show(saved);
+      const waiting = saved.policy === 'waiting';
+      toast(waiting ? `Stack ${name} saved: it waits for the Owner` : `Stack ${name} saved`);
+      if (deploy && !waiting) {
         await post(`${base}/deploy`);
         toast(`Stack ${name} deployed`);
+        await loadStack();
       }
-      await loadStack();
       await loadSummary();
       check = null;
+      if (deploy && waiting && isOwner) askAccept(() => stackAction('deploy', `Stack ${name} deployed`));
     } catch (err) {
-      toast(describe(err), 'error');
+      await failed(err);
       await runCheck();
     } finally {
       busy = '';
@@ -299,7 +357,7 @@
       deleteOpen = false;
       navigate('/stacks');
     } catch (err) {
-      toast(describe(err), 'error');
+      await failed(err);
     }
   }
 
@@ -319,13 +377,18 @@
           <div class="row small">
             <StateBadge state={summary.state} />
             <span class="muted">{summary.services.length} service{summary.services.length === 1 ? '' : 's'} · deployed {stack.deployed_at ? new Date(stack.deployed_at).toLocaleString() : 'never'}</span>
-            {#if stack.unsafe_ack}<span class="badge warn" title="This stack may use settings the security policy blocks by default">unsafe allowed</span>{/if}
+            {#if stack.reserved}<span class="badge warn">reserved name</span>{/if}
+            {#if stack.policy === 'waiting'}<span class="badge warn" title="Its unsafe settings have to be accepted by the Owner before it is deployed">waits for the Owner</span>{/if}
+            {#if stack.policy === 'refused' && !stack.reserved}<span class="badge error" title="It cannot be deployed as it is: the reasons are below">refused</span>{/if}
+            {#if stack.policy === 'accepted'}<span class="badge" title="The Owner accepted settings that can give its containers control of the server">unsafe, accepted</span>{/if}
             {#if summary.pending_changes}<span class="badge warn" title="compose.yaml was saved after the last deployment: press Apply changes">changes not applied</span>{/if}
           </div>
         </div>
       </div>
       <div class="row">
-        {#if !deployed}
+        {#if stack.reserved}
+          <!-- Its name is Marineris's: it can only be deleted. -->
+        {:else if !deployed}
           <button class="primary" disabled={!!busy} onclick={() => stackAction('deploy', `${name} deployed`)} title="Create and start the containers described in compose.yaml"><Rocket size={16} aria-hidden="true" />{busy === 'deploy' ? 'Deploying…' : 'Deploy'}</button>
         {:else}
           <button class:primary={summary.pending_changes} disabled={!!busy} onclick={() => stackAction('deploy', `${name}: changes applied`)}
@@ -338,60 +401,96 @@
           <button disabled={!!busy} onclick={() => stackAction('pull', `${name} updated`)} title="Download newer versions of the images, then recreate every service (volumes keep their data)"><Download size={16} aria-hidden="true" />{busy === 'pull' ? 'Updating…' : 'Update images'}</button>
           <button disabled={!!busy} onclick={() => stackAction('down', `${name} stopped`)} title="Stop and remove the containers. Volumes, files and settings are kept: Deploy starts the stack again"><Square size={16} aria-hidden="true" />Stop</button>
         {/if}
-        <button class="ghost" disabled={!!busy} onclick={() => ((renameOpen = true), (newName = name), (renameError = ''))} title="Give the stack another name (a running stack is restarted under its new name; its data is kept)"><Pencil size={16} aria-hidden="true" />Rename</button>
-        <button class="danger" onclick={() => ((deleteOpen = true), (deleteConfirm = ''), (deleteVolumes = false))} title="Remove the containers and files of the stack (volumes only if you choose so)"><Trash2 size={16} aria-hidden="true" />Delete</button>
+        {#if !stack.reserved}
+          <button class="ghost" disabled={!!busy || lockedOut} onclick={() => ((renameOpen = true), (newName = name), (renameError = ''))} title={lockedOut ? 'Only the Owner can rename this stack' : 'Give the stack another name (a running stack is restarted under its new name; its data is kept)'}><Pencil size={16} aria-hidden="true" />Rename</button>
+        {/if}
+        <button class="danger" disabled={lockedOut} onclick={() => ((deleteOpen = true), (deleteConfirm = ''), (deleteVolumes = false))} title={lockedOut ? 'Only the Owner can delete this stack' : stack.reserved ? 'Remove the entry and the files of this stack; containers and volumes are not touched' : 'Remove the containers and files of the stack (volumes only if you choose so)'}><Trash2 size={16} aria-hidden="true" />Delete</button>
       </div>
     </div>
 
-    <div class="stack-layout">
-      <nav class="card service-list" aria-label="Services">
-        {#each summary.services as s (s.name)}
-          <button class="service-item" class:active={selected === s.name} onclick={() => pick(s.name)}>
-            <AppIcon src={s.icon} name={s.name} size={32} />
-            <span class="service-text">
-              <span class="service-name">{s.name}{#if s.main}<span class="main-star" title="Main service: its icon is the stack's"><Star size={13} aria-label="main service" /></span>{/if}</span>
-              <span class="muted small service-image">{s.image}</span>
-            </span>
-            <span class="dot {s.state === 'running' ? 'ok' : s.state === 'not_deployed' ? '' : s.state === 'stopped' || s.state === 'unhealthy' ? 'error' : 'warn'}" title={s.state}></span>
+    {#if stack.reserved}
+      <div class="alert warning">
+        “{name}” is the name of Marineris's own Compose project, so this stack can only be read and deleted. To keep it, create a stack under
+        another name from this file, then delete this one: no container or volume is touched.
+      </div>
+    {/if}
+
+    {#if lockedOut && !stack.reserved}
+      <div class="alert">
+        Only the Owner can edit, rename or delete this stack: they accepted settings that can give its containers control of the server. You can
+        still start, stop and restart it{stack.policy === 'accepted' ? ', deploy it as it is, update its images' : ''} and change its icons.
+      </div>
+    {/if}
+
+    {#if stack.policy === 'waiting'}
+      <div class="alert warning spread">
+        {#if isOwner}
+          <span>This stack waits for you: it has settings that can give its containers control of the server. It is deployed only once you accept them. {#if deployed}{stopNote}{/if}</span>
+          <button onclick={() => askAccept()} title="See the unsafe settings of this stack and accept them">Review and accept</button>
+        {:else}
+          <span>This stack waits for the Owner, who alone can accept the settings below. Until then it {lockedOut ? 'cannot be deployed' : 'can be edited, not deployed'}. {#if deployed}{stopNote}{/if}</span>
+        {/if}
+      </div>
+      {#if !isOwner}<PolicyFindings check={stack} />{/if}
+    {:else if stack.policy === 'refused' && !stack.reserved}
+      <div class="alert error">
+        This stack cannot be deployed as it is, for the reasons below. {lockedOut ? 'Only the Owner can correct or delete it; it can still be started, restarted and stopped.' : 'It can still be edited, started, restarted, stopped and deleted.'}
+        {#if deployed}{stopNote}{/if}
+      </div>
+      <PolicyFindings check={stack} />
+    {/if}
+
+    <div class={{ 'stack-layout': !stack.reserved }}>
+      {#if !stack.reserved}
+        <nav class="card service-list" aria-label="Services">
+          {#each summary.services as s (s.name)}
+            <button class="service-item" class:active={selected === s.name} onclick={() => pick(s.name)}>
+              <AppIcon src={s.icon} name={s.name} size={32} />
+              <span class="service-text">
+                <span class="service-name">{s.name}{#if s.main}<span class="main-star" title="Main service: its icon is the stack's"><Star size={13} aria-label="main service" /></span>{/if}</span>
+                <span class="muted small service-image">{s.image}</span>
+              </span>
+              <span class="dot {s.state === 'running' ? 'ok' : s.state === 'not_deployed' ? '' : s.state === 'stopped' || s.state === 'unhealthy' ? 'error' : 'warn'}" title={s.state}></span>
+            </button>
+          {/each}
+          <button class="service-item" class:active={selected === ''} onclick={() => pick('')}>
+            <span class="app-icon tile-initials file-icon" aria-hidden="true">{'{ }'}</span>
+            <span class="service-text"><span class="service-name">compose.yaml</span><span class="muted small">whole stack and .env</span></span>
           </button>
-        {/each}
-        <button class="service-item" class:active={selected === ''} onclick={() => pick('')}>
-          <span class="app-icon tile-initials file-icon" aria-hidden="true">{'{ }'}</span>
-          <span class="service-text"><span class="service-name">compose.yaml</span><span class="muted small">whole stack and .env</span></span>
-        </button>
-      </nav>
+        </nav>
+      {/if}
 
       <section class="card service-panel">
         {#if selected === ''}
           <h3>compose.yaml</h3>
+          {#if outdated}
+            <div class="alert warning outdated" role="status">
+              <span><strong>The stored file is no longer the one you started from.</strong> Your text below is not saved{readOnly ? '' : '; saving it replaces the stored file'}.</span>
+              <details>
+                <summary>Stored file</summary>
+                <pre class="stored" aria-label="Stored compose.yaml">{stack.compose}</pre>
+                {#if stack.env}<pre class="stored" aria-label="Stored .env">{stack.env}</pre>{/if}
+              </details>
+              <button onclick={showStored} title="Replace the text below with the stored file">Discard my text</button>
+            </div>
+          {/if}
           <div class="field">
             <label for="sc">compose.yaml</label>
-            <textarea id="sc" class="code tall" bind:value={compose} spellcheck="false"></textarea>
+            <textarea id="sc" class="code tall" bind:value={compose} readonly={readOnly} spellcheck="false"></textarea>
           </div>
           <div class="field">
             <label for="se">.env <span class="muted small">(encrypted at rest; used for ${'{'}VARIABLE{'}'} interpolation)</span></label>
-            <textarea id="se" class="code" bind:value={envText} spellcheck="false" placeholder="TZ=Europe/Paris"></textarea>
+            <textarea id="se" class="code" bind:value={envText} readonly={readOnly} spellcheck="false" placeholder="TZ=Europe/Paris"></textarea>
           </div>
-          <label class="check"><input type="checkbox" bind:checked={unsafeAck} /> Allow unsafe settings (privileged, host namespaces, dangerous capabilities, devices) — requires confirming your identity</label>
-          <div class="help small muted mt">Labels: <code>io.marineris.main: "true"</code> picks the service whose icon represents the stack; <code>io.marineris.icon: jellyfin</code> (a <a href="https://dashboardicons.com" target="_blank" rel="noopener noreferrer">dashboard-icons</a> name or an https URL) sets a service's icon.</div>
-          {#if check}
-            {#if check.error}
-              <div class="alert error mt">{check.error}</div>
-            {:else if check.violations.length === 0}
-              <div class="alert ok mt">No policy findings.</div>
-            {:else}
-              <div class="alert mt {check.blocking.length ? 'error' : 'warning'}">
-                {#each check.violations as v, i (i)}
-                  <div>• {v.service ? v.service + ': ' : ''}{v.message} {v.overridable ? '(can be allowed)' : '(never allowed)'}</div>
-                {/each}
-              </div>
-            {/if}
+          {#if !readOnly}
+            <div class="help small muted mt">Labels: <code>io.marineris.main: "true"</code> picks the service whose icon represents the stack; <code>io.marineris.icon: jellyfin</code> (a <a href="https://dashboardicons.com" target="_blank" rel="noopener noreferrer">dashboard-icons</a> name or an https URL) sets a service's icon.</div>
+            <PolicyFindings {check} />
+            <div class="row end mt">
+              <button onclick={runCheck} title="Check the file against the security policy without saving it">Check policy</button>
+              <button onclick={() => saveCompose(false)} disabled={!!busy} title="Save the file; running containers are not changed until you apply">Save</button>
+              <button class="primary" onclick={() => saveCompose(true)} disabled={!!busy} title="Save the file and apply it: services whose definition changed are recreated">{busy === 'compose' ? 'Applying…' : deployed ? 'Save & apply' : 'Save & deploy'}</button>
+            </div>
           {/if}
-          <div class="row end mt">
-            <button onclick={runCheck} title="Check the file against the security policy without saving it">Check policy</button>
-            <button onclick={() => saveCompose(false)} disabled={!!busy} title="Save the file; running containers are not changed until you apply">Save</button>
-            <button class="primary" onclick={() => saveCompose(true)} disabled={!!busy} title="Save the file and apply it: services whose definition changed are recreated">{busy === 'compose' ? 'Applying…' : deployed ? 'Save & apply' : 'Save & deploy'}</button>
-          </div>
         {:else if svc && form}
           <div class="spread">
             <div class="row">
@@ -423,11 +522,11 @@
             <div class="grid">
               <div class="field">
                 <label for="img">Image</label>
-                <input id="img" class="mono" bind:value={form.image} disabled={svc.build} />
+                <input id="img" class="mono" bind:value={form.image} disabled={svc.build || lockedOut} />
               </div>
               <div class="field">
                 <label for="rp">Restart policy</label>
-                <select id="rp" bind:value={form.restart}>
+                <select id="rp" bind:value={form.restart} disabled={lockedOut}>
                   {#each restartPolicies as p (p)}<option value={p}>{p || '(not set: no)'}</option>{/each}
                 </select>
               </div>
@@ -468,24 +567,24 @@
               <div class="alert warning">The environment is written in a form this editor cannot change: edit it in compose.yaml.</div>
             {/if}
             <p class="muted small">Values are stored in compose.yaml. For secrets, tick “.env” and put the value in the stack's .env (encrypted at rest).</p>
-            <EnvEditor bind:vars={form.environment} disabled={long.has('environment')} />
+            <EnvEditor bind:vars={form.environment} disabled={long.has('environment') || lockedOut} />
           {:else if tab === 'mounts'}
             {#if long.has('volumes')}
               <div class="alert warning">Some mounts use the long syntax, with options this editor does not know: edit them in compose.yaml.</div>
             {/if}
-            <MountsEditor bind:mounts={form.mounts} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={long.has('volumes')} />
+            <MountsEditor bind:mounts={form.mounts} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={long.has('volumes') || lockedOut} />
           {:else if tab === 'network'}
             <div class="grid">
               <div class="field">
                 <span class="label">Networks</span>
                 {#if long.has('networks')}<div class="alert warning">Networks use the long syntax: edit them in compose.yaml.</div>{/if}
-                <ListEditor bind:items={form.networks} placeholder="default" addLabel="Add network" disabled={long.has('networks')} suggestions={['default', ...networkNames]} />
+                <ListEditor bind:items={form.networks} placeholder="default" addLabel="Add network" disabled={long.has('networks') || lockedOut} suggestions={['default', ...networkNames]} />
                 <div class="help small muted">To publish the service with a route, attach it to <code>marineris-apps</code> (declared as an external network) or let the Routes page attach it.</div>
               </div>
               <div class="field">
                 <span class="label">Published ports</span>
                 {#if long.has('ports')}<div class="alert warning">Ports use the long syntax: edit them in compose.yaml.</div>{/if}
-                <ListEditor bind:items={form.ports} placeholder="127.0.0.1:8080:80" addLabel="Add port" disabled={long.has('ports')} />
+                <ListEditor bind:items={form.ports} placeholder="127.0.0.1:8080:80" addLabel="Add port" disabled={long.has('ports') || lockedOut} />
                 <div class="help small muted">Usually not needed: routes reach the container directly. A published port bypasses Caddy, Authelia and CrowdSec.</div>
               </div>
             </div>
@@ -494,7 +593,7 @@
               <div class="alert warning">The labels are written in a form this editor cannot change: edit them in compose.yaml.</div>
             {/if}
             <p class="muted small">Docker labels of the service's containers. Start typing <code>io.marineris</code> for the ones Marineris reads.</p>
-            <EnvEditor bind:vars={form.labels} unsetOption={false} suggestions={labelSuggestions} keyPlaceholder="io.marineris.main" addLabel="Add label" disabled={long.has('labels')} />
+            <EnvEditor bind:vars={form.labels} unsetOption={false} suggestions={labelSuggestions} keyPlaceholder="io.marineris.main" addLabel="Add label" disabled={long.has('labels') || lockedOut} />
           {:else if tab === 'icon'}
             <div class="row">
               <AppIcon src={svc.icon} name={svc.name} size={64} />
@@ -529,7 +628,7 @@
             </div>
           {/if}
 
-          {#if ['overview', 'env', 'mounts', 'network', 'labels'].includes(tab)}
+          {#if !lockedOut && ['overview', 'env', 'mounts', 'network', 'labels'].includes(tab)}
             <div class="row end mt">
               {#if dirty}<span class="muted small">Unsaved changes</span>{/if}
               <button onclick={resetForm} disabled={!dirty || !!busy} title="Discard the changes made in this form">Reset</button>
@@ -545,9 +644,15 @@
   {/if}
 </div>
 
+<AcceptDialog bind:open={acceptOpen} {stack} deploys={!!afterAccept} onaccepted={accepted} onchanged={loadStack} />
+
 <Modal bind:open={deleteOpen} title="Delete stack">
-  <p>This stops and removes the containers of <strong>{name}</strong> and deletes its files.</p>
-  <label class="check"><input type="checkbox" bind:checked={deleteVolumes} /> Also delete its named volumes (data loss)</label>
+  {#if stack?.reserved}
+    <p>This removes <strong>{name}</strong> from the list and deletes its files. No container or volume is touched.</p>
+  {:else}
+    <p>This stops and removes the containers of <strong>{name}</strong> and deletes its files.</p>
+    <label class="check"><input type="checkbox" bind:checked={deleteVolumes} /> Also delete its named volumes (data loss)</label>
+  {/if}
   <div class="field">
     <label for="dc">Type the stack name to confirm</label>
     <input id="dc" bind:value={deleteConfirm} autocomplete="off" />
@@ -578,3 +683,22 @@
     <button class="primary" type="submit" form="rename-form" disabled={!!busy || !newName.trim() || newName.trim() === name}>{busy === 'rename' ? 'Renaming…' : 'Rename'}</button>
   {/snippet}
 </Modal>
+
+<style>
+  .outdated {
+    display: grid;
+    gap: 0.6rem;
+    margin-bottom: 1rem;
+    white-space: normal;
+  }
+  .outdated > button {
+    justify-self: start;
+  }
+  .outdated > details {
+    min-width: 0;
+  }
+  .stored {
+    margin: 0.6rem 0 0;
+    max-height: 20rem;
+  }
+</style>

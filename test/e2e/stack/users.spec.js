@@ -50,10 +50,17 @@ test.beforeAll(async ({ browser }) => {
 
   // Caddy serves the routes and Authelia answers before the tests start.
   const page = await (await browser.newContext()).newPage();
-  await waitServed(page, HELLO, async (p) =>
-    p.url().startsWith(PORTAL) && p.getByRole('textbox', { name: 'Username' }).waitFor({ timeout: 10_000 }).then(() => true, () => false));
+  await openSignIn(page, HELLO);
   await page.context().close();
 });
+
+// Opens url, which leads to Authelia's sign-in page, until that page shows. A
+// container that restarts changes the network interfaces of this computer, and
+// Chromium then drops what it is loading (ERR_NETWORK_CHANGED).
+async function openSignIn(page, url) {
+  await waitServed(page, url, async (p) =>
+    p.url().startsWith(PORTAL) && p.getByRole('textbox', { name: 'Username' }).waitFor({ timeout: 10_000 }).then(() => true, () => false));
+}
 
 // The Owner's browser on the local listener.
 async function ownerPage(browser) {
@@ -299,7 +306,7 @@ test('a shorter session and an Override are applied, and signing in still works'
   // The Owner is signed in through Authelia before the change.
   const signedIn = await browser.newContext();
   const owner = await signedIn.newPage();
-  await owner.goto(HELLO);
+  await openSignIn(owner, HELLO);
   await autheliaSignIn(owner, 'admin', PASSWORD, ownerSecret);
   await expect(owner.locator('body')).toContainText(greets('admin'));
 
@@ -333,7 +340,7 @@ test('a shorter session and an Override are applied, and signing in still works'
   // And alice signs in from another browser, with two factors.
   const context = await browser.newContext();
   const other = await context.newPage();
-  await other.goto(HELLO);
+  await openSignIn(other, HELLO);
   await autheliaSignIn(other, 'alice', ALICE_NEW_PASSWORD, aliceSecret);
   await expect(other.locator('body')).toContainText(greets('alice'));
   await context.close();

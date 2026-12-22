@@ -35,8 +35,8 @@
 ## Data and source of truth
 
 Everything an administrator edits lives in SQLite (`data/marineris.db`, mode
-0600). Credentials (DNS API keys, TOTP secrets, the SMTP password, stack `.env`), the
-Overrides and the configuration history are sealed with AES-256-GCM using the master key
+0600). Credentials (DNS API keys, TOTP secrets, the SMTP password, stack `.env`), what
+the Owner accepted of each Unsafe stack, the Overrides and the configuration history are sealed with AES-256-GCM using the master key
 `data/secrets/master.key` (0600). Each sealed value is bound to its row (the
 GCM additional data), so ciphertexts cannot be swapped between rows.
 
@@ -104,4 +104,7 @@ All networks except `edge` (Caddy's internet side), `crowdsec` (hub updates)
 and `outbound` (Marineris → DNS provider APIs and test e-mails; Authelia → the
 SMTP server of the Server e-mail) are `internal: true`. Your
 applications join `marineris-apps`, shared only with Caddy; the stack policy refuses
-the other networks of Marineris to your stacks.
+your stacks the other networks of Marineris, and the names its containers
+answer to (`marineris`, `authelia`, `crowdsec`, `marineris-*`). It also refuses
+them Marineris's volumes, its data folder and the folder it is started from.
+Marineris knows its own containers by their label together with their name.

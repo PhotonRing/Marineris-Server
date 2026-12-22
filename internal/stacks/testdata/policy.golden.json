@@ -1,0 +1,3797 @@
+[
+ {
+  "compose": "services: {a: {image: x, privileged: true}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "privileged",
+    "value": "true",
+    "message": "privileged mode gives the container full control of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], privileged: true}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.privileged",
+    "value": "true",
+    "message": "privileged mode gives the container full control of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, network_mode: host}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "network_mode",
+    "value": "host",
+    "message": "shares a host namespace with the container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], network_mode: host}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.network_mode",
+    "value": "host",
+    "message": "shares a host namespace with the container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, network_mode: 'container:vpn'}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "network_mode",
+    "value": "container:vpn",
+    "message": "joins a namespace of another container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], network_mode: 'container:vpn'}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.network_mode",
+    "value": "container:vpn",
+    "message": "joins a namespace of another container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, network_mode: 'container:marineris'}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "network_mode",
+    "value": "container:marineris",
+    "message": "the network of the container marineris is reserved for Marineris itself; to publish a service with a route, use the apps network (marineris-apps)",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], network_mode: 'container:marineris'}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.network_mode",
+    "value": "container:marineris",
+    "message": "the network of the container marineris is reserved for Marineris itself; to publish a service with a route, use the apps network (marineris-apps)",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, network_mode: marineris_ui}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "network_mode",
+    "value": "marineris_ui",
+    "message": "network \"marineris_ui\" is reserved for Marineris itself; to publish a service with a route, use the apps network (marineris-apps)",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], network_mode: marineris_ui}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.network_mode",
+    "value": "marineris_ui",
+    "message": "network \"marineris_ui\" is reserved for Marineris itself; to publish a service with a route, use the apps network (marineris-apps)",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, networks: [host]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "networks",
+    "value": "host",
+    "message": "shares a host namespace with the container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], networks: [host]}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.networks",
+    "value": "host",
+    "message": "shares a host namespace with the container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, networks: [ui]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "networks",
+    "value": "marineris_ui",
+    "message": "network \"marineris_ui\" is reserved for Marineris itself; to publish a service with a route, use the apps network (marineris-apps)",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], networks: [ui]}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.networks",
+    "value": "marineris_ui",
+    "message": "network \"marineris_ui\" is reserved for Marineris itself; to publish a service with a route, use the apps network (marineris-apps)",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, networks: {default: {driver_opts: {some.option: '1'}}}}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "networks.default.driver_opts",
+    "value": "some.option=1",
+    "message": "network option that Marineris does not know",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], networks: {default: {driver_opts: {some.option: '1'}}}}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.networks.default.driver_opts",
+    "value": "some.option=1",
+    "message": "network option that Marineris does not know",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pid: host}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pid",
+    "value": "host",
+    "message": "shares a host namespace with the container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], pid: host}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.pid",
+    "value": "host",
+    "message": "shares a host namespace with the container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pid: 'container:vpn'}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pid",
+    "value": "container:vpn",
+    "message": "joins a namespace of another container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], pid: 'container:vpn'}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.pid",
+    "value": "container:vpn",
+    "message": "joins a namespace of another container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, ipc: host}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "ipc",
+    "value": "host",
+    "message": "shares a host namespace with the container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], ipc: host}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.ipc",
+    "value": "host",
+    "message": "shares a host namespace with the container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, ipc: 'container:vpn'}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "ipc",
+    "value": "container:vpn",
+    "message": "joins a namespace of another container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], ipc: 'container:vpn'}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.ipc",
+    "value": "container:vpn",
+    "message": "joins a namespace of another container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, uts: host}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "uts",
+    "value": "host",
+    "message": "shares a host namespace with the container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], uts: host}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.uts",
+    "value": "host",
+    "message": "shares a host namespace with the container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, userns_mode: host}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "userns_mode",
+    "value": "host",
+    "message": "shares a host namespace with the container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], userns_mode: host}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.userns_mode",
+    "value": "host",
+    "message": "shares a host namespace with the container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, cgroup: host}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "cgroup",
+    "value": "host",
+    "message": "shares a host namespace with the container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], cgroup: host}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.cgroup",
+    "value": "host",
+    "message": "shares a host namespace with the container",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, cgroup_parent: system.slice}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "cgroup_parent",
+    "value": "system.slice",
+    "message": "puts the container in a control group of the host, outside Docker's limits",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], cgroup_parent: system.slice}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.cgroup_parent",
+    "value": "system.slice",
+    "message": "puts the container in a control group of the host, outside Docker's limits",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, cap_add: [SYS_ADMIN]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "cap_add",
+    "value": "SYS_ADMIN",
+    "message": "capability SYS_ADMIN grants control over the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], cap_add: [SYS_ADMIN]}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.cap_add",
+    "value": "SYS_ADMIN",
+    "message": "capability SYS_ADMIN grants control over the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, cap_add: [cap_net_admin]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "cap_add",
+    "value": "NET_ADMIN",
+    "message": "capability NET_ADMIN grants control over the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], cap_add: [cap_net_admin]}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.cap_add",
+    "value": "NET_ADMIN",
+    "message": "capability NET_ADMIN grants control over the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, cap_add: [ALL]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "cap_add",
+    "value": "ALL",
+    "message": "capability ALL grants control over the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], cap_add: [ALL]}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.cap_add",
+    "value": "ALL",
+    "message": "capability ALL grants control over the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, cap_add: [SOMETHING_NEW]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "cap_add",
+    "value": "SOMETHING_NEW",
+    "message": "capability SOMETHING_NEW grants control over the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], cap_add: [SOMETHING_NEW]}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.cap_add",
+    "value": "SOMETHING_NEW",
+    "message": "capability SOMETHING_NEW grants control over the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, devices: ['/dev/ttyUSB0']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "devices",
+    "value": "/dev/ttyUSB0:/dev/ttyUSB0:rwm",
+    "message": "direct access to host devices",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], devices: ['/dev/ttyUSB0']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.devices",
+    "value": "/dev/ttyUSB0:/dev/ttyUSB0:rwm",
+    "message": "direct access to host devices",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, device_cgroup_rules: ['c 188:* rmw']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "device_cgroup_rules",
+    "value": "c 188:* rmw",
+    "message": "gives access to devices of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], device_cgroup_rules: ['c 188:* rmw']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.device_cgroup_rules",
+    "value": "c 188:* rmw",
+    "message": "gives access to devices of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, gpus: all}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "gpus",
+    "value": "{count: all}",
+    "message": "gives access to the graphics cards of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], gpus: all}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.gpus",
+    "value": "{count: all}",
+    "message": "gives access to the graphics cards of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, gpus: [{driver: nvidia, device_ids: ['1', '0']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "gpus",
+    "value": "{device_ids: [0, 1], driver: nvidia}",
+    "message": "gives access to the graphics cards of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], gpus: [{driver: nvidia, device_ids: ['1', '0']}]}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.gpus",
+    "value": "{device_ids: [0, 1], driver: nvidia}",
+    "message": "gives access to the graphics cards of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, runtime: nvidia}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "runtime",
+    "value": "nvidia",
+    "message": "custom runtime \"nvidia\"",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], runtime: nvidia}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.runtime",
+    "value": "nvidia",
+    "message": "custom runtime \"nvidia\"",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, security_opt: ['seccomp:unconfined']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "security_opt",
+    "value": "seccomp=unconfined",
+    "message": "security option that can disable a protection",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], security_opt: ['seccomp:unconfined']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.security_opt",
+    "value": "seccomp=unconfined",
+    "message": "security option that can disable a protection",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, security_opt: ['apparmor=unconfined']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "security_opt",
+    "value": "apparmor=unconfined",
+    "message": "security option that can disable a protection",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], security_opt: ['apparmor=unconfined']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.security_opt",
+    "value": "apparmor=unconfined",
+    "message": "security option that can disable a protection",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, security_opt: ['label:disable']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "security_opt",
+    "value": "label=disable",
+    "message": "security option that can disable a protection",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], security_opt: ['label:disable']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.security_opt",
+    "value": "label=disable",
+    "message": "security option that can disable a protection",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, security_opt: ['label=type:custom_t']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "security_opt",
+    "value": "label=type:custom_t",
+    "message": "security option that can disable a protection",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], security_opt: ['label=type:custom_t']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.security_opt",
+    "value": "label=type:custom_t",
+    "message": "security option that can disable a protection",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, security_opt: ['systempaths=unconfined']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "security_opt",
+    "value": "systempaths=unconfined",
+    "message": "security option that can disable a protection",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], security_opt: ['systempaths=unconfined']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.security_opt",
+    "value": "systempaths=unconfined",
+    "message": "security option that can disable a protection",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, security_opt: ['seccomp=./profile.json']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "security_opt",
+    "value": "seccomp=./profile.json",
+    "message": "security option that can disable a protection",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], security_opt: ['seccomp=./profile.json']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.security_opt",
+    "value": "seccomp=./profile.json",
+    "message": "security option that can disable a protection",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, security_opt: ['no-new-privileges:false']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "security_opt",
+    "value": "no-new-privileges=false",
+    "message": "security option that can disable a protection",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], security_opt: ['no-new-privileges:false']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.security_opt",
+    "value": "no-new-privileges=false",
+    "message": "security option that can disable a protection",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, annotations: {org.systemd.property.Slice: x}}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "annotations",
+    "value": "org.systemd.property.Slice=x",
+    "message": "annotation that can change how the container is run",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], annotations: {org.systemd.property.Slice: x}}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.annotations",
+    "value": "org.systemd.property.Slice=x",
+    "message": "annotation that can change how the container is run",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, sysctls: {kernel.core_pattern: x}}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "sysctls",
+    "value": "kernel.core_pattern=x",
+    "message": "kernel setting that can change the whole host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], sysctls: {kernel.core_pattern: x}}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.sysctls",
+    "value": "kernel.core_pattern=x",
+    "message": "kernel setting that can change the whole host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, storage_opt: {other: x}}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "storage_opt",
+    "value": "other=x",
+    "message": "storage option that Marineris does not know",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], storage_opt: {other: x}}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.storage_opt",
+    "value": "other=x",
+    "message": "storage option that Marineris does not know",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, logging: {driver: syslog, options: {syslog-address: 'unix:///run/x'}}}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "logging",
+    "value": "{driver: syslog, options: {syslog-address: unix:///run/x}}",
+    "message": "logging that makes Docker open files or connections on the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], logging: {driver: syslog, options: {syslog-address: 'unix:///run/x'}}}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.logging",
+    "value": "{driver: syslog, options: {syslog-address: unix:///run/x}}",
+    "message": "logging that makes Docker open files or connections on the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, logging: {options: {syslog-address: 'udp://10.0.0.1'}}}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "logging",
+    "value": "{options: {syslog-address: udp://10.0.0.1}}",
+    "message": "logging that makes Docker open files or connections on the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], logging: {options: {syslog-address: 'udp://10.0.0.1'}}}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.logging",
+    "value": "{options: {syslog-address: udp://10.0.0.1}}",
+    "message": "logging that makes Docker open files or connections on the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes_from: ['container:vpn']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes_from",
+    "value": "container:vpn",
+    "message": "volumes_from gives the data of another container; mount the volumes by name instead",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes_from: ['container:vpn']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes_from",
+    "value": "container:vpn",
+    "message": "volumes_from gives the data of another container; mount the volumes by name instead",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes_from: ['container:marineris:ro']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes_from",
+    "value": "container:marineris:ro",
+    "message": "volumes_from gives the data of another container; mount the volumes by name instead",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes_from: ['container:marineris:ro']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes_from",
+    "value": "container:marineris:ro",
+    "message": "volumes_from gives the data of another container; mount the volumes by name instead",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, network_mode: 'container:abad1'}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "network_mode",
+    "value": "container:abad1",
+    "message": "the network of the container marineris is reserved for Marineris itself; to publish a service with a route, use the apps network (marineris-apps)",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], network_mode: 'container:abad1'}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.network_mode",
+    "value": "container:abad1",
+    "message": "the network of the container marineris is reserved for Marineris itself; to publish a service with a route, use the apps network (marineris-apps)",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pid: 'container:marineris'}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pid",
+    "value": "container:marineris",
+    "message": "a namespace of the container marineris, reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], pid: 'container:marineris'}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.pid",
+    "value": "container:marineris",
+    "message": "a namespace of the container marineris, reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pid: 'container:/marineris'}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pid",
+    "value": "container:/marineris",
+    "message": "a namespace of the container marineris, reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], pid: 'container:/marineris'}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.pid",
+    "value": "container:/marineris",
+    "message": "a namespace of the container marineris, reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pid: 'container:abad1dea0000'}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pid",
+    "value": "container:abad1dea0000",
+    "message": "a namespace of the container marineris, reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], pid: 'container:abad1dea0000'}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.pid",
+    "value": "container:abad1dea0000",
+    "message": "a namespace of the container marineris, reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pid: 'container:abad1'}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pid",
+    "value": "container:abad1",
+    "message": "a namespace of the container marineris, reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], pid: 'container:abad1'}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.pid",
+    "value": "container:abad1",
+    "message": "a namespace of the container marineris, reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, ipc: 'container:marineris'}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "ipc",
+    "value": "container:marineris",
+    "message": "a namespace of the container marineris, reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], ipc: 'container:marineris'}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.ipc",
+    "value": "container:marineris",
+    "message": "a namespace of the container marineris, reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, ipc: 'container:/marineris'}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "ipc",
+    "value": "container:/marineris",
+    "message": "a namespace of the container marineris, reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], ipc: 'container:/marineris'}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.ipc",
+    "value": "container:/marineris",
+    "message": "a namespace of the container marineris, reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, ipc: 'container:abad1dea0000'}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "ipc",
+    "value": "container:abad1dea0000",
+    "message": "a namespace of the container marineris, reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], ipc: 'container:abad1dea0000'}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.ipc",
+    "value": "container:abad1dea0000",
+    "message": "a namespace of the container marineris, reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, ipc: 'container:abad1'}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "ipc",
+    "value": "container:abad1",
+    "message": "a namespace of the container marineris, reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], ipc: 'container:abad1'}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.ipc",
+    "value": "container:abad1",
+    "message": "a namespace of the container marineris, reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, hostname: authelia}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "hostname",
+    "value": "authelia",
+    "message": "the name \"authelia\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], hostname: authelia}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.hostname",
+    "value": "authelia",
+    "message": "the name \"authelia\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, hostname: Marineris-Caddy.}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "hostname",
+    "value": "Marineris-Caddy.",
+    "message": "the name \"Marineris-Caddy.\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], hostname: Marineris-Caddy.}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.hostname",
+    "value": "Marineris-Caddy.",
+    "message": "the name \"Marineris-Caddy.\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, hostname: crowdsec.lan}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "hostname",
+    "value": "crowdsec.lan",
+    "message": "the name \"crowdsec.lan\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], hostname: crowdsec.lan}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.hostname",
+    "value": "crowdsec.lan",
+    "message": "the name \"crowdsec.lan\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, networks: {default: {aliases: [web, authelia]}}}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "networks.default.aliases",
+    "value": "authelia",
+    "message": "the name \"authelia\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], networks: {default: {aliases: [web, authelia]}}}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.networks.default.aliases",
+    "value": "authelia",
+    "message": "the name \"authelia\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, networks: {default: {aliases: [CrowdSec]}}}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "networks.default.aliases",
+    "value": "CrowdSec",
+    "message": "the name \"CrowdSec\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], networks: {default: {aliases: [CrowdSec]}}}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.networks.default.aliases",
+    "value": "CrowdSec",
+    "message": "the name \"CrowdSec\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, networks: {shared: {aliases: [marineris-anything]}}}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "networks.shared.aliases",
+    "value": "marineris-anything",
+    "message": "the name \"marineris-anything\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], networks: {shared: {aliases: [marineris-anything]}}}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.networks.shared.aliases",
+    "value": "marineris-anything",
+    "message": "the name \"marineris-anything\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/srv/media:/media:rshared']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/srv/media:/media:rw,rshared",
+    "message": "what the container mounts there appears on the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['/srv/media:/media:rshared']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/srv/media:/media:rw,rshared",
+    "message": "what the container mounts there appears on the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: [{type: cluster, source: v, target: /v}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "cluster:v:/v:rw",
+    "message": "type of mount that Marineris does not know",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: [{type: cluster, source: v, target: /v}]}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "cluster:v:/v:rw",
+    "message": "type of mount that Marineris does not know",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var/run/docker.sock:/var/run/docker.sock']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/docker.sock:/var/run/docker.sock:rw",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['/var/run/docker.sock:/var/run/docker.sock']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/var/run/docker.sock:/var/run/docker.sock:rw",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/:/host']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/:/host:rw",
+    "message": "bind mount of / is never allowed",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['/:/host']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/:/host:rw",
+    "message": "bind mount of / is never allowed",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/etc:/etc:ro']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/etc:/etc:ro",
+    "message": "bind mount of /etc is never allowed",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['/etc:/etc:ro']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/etc:/etc:ro",
+    "message": "bind mount of /etc is never allowed",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/opt/other:/data']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/opt/other:/data:rw",
+    "message": "bind mount /opt/other is outside the stack directory and the allowed roots (/srv, /mnt)",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['/opt/other:/data']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/opt/other:/data:rw",
+    "message": "bind mount /opt/other is outside the stack directory and the allowed roots (/srv, /mnt)",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['./../../secrets:/s']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/opt/marineris/data/secrets:/s:rw",
+    "message": "bind mount /opt/marineris/data/secrets reaches the files of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['./../../secrets:/s']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/opt/marineris/data/secrets:/s:rw",
+    "message": "bind mount /opt/marineris/data/secrets reaches the files of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/opt/marineris/data:/d']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/opt/marineris/data:/d:rw",
+    "message": "bind mount /opt/marineris/data reaches the files of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['/opt/marineris/data:/d']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/opt/marineris/data:/d:rw",
+    "message": "bind mount /opt/marineris/data reaches the files of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/opt/marineris/data/authelia:/d:ro']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/opt/marineris/data/authelia:/d:ro",
+    "message": "bind mount /opt/marineris/data/authelia reaches the files of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['/opt/marineris/data/authelia:/d:ro']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/opt/marineris/data/authelia:/d:ro",
+    "message": "bind mount /opt/marineris/data/authelia reaches the files of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/opt/marineris:/d']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/opt/marineris:/d:rw",
+    "message": "bind mount /opt/marineris reaches the files of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['/opt/marineris:/d']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/opt/marineris:/d:rw",
+    "message": "bind mount /opt/marineris reaches the files of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/srv/marineris/deploy/.env:/d']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/srv/marineris/deploy/.env:/d:rw",
+    "message": "bind mount /srv/marineris/deploy/.env reaches the files of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['/srv/marineris/deploy/.env:/d']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/srv/marineris/deploy/.env:/d:rw",
+    "message": "bind mount /srv/marineris/deploy/.env reaches the files of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/srv/marineris:/d:ro']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/srv/marineris:/d:ro",
+    "message": "bind mount /srv/marineris reaches the files of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['/srv/marineris:/d:ro']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/srv/marineris:/d:ro",
+    "message": "bind mount /srv/marineris reaches the files of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['../other:/d']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/opt/marineris/data/stacks/other:/d:rw",
+    "message": "bind mount /opt/marineris/data/stacks/other gives access to the folders of other stacks",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['../other:/d']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/opt/marineris/data/stacks/other:/d:rw",
+    "message": "bind mount /opt/marineris/data/stacks/other gives access to the folders of other stacks",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: [{type: bind, source: ../other/config, target: /d, read_only: true}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/opt/marineris/data/stacks/other/config:/d:ro",
+    "message": "bind mount /opt/marineris/data/stacks/other/config gives access to the folders of other stacks",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: [{type: bind, source: ../other/config, target: /d, read_only: true}]}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/opt/marineris/data/stacks/other/config:/d:ro",
+    "message": "bind mount /opt/marineris/data/stacks/other/config gives access to the folders of other stacks",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['..:/d']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/opt/marineris/data/stacks:/d:rw",
+    "message": "bind mount /opt/marineris/data/stacks gives access to the folders of other stacks",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['..:/d']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/opt/marineris/data/stacks:/d:rw",
+    "message": "bind mount /opt/marineris/data/stacks gives access to the folders of other stacks",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: [{type: volume, target: /v, volume: {labels: {io.marineris.system: 'true'}}}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes.volume.labels",
+    "value": "io.marineris.system=true",
+    "message": "the io.marineris.system label is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: [{type: volume, target: /v, volume: {labels: {io.marineris.system: 'true'}}}]}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes.volume.labels",
+    "value": "io.marineris.system=true",
+    "message": "the io.marineris.system label is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, labels: {io.marineris.system: 'true'}}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "labels",
+    "value": "io.marineris.system=true",
+    "message": "the io.marineris.system label is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], labels: {io.marineris.system: 'true'}}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.labels",
+    "value": "io.marineris.system=true",
+    "message": "the io.marineris.system label is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, use_api_socket: true}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "use_api_socket",
+    "value": "true",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], use_api_socket: true}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.use_api_socket",
+    "value": "true",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, credential_spec: {registry: x}}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "credential_spec",
+    "value": "{registry: x}",
+    "message": "'credential_spec' cannot work here: it only exists on Windows",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], credential_spec: {registry: x}}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.credential_spec",
+    "value": "{registry: x}",
+    "message": "'credential_spec' cannot work here: it only exists on Windows",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {build: .}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "build",
+    "value": "{context: /opt/marineris/data/stacks/s, dockerfile: Dockerfile}",
+    "message": "building images is not allowed; use a published image",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, container_name: marineris}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "container_name",
+    "value": "marineris",
+    "message": "the name \"marineris\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, container_name: marineris-anything}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "container_name",
+    "value": "marineris-anything",
+    "message": "the name \"marineris-anything\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, container_name: Authelia}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "container_name",
+    "value": "Authelia",
+    "message": "the name \"Authelia\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, container_name: crowdsec}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "container_name",
+    "value": "crowdsec",
+    "message": "the name \"crowdsec\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {provider: {type: tool}}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "provider",
+    "value": "{type: tool}",
+    "message": "'provider' cannot work here: it needs a program that is not in Marineris",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, post_start: [{command: [x]}]}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "post_start",
+    "value": "{command: [x]}",
+    "message": "'post_start' cannot work here: Marineris may not run commands in a container",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_stop: [{command: [x]}]}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_stop",
+    "value": "{command: [x]}",
+    "message": "'pre_stop' cannot work here: Marineris may not run commands in a container",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, deploy: {labels: {io.marineris.system: 'true'}}}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "deploy.labels",
+    "value": "io.marineris.system=true",
+    "message": "the io.marineris.system label is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, deploy: {resources: {reservations: {devices: [{capabilities: [gpu], driver: nvidia, count: 1}]}}}}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "deploy.resources.reservations.devices",
+    "value": "{capabilities: [gpu], count: 1, driver: nvidia}",
+    "message": "gives access to graphics cards or other devices of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, deploy: {resources: {reservations: {generic_resources: [{discrete_resource_spec: {kind: gpu, value: 1}}]}}}}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "deploy.resources.reservations.generic_resources",
+    "value": "{discrete_resource_spec: {kind: gpu, value: 1}}",
+    "message": "reserves devices of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nmodels: {m: {model: x}}",
+  "findings": [
+   {
+    "setting": "models",
+    "value": "{m: {model: x}}",
+    "message": "'models' cannot work here: it needs a program that is not in Marineris",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\ninclude: [other.yaml]",
+  "findings": [
+   {
+    "setting": "include",
+    "value": "",
+    "message": "'include' is not supported: put everything in one compose file",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\njobs: {j: {image: x}}",
+  "findings": [
+   {
+    "setting": "jobs",
+    "value": "",
+    "message": "unknown top-level key \"jobs\"",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, extends: {file: other.yaml, service: a}}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "extends",
+    "value": "other.yaml",
+    "message": "'extends' from another file is not supported",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, env_file: /etc/passwd}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "env_file",
+    "value": "/etc/passwd",
+    "message": "env_file \"/etc/passwd\" must be a relative path inside the stack directory",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], env_file: /etc/passwd}]}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start.env_file",
+    "value": "/etc/passwd",
+    "message": "env_file \"/etc/passwd\" must be a relative path inside the stack directory",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, label_file: ../x}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "label_file",
+    "value": "../x",
+    "message": "label_file \"../x\" must be a relative path inside the stack directory",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nsecrets: {s: {file: /etc/passwd}}",
+  "findings": [
+   {
+    "setting": "secrets.s.file",
+    "value": "/etc/passwd",
+    "message": "secrets \"s\": file must be a relative path inside the stack directory",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nconfigs: {c: {file: ../x}}",
+  "findings": [
+   {
+    "setting": "configs.c.file",
+    "value": "../x",
+    "message": "configs \"c\": file must be a relative path inside the stack directory",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nsecrets: {s: {environment: A, driver: d}}",
+  "findings": [
+   {
+    "setting": "secrets.s.driver",
+    "value": "d",
+    "message": "driver that Marineris does not know",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nconfigs: {c: {content: x, template_driver: d}}",
+  "findings": [
+   {
+    "setting": "configs.c.template_driver",
+    "value": "d",
+    "message": "driver that Marineris does not know",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {labels: {io.marineris.system: 'true'}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.labels",
+    "value": "io.marineris.system=true",
+    "message": "the io.marineris.system label is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {name: /etc}}",
+  "findings": [
+   {
+    "setting": "volumes.v.name",
+    "value": "/etc",
+    "message": "\"/etc\" is not a volume name",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver: other}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver",
+    "value": "other",
+    "message": "volume driver that Marineris does not know",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: ext4, device: /dev/sda1}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /dev/sda1, type: ext4}",
+    "message": "volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /, o: bind, type: none}",
+    "message": "bind mount of / is never allowed",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: tmpfs, o: 'ro,bind', device: /}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /, o: \"ro,bind\", type: tmpfs}",
+    "message": "bind mount of / is never allowed",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: rbind, device: /opt/marineris/data/authelia}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /opt/marineris/data/authelia, o: rbind, type: none}",
+    "message": "bind mount /opt/marineris/data/authelia reaches the files of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver: local, driver_opts: {type: none, o: bind, device: ../other}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /opt/marineris/data/stacks/other, o: bind, type: none}",
+    "message": "bind mount /opt/marineris/data/stacks/other gives access to the folders of other stacks",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: 'bind,rshared', device: /srv/media}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /srv/media, o: \"bind,rshared\", type: none}",
+    "message": "what the container mounts there appears on the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: overlay, o: 'lowerdir=/srv/a:/srv/b', device: overlay}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: overlay, o: lowerdir=/srv/a:/srv/b, type: overlay}",
+    "message": "volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: overlay, o: 'lowerdir=/srv/a:/opt/marineris', device: overlay}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: overlay, o: lowerdir=/srv/a:/opt/marineris, type: overlay}",
+    "message": "volume that reaches the files of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: overlay, o: 'lowerdir=/srv/a:/srv/marineris/deploy', device: overlay}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: overlay, o: lowerdir=/srv/a:/srv/marineris/deploy, type: overlay}",
+    "message": "volume that reaches the files of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: overlay, o: 'lowerdir=/', device: overlay}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: overlay, o: lowerdir=/, type: overlay}",
+    "message": "volume that reaches the files of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: nfs, o: 'addr=10.0.0.2', device: ':/m', other: x}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: :/m, o: addr=10.0.0.2, other: x, type: nfs}",
+    "message": "volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {external: true, name: marineris_caddy-admin}}",
+  "findings": [
+   {
+    "setting": "volumes.v.name",
+    "value": "marineris_caddy-admin",
+    "message": "the volume \"marineris_caddy-admin\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {marineris_caddy-data: {external: true}}",
+  "findings": [
+   {
+    "setting": "volumes.marineris_caddy-data.name",
+    "value": "marineris_caddy-data",
+    "message": "the volume \"marineris_caddy-data\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {name: marineris_crowdsec-db}}",
+  "findings": [
+   {
+    "setting": "volumes.v.name",
+    "value": "marineris_crowdsec-db",
+    "message": "the volume \"marineris_crowdsec-db\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {external: true, name: by-label}}",
+  "findings": [
+   {
+    "setting": "volumes.v.name",
+    "value": "by-label",
+    "message": "the volume \"by-label\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['v:/v']}}\nvolumes: {v: {external: true, name: marineris_caddy-admin}}",
+  "findings": [
+   {
+    "setting": "volumes.v.name",
+    "value": "marineris_caddy-admin",
+    "message": "the volume \"marineris_caddy-admin\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: [{type: volume, source: v, target: /v, volume: {subpath: a}}]}]}}\nvolumes: {v: {external: true, name: marineris_caddy-admin}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "setting": "volumes.v.name",
+    "value": "marineris_caddy-admin",
+    "message": "the volume \"marineris_caddy-admin\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {disk: {}}",
+  "findings": [
+   {
+    "setting": "volumes.disk.driver_opts",
+    "value": "{device: /dev/sdb1, type: ext4}",
+    "message": "the volume \"s_disk\" already exists: volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {disk: {driver_opts: {type: ext4, device: /dev/sdb1}}}",
+  "findings": [
+   {
+    "setting": "volumes.disk.driver_opts",
+    "value": "{device: /dev/sdb1, type: ext4}",
+    "message": "volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {disk: {driver_opts: {type: nfs, o: addr=10.0.0.2, device: ':/m'}}}",
+  "findings": [
+   {
+    "setting": "volumes.disk.driver_opts",
+    "value": "{device: /dev/sdb1, type: ext4}",
+    "message": "the volume \"s_disk\" already exists: volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {external: true, name: s_disk}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /dev/sdb1, type: ext4}",
+    "message": "the volume \"s_disk\" already exists: volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {etc: {}}",
+  "findings": [
+   {
+    "setting": "volumes.etc.driver_opts",
+    "value": "{device: /etc, o: bind, type: none}",
+    "message": "the volume \"s_etc\" already exists: bind mount of /etc is never allowed",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {cloud: {external: true}}",
+  "findings": [
+   {
+    "setting": "volumes.cloud.driver",
+    "value": "rclone",
+    "message": "the volume \"cloud\" already exists: volume driver that Marineris does not know",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['marineris_caddy-admin:/v']}]}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "marineris_caddy-admin:/v:rw",
+    "message": "the volume \"marineris_caddy-admin\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: [{type: volume, source: marineris_caddy-admin, target: /v, volume: {subpath: a}}]}]}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "marineris_caddy-admin:/v:rw",
+    "message": "the volume \"marineris_caddy-admin\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: [{type: volume, source: /etc, target: /v}]}]}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/etc:/v:rw",
+    "message": "\"/etc\" is not a volume name",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['s_disk:/v']}]}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes.s_disk.driver_opts",
+    "value": "{device: /dev/sdb1, type: ext4}",
+    "message": "the volume \"s_disk\" already exists: volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['cloud:/v']}]}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes.cloud.driver",
+    "value": "rclone",
+    "message": "the volume \"cloud\" already exists: volume driver that Marineris does not know",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nnetworks: {default: {labels: {io.marineris.system: 'true'}}}",
+  "findings": [
+   {
+    "setting": "networks.default.labels",
+    "value": "io.marineris.system=true",
+    "message": "the io.marineris.system label is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nnetworks: {default: {driver: other}}",
+  "findings": [
+   {
+    "setting": "networks.default.driver",
+    "value": "other",
+    "message": "network driver that gives access to the host or that Marineris does not know",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nnetworks: {default: {ipam: {driver: other}}}",
+  "findings": [
+   {
+    "setting": "networks.default.ipam.driver",
+    "value": "other",
+    "message": "address driver that Marineris does not know",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nnetworks: {default: {ipam: {options: {a: b}}}}",
+  "findings": [
+   {
+    "setting": "networks.default.ipam.options",
+    "value": "{a: b}",
+    "message": "option of an address driver that Marineris does not know",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nnetworks: {default: {driver: macvlan, driver_opts: {parent: docker0}}}",
+  "findings": [
+   {
+    "setting": "networks.default.driver_opts",
+    "value": "parent=docker0",
+    "message": "option that can connect the network to an interface of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nnetworks: {default: {driver_opts: {com.docker.network.bridge.name: br0}}}",
+  "findings": [
+   {
+    "setting": "networks.default.driver_opts",
+    "value": "com.docker.network.bridge.name=br0",
+    "message": "option that can connect the network to an interface of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nnetworks: {default: {driver: macvlan, driver_opts: {parent: br-beefc0ffee00}}}",
+  "findings": [
+   {
+    "setting": "networks.default.driver_opts",
+    "value": "parent=br-beefc0ffee00",
+    "message": "network \"marineris_ui\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {marineris: {image: x}}",
+  "findings": [
+   {
+    "service": "marineris",
+    "setting": "name",
+    "value": "marineris",
+    "message": "the name \"marineris\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {authelia: {image: x}}",
+  "findings": [
+   {
+    "service": "authelia",
+    "setting": "name",
+    "value": "authelia",
+    "message": "the name \"authelia\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {crowdsec: {image: x}}",
+  "findings": [
+   {
+    "service": "crowdsec",
+    "setting": "name",
+    "value": "crowdsec",
+    "message": "the name \"crowdsec\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {marineris-anything: {image: x}}",
+  "findings": [
+   {
+    "service": "marineris-anything",
+    "setting": "name",
+    "value": "marineris-anything",
+    "message": "the name \"marineris-anything\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {Authelia: {image: x}}",
+  "findings": [
+   {
+    "service": "Authelia",
+    "setting": "name",
+    "value": "Authelia",
+    "message": "the name \"Authelia\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {crowdsec.: {image: x}}",
+  "findings": [
+   {
+    "service": "crowdsec.",
+    "setting": "name",
+    "value": "crowdsec.",
+    "message": "the name \"crowdsec.\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {authelia.lan: {image: x}}",
+  "findings": [
+   {
+    "service": "authelia.lan",
+    "setting": "name",
+    "value": "authelia.lan",
+    "message": "the name \"authelia.lan\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services:\n  jellyfin:\n    image: jellyfin/jellyfin:10.10\n    container_name: jellyfin\n    hostname: jellyfin\n    user: \"1000:1000\"\n    restart: unless-stopped\n    init: true\n    environment:\n      TZ: Europe/Paris\n    volumes:\n      - config:/config\n      - ./cache:/cache\n      - /srv/media:/media:ro\n    tmpfs: [/tmp]\n    ports: [\"8096:8096\"]\n    cap_drop: [ALL]\n    cap_add: [CHOWN, NET_BIND_SERVICE]\n    security_opt: [\"no-new-privileges:true\"]\n    read_only: true\n    networks: [default, apps]\n    labels:\n      io.marineris.main: \"true\"\n    healthcheck:\n      test: [\"CMD\", \"true\"]\n      interval: 30s\n    external_links: [other]\n    logging:\n      driver: json-file\n      options: {max-size: 10m, max-file: \"3\"}\n    x-note: kept\nvolumes:\n  config: {}\nnetworks:\n  apps:\n    external: true\n    name: marineris-apps\nx-note: {any: thing}\n",
+  "findings": []
+ },
+ {
+  "compose": "services:\n  caddy:\n    image: caddy:2\n    extra_hosts: [\"host.docker.internal:host-gateway\"]\n    dns: [1.1.1.1]\n    sysctls: {net.core.somaxconn: 1024}\n    ulimits: {nofile: 65536, nproc: {soft: 10, hard: 20}}\n    configs: [{source: page, target: /srv/index.html}]\n    secrets: [token]\n  valkey:\n    image: valkey/valkey:9\n    depends_on: {caddy: {condition: service_started}}\n    network_mode: \"service:caddy\"\n    pid: \"service:caddy\"\n    ipc: private\n    shm_size: 64m\n    cpuset: \"0,1\"\n    stop_grace_period: 1m\n    profiles: [cache]\n    deploy:\n      replicas: 1\n      resources: {limits: {cpus: \"1\", memory: 1g}}\n      restart_policy: {condition: on-failure}\nconfigs:\n  page: {content: hello}\nsecrets:\n  token: {file: ./token}\n",
+  "findings": []
+ },
+ {
+  "compose": "services:\n  media:\n    image: x\n    volumes: [nas:/nas, share:/share, scratch:/scratch]\n    networks: {lan: {ipv4_address: 192.168.1.9, aliases: [media]}}\n    pre_start:\n      - command: [chown, \"-R\", \"1000\", /nas]\n        user: root\n        cap_add: [CHOWN]\n        volumes: [nas:/nas]\nvolumes:\n  nas: {driver_opts: {type: nfs, o: \"addr=192.168.1.2,rw\", device: \":/media\"}}\n  share: {driver: local, driver_opts: {type: cifs, o: \"username=a,password=b\", device: \"//192.168.1.2/media\"}}\n  scratch: {driver_opts: {type: tmpfs, device: tmpfs, o: size=100m}}\nnetworks:\n  lan:\n    driver: macvlan\n    driver_opts: {parent: eth0.20}\n    ipam: {config: [{subnet: 192.168.1.0/24, gateway: 192.168.1.1}]}\n",
+  "findings": [
+   {
+    "service": "media",
+    "setting": "pre_start",
+    "value": "chown -R 1000 /nas",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {media: {}, nas: {}, new: {}, vpn_data: {external: true}, v: {driver_opts: {type: none, o: 'bind,ro', device: /srv/films}}}",
+  "findings": []
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {own: {driver: local, driver_opts: {type: none, o: bind, device: ./data}}}",
+  "findings": []
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['vpn_data:/v', 's_nas:/n', 'new:/w', ./data:/d, /srv/media:/m, /v2]}]}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {caddy: {image: x, container_name: caddy, hostname: caddy}, valkey: {image: x, container_name: valkey, networks: {default: {aliases: [valkey, cache]}}}}",
+  "findings": []
+ },
+ {
+  "compose": "services: {my-authelia: {image: x, container_name: marinerisk, hostname: app.marineris.example, networks: {default: {aliases: [crowdsec-ui, authelia2]}}}}",
+  "findings": []
+ },
+ {
+  "compose": "services: {a: {image: x, develop: {watch: [{path: /src, action: sync, target: /src}]}}}",
+  "findings": []
+ },
+ {
+  "compose": "services: {a: {image: x, use_api_socket: true}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "use_api_socket",
+    "value": "true",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, use_api_socket: true}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "use_api_socket",
+    "value": "true",
+    "message": "gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var/run/docker.sock:/var/run/docker.sock']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/docker.sock:/var/run/docker.sock:rw",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var/run/docker.sock:/var/run/docker.sock']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/docker.sock:/var/run/docker.sock:rw",
+    "message": "gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var/run/docker.sock:/d.sock:ro']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/docker.sock:/d.sock:ro",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var/run/docker.sock:/d.sock:ro']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/docker.sock:/d.sock:ro",
+    "message": "gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: [{type: bind, source: /var/run/docker.sock, target: /d, bind: {propagation: rshared}}]}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/docker.sock:/d:rw,rshared",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: [{type: bind, source: /var/run/docker.sock, target: /d, bind: {propagation: rshared}}]}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/docker.sock:/d:rw,rshared",
+    "message": "gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], use_api_socket: true}]}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.use_api_socket",
+    "value": "true",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], use_api_socket: true}]}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.use_api_socket",
+    "value": "true",
+    "message": "gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['/var/run/docker.sock:/var/run/docker.sock']}]}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/var/run/docker.sock:/var/run/docker.sock:rw",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['/var/run/docker.sock:/var/run/docker.sock']}]}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/var/run/docker.sock:/var/run/docker.sock:rw",
+    "message": "gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /var/run/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var/run/docker.sock, o: bind, type: none}",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /var/run/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var/run/docker.sock, o: bind, type: none}",
+    "message": "gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {docker: {}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.docker.driver_opts",
+    "value": "{device: /var/run/docker.sock, o: bind, type: none}",
+    "message": "the volume \"s_docker\" already exists: access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {docker: {}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.docker.driver_opts",
+    "value": "{device: /var/run/docker.sock, o: bind, type: none}",
+    "message": "the volume \"s_docker\" already exists: gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver: local, driver_opts: {type: none, o: 'ro,rbind', device: /var/run/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var/run/docker.sock, o: \"ro,rbind\", type: none}",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver: local, driver_opts: {type: none, o: 'ro,rbind', device: /var/run/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var/run/docker.sock, o: \"ro,rbind\", type: none}",
+    "message": "gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/run/docker.sock:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/run/docker.sock:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /run/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /run/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /run/docker.sock, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /run/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var/run/docker.sock/:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/docker.sock/:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var/run/docker.sock/",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /var/run/docker.sock/}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var/run/docker.sock/, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var/run/docker.sock/",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var/run/../run/docker.sock:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/../run/docker.sock:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var/run/../run/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /var/run/../run/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var/run/../run/docker.sock, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var/run/../run/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var//run/docker.sock:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var//run/docker.sock:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var//run/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /var//run/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var//run/docker.sock, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var//run/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var/run/./docker.sock:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/./docker.sock:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var/run/./docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /var/run/./docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var/run/./docker.sock, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var/run/./docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/run/user/1000/docker.sock:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/run/user/1000/docker.sock:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /run/user/1000/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /run/user/1000/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /run/user/1000/docker.sock, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /run/user/1000/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/proc/1/root/run/docker.sock:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/proc/1/root/run/docker.sock:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /proc/1/root/run/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /proc/1/root/run/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /proc/1/root/run/docker.sock, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /proc/1/root/run/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/srv/docker.sock:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/srv/docker.sock:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /srv/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /srv/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /srv/docker.sock, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /srv/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var/run/docker.sock/x:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/docker.sock/x:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var/run/docker.sock/x",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /var/run/docker.sock/x}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var/run/docker.sock/x, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var/run/docker.sock/x",
+    "level": "refused"
+   }
+  ]
+ }
+]

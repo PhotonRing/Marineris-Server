@@ -72,11 +72,23 @@ type DockerAPI interface {
 // StacksAPI is the subset of the stack manager used by the API.
 type StacksAPI interface {
 	Check(ctx context.Context, name string, composeYAML, env []byte) ([]stacks.Violation, error)
-	Deploy(ctx context.Context, name string, composeYAML, env []byte, unsafeAck bool) error
-	Recreate(ctx context.Context, name string, composeYAML, env []byte, unsafeAck bool, services []string, pull bool) error
+	// Images are those of the services, after interpolation.
+	Images(ctx context.Context, name string, composeYAML, env []byte) []stacks.ServiceImage
+	// WrittenInFile lists the unsafe settings whose value is not from .env.
+	WrittenInFile(ctx context.Context, name string, composeYAML []byte) []stacks.Setting
+	Deploy(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance) error
+	Recreate(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance, services []string, pull bool) error
 	Down(ctx context.Context, name string, removeVolumes bool) error
 	Remove(name string) error
 	BindRoots() []string
+	// Survey asks Docker once to check any number of stacks.
+	Survey(ctx context.Context, containers []docker.Container) *stacks.Survey
+	// CheckName tells the names that are Marineris's own.
+	CheckName(ctx context.Context, name string) error
+	// SetLocked gives the source of the stacks only the Owner changes;
+	// LockedVolumes lists their volumes.
+	SetLocked(source func(context.Context) ([]stacks.LockedStack, error))
+	LockedVolumes(ctx context.Context) ([]stacks.LockedVolume, error)
 }
 
 // Applier applies generated configurations.
@@ -153,6 +165,9 @@ type Server struct {
 	// Authelia before it answers (applyNow).
 	linkWait time.Duration
 
+	// stackChanges orders the changes of each stack (changingStack).
+	stackChanges turns
+
 	// bg tracks background applies (see applyAsync).
 	bg sync.WaitGroup
 }
@@ -164,6 +179,9 @@ func (s *Server) Wait() { s.bg.Wait() }
 func New(d Deps) *Server {
 	s := &Server{Deps: d, mfa: map[string]*mfaPending{}, totpEnrol: map[int64]*totpPending{}, tickets: map[string]*portalTicket{},
 		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second}
+	if d.Stacks != nil {
+		d.Stacks.SetLocked(s.lockedStacks)
+	}
 	s.routes = s.table()
 	mustValidRoutes(s.routes)
 	return s
@@ -492,12 +510,18 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, &Error{Status: http.StatusNotFound, Code: "not_found", Message: "not found"})
 	case errors.Is(err, store.ErrConflict):
 		writeError(w, &Error{Status: http.StatusConflict, Code: "conflict", Message: "an item with the same name already exists"})
+	case errors.Is(err, store.ErrStackChanged):
+		writeError(w, errStackChanged)
 	case errors.Is(err, store.ErrInUse):
 		writeError(w, &Error{Status: http.StatusConflict, Code: "in_use", Message: "still in use"})
 	case errors.As(err, &ve):
 		writeError(w, &Error{Status: http.StatusBadRequest, Code: "invalid_config", Message: "the change would produce an invalid configuration", Details: ve.Problems})
 	case errors.As(err, &pe):
-		writeError(w, &Error{Status: http.StatusUnprocessableEntity, Code: "policy", Message: "the stack violates the security policy", Details: pe.Violations})
+		code, msg := "policy", "the stack violates the security policy"
+		if pe.State() == stacks.StateWaiting {
+			code, msg = "waits_for_owner", "the stack waits for the Owner, who alone can accept its unsafe settings"
+		}
+		writeError(w, &Error{Status: http.StatusUnprocessableEntity, Code: code, Message: msg, Details: pe.Violations})
 	case errors.As(err, &apErr):
 		writeError(w, &Error{Status: http.StatusBadGateway, Code: "apply_failed", Message: apErr.Error()})
 	case errors.As(err, &fe):
@@ -506,6 +530,10 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, fieldError(se.Field, se.Reason))
 	case errors.Is(err, docker.ErrProtected):
 		writeError(w, &Error{Status: http.StatusForbidden, Code: "protected", Message: err.Error()})
+	case errors.Is(err, stacks.ErrOwnProject):
+		writeError(w, &Error{Status: http.StatusForbidden, Code: "protected", Message: err.Error()})
+	case errors.Is(err, stacks.ErrOwnProjectUnknown):
+		writeError(w, &Error{Status: http.StatusServiceUnavailable, Code: "docker_unavailable", Message: err.Error()})
 	case errors.Is(err, context.Canceled):
 	default:
 		s.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
