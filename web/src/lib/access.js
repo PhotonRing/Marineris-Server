@@ -26,6 +26,18 @@ export const allowChoice = (list) => ({
 export const accessForm = (item) => ({ auth: item?.auth ?? 'authelia', allow_list: allowChoice(item?.allow_list) });
 export const accessBody = ({ auth, allow_list }) => (auth === 'restricted' ? { auth, allow_list } : { auth });
 
+// What a form sends to change the access of an existing client: both fields, or
+// neither when it is still the one the form opened with. The server then keeps
+// the access it has, which someone else may have changed meanwhile.
+export function accessChange(form, opened) {
+  const whole = ({ auth, allow_list }) => ({ auth, allow_list: auth === 'restricted' ? allow_list : allowChoice() });
+  const key = (access) => {
+    const { auth, allow_list } = whole(access);
+    return JSON.stringify([auth, [...allow_list.groups].sort(), [...allow_list.users].sort((a, b) => a - b)]);
+  };
+  return key(form) === key(opened) ? {} : whole(form);
+}
+
 // How a User is admitted: "directly and through family".
 export const admittedText = (a) =>
   [...(a.direct ? ['directly'] : []), ...(a.groups.length ? [`through ${a.groups.join(', ')}`] : [])].join(' and ');

@@ -1517,6 +1517,14 @@ test('an OIDC client is Restricted to Users and Groups, whose pages list it', as
   await expect(row.getByText('Restricted', { exact: true })).toBeVisible();
   await expect(row.getByText('empty Allow-list')).toBeVisible();
 
+  // It can be renamed as it is: the access was not touched.
+  await row.getByRole('button', { name: 'Edit' }).click();
+  await access.getByLabel('Name', { exact: true }).fill('Paperless archive');
+  await access.getByRole('button', { name: 'Save' }).click();
+  await expect(row).toContainText('Paperless archive');
+  await expect(row.getByText('empty Allow-list')).toBeVisible();
+  await expect(access).toHaveCount(0);
+
   // Open to any User again.
   await row.getByRole('button', { name: 'Edit' }).click();
   await access.getByLabel('Who may sign in').selectOption('authelia');
@@ -1558,8 +1566,15 @@ test('an OIDC client is changed, turned off and on, and given a new secret', asy
   await expect(stepUp).toHaveCount(0);
   await expect(again).toBeVisible();
   await expect(row).toContainText('Photos');
+  // The addresses are saved first: when the rest is refused, the form says so.
+  const kept = again.getByText('The new Callback addresses are already saved');
+  await again.getByLabel('Name', { exact: true }).fill('');
   await again.getByRole('button', { name: 'Save' }).click();
   await confirmIdentity(page);
+  await expect(again.getByText('must be 1-64 characters')).toBeVisible();
+  await expect(kept).toBeVisible();
+  await again.getByLabel('Name', { exact: true }).fill('Pictures');
+  await again.getByRole('button', { name: 'Save' }).click();
   await expect(again).toHaveCount(0);
   await expect(row).toContainText('Pictures');
 

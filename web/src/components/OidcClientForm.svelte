@@ -4,7 +4,7 @@
   // Mounted while it is open.
   import { untrack } from 'svelte';
   import { post, put } from '../lib/api.js';
-  import { accessBody, accessForm } from '../lib/access.js';
+  import { accessBody, accessChange, accessForm } from '../lib/access.js';
   import { proposed, reproposed } from '../lib/clientroute.js';
   import { formError } from '../lib/formerror.svelte.js';
   import { toast } from '../lib/state.svelte.js';
@@ -60,27 +60,32 @@
   const addresses = () => form.callback_addresses.map((a) => a.trim()).filter(Boolean);
 
   async function create() {
-    oncreated(await post('/api/oidc-clients', { ...general(), client_id: form.client_id, preset: form.preset, public: form.public, callback_addresses: addresses() }));
+    oncreated(await post('/api/oidc-clients', { ...general(), ...accessBody(form), client_id: form.client_id, preset: form.preset, public: form.public, callback_addresses: addresses() }));
   }
 
   // What the creation and the general update both send.
   const general = () => {
     const { name, domain_id, route_id, pkce, id_token_claims, refresh_tokens, secret_method } = form;
-    return { name, domain_id, route_id, ...accessBody(form), pkce, id_token_claims, refresh_tokens, ...(!form.public && { secret_method }) };
+    return { name, domain_id, route_id, pkce, id_token_claims, refresh_tokens, ...(!form.public && { secret_method }) };
   };
 
   // The Callback addresses need a step-up, and so have a request of their own,
   // sent only when they changed. It goes first: when it is refused or the
-  // step-up is given up, nothing is saved.
+  // step-up is given up, nothing is saved. When only the rest is refused, the
+  // form says that the addresses are saved.
   let saved = untrack(() => client?.callback_addresses.join('\n'));
+  let addressesSaved = $state(false);
+  const opened = untrack(() => accessForm(client));
   async function change() {
     const path = `/api/oidc-clients/${client.id}`;
     if (addresses().join('\n') !== saved) {
+      addressesSaved = false;
       const changed = await put(`${path}/callback-addresses`, { callback_addresses: addresses() });
       saved = changed.callback_addresses.join('\n');
+      addressesSaved = true;
       onchanged();
     }
-    const { name } = await put(path, general());
+    const { name } = await put(path, { ...general(), ...accessChange($state.snapshot(form), opened) });
     await onchanged(); // the page shows the new values before the form closes
     toast(`OIDC client ${name} saved`);
     open = false;
@@ -104,6 +109,9 @@
   <!-- novalidate: the server says what is wrong, next to the field. -->
   <form id="oidc-client-form" onsubmit={save} novalidate>
     {#if error.general}<div class="alert error" role="alert">{error.general}</div>{/if}
+    {#if addressesSaved && !busy}
+      <div class="alert warning" role="alert">The new Callback addresses are already saved. The error is about the other changes.</div>
+    {/if}
     {#if !client}<OidcPresetField {presets} {preset} {error} onchoose={(next) => choose({ preset: next })} />{/if}
     <OidcRouteField routes={free} {route} {error} onchoose={(next) => choose({ route: next })} existing={!!client} />
     {#if !client && preset && !route}<OidcAddressField {address} onchoose={(next) => choose({ address: next })} />{/if}
