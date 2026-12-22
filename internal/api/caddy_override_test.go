@@ -312,6 +312,11 @@ func TestARefusedCaddyOverrideSaysWhereAndWhy(t *testing.T) {
 		{ops(op("add_server", "app:http", `{"listen": [":8443"], "routes": []}`)), "routes: is empty"},
 		{ops(op("add_server", "app:http", `{"listen": [":8443"], "routes": [], "trusted_proxies": {}}`)), "trusted_proxies: is not a field"},
 
+		// The page of a banned visitor.
+		{ops(op("add_server", "app:http", `{"listen": [":8443"], "routes": [], "errors": {"routes": []}}`)), "payload.errors: error answers are set by Marineris only"},
+		{handlers(`{"handler": "subroute", "routes": [], "errors": {"routes": []}}`), "payload[0].errors: error answers are set by Marineris only"},
+		{ops(op("merge", "server:edge", `{"errors": {"routes": []}}`)), "payload.errors: error answers are set by Marineris only"},
+
 		// Handlers.
 		{handlers(`{"handler": "templates"}`), "is not a handler"},
 		{handlers(`{"handler": "vars", "client_ip": "1.1.1.1"}`), "is not a handler"},

@@ -301,6 +301,8 @@ func apps(in Input) obj {
 			"api_key":          in.Env.BouncerKey,
 			"ticker_interval":  "15s",
 			"enable_streaming": true,
+			// Refusals go to the error routes (bannedErrors).
+			"enable_caddy_error": true,
 		}
 	}
 	for name, app := range a {
@@ -385,6 +387,7 @@ func servers(in Input) obj {
 	if in.Env.AccessLog != "" {
 		edge["logs"] = accessLog()
 	}
+	answerBanned(in, edge)
 	out := obj{"edge": edge}
 	if in.Env.ProbeListen != "" {
 		out["probe"] = obj{

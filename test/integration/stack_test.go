@@ -454,6 +454,7 @@ networks:
 			t.Fatal("the CrowdSec handler is not in the Caddy configuration")
 		}
 		bansAreSeenAndLifted(t, a)
+		bannedVisitorPage(t, a)
 	}
 
 	// --- A configuration Caddy rejects is rolled back --------------------
