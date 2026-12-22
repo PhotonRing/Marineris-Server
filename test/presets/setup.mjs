@@ -11,7 +11,8 @@ await call('POST', '/api/setup/finish', { setup_token: token, username: 'admin',
 state.users.admin = { password, secret }; keep();
 const settings = await call('GET', '/api/settings');
 delete settings.setup_complete;
-await call('PUT', '/api/settings', { ...settings, acme_directory: 'https://pebble:14000/dir', acme_trusted_root_file: '/it-certs/root.pem', crowdsec_enabled: false });
+await call('PUT', '/api/settings', { ...settings, acme_directory: 'https://pebble:14000/dir', acme_trusted_root_file: '/it-certs/root.pem' });
+await call('POST', '/api/crowdsec/disable');
 await call('POST', '/api/domains', { name: DOMAIN });
 await call('PUT', '/api/settings', { ...(({ setup_complete, ...x }) => x)(await call('GET', '/api/settings')), ui_host: DOMAIN, ui_protect_with_authelia: true });
 await call('POST', '/api/groups', { name: 'crew' });

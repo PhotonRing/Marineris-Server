@@ -217,8 +217,10 @@ func (s *Server) table() []Route {
 		{D, "/api/oidc-clients/{id}", StepUp, Administrator, false, s.handleOIDCClientDelete},
 		{G, "/api/oidc-presets", Authed, Administrator, false, s.handleOIDCPresetList},
 
-		// CrowdSec: Bans of this server
+		// CrowdSec: its switch, Bans of this server
 		{G, "/api/crowdsec/status", Authed, Administrator, false, s.handleCrowdSecStatus},
+		{P, "/api/crowdsec/enable", Authed, Administrator, false, s.handleCrowdSecSwitch(true)},
+		{P, "/api/crowdsec/disable", StepUp, Administrator, false, s.handleCrowdSecSwitch(false)},
 		{G, "/api/crowdsec/bans", Authed, Administrator, false, s.handleBanList},
 		{P, "/api/crowdsec/bans/lift", Authed, Administrator, false, s.handleBanLift},
 

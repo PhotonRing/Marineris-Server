@@ -8,7 +8,7 @@ const RESERVED = {
   'authelia-portal': 'the Authelia portal cannot be changed',
   admin: "Caddy's admin endpoint cannot be changed",
   'server:probe': 'the health check server cannot be changed',
-  'app:crowdsec': 'CrowdSec is set in the Settings',
+  'app:crowdsec': 'CrowdSec is set on its own page',
 };
 const site = (r) => `site:${r.host}${r.path_prefix || ''}`;
 const dropIdentity = () => ({ handler: 'headers', request: { delete: ['Remote-User', 'Remote-Groups', 'Remote-Email', 'Remote-Name'] } });

@@ -275,7 +275,7 @@ function handlerRule(db, at, v) {
   if (!isObject(v)) refuse(at, 'must be an object');
   const name = typeof v.handler === 'string' ? v.handler : '';
   if (!Object.hasOwn(HANDLERS, name)) refuse(join(at, 'handler'), `${JSON.stringify(name)} is not a handler an Override may use (allowed: ${Object.keys(HANDLERS).sort().join(', ')})`);
-  if (name === 'crowdsec' && !db.settings.crowdsec_enabled) refuse(at, 'CrowdSec is off in the Settings');
+  if (name === 'crowdsec' && !db.settings.crowdsec_enabled) refuse(at, 'CrowdSec is off: it is turned on from its own page');
   const [fields, ...required] = HANDLERS[name];
   object({ ...fields, handler: plain }, ...required)(db, at, v);
 }

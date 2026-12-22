@@ -65,7 +65,7 @@
  },
  {
   "text": "[{\"action\": \"merge\", \"anchor\": \"app:crowdsec\", \"payload\": {}}]",
-  "error": "operation 1 (merge on app:crowdsec): CrowdSec is set in the Settings"
+  "error": "operation 1 (merge on app:crowdsec): CrowdSec is set on its own page"
  },
  {
   "text": "[{\"action\": \"merge\", \"anchor\": \"server:edge\", \"payload\": {}}]",
@@ -265,7 +265,7 @@
  },
  {
   "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"crowdsec\"}]}]",
-  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0]: CrowdSec is off in the Settings"
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0]: CrowdSec is off: it is turned on from its own page"
  },
  {
   "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"static_response\", \"body\": \"{file./data/caddy/key}\"}]}]",
