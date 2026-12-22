@@ -98,6 +98,20 @@ async function signIn(page, username = 'admin', password = PASSWORD, secret = ow
   await autheliaSecondFactor(page, secret);
 }
 
+// Accepts on the Consent page, up to the app, which then has its User signed in.
+// Chromium may drop the way back (see typePassword): then the app is opened
+// again, and the session on the portal leads straight to the page.
+async function accept(page) {
+  let again = false;
+  await expect(async () => {
+    if (again) await page.goto(`${APP}/login`);
+    if (again && page.url() === `${APP}/`) return; // remembered
+    again = true;
+    await page.getByRole('button', { name: 'Accept' }).click({ timeout: 10_000 });
+    await page.waitForURL(`${APP}/`, { timeout: 20_000 });
+  }).toPass({ timeout: 2 * 60_000 });
+}
+
 // Who the app says is signed in.
 const whoami = async (page) => JSON.parse(await page.locator('body').textContent());
 
@@ -116,8 +130,7 @@ test('a User signs in to the app, consents once, and is not asked again', async 
   // Authelia asks, naming the app, and remembers the answer when told to.
   await expect(page.getByText('Test app')).toBeVisible();
   await page.getByRole('switch', { name: 'Remember Consent' }).click();
-  await page.getByRole('button', { name: 'Accept' }).click();
-  await page.waitForURL(`${APP}/`);
+  await accept(page);
   const { user, idToken } = await whoami(page);
   expect(user).toMatchObject({ preferred_username: 'admin', name: 'admin', email: 'e2e@example.com', email_verified: true, groups: ['admins'] });
   expect(idToken.sub).toBe(user.sub);
@@ -186,8 +199,7 @@ test('a Restricted client signs in the Users on its Allow-list only', async ({ b
   await restrict({ groups: ['crew'] });
   const page = await (await browser.newContext()).newPage();
   await signIn(page, LEA.username, LEA.password, lea);
-  await page.getByRole('button', { name: 'Accept' }).click();
-  await page.waitForURL(`${APP}/`);
+  await accept(page);
   expect((await whoami(page)).user).toMatchObject({ preferred_username: 'lea', groups: ['crew'] });
   await page.context().close();
   await expectRefused(browser, 'admin', PASSWORD);
@@ -198,8 +210,7 @@ test('a Restricted client signs in the Users on its Allow-list only', async ({ b
   await restrict({ groups: ['crew'], users: [user.id] });
   const mine = await (await browser.newContext()).newPage();
   await signIn(mine);
-  await mine.getByRole('button', { name: 'Accept' }).click();
-  await mine.waitForURL(`${APP}/`);
+  await accept(mine);
   expect((await whoami(mine)).user.preferred_username).toBe('admin');
   await mine.context().close();
 
@@ -225,14 +236,13 @@ test('a Public client signs in with PKCE only, and keeps its User signed in', as
   await runApp(browser, publicClient);
 
   const page = await (await browser.newContext()).newPage();
-  const accept = page.getByRole('button', { name: 'Accept' });
+  const button = page.getByRole('button', { name: 'Accept' });
   await signIn(page);
   await expect(page.getByText('Test phone app')).toBeVisible();
   // With refresh tokens, the Consent cannot be remembered.
-  await expect(accept).toBeVisible();
+  await expect(button).toBeVisible();
   await expect(page.getByRole('switch', { name: 'Remember Consent' })).toHaveCount(0);
-  await accept.click();
-  await page.waitForURL(`${APP}/`);
+  await accept(page);
   const first = await whoami(page);
   expect(first.refreshable).toBe(true);
   expect(first.idToken).toMatchObject({ preferred_username: 'admin', name: 'admin', email: 'e2e@example.com', email_verified: true, groups: ['admins'] });
@@ -247,7 +257,7 @@ test('a Public client signs in with PKCE only, and keeps its User signed in', as
 
   // Asked again at the next sign-in. Authelia checks PKCE after the Consent.
   await page.goto(`${APP}/login?pkce=no`);
-  await accept.click();
+  await button.click();
   await page.waitForURL((url) => url.href.startsWith(`${APP}/callback`));
   await expect(page.locator('body')).toContainText('error=invalid_request');
   await expect(page.locator('body')).toContainText('code_challenge');
@@ -265,8 +275,7 @@ test('a disabled User is refused, and the app cannot renew their access', async 
   const mine = await (await browser.newContext()).newPage();
   for (const [p, ...who] of [[page, LEA.username, LEA.password, lea], [mine]]) {
     await signIn(p, ...who);
-    await p.getByRole('button', { name: 'Accept' }).click();
-    await p.waitForURL(`${APP}/`);
+    await accept(p);
     await p.goto(`${APP}/refresh`);
     expect((await whoami(p)).refreshable).toBe(true);
   }
@@ -297,8 +306,7 @@ test('a disabled User is refused, and the app cannot renew their access', async 
 test('nobody signs in through a client that is off', async ({ browser }) => {
   const page = await (await browser.newContext()).newPage();
   await signIn(page);
-  await page.getByRole('button', { name: 'Accept' }).click();
-  await page.waitForURL(`${APP}/`);
+  await accept(page);
 
   const { ctx, call } = await ownerAPI();
   await call('POST', `/api/oidc-clients/${publicClient.id}/disable`);
@@ -313,10 +321,8 @@ test('nobody signs in through a client that is off', async ({ browser }) => {
   await ctx.dispose();
   await page.goto(`${APP}/refresh`);
   await expect(page.locator('body')).toContainText('invalid_grant');
-  const accept = page.getByRole('button', { name: 'Accept' });
-  await waitServed(page, `${APP}/login`, () => accept.waitFor({ timeout: 10_000 }).then(() => true, () => false));
-  await accept.click();
-  await page.waitForURL(`${APP}/`);
+  await waitServed(page, `${APP}/login`, (p) => p.getByRole('button', { name: 'Accept' }).waitFor({ timeout: 10_000 }).then(() => true, () => false));
+  await accept(page);
   expect((await whoami(page)).user.preferred_username).toBe('admin');
   await page.context().close();
 });
