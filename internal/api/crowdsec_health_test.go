@@ -157,12 +157,22 @@ func TestAnOldComposeFileIsNotAFailure(t *testing.T) {
 			if name == "CrowdSec knows Marineris" {
 				return // Bans can be seen and changed
 			}
-			for what, r := range map[string]resp{
-				"list": bob.do("GET", bansPath, nil), "search": bob.do("GET", bansPath+"/search?address=192.0.2.1", nil), "detections": bob.do("GET", detectionsPath, nil),
-				"lift": lift(bob, "198.51.100.7"), "ban": bob.do("POST", bansPath, map[string]string{"address": "198.51.100.8"}), "effect": effectOf(bob, "192.0.2.1"),
+			const why = "compose.yml is older than this version of Marineris"
+			ban := func() resp { return bob.do("POST", bansPath, map[string]string{"address": "198.51.100.8"}) }
+			for _, tc := range []struct {
+				what, says string
+				r          resp
+			}{
+				{"ban", "198.51.100.8 is not banned: " + why, ban()},
+				{"list", why, bob.do("GET", bansPath, nil)},
+				{"search", why, bob.do("GET", bansPath+"/search?address=192.0.2.1", nil)},
+				{"detections", why, bob.do("GET", detectionsPath, nil)},
+				{"lift", why, lift(bob, "198.51.100.7")},
+				{"effect", why, effectOf(bob, "192.0.2.1")},
+				{"ban again", "198.51.100.8 is not banned: " + why, ban()},
 			} {
-				if r.Status != 409 || r.code() != "old_compose" {
-					t.Errorf("%s: %d %s", what, r.Status, r.Raw)
+				if tc.r.Status != 409 || tc.r.code() != "old_compose" || !strings.HasPrefix(fmt.Sprint(tc.r.Body["error"]), tc.says) {
+					t.Errorf("%s: %d %s", tc.what, tc.r.Status, tc.r.Raw)
 				}
 			}
 		})

@@ -182,7 +182,7 @@ func (s *Server) handleTrustedAdd(w http.ResponseWriter, r *http.Request, rc *re
 		return refuse(fieldError("address", err.Error()))
 	}
 	if s.oldCompose(r.Context()) {
-		return refuse(errOldCompose)
+		return refuse(oldComposeError())
 	}
 	if a.Note, err = trustedNote(req.Note); err != nil {
 		return refuse(err)

@@ -61,7 +61,7 @@ func (s *Server) failedCrowdSec(err error) *Error {
 	if errors.Is(err, crowdsec.ErrNotAnswering) || errors.Is(err, crowdsec.ErrRefused) {
 		// Not the request's context: its time may be what ran out.
 		if s.oldCompose(context.Background()) {
-			return errOldCompose
+			return oldComposeError()
 		}
 	}
 	return crowdsecError(err)

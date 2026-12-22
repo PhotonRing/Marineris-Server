@@ -62,7 +62,7 @@ func (s *Server) applySharing(ctx context.Context, st store.Settings) error {
 		return err
 	}
 	if !readsSharedFolder(d) {
-		return errOldCompose // a restart would change nothing
+		return oldComposeError() // a restart would change nothing
 	}
 	return s.Docker.Action(ctx, crowdsec.Container, "restart")
 }
