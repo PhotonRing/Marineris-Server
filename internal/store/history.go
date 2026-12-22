@@ -27,6 +27,8 @@ type ConfigVersion struct {
 	// Inputs is what Content was made from (configmgr.Inputs), sealed;
 	// empty for a version made before 0.2.3.
 	Inputs string `json:"-"`
+	// HasInputs: restoring this version brings Inputs back.
+	HasInputs bool `json:"has_inputs"`
 	// Overridden: Content includes an Override, and Error may quote it.
 	Overridden bool `json:"-"`
 }
@@ -38,6 +40,7 @@ func scanVersion(row interface{ Scan(...any) error }) (*ConfigVersion, error) {
 	if err := row.Scan(&v.ID, &v.Component, &v.CreatedAt, &v.Actor, &v.Reason, &v.Content, &v.Status, &v.Error, &v.Inputs, &v.Overridden); err != nil {
 		return nil, notFound(err)
 	}
+	v.HasInputs = v.Inputs != ""
 	return &v, nil
 }
 

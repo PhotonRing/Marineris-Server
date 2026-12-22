@@ -190,6 +190,13 @@ func (m *Manager) changeOverride(ctx context.Context, actor, component, reason, 
 		return err
 	}
 	from.set(component, text)
+	return m.saveInputsLocked(ctx, actor, reason, component, from, save)
+}
+
+// saveInputsLocked applies component's configuration made from from, as it is
+// or not at all, then calls save to store what changed in it. When either
+// fails, the component runs what is stored.
+func (m *Manager) saveInputsLocked(ctx context.Context, actor, reason, component string, from Inputs, save func() error) error {
 	if component == Caddy {
 		return m.saveCaddyLocked(ctx, actor, reason, from, save)
 	}
@@ -197,6 +204,7 @@ func (m *Manager) changeOverride(ctx context.Context, actor, component, reason, 
 	if err != nil {
 		return err
 	}
+	st.Authelia = from.Authelia
 	in, err := m.autheliaInput(ctx, st)
 	if err != nil {
 		return &ApplyError{Component: Authelia, Stage: "render", Err: err}

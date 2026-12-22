@@ -91,8 +91,7 @@ type Applier interface {
 	SuspendedOverrides(ctx context.Context) (map[string]string, error)
 	ReinstateOverrides(ctx context.Context, actor string, before map[string]string) error
 	Preview(ctx context.Context, component string, c configmgr.Candidate) (*configmgr.Preview, error)
-	RollbackCaddy(ctx context.Context, actor string, versionID int64) error
-	RollbackAuthelia(ctx context.Context, actor string, versionID int64) error
+	Restore(ctx context.Context, actor string, versionID int64) (configmgr.Restored, error)
 	CaddyInput(ctx context.Context) (caddy.Input, error)
 	AutheliaInput(ctx context.Context) (authelia.Input, error)
 	RenderCaddy(ctx context.Context, withOverride bool) ([]byte, error)
