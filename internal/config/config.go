@@ -22,8 +22,10 @@ type Config struct {
 	// the host so that bind mounts in compose stacks resolve identically.
 	DataDir string
 
-	// EdgeAddr is the listener Caddy proxies the public UI to.
+	// EdgeAddr is the listener Caddy proxies the public UI to, and EdgeHost
+	// the name Caddy reaches it by.
 	EdgeAddr string
+	EdgeHost string
 	// LocalAddr is the break-glass / first-run listener. It must only ever be
 	// published on the host's loopback interface.
 	LocalAddr string
@@ -37,8 +39,12 @@ type Config struct {
 	AutheliaContainer string
 	AutheliaImage     string
 	CrowdSecURL       string
-	AppsNetwork       string
-	StaticDir         string
+	// CrowdSecSide is the name Marineris has on the network it shares with
+	// CrowdSec, and only there: its listeners refuse that network. Empty with
+	// a compose.yml older than 0.2.6, where Marineris is not on it.
+	CrowdSecSide string
+	AppsNetwork  string
+	StaticDir    string
 
 	BrandingDir string
 	LogLevel    string
@@ -64,6 +70,7 @@ func LoadFrom(getenv func(string) string) (*Config, error) {
 	c := &Config{
 		DataDir:           get("MARINERIS_DATA_DIR", "/opt/marineris/data"),
 		EdgeAddr:          get("MARINERIS_EDGE_ADDR", ":8080"),
+		EdgeHost:          get("MARINERIS_EDGE_HOST", "marineris"),
 		LocalAddr:         get("MARINERIS_LOCAL_ADDR", ":8081"),
 		DockerHost:        get("MARINERIS_DOCKER_HOST", "tcp://socket-proxy:2375"),
 		CaddyAdmin:        get("MARINERIS_CADDY_ADMIN", "unix:///run/caddy-admin/admin.sock"),
@@ -74,6 +81,7 @@ func LoadFrom(getenv func(string) string) (*Config, error) {
 		AutheliaContainer: get("MARINERIS_AUTHELIA_CONTAINER", "marineris-authelia"),
 		AutheliaImage:     get("MARINERIS_AUTHELIA_IMAGE", "authelia/authelia:4.39"),
 		CrowdSecURL:       get("MARINERIS_CROWDSEC_URL", "http://crowdsec:8080"),
+		CrowdSecSide:      get("MARINERIS_CROWDSEC_SIDE", ""),
 		AppsNetwork:       get("MARINERIS_APPS_NETWORK", "marineris-apps"),
 		StaticDir:         get("MARINERIS_STATIC_DIR", "/srv/static"),
 		BrandingDir:       get("MARINERIS_BRANDING_DIR", ""),
@@ -118,6 +126,11 @@ func (c *Config) MasterKeyPath() string  { return filepath.Join(c.SecretsDir(), 
 func (c *Config) SetupTokenPath() string { return filepath.Join(c.SecretsDir(), "setup-token") }
 func (c *Config) BouncerKeyPath() string {
 	return filepath.Join(c.SecretsDir(), "crowdsec-bouncer.key")
+}
+
+// CrowdSecPasswordPath holds the password of Marineris's account in CrowdSec.
+func (c *Config) CrowdSecPasswordPath() string {
+	return filepath.Join(c.SecretsDir(), "crowdsec-machine.password")
 }
 func (c *Config) AutheliaDir() string     { return filepath.Join(c.DataDir, "authelia") }
 func (c *Config) AutheliaSecrets() string { return filepath.Join(c.SecretsDir(), "authelia") }

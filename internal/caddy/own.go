@@ -16,6 +16,10 @@ import (
 // marineris-init has no network.
 var ownServices = []string{"marineris", "caddy", "authelia", "valkey", "crowdsec", "socket-proxy"}
 
+// ownAliases are the names Marineris has on a single network: the one Caddy
+// reaches it by, and the one it recognises the CrowdSec network by.
+var ownAliases = []string{"marineris-ui", "marineris-crowdsec-side"}
+
 // OwnService tells whether a host name is one of Marineris's own containers
 // or services: Caddy shares networks with them, so a route could expose what
 // is only meant for the stack itself.
@@ -25,7 +29,7 @@ func (env Env) OwnService(host string) bool {
 	if name, network, ok := strings.Cut(host, "."); ok && strings.HasPrefix(network, "marineris") && !strings.Contains(network, ".") {
 		host = name
 	}
-	if slices.Contains(ownServices, strings.TrimPrefix(host, "marineris-")) {
+	if slices.Contains(ownServices, strings.TrimPrefix(host, "marineris-")) || slices.Contains(ownAliases, host) {
 		return true
 	}
 	crowdsec, _ := url.Parse(env.CrowdSecURL)

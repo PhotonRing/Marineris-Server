@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -30,6 +31,7 @@ import (
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/icons"
+	"github.com/photonring/marineris-server/internal/netguard"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/setup"
 	"github.com/photonring/marineris-server/internal/stacks"
@@ -108,14 +110,17 @@ func prepare(cfg *config.Config) error {
 	if _, err := secrets.LoadOrCreateKey(cfg.MasterKeyPath()); err != nil {
 		return err
 	}
-	// The bouncer key is shared with CrowdSec, which reads it through the
-	// 65532 group (group_add in compose.yml): mode 0640.
-	if _, err := secrets.ReadGroupSecretFile(cfg.BouncerKeyPath()); err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if err := secrets.WriteFileAtomic(cfg.BouncerKeyPath(), []byte(secrets.HexToken(32)), 0o640, true); err != nil {
-			return err
+	// Caddy's bouncer key and the password of Marineris's own account are
+	// shared with CrowdSec, which reads them through the 65532 group
+	// (group_add in compose.yml): mode 0640.
+	for _, path := range []string{cfg.BouncerKeyPath(), cfg.CrowdSecPasswordPath()} {
+		if _, err := secrets.ReadGroupSecretFile(path); err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if err := secrets.WriteFileAtomic(path, []byte(secrets.HexToken(32)), 0o640, true); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -240,18 +245,25 @@ func serve() error {
 		UI:               webui.Handler(a.cfg.BrandingDir),
 	})
 
+	guard := netguard.New(a.cfg.CrowdSecSide, log)
+	guard.Start()
 	servers := []*http.Server{
 		newHTTPServer(a.cfg.EdgeAddr, srv.Handler(api.Edge)),
 		newHTTPServer(a.cfg.LocalAddr, srv.Handler(api.Local)),
 	}
 	errc := make(chan error, len(servers))
-	for _, s := range servers {
-		go func(s *http.Server) {
+	for i, guarded := range []func(net.Listener) net.Listener{guard.Edge, guard.Local} {
+		s := servers[i]
+		l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", s.Addr)
+		if err != nil {
+			return err
+		}
+		go func() {
 			log.Info("listening", "addr", s.Addr)
-			if err := s.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if err := s.Serve(guarded(l)); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errc <- err
 			}
-		}(s)
+		}()
 	}
 
 	go a.applyOnStartup(ctx)

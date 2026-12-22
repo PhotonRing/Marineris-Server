@@ -256,7 +256,7 @@ func TestStack(t *testing.T) {
 		t.Fatalf("setup must not run twice, got %d", c)
 	}
 
-	crowdsec := os.Getenv("IT_CROWDSEC") == "1"
+	crowdsec := withCrowdSec()
 	if crowdsec {
 		// The bouncer needs a running LAPI with the Caddy bouncer registered.
 		waitFor(t, "crowdsec bouncer registration", 5*time.Minute, func() error {

@@ -245,7 +245,7 @@ func (m *Manager) CaddyInput(ctx context.Context) (caddy.Input, error) {
 			AdminListen:       caddyListen(m.cfg.CaddyAdmin),
 			ProbeListen:       ":" + portOf(m.cfg.CaddyProbeAddr),
 			AccessLog:         "/var/log/caddy/access.log",
-			MarinerisUpstream: "marineris:" + portOf(m.cfg.EdgeAddr),
+			MarinerisUpstream: m.cfg.EdgeHost + ":" + portOf(m.cfg.EdgeAddr),
 			AutheliaUpstream:  hostPort(m.cfg.AutheliaURL),
 			CrowdSecURL:       m.cfg.CrowdSecURL,
 			BouncerKey:        m.BouncerKey(),
