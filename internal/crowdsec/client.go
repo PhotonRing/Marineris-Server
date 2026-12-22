@@ -33,7 +33,7 @@ const TrustedAllowlist = "marineris"
 const Timeout = 5 * time.Second
 
 const (
-	// maxAnswer bounds what is read of an answer.
+	// maxAnswer is Client.MaxAnswer, unless changed.
 	maxAnswer = 64 << 20
 	// renewBefore is how early a token is replaced.
 	renewBefore = time.Minute
@@ -59,6 +59,10 @@ type Client struct {
 	BouncerKey func() (string, error)
 	// CountFor is how long CommunityCount keeps its answer.
 	CountFor time.Duration
+	// Batch is how many alerts are asked for at once, fewer when they are long.
+	Batch int
+	// MaxAnswer bounds what is read of an answer, in bytes.
+	MaxAnswer int64
 
 	base     string
 	password func() (string, error)
@@ -78,7 +82,7 @@ type token struct {
 // New returns a client of the API at base. The password is read again at each
 // sign-in, so a new one is taken without a restart.
 func New(base string, password func() (string, error)) *Client {
-	c := &Client{Timeout: Timeout, CountFor: CountFor, base: strings.TrimSuffix(base, "/"), password: password,
+	c := &Client{Timeout: Timeout, CountFor: CountFor, Batch: batchSize, MaxAnswer: maxAnswer, base: strings.TrimSuffix(base, "/"), password: password,
 		signing: make(chan token, 1), counting: make(chan communityCount, 1),
 		http: &http.Client{
 			Transport:     &http.Transport{Proxy: nil, MaxIdleConns: 4, IdleConnTimeout: time.Minute},
@@ -164,6 +168,9 @@ func (c *Client) token(ctx context.Context, refused string) (string, error) {
 	return cur.value, nil
 }
 
+// errTooLong is an answer longer than MaxAnswer.
+var errTooLong = fmt.Errorf("%w: its answer is too long", ErrFailed)
+
 // errToken is a 401: the token, or the password at sign-in, is not accepted.
 var errToken = errors.New("not signed in")
 
@@ -190,12 +197,12 @@ func (c *Client) do(req *http.Request, out any) error {
 		return fmt.Errorf("%w: %w", ErrNotAnswering, err)
 	}
 	defer res.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer+1))
+	raw, err := io.ReadAll(io.LimitReader(res.Body, c.MaxAnswer+1))
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrNotAnswering, err)
 	}
-	if len(raw) > maxAnswer {
-		return fmt.Errorf("%w: its answer is too long", ErrFailed)
+	if int64(len(raw)) > c.MaxAnswer {
+		return errTooLong
 	}
 	if res.StatusCode/100 != 2 {
 		return refusal(res.StatusCode, raw)

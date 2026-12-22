@@ -38,6 +38,7 @@ GET    /api/containers/{id}/logs                  authed  admin  both
 GET    /api/crowdsec/bans                         authed  admin  both
 GET    /api/crowdsec/bans/search                  authed  admin  both
 GET    /api/crowdsec/detections                   authed  admin  both
+GET    /api/crowdsec/detections/{id}              authed  admin  both
 GET    /api/crowdsec/status                       authed  admin  both
 GET    /api/crowdsec/trusted-addresses            authed  admin  both
 GET    /api/crowdsec/trusted-addresses/current    authed  admin  both

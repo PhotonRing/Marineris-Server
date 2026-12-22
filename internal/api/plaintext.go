@@ -11,6 +11,9 @@ const (
 	shownHost    = 100
 	shownNetwork = 80
 	shownName    = 100 // of a scenario
+	shownWord    = 20  // a method or a status
+	shownPath    = 300 // with the query
+	shownAgent   = 300
 )
 
 // plainText makes safe to show a text that whoever sent a request may have

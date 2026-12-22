@@ -19,7 +19,8 @@ import (
 type CrowdSecAPI interface {
 	// Check tells whether CrowdSec answers and accepts Marineris's account.
 	Check(ctx context.Context) error
-	Alerts(ctx context.Context, f crowdsec.AlertFilter) ([]crowdsec.Alert, error)
+	Alerts(ctx context.Context, f crowdsec.AlertFilter, each func(batch []crowdsec.Alert, end bool) (more bool)) error
+	Alert(ctx context.Context, id int64) (*crowdsec.Alert, error)
 	DeleteDecision(ctx context.Context, id int64) error
 	Allowlists(ctx context.Context) ([]crowdsec.Allowlist, error)
 	Ban(ctx context.Context, b crowdsec.NewBan) error
@@ -32,7 +33,10 @@ type CrowdSecAPI interface {
 type noCrowdSec struct{}
 
 func (noCrowdSec) Check(context.Context) error { return crowdsec.ErrNotAnswering }
-func (noCrowdSec) Alerts(context.Context, crowdsec.AlertFilter) ([]crowdsec.Alert, error) {
+func (noCrowdSec) Alerts(context.Context, crowdsec.AlertFilter, func([]crowdsec.Alert, bool) bool) error {
+	return crowdsec.ErrNotAnswering
+}
+func (noCrowdSec) Alert(context.Context, int64) (*crowdsec.Alert, error) {
 	return nil, crowdsec.ErrNotAnswering
 }
 func (noCrowdSec) DeleteDecision(context.Context, int64) error { return crowdsec.ErrNotAnswering }
@@ -174,11 +178,28 @@ func (b *ban) addReason(r banReason) {
 	b.Reasons = append(b.Reasons, r)
 }
 
-// currentBans asks CrowdSec for the Bans of this server.
-func (s *Server) currentBans(ctx context.Context) ([]*ban, error) {
-	alerts, err := s.CrowdSec.Alerts(ctx, crowdsec.AlertFilter{Active: true})
+// activeAlerts reads every alert of this server with a decision that still
+// holds, without its events, which nobody needs to know the Bans.
+func (s *Server) activeAlerts(ctx context.Context) ([]crowdsec.Alert, error) {
+	var all []crowdsec.Alert
+	err := s.CrowdSec.Alerts(ctx, crowdsec.AlertFilter{Active: true}, func(batch []crowdsec.Alert, _ bool) bool {
+		for _, a := range batch {
+			a.Events = nil
+			all = append(all, a)
+		}
+		return true
+	})
 	if err != nil {
 		return nil, s.failedCrowdSec(err)
+	}
+	return all, nil
+}
+
+// currentBans asks CrowdSec for the Bans of this server.
+func (s *Server) currentBans(ctx context.Context) ([]*ban, error) {
+	alerts, err := s.activeAlerts(ctx)
+	if err != nil {
+		return nil, err
 	}
 	return bansIn(alerts, time.Now()), nil
 }

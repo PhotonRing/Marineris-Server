@@ -38,8 +38,6 @@ type detectionCache struct {
 	// whole is how long until everything is read again, for what was deleted
 	// in CrowdSec meanwhile.
 	whole time.Duration
-	// batch is how many alerts are asked for at once.
-	batch int
 }
 
 type knownAlerts struct {
@@ -48,7 +46,7 @@ type knownAlerts struct {
 }
 
 func newDetectionCache() *detectionCache {
-	c := &detectionCache{turn: make(chan knownAlerts, 1), fresh: 5 * time.Second, whole: time.Hour, batch: 200}
+	c := &detectionCache{turn: make(chan knownAlerts, 1), fresh: 5 * time.Second, whole: time.Hour}
 	c.turn <- knownAlerts{}
 	return c
 }
@@ -149,39 +147,27 @@ func (c *detectionCache) read(ctx context.Context, cs CrowdSecAPI, old []*knownA
 	for i, k := range old {
 		place[k.id] = i
 	}
-	read := map[int64]bool{}
-	f := crowdsec.AlertFilter{Limit: c.batch}
-	for {
-		batch, err := cs.Alerts(ctx, f)
-		if err != nil {
-			return nil, false, err
-		}
-		added := false
+	all = true
+	err = cs.Alerts(ctx, crowdsec.AlertFilter{}, func(batch []crowdsec.Alert, end bool) (more bool) {
 		for i := range batch {
-			if !read[batch[i].ID] {
-				read[batch[i].ID] = true
-				added = true
-				list = append(list, keep(&batch[i]))
-			}
-		}
-		if len(batch) < f.Limit || len(list) >= detectionsMax {
-			return list[:min(len(list), detectionsMax)], true, nil
+			list = append(list, keep(&batch[i]))
 		}
 		last := batch[len(batch)-1]
-		if time.Since(last.CreatedAt) > detectionsAge {
-			return list, true, nil
+		if end || len(list) >= detectionsMax || time.Since(last.CreatedAt) > detectionsAge {
+			return false
 		}
 		// The same date too: the IDs start again with a new database.
 		if i, known := place[last.ID]; known && old[i].at.Equal(last.CreatedAt) {
 			list = append(list, old[i+1:]...)
-			return list[:min(len(list), detectionsMax)], false, nil
+			all = false
+			return false
 		}
-		if !added {
-			f.Limit *= 2 // more alerts in the same second than a batch holds
-		}
-		// CrowdSec gives dates without their fraction: some come twice.
-		f.CreatedBefore = last.CreatedAt.Add(time.Second)
+		return true
+	})
+	if err != nil {
+		return nil, false, err
 	}
+	return list[:min(len(list), detectionsMax)], all, nil
 }
 
 // routeFinder finds the route a request was for.
