@@ -18,14 +18,15 @@ lasts: the next change keeps it. An Override that was suspended in that version
 comes back suspended. A version made without an Override removes the current
 one; to get it back, restore the version that had it.
 
-Everything else stays as it is now: routes, domains, Users, Groups, the Server
-e-mail and the general settings. Fix those in their own pages.
+Everything else stays as it is now: routes, domains, Users, Groups, OIDC
+clients, the Server e-mail and the general settings. Fix those in their own pages.
 
 If today's rules, Authelia or Caddy refuse the version (for example its Override
 targets a site that is gone), nothing changes and the page says why.
 
 **Versions made before 0.2.3** do not record what they were made with. Their
-file is put back exactly as it was, and the next change replaces it. Until then:
+file is put back as it was, except the Users' e-mail addresses and the OIDC
+clients, which stay the present ones. The next change replaces it. Until then:
 
 - a *Caddy* version has the routes of that time, and not the security fixes made
   since;

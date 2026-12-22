@@ -18,8 +18,84 @@ the list of commits and the image digests — then deletes merged branches.
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-22
+
+Single sign-on for your apps: Nextcloud, Immich, Grafana and other apps that
+speak OpenID Connect can sign people in through Marineris, with the password
+and second factor they already have.
+
+**Upgrading from 0.2.4:** check out `v0.2.5` in the source folder (**its
+`compose.yml` is required for OIDC clients**), set `MARINERIS_IMAGE` and
+`MARINERIS_CADDY_IMAGE` in `.env` to the `0.2.5` tags, then
+`docker compose pull && docker compose up -d` (see the
+[upgrade runbook](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/runbooks/upgrade.md)).
+
+- **What changes in `compose.yml`:** only the command that starts Authelia. It
+  now also reads a second configuration file, which holds the signing key of
+  the OIDC clients.
+- **If you keep the old file:** everything you have today works as before, but
+  Marineris refuses to create an OIDC client and says to update `compose.yml`.
+  Do it, run `docker compose up -d`, then create the client again.
+
+On start:
+
+- The database moves to its new schema by itself. There is no OIDC client until
+  you create one.
+- With the new `compose.yml`, Authelia's container is created again: signing in
+  is unavailable for a moment. Sessions are kept: nobody is signed out.
+
+**Check the e-mail addresses on the Users page.** Apps now only get an address
+that belongs to one User, also in the `Remote-Email` header that routes send:
+
+- A User without an e-mail no longer passes for the certificate address: apps
+  get an empty one. Give an address to those whose apps need it.
+- Users who share an address are flagged, and apps get none for them. Give each
+  their own.
+- An Owner without an e-mail gets the certificate address as their own, unless
+  another User has it.
+
+**Check the Stacks page.** A service name, container name, hostname or network
+alias can no longer be a host of the sign-in page, such as `auth.example.com`.
+A stack that uses one keeps running and is marked "refused": change the name
+before its next deployment.
+
+### Added
+
+- **OIDC clients**, a new page after Routes. Every Administrator can create a
+  client for an app, linked to its route or hosted elsewhere, and gets every value
+  to paste into it. The Client secret is shown once and can be replaced. Start
+  with [Single sign-on for your apps](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/oidc-clients.md).
+- **Presets** for [common apps](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/oidc-clients.md#apps-with-a-preset): they fill
+  in the settings and give the steps to follow in the app. Any other app that
+  speaks OpenID Connect can be set up by hand, mobile and browser apps included
+  (Public clients).
+- **Who may sign in**: any User, or only the Users and Groups on the client's
+  Allow-list, as for a route. The Hub shows an app only to those whom its route
+  and its client both admit.
+- **Losing access**: someone who is disabled, deleted or taken off the Allow-list
+  is refused at their next sign-in, and their tokens and Consent for the app are
+  deleted. The app itself may keep them signed in until its own session ends.
+- **Consent**: the sign-in page asks each User before an app gets their name,
+  e-mail and Groups. It asks at each sign-in, unless they turn on "Remember
+  Consent", which lasts a year.
+- Apps on the apps network reach the sign-in page without access to the
+  internet. The apps on it are unreachable for a moment when the first client is
+  created, and when the hosts of the sign-in page change after that.
+- Deleting a User or a Group, renaming a Group, removing a domain and changing
+  the portal's subdomain first name the OIDC clients concerned. The pages of a
+  User and of a Group list the clients that admit them.
+- An Authelia Override can set how long the tokens of OIDC clients last. It cannot
+  change the clients, who may sign in to them, or the signing key.
+
 ### Changed
 
+- Two Users can no longer have the same e-mail address, and an address held by a
+  pending Invite is refused for anyone else.
+- Changing a User's e-mail address asks you to confirm your identity. The audit
+  log gives the old and the new address.
+- First-run setup saves the certificate address as the Owner's own e-mail.
+- The audit log says which names on a route's Allow-list are Groups and which are
+  Users.
 - A stack can no longer create a volume under a name reserved for Marineris
   (`marineris_` followed by a name without `_`). Volumes that already exist
   keep working.
@@ -29,6 +105,9 @@ the list of commits and the image digests — then deletes merged branches.
 - Saving the whole file of a stack no longer replaces, without a word, what
   someone else saved meanwhile: nothing is saved, your text is kept and the
   page shows the stored file next to it.
+- The Dashboard alert for a failed configuration change opens **Proxy & SSO**.
+- In a dialog, the list for choosing Users and Groups is no longer cut off at the
+  edge.
 
 ## [0.2.4] - 2026-12-22
 
@@ -756,7 +835,8 @@ First public version: Phase 1.
   the real stack with a test ACME CA, gitleaks, govulncheck, Trivy, CodeQL,
   OWASP ZAP; multi-arch signed images with SBOM and provenance.
 
-[Unreleased]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.1...v0.2.2
