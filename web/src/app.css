@@ -278,6 +278,11 @@ label {
   margin-top: 0.25rem;
   white-space: pre-line;
 }
+.field-error {
+  color: var(--error);
+  font-size: 0.8rem;
+  margin-top: 0.25rem;
+}
 input,
 select,
 textarea {
@@ -301,6 +306,18 @@ textarea {
 textarea.code {
   min-height: 22rem;
   tab-size: 2;
+}
+textarea.code.short {
+  min-height: 10rem;
+}
+.diff .add {
+  color: var(--ok);
+}
+.diff .del {
+  color: var(--error);
+}
+.diff .head {
+  color: var(--muted);
 }
 input:focus,
 select:focus,
@@ -433,6 +450,15 @@ tr:hover td {
   background: color-mix(in srgb, var(--ok) 10%, var(--surface));
 }
 
+.suspended {
+  margin-bottom: 1.5rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.suspended p {
+  margin: 0 0 0.4rem;
+}
+
 /* Auth screens --------------------------------------------------------------- */
 .center {
   min-height: calc(100vh - var(--chrome-top));
@@ -518,6 +544,9 @@ dialog::backdrop {
 }
 .toast.error {
   border-left-color: var(--error);
+}
+.toast.busy {
+  border-left-color: var(--warn);
 }
 
 .tabs {

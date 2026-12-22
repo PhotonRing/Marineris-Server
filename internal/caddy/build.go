@@ -81,18 +81,27 @@ type obj = map[string]any
 // Build validates the input and renders Caddy's JSON configuration. The output
 // is deterministic for a given input.
 func Build(in Input) ([]byte, error) {
+	cfg, err := render(in)
+	if err != nil {
+		return nil, err
+	}
+	return marshal(cfg)
+}
+
+func marshal(cfg obj) ([]byte, error) { return json.MarshalIndent(cfg, "", "  ") }
+
+func render(in Input) (obj, error) {
 	if err := Validate(in); err != nil {
 		return nil, err
 	}
-	cfg := obj{
+	return obj{
 		"admin": obj{
 			"listen": in.Env.AdminListen,
 			"config": obj{"persist": true},
 		},
 		"logging": logging(in.Env),
 		"apps":    apps(in),
-	}
-	return json.MarshalIndent(cfg, "", "  ")
+	}, nil
 }
 
 // Validate checks the input for consistency.
@@ -294,6 +303,9 @@ func apps(in Input) obj {
 			"enable_streaming": true,
 		}
 	}
+	for name, app := range a {
+		app.(obj)["@id"] = appAnchor(name)
+	}
 	return a
 }
 
@@ -321,24 +333,20 @@ func servers(in Input) obj {
 		if in.Settings.UIProtectWithAuthelia {
 			chain = append(chain, forwardAuth(in.Env.AutheliaUpstream))
 		} else {
-			chain = append(chain, obj{"handler": "headers", "request": obj{"delete": forwardAuthHeaders}})
+			chain = append(chain, dropIdentity())
 		}
 		chain = append(chain, obj{"handler": "reverse_proxy", "upstreams": []obj{{"dial": in.Env.MarinerisUpstream}}})
-		routes = append(routes, hostRoute([]string{h}, "", chain))
+		routes = append(routes, anchored(AnchorUI, hostRoute([]string{h}, "", chain)))
 	}
 	// Authelia portal, one per domain.
-	var portals []string
-	for _, d := range in.Domains {
-		portals = append(portals, in.Settings.AuthSubdomain+"."+d.Name)
-	}
+	portals := portalHosts(in)
 	if len(portals) > 0 {
-		sort.Strings(portals)
 		// The page that adds an Authelia passkey from the Marineris web interface is
 		// Marineris': a passkey belongs to the host it is created on.
 		page := func() []obj {
 			p := shield(in, "authelia_portal", nil)
 			return append(p,
-				obj{"handler": "headers", "request": obj{"delete": forwardAuthHeaders}},
+				dropIdentity(),
 				obj{"handler": "reverse_proxy", "upstreams": []obj{{"dial": in.Env.MarinerisUpstream}}})
 		}
 		if UIServed(in) && in.Settings.UIProtectWithAuthelia {
@@ -355,31 +363,14 @@ func servers(in Input) obj {
 		}
 		chain := shield(in, "authelia_portal", nil)
 		chain = append(chain, obj{"handler": "reverse_proxy", "upstreams": []obj{{"dial": in.Env.AutheliaUpstream}}})
-		routes = append(routes, hostRoute(portals, "", chain))
+		routes = append(routes, anchored(AnchorPortal, hostRoute(portals, "", chain)))
 	}
-	// User routes: most specific path first within a host.
-	rs := make([]*store.Route, 0, len(in.Routes))
-	for _, r := range in.Routes {
-		if r.Enabled {
-			rs = append(rs, r)
-		}
-	}
-	sort.SliceStable(rs, func(i, j int) bool {
-		if rs[i].Host != rs[j].Host {
-			return rs[i].Host < rs[j].Host
-		}
-		return len(rs[i].PathPrefix) > len(rs[j].PathPrefix)
-	})
-	for _, r := range rs {
-		chain := shield(in, fmt.Sprintf("route_%d", r.ID), r.RateLimit)
-		if store.UsesAuthelia(r.Auth) {
-			chain = append(chain, forwardAuth(in.Env.AutheliaUpstream))
-		}
-		chain = append(chain, target(in.Env, r)...)
-		routes = append(routes, hostRoute([]string{r.Host}, r.PathPrefix, chain))
+	for _, r := range servedRoutes(in) {
+		chain := append(protections(in, r), target(in.Env, r)...)
+		routes = append(routes, anchored(RouteAnchor(r), hostRoute([]string{r.Host}, r.PathPrefix, chain)))
 	}
 	// Unknown hosts and paths get a plain 404.
-	routes = append(routes, obj{"handle": []obj{{"handler": "static_response", "status_code": 404}}, "terminal": true})
+	routes = append(routes, notFound())
 
 	edge := obj{
 		"listen": []string{":443"},
@@ -392,7 +383,7 @@ func servers(in Input) obj {
 		edge["automatic_https"] = obj{"skip_certificates": skip}
 	}
 	if in.Env.AccessLog != "" {
-		edge["logs"] = obj{"default_logger_name": "access"}
+		edge["logs"] = accessLog()
 	}
 	out := obj{"edge": edge}
 	if in.Env.ProbeListen != "" {
@@ -404,7 +395,68 @@ func servers(in Input) obj {
 			}},
 		}
 	}
+	for name, srv := range out {
+		srv.(obj)["@id"] = serverAnchor(name)
+	}
 	return out
+}
+
+func notFound() obj {
+	return obj{"handle": []obj{{"handler": "static_response", "status_code": 404}}, "terminal": true}
+}
+
+// accessLog sends a server's requests to the access log, which CrowdSec reads.
+func accessLog() obj { return obj{"default_logger_name": "access"} }
+
+// protections are the handlers every request to a route's site goes through
+// before its target.
+func protections(in Input, r *store.Route) []obj {
+	chain := shield(in, fmt.Sprintf("route_%d", r.ID), r.RateLimit)
+	if store.UsesAuthelia(r.Auth) {
+		return append(chain, forwardAuth(in.Env.AutheliaUpstream))
+	}
+	return append(chain, dropIdentity())
+}
+
+// dropIdentity removes the identity headers a client sent: only Authelia's
+// answer may set them. Go gives header names one canonical case, and Caddy
+// itself drops names with "_" or "." (Server.ExpectedUnderscoreHeaders), so
+// no other spelling gets through.
+func dropIdentity() obj {
+	return obj{"handler": "headers", "request": obj{"delete": forwardAuthHeaders}}
+}
+
+// anchored names a site's route with its anchor.
+func anchored(anchor string, route obj) obj {
+	route["@id"] = anchor
+	return route
+}
+
+// portalHosts are the hosts of the Authelia portal, one per domain.
+func portalHosts(in Input) []string {
+	var hosts []string
+	for _, d := range in.Domains {
+		hosts = append(hosts, in.Settings.AuthSubdomain+"."+d.Name)
+	}
+	sort.Strings(hosts)
+	return hosts
+}
+
+// servedRoutes are the enabled routes, most specific path first within a host.
+func servedRoutes(in Input) []*store.Route {
+	rs := make([]*store.Route, 0, len(in.Routes))
+	for _, r := range in.Routes {
+		if r.Enabled {
+			rs = append(rs, r)
+		}
+	}
+	sort.SliceStable(rs, func(i, j int) bool {
+		if rs[i].Host != rs[j].Host {
+			return rs[i].Host < rs[j].Host
+		}
+		return len(rs[i].PathPrefix) > len(rs[j].PathPrefix)
+	})
+	return rs
 }
 
 // UIServed reports whether the public UI route is rendered: a UI host is
@@ -512,9 +564,7 @@ func hostRoute(hosts []string, prefix string, chain []obj) obj {
 // a client can never inject its own Remote-User.
 func forwardAuth(authelia string) obj {
 	var copyRoutes []obj
-	copyRoutes = append(copyRoutes, obj{
-		"handle": []obj{{"handler": "headers", "request": obj{"delete": forwardAuthHeaders}}},
-	})
+	copyRoutes = append(copyRoutes, obj{"handle": []obj{dropIdentity()}})
 	for _, h := range forwardAuthHeaders {
 		ph := "{http.reverse_proxy.header." + h + "}"
 		copyRoutes = append(copyRoutes, obj{

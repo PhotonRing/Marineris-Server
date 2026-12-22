@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
 
@@ -24,35 +25,47 @@ type ConfigVersion struct {
 	Content   string    `json:"-"`
 	Status    string    `json:"status"`
 	Error     string    `json:"error"`
+	// Inputs is what Content was made from (configmgr.Inputs), sealed;
+	// empty for a version made before 0.2.3.
+	Inputs string `json:"-"`
+	// HasInputs: restoring this version brings Inputs back.
+	HasInputs bool `json:"has_inputs"`
+	// Overridden: Content includes an Override, and Error may quote it.
+	Overridden bool `json:"-"`
 }
 
-const historyCols = `id, component, created_at, actor, reason, content, status, error`
+const historyCols = `id, component, created_at, actor, reason, content, status, error, inputs, overridden`
 
 func scanVersion(row interface{ Scan(...any) error }) (*ConfigVersion, error) {
 	var v ConfigVersion
-	if err := row.Scan(&v.ID, &v.Component, &v.CreatedAt, &v.Actor, &v.Reason, &v.Content, &v.Status, &v.Error); err != nil {
+	if err := row.Scan(&v.ID, &v.Component, &v.CreatedAt, &v.Actor, &v.Reason, &v.Content, &v.Status, &v.Error, &v.Inputs, &v.Overridden); err != nil {
 		return nil, notFound(err)
 	}
+	v.HasInputs = v.Inputs != ""
 	return &v, nil
 }
 
-// AddConfigVersion appends a configuration version. The sealed content is
-// produced by seal once the row ID is known.
+// AddConfigVersion appends a configuration version. An applied one takes the
+// place of the one applied before: both or neither, so that there is always
+// one to go back to.
 func (s *Store) AddConfigVersion(ctx context.Context, v *ConfigVersion) error {
 	v.CreatedAt = s.now()
-	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO config_history(component, created_at, actor, reason, content, status, error) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		v.Component, v.CreatedAt, v.Actor, v.Reason, v.Content, v.Status, v.Error)
-	if err != nil {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if v.Status == ConfigApplied {
+			if _, err := tx.ExecContext(ctx, `UPDATE config_history SET status = ?, error = '' WHERE component = ? AND status = ?`,
+				ConfigSuperseded, v.Component, ConfigApplied); err != nil {
+				return err
+			}
+		}
+		res, err := tx.ExecContext(ctx,
+			`INSERT INTO config_history(component, created_at, actor, reason, content, status, error, inputs, overridden) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			v.Component, v.CreatedAt, v.Actor, v.Reason, v.Content, v.Status, v.Error, v.Inputs, v.Overridden)
+		if err != nil {
+			return err
+		}
+		v.ID, err = res.LastInsertId()
 		return err
-	}
-	v.ID, err = res.LastInsertId()
-	return err
-}
-
-// SetConfigStatus updates the status of a version.
-func (s *Store) SetConfigStatus(ctx context.Context, id int64, status, errMsg string) error {
-	return s.execOne(ctx, `UPDATE config_history SET status = ?, error = ? WHERE id = ?`, status, errMsg, id)
+	})
 }
 
 // GetConfigVersion returns one version.

@@ -2,7 +2,10 @@
 // sample data kept in memory (lost on reload), mimicking the real server:
 // same response shapes, validation of the main inputs, configuration
 // history and audit log. Nothing leaves the browser.
+import { checkTarget } from './override-caddy-schema.js';
 import { seed } from './data.js';
+import { emailRoutes } from './email.js';
+import { overrides } from './override.js';
 import { parseServices, editService, topVolumes } from './compose.js';
 
 const db = seed();
@@ -21,12 +24,17 @@ function audit(action, target, details = '') {
 
 // Every change goes through "validate, snapshot, apply" on the real server:
 // record it in the configuration history.
-function applied(reason, components = ['caddy']) {
+function applied(reason, components = ['caddy'], hasInputs = true) {
   for (const component of components) {
     for (const v of db.history) if (v.component === component && v.status === 'applied') v.status = 'superseded';
-    db.history.unshift({ id: nextId++, component, created_at: iso(), actor: 'admin', reason, status: 'applied', error: '' });
+    const v = { id: nextId++, component, created_at: iso(), actor: 'admin', reason, status: 'applied', error: '' };
+    db.history.unshift(v);
+    override.check(component, reason);
+    if (hasInputs) v.inputs = { override: override.recorded(component), authelia: { ...db.authelia } };
   }
 }
+
+const override = overrides({ db, ok, fail, notFound, audit, applied });
 
 const HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
 const inDomain = (host) => db.domains.some((d) => host === d.name || host.endsWith('.' + d.name));
@@ -76,6 +84,10 @@ function validateRoute(b, self) {
   if (b.kind === 'external' && !/^https?:\/\/[^/]+/.test(b.target?.url || '')) errors.push(`route "${b.name}": the upstream must be an http(s) URL`);
   if (b.kind === 'external' && /\/\/(127\.|localhost|\[::1\])/.test(b.target?.url || '')) errors.push(`route "${b.name}": the upstream must not target localhost`);
   if (b.kind === 'static' && (!b.target?.folder || b.target.folder.includes('..'))) errors.push(`route "${b.name}": the folder must be inside the static directory`);
+  // Its own services, as in internal/caddy/own.go.
+  const target = b.kind === 'container' ? b.target?.container : b.kind === 'external' && URL.canParse(b.target?.url) ? new URL(b.target.url).hostname : '';
+  const own = checkTarget(target || '');
+  if (own) return fail(400, 'invalid', `target: ${own}`, { field: 'target' });
   if (errors.length) return fail(400, 'invalid_config', 'the change would produce an invalid configuration', errors);
   return null;
 }
@@ -191,6 +203,92 @@ function stackCheck(compose, ack) {
   return { violations: v, blocking: v.filter((x) => !(ack && x.overridable)) };
 }
 
+// The Authelia settings: same ranges and messages as internal/authelia/settings.go.
+const AUTHELIA_LIMITS = {
+  inactivity: { min: 300, max: 86400, duration: true, off: false },
+  expiration: { min: 3600, max: 30 * 86400, duration: true, off: false },
+  remember_me: { min: 86400, max: 30 * 86400, duration: true, off: true },
+  ban_retries: { min: 3, max: 10, duration: false, off: false },
+  ban_window: { min: 60, max: 3600, duration: true, off: false },
+  ban_time: { min: 300, max: 7 * 86400, duration: true, off: false },
+  password_min_length: { min: 12, max: 64, duration: false, off: false },
+  password_min_score: { min: 1, max: 4, duration: false, off: true },
+};
+// Authelia's notation: 30m, 12h, 7d.
+const short = (s) => { const [n, u] = [[86400, 'd'], [3600, 'h'], [60, 'm'], [1, 's']].find(([size]) => s % size === 0); return s / n + u; };
+const autheliaValue = (k, v) => (AUTHELIA_LIMITS[k].off && !v ? 'off' : AUTHELIA_LIMITS[k].duration ? short(v) : String(v));
+
+function refusedAuthelia(b) {
+  const refuse = (field, why) => fail(400, 'invalid', `${field}: ${why}`, { field });
+  for (const [k, l] of Object.entries(AUTHELIA_LIMITS)) {
+    const show = l.duration ? short : String;
+    if ((b[k] < l.min || b[k] > l.max) && !(l.off && b[k] === 0)) return refuse(k, `must be between ${show(l.min)} and ${show(l.max)}${l.off ? ', or 0 for off' : ''}`);
+  }
+  if (b.expiration < b.inactivity) return refuse('expiration', `must be at least the inactivity (${short(b.inactivity)})`);
+  if (b.ban_time < b.ban_window) return refuse('ban_time', `must be at least the window failed sign-ins are counted in (${short(b.ban_window)})`);
+  return null;
+}
+
+// What changes from the present settings to b, for the audit log.
+const autheliaDiff = (b) => Object.keys(AUTHELIA_LIMITS).filter((k) => b[k] !== db.authelia[k]).map((k) => `${k}: ${autheliaValue(k, db.authelia[k])} → ${autheliaValue(k, b[k])}`).join('; ');
+
+function setAuthelia(b) {
+  db.authelia = { ...b };
+  if (db.session) db.session.password_policy = { min_length: b.password_min_length, min_score: b.password_min_score };
+  const set = (key, v) => { db.configs.authelia = db.configs.authelia.replace(new RegExp(`^(    ${key}: ).*$`, 'm'), `$1${v}`); };
+  set('inactivity', short(b.inactivity));
+  set('expiration', short(b.expiration));
+  set('remember_me', b.remember_me ? short(b.remember_me) : -1);
+  set('max_retries', b.ban_retries);
+  set('find_time', short(b.ban_window));
+  set('ban_time', short(b.ban_time));
+  const policy = b.password_min_score
+    ? `    zxcvbn:\n        enabled: true\n        min_score: ${b.password_min_score}\n`
+    : `    standard:\n        enabled: true\n        max_length: 256\n        min_length: ${b.password_min_length}\n`;
+  db.configs.authelia = db.configs.authelia.replace(/^password_policy:\n(?: .*\n)+/m, `password_policy:\n${policy}`);
+}
+
+const versionView = ({ inputs, ...v }) => ({ ...v, has_inputs: !!inputs });
+
+// Like Restore in internal/configmgr/restore.go: the version's own inputs come
+// back, everything else stays.
+function rollback(id) {
+  if (!override.mayEdit()) return fail(403, 'not_allowed', 'you are not allowed to do this');
+  const v = db.history.find((x) => x.id === id);
+  if (!v) return notFound();
+  const done = (how, details, settingsChanged = false) => {
+    applied(`rollback to version ${id}`, [v.component], !!v.inputs);
+    audit('config.rollback', v.component, `version ${id}${details}`);
+    return ok({ ok: true, override: how, settings_changed: settingsChanged });
+  };
+  if (!v.inputs) return done('unchanged', ', made before 0.2.3: settings and Override kept');
+  const settings = v.component === 'authelia' ? v.inputs.authelia : db.authelia;
+  const refused = refusedAuthelia(settings);
+  if (refused) return refused;
+  let how;
+  try {
+    how = override.restore(v.component, v.inputs.override, id);
+  } catch (err) {
+    db.audit.unshift({ id: nextId++, at: iso(), actor: 'admin', ip: '203.0.113.24', action: 'config.rollback', target: v.component, success: false, details: `version ${id}` });
+    return fail(400, 'override_refused', override.refusal(err), { key: err.key });
+  }
+  const diff = autheliaDiff(settings);
+  if (diff) setAuthelia(settings);
+  return done(how, `${diff && `; ${diff}`}; Override ${how === 'suspended' ? 'restored, suspended as it was then' : how}`, !!diff);
+}
+
+function saveAuthelia(b) {
+  const refused = refusedAuthelia(b);
+  if (refused) return refused;
+  const diff = autheliaDiff(b);
+  if (diff) {
+    audit('authelia.settings', '', diff);
+    setAuthelia(b);
+    applied('Authelia settings changed', ['authelia']);
+  }
+  return ok({ settings: db.authelia, limits: AUTHELIA_LIMITS });
+}
+
 // Plain-terms view of the generated configurations (internal/api/config_summary.go).
 function configSummary() {
   const st = db.settings;
@@ -208,6 +306,20 @@ function configSummary() {
   for (const r of [...db.routes].sort((a, b) => (a.host + a.path_prefix).localeCompare(b.host + b.path_prefix))) {
     sites.push({ address: r.host + (r.path_prefix || ''), role: 'route', name: r.name, target: target(r), access: r.auth, allow_list: allowNames(r), rate_limit: rate(r.rate_limit || st.default_rate_limit), tls: cert(r.host), enabled: r.enabled, link: '/routes' });
   }
+  // Same list as internal/caddy/anchors.go.
+  const anchor = (id, kind, name, address = '', isProtected = false) => ({ id, kind, name, address, protected: isProtected });
+  const anchors = [
+    ...(st.ui_host && inDomain(st.ui_host) ? [anchor('marineris-ui', 'site', 'Marineris web interface', st.ui_host, true)] : []),
+    ...(db.domains.length ? [anchor('authelia-portal', 'site', 'Authelia portal', db.domains.map((d) => `${st.auth_subdomain}.${d.name}`).sort().join(', '), true)] : []),
+    ...db.routes.filter((r) => r.enabled)
+      .sort((a, b) => a.host.localeCompare(b.host) || (b.path_prefix || '').length - (a.path_prefix || '').length)
+      .map((r) => anchor(`site:${r.host}${r.path_prefix || ''}`, 'site', r.name, r.host + (r.path_prefix || ''))),
+    anchor('server:edge', 'server', 'HTTPS server of every site'),
+    anchor('server:probe', 'server', 'Health check server'),
+    anchor('app:http', 'app', 'HTTP servers and sites'),
+    anchor('app:tls', 'app', 'Certificates'),
+    ...(st.crowdsec_enabled ? [anchor('app:crowdsec', 'app', 'CrowdSec')] : []),
+  ];
   const protectedRes = [
     ...db.routes.filter((r) => r.enabled && r.auth !== 'none').map((r) => ({ host: r.host, path: r.path_prefix || '', restricted: r.auth === 'restricted', subjects: [...r.allow_list.groups.map((g) => `group:${g.name}`), ...r.allow_list.users.map((x) => `user:${x.username}`)] })),
     ...(st.ui_host && st.ui_protect_with_authelia ? [{ host: st.ui_host, path: '', restricted: false, subjects: [] }] : []),
@@ -221,14 +333,15 @@ function configSummary() {
     } else rules.push({ domains: [res.host], resources, subjects: [], policy: 'two_factor' });
   }
   return {
-    caddy: { ca: st.acme_staging ? "Let's Encrypt staging (untrusted certificates)" : "Let's Encrypt", acme_email: st.acme_email, crowdsec: st.crowdsec_enabled, default_rate_limit: rate(st.default_rate_limit), sites },
+    overrides: override.states(),
+    caddy: { ca: st.acme_staging ? "Let's Encrypt staging (untrusted certificates)" : "Let's Encrypt", acme_email: st.acme_email, crowdsec: st.crowdsec_enabled, default_rate_limit: rate(st.default_rate_limit), sites, anchors },
     authelia: {
       default_policy: 'deny', rules,
       portals: db.domains.map((d) => ({ domain: d.name, url: `https://${st.auth_subdomain}.${d.name}` })),
       users: [{ username: 'admin', groups: ['admins'], disabled: false }],
       second_factors: ['TOTP', 'Passkeys (WebAuthn)'],
-      session: { expiration: '12h', inactivity: '30m' },
-      regulation: { max_retries: 5, find_time: '10m', ban_time: '30m' },
+      session: { expiration: short(db.authelia.expiration), inactivity: short(db.authelia.inactivity) },
+      regulation: { max_retries: db.authelia.ban_retries, find_time: short(db.authelia.ban_window), ban_time: short(db.authelia.ban_time) },
     },
   };
 }
@@ -303,6 +416,9 @@ function containerDetail(c) {
   };
 }
 
+// As logMayQuoteOverride in internal/api/docker_handlers.go.
+const logsHidden = (c) => ['marineris-caddy', 'marineris-authelia'].includes(c.name) && !override.mayEdit();
+
 function logs(c) {
   const t = (s) => new Date(Date.now() - s * 1000).toISOString();
   if (c.name === 'marineris') {
@@ -376,14 +492,14 @@ const routes = [
     return ok({ user: db.user, csrf_token: 'demo', method: 'totp' });
   }],
   ['POST', '/api/auth/passkey/begin', () => notInDemo('Signing in with a passkey')],
-  ['GET', '/api/auth/session', () => (db.session ? ok(db.session) : unauthenticated())],
+  ['GET', '/api/auth/session', () => (db.session ? ok({ ...db.session, ...override.suspended() }) : unauthenticated())],
   ['POST', '/api/auth/logout', () => { db.session = null; return ok({ ok: true }); }],
   ['POST', '/api/auth/reauth', () => ok({ ok: true })],
 
   ['GET', '/api/account/passkeys', () => ok(db.passkeys)],
   ['POST', '/api/account/passkeys/begin', () => notInDemo('Registering a passkey')],
   ['DELETE', '/api/account/passkeys/{id}', (p) => { db.passkeys = db.passkeys.filter((k) => k.id !== p.id); audit('passkey.delete', 'admin'); return ok({ ok: true }); }],
-  ['POST', '/api/account/password', (p, b) => ((b.new_password || b.password || '').length < 12 ? fail(400, 'invalid', 'password: use at least 12 characters', { field: 'new_password' }) : (audit('password.change', 'admin'), ok({ ok: true })))],
+  ['POST', '/api/account/password', (p, b) => ((b.new_password || b.password || '').length < db.authelia.password_min_length ? fail(400, 'invalid', `new_password: password rejected: must be at least ${db.authelia.password_min_length} characters`, { field: 'new_password' }) : (audit('password.change', 'admin'), ok({ ok: true })))],
   ['POST', '/api/account/recovery-codes', () => { audit('recovery_codes.regenerate', 'admin'); return ok({ recovery_codes: Array.from({ length: 10 }, code) }); }],
   ['POST', '/api/account/totp/begin', () => ok({ totp_secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', otpauth_uri: 'otpauth://totp/Marineris:admin?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Marineris', qr: QR })],
   ['POST', '/api/account/totp/finish', () => { audit('totp.change', 'admin'); return ok({ ok: true }); }],
@@ -547,9 +663,13 @@ const routes = [
     return ok({ ok: true });
   }],
 
-  ['GET', '/api/containers', () => ok(db.containers)],
+  ['GET', '/api/containers', () => ok(db.containers.map((c) => (logsHidden(c) ? { ...c, logs_hidden: true } : c)))],
   ['GET', '/api/containers/{id}', (p) => { const c = db.containers.find((x) => x.name === p.id); return c ? ok(containerDetail(c)) : notFound(); }],
-  ['GET', '/api/containers/{id}/logs', (p) => { const c = db.containers.find((x) => x.name === p.id); return c ? ok({ logs: logs(c) }) : notFound(); }],
+  ['GET', '/api/containers/{id}/logs', (p) => { const c = db.containers.find((x) => x.name === p.id); 
+    if (!c) return notFound();
+    if (logsHidden(c)) return fail(403, 'not_allowed', 'the logs of Caddy and Authelia may quote an Override: only the Owner and Proxy & SSO Administrators read them');
+    return ok({ logs: logs(c) });
+  }],
   ['POST', '/api/containers/{id}/{action}', (p) => {
     const c = db.containers.find((x) => x.name === p.id);
     if (!c) return notFound();
@@ -704,16 +824,14 @@ const routes = [
   ['GET', '/api/networks', () => ok(db.networks)],
 
   ['GET', '/api/config/summary', () => ok(configSummary())],
-  ['GET', '/api/config/components/{component}/current', (p) => (db.configs[p.component] ? ok({ component: p.component, content: db.configs[p.component] }) : notFound())],
-  ['GET', '/api/config/components/{component}/history', (p) => ok(db.history.filter((v) => v.component === p.component))],
-  ['GET', '/api/config/versions/{id}', (p) => { const v = db.history.find((x) => x.id === +p.id); return v ? ok({ version: v, content: db.configs[v.component] }) : notFound(); }],
-  ['POST', '/api/config/versions/{id}/rollback', (p) => {
-    const v = db.history.find((x) => x.id === +p.id);
-    if (!v) return notFound();
-    applied(`rollback to version ${v.id}`, [v.component]);
-    audit('config.rollback', v.component, `version ${v.id}`);
-    return ok({ ok: true });
-  }],
+  ['GET', '/api/config/authelia/settings', () => ok({ settings: db.authelia, limits: AUTHELIA_LIMITS })],
+  ['PUT', '/api/config/authelia/settings', (p, b) => saveAuthelia(b)],
+  ...emailRoutes({ db, ok, fail, notFound, audit, applied }),
+  ...override.routes,
+  ['GET', '/api/config/components/{component}/current', (p) => (db.configs[p.component] ? ok({ component: p.component, content: override.content(p.component) }) : notFound())],
+  ['GET', '/api/config/components/{component}/history', (p) => ok(db.history.filter((v) => v.component === p.component).map(versionView))],
+  ['GET', '/api/config/versions/{id}', (p) => { const v = db.history.find((x) => x.id === +p.id); return v ? ok({ version: versionView(v), content: override.content(v.component) }) : notFound(); }],
+  ['POST', '/api/config/versions/{id}/rollback', (p) => rollback(+p.id)],
   ['POST', '/api/config/apply', () => { applied('manual apply', ['caddy', 'authelia']); return ok({ ok: true, at: iso() }); }],
 
   // Users (the demo visitor is the Owner, user 1).

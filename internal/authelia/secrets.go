@@ -1,6 +1,8 @@
 package authelia
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 
 	"github.com/photonring/marineris-server/internal/secrets"
@@ -19,6 +21,17 @@ var secretFiles = map[string]string{
 // store, in Authelia's secrets folder.
 const SessionStorePasswordFile = "redis"
 
+// SMTPPasswordFile is the password of the Server e-mail in Authelia's secrets
+// folder; empty without a Server e-mail.
+const SMTPPasswordFile = "smtp"
+
+// SMTPPasswordEnv returns the environment variable (KEY=value) for the SMTP
+// password file mounted under mountDir. It is not part of Env: next to the
+// filesystem notifier Authelia refuses it, even when the file is empty.
+func SMTPPasswordEnv(mountDir string) string {
+	return "AUTHELIA_NOTIFIER_SMTP_PASSWORD_FILE=" + mountDir + "/" + SMTPPasswordFile
+}
+
 // EnsureSecrets creates Authelia's secret files in dir when missing. Existing
 // secrets are never rotated implicitly: changing the storage key would make
 // Authelia's database unreadable.
@@ -32,7 +45,11 @@ func EnsureSecrets(dir string) error {
 			return err
 		}
 	}
-	return nil
+	p := filepath.Join(dir, SMTPPasswordFile)
+	if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return secrets.WriteSecretFile(p, nil, true)
 }
 
 // EnvArgs returns `docker run` -e arguments pointing Authelia at the secret

@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/photonring/marineris-server/internal/configmgr"
+	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/validate"
@@ -28,7 +30,28 @@ func (s *Server) handleContainerList(w http.ResponseWriter, r *http.Request, rc 
 	if err != nil {
 		return dockerErr(err)
 	}
-	return ok(w, list)
+	seesAll, err := s.seesOverrides(r.Context(), rc)
+	if err != nil {
+		return err
+	}
+	type view struct {
+		docker.Container
+		// LogsHidden: this User may not read its log.
+		LogsHidden bool `json:"logs_hidden,omitempty"`
+	}
+	out := make([]view, len(list))
+	for i, c := range list {
+		out[i] = view{c, !seesAll && s.logMayQuoteOverride(c)}
+	}
+	return ok(w, out)
+}
+
+// logMayQuoteOverride tells the containers whose log is for those who may see
+// the Overrides: Caddy and Authelia write parts of their configuration there,
+// and so does the short-lived container that validates Authelia's.
+func (s *Server) logMayQuoteOverride(c docker.Container) bool {
+	return c.Helper || c.Name == "marineris-caddy" || c.Name == s.Config.AutheliaContainer ||
+		c.System && (c.Service == configmgr.Caddy || c.Service == configmgr.Authelia)
 }
 
 func (s *Server) handleContainerGet(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -54,8 +77,23 @@ func (s *Server) handleContainerLogs(w http.ResponseWriter, r *http.Request, rc 
 	if err != nil {
 		return err
 	}
+	// Docker takes a name, an ID or the start of one: decide on the container
+	// it finds, and read that one.
+	c, err := s.Docker.Inspect(r.Context(), ref)
+	if err != nil {
+		return dockerErr(err)
+	}
+	if s.logMayQuoteOverride(c.Container) {
+		if allowed, err := s.seesOverrides(r.Context(), rc); err != nil {
+			return err
+		} else if !allowed {
+			s.audit(r, rc, errNotAllowed.Code, "GET /api/containers/{id}/logs", false, c.Name)
+			return &Error{Status: http.StatusForbidden, Code: errNotAllowed.Code,
+				Message: "the logs of Caddy and Authelia may quote an Override: only the Owner and Proxy & SSO Administrators read them"}
+		}
+	}
 	tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))
-	logs, err := s.Docker.Logs(r.Context(), ref, tail)
+	logs, err := s.Docker.Logs(r.Context(), c.ID, tail)
 	if err != nil {
 		return dockerErr(err)
 	}

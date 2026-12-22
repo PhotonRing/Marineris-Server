@@ -1,8 +1,9 @@
 <script>
-  import { onMount } from 'svelte';
-  import { app, loadMeta, loadSession, loadTheme, logout, applyTheme } from './lib/state.svelte.js';
-  import { onStepUp, onUnauthenticated } from './lib/api.js';
+  import { onMount, untrack } from 'svelte';
+  import { app, loadMeta, loadSession, loadTheme, logout, applyTheme, refreshSession } from './lib/state.svelte.js';
+  import { onChanged, onSlow, onStepUp, onUnauthenticated } from './lib/api.js';
   import { path, link, navigate } from './lib/router.js';
+  import SuspendedBanner from './components/SuspendedBanner.svelte';
   import StepUp from './components/StepUp.svelte';
   import BrandLogo from './components/BrandLogo.svelte';
   import Setup from './pages/Setup.svelte';
@@ -90,9 +91,16 @@
     }
   });
 
+  // The banner follows changes made meanwhile, by others too.
+  $effect(() => {
+    if ($path) untrack(refreshSession);
+  });
+
   onMount(async () => {
     onStepUp(() => new Promise((resolve) => (app.stepUp = resolve)));
     onUnauthenticated(() => (app.session = null));
+    onChanged(refreshSession);
+    onSlow((n) => (app.slow = n));
     await loadTheme();
     try {
       await loadMeta();
@@ -162,6 +170,7 @@
           <button class="small" onclick={doLogout}>Log out</button>
         </div>
       </div>
+      <SuspendedBanner />
       {#key current.path}
         <current.component />
       {/key}
@@ -172,6 +181,9 @@
 <StepUp />
 
 <div class="toasts" aria-live="polite">
+  {#if app.slow}
+    <div class="toast busy">Still working: applying a change and checking it can take a few minutes. Keep this page open.</div>
+  {/if}
   {#each app.toasts as t (t.id)}
     <div class="toast {t.kind}">{t.message}</div>
   {/each}

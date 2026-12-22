@@ -33,6 +33,7 @@ import (
 	"github.com/photonring/marineris-server/internal/config"
 	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/docker"
+	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/icons"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/setup"
@@ -82,12 +83,19 @@ type StacksAPI interface {
 type Applier interface {
 	ApplyCaddy(ctx context.Context, actor, reason string) error
 	ApplyAuthelia(ctx context.Context, actor, reason string) error
-	RollbackCaddy(ctx context.Context, actor string, versionID int64) error
-	RollbackAuthelia(ctx context.Context, actor string, versionID int64) error
+	Change(ctx context.Context, actor, reason string, authelia, caddy bool, undo func(context.Context) error) error
+	SaveAutheliaSettings(ctx context.Context, actor, reason string, next store.AutheliaSettings) error
+	SaveServerEmail(ctx context.Context, actor, reason string, next *store.ServerEmail) error
+	Override(ctx context.Context, component string) (*store.Override, string, error)
+	SaveOverride(ctx context.Context, actor, component, text string) error
+	DeleteOverride(ctx context.Context, actor, component string) error
+	SuspendedOverrides(ctx context.Context) (map[string]string, error)
+	Preview(ctx context.Context, component string, c configmgr.Candidate) (*configmgr.Preview, error)
+	Restore(ctx context.Context, actor string, versionID int64) (configmgr.Restored, error)
 	CaddyInput(ctx context.Context) (caddy.Input, error)
 	AutheliaInput(ctx context.Context) (authelia.Input, error)
-	RenderCaddy(ctx context.Context) ([]byte, error)
-	Content(v *store.ConfigVersion) ([]byte, error)
+	RenderCaddy(ctx context.Context, withOverride bool) ([]byte, error)
+	Readable(v *store.ConfigVersion, withOverride bool) ([]byte, error)
 	Redact(ctx context.Context, content []byte) []byte
 }
 
@@ -108,14 +116,16 @@ type Deps struct {
 	AutheliaPasskeys AutheliaPasskeyStore
 	Throttle         *auth.Throttle
 	Configs          Applier
-	Docker           DockerAPI
-	Stacks           StacksAPI
-	Certs            *certs.Checker
-	Icons            *icons.Fetcher
-	Stats            StatsSource
-	Log              *slog.Logger
-	Version          string
-	UI               http.Handler
+	// Email sends the test e-mails of the Server e-mail.
+	Email   *email.Sender
+	Docker  DockerAPI
+	Stacks  StacksAPI
+	Certs   *certs.Checker
+	Icons   *icons.Fetcher
+	Stats   StatsSource
+	Log     *slog.Logger
+	Version string
+	UI      http.Handler
 }
 
 // Server is the API server.
@@ -139,6 +149,10 @@ type Server struct {
 	// ID (links_passkey.go).
 	linkPasskey map[int64]*linkPasskeyPending
 
+	// linkWait is how long the page of an Invite or Reset link waits for
+	// Authelia before it answers (applyNow).
+	linkWait time.Duration
+
 	// bg tracks background applies (see applyAsync).
 	bg sync.WaitGroup
 }
@@ -149,7 +163,7 @@ func (s *Server) Wait() { s.bg.Wait() }
 // New creates the API server.
 func New(d Deps) *Server {
 	s := &Server{Deps: d, mfa: map[string]*mfaPending{}, totpEnrol: map[int64]*totpPending{}, tickets: map[string]*portalTicket{},
-		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}}
+		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second}
 	s.routes = s.table()
 	mustValidRoutes(s.routes)
 	return s
@@ -468,6 +482,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var apErr *configmgr.ApplyError
 	var mbe *http.MaxBytesError
 	var fe *setup.FieldError
+	var se *authelia.SettingsError
 	switch {
 	case errors.As(err, &ae):
 		writeError(w, ae)
@@ -487,6 +502,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, &Error{Status: http.StatusBadGateway, Code: "apply_failed", Message: apErr.Error()})
 	case errors.As(err, &fe):
 		writeError(w, fieldError(fe.Field, fe.Reason))
+	case errors.As(err, &se):
+		writeError(w, fieldError(se.Field, se.Reason))
 	case errors.Is(err, docker.ErrProtected):
 		writeError(w, &Error{Status: http.StatusForbidden, Code: "protected", Message: err.Error()})
 	case errors.Is(err, context.Canceled):

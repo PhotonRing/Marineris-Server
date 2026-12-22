@@ -12,7 +12,8 @@
 #   sessions    Authelia <-> Valkey, its session store (internal)
 #   crowdsec    Caddy <-> CrowdSec (CrowdSec needs internet for its hub)
 #   apps        Caddy <-> your applications (internal, named marineris-apps)
-#   outbound    Marineris -> internet (DNS provider APIs)
+#   outbound    Marineris -> internet (DNS provider APIs, test e-mails),
+#               Authelia -> your SMTP server (optional Server e-mail)
 
 name: marineris
 
@@ -96,6 +97,7 @@ services:
     environment:
       MARINERIS_DATA_DIR: ${MARINERIS_DATA}
       MARINERIS_ALLOWED_BIND_ROOTS: ${MARINERIS_DATA}/stacks,${MARINERIS_ALLOWED_BIND_ROOTS:-/srv,/mnt,/media}
+      MARINERIS_APPS_NETWORK: ${MARINERIS_APPS_NETWORK:-marineris-apps}
       MARINERIS_BRANDING_DIR: ${MARINERIS_BRANDING_DIR:-}
       MARINERIS_LOG_LEVEL: ${MARINERIS_LOG_LEVEL:-info}
       MARINERIS_AUTHELIA_IMAGE: authelia/authelia:4.39.28@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54
@@ -169,6 +171,16 @@ services:
       AUTHELIA_SESSION_REDIS_PASSWORD_FILE: /secrets/redis
       AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE: /secrets/storage
       X_AUTHELIA_CONFIG: /config/configuration.yml
+    # The SMTP password is given only while there is a Server e-mail: without
+    # one, Authelia refuses the variable, even for an empty file. Marineris
+    # writes the file and restarts this container, which runs this again.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        if [ -s /secrets/smtp ]; then
+        export AUTHELIA_NOTIFIER_SMTP_PASSWORD_FILE=/secrets/smtp;
+        fi;
+        exec /app/entrypoint.sh
     volumes:
       - ${MARINERIS_DATA}/authelia:/config:ro
       - ${MARINERIS_DATA}/secrets/authelia:/secrets:ro
@@ -185,6 +197,8 @@ services:
     networks:
       - auth
       - sessions
+      # Outbound access for the Server e-mail.
+      - outbound
     labels:
       io.marineris.system: "true"
 

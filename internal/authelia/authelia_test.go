@@ -243,10 +243,36 @@ func TestAutheliaValidateConfig(t *testing.T) {
 	if image == "" {
 		image = "authelia/authelia:4.39"
 	}
-	for name, in := range map[string]Input{"configured": input(), "placeholder": {Settings: store.DefaultSettings()}} {
+	// The other form of every setting: "remember me" on, a minimum score.
+	tuned := input()
+	tuned.Settings.Authelia.RememberMe = 7 * day
+	tuned.Settings.Authelia.PasswordMinScore = 3
+	withEmail := func(security string, port int) Input {
+		in := input()
+		in.Settings.Email = &store.ServerEmail{Host: "smtp.example.com", Port: port, Security: security,
+			Username: "server@example.com", Sender: `"Marineris" <server@example.com>`}
+		return in
+	}
+	// What an Override may set.
+	const override = `theme: auto
+default_2fa_method: totp
+totp: {issuer: Olympus, skew: 2, period: 60, allowed_periods: [30, 60], secret_size: 40}
+webauthn: {timeout: 2m, selection_criteria: {user_verification: required}, filtering: {prohibit_backup_eligibility: true}}
+log: {level: warn, format: text}
+ntp: {max_desync: 5s}
+privacy_policy: {enabled: true, policy_url: 'https://example.com/privacy'}
+definitions: {network: {home: [192.168.1.0/24]}}
+`
+	for name, in := range map[string]Input{
+		"configured": input(), "overridden": input(), "tuned": tuned, "placeholder": {Settings: store.DefaultSettings()},
+		"email over TLS": withEmail(store.EmailTLS, 465), "email over STARTTLS": withEmail(store.EmailSTARTTLS, 587),
+	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			cfg, users, err := Render(in)
+			if name == "overridden" {
+				cfg, err = RenderOverridden(in, override)
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -256,15 +282,36 @@ func TestAutheliaValidateConfig(t *testing.T) {
 			_ = os.Mkdir(filepath.Join(dir, "assets"), 0o755)
 			sec := filepath.Join(dir, "secrets")
 			_ = os.Mkdir(sec, 0o755)
-			for _, f := range []string{"jwt", "session", "storage", SessionStorePasswordFile} {
+			for _, f := range []string{"jwt", "session", "storage", SessionStorePasswordFile, SMTPPasswordFile} {
 				_ = os.WriteFile(filepath.Join(sec, f), []byte(strings.Repeat("x", 64)), 0o644)
 			}
-			out, err := exec.Command("docker", append([]string{"run", "--rm",
-				"-v", dir + ":/config:ro", "-v", sec + ":/secrets:ro"},
-				append(EnvArgs("/secrets"), image, "authelia", "validate-config", "--config", "/config/configuration.yml")...)...).CombinedOutput()
+			args := []string{"run", "--rm", "-v", dir + ":/config:ro", "-v", sec + ":/secrets:ro"}
+			if in.Settings.Email != nil {
+				args = append(args, "-e", SMTPPasswordEnv("/secrets"))
+			}
+			out, err := exec.Command("docker", append(args, append(EnvArgs("/secrets"), image, "authelia", "validate-config", "--config", "/config/configuration.yml")...)...).CombinedOutput()
 			if err != nil || !strings.Contains(string(out), "without errors") {
 				t.Fatalf("authelia rejected config: %v\n%s\n%s", err, out, cfg)
 			}
 		})
+	}
+}
+
+// The default settings render exactly what 0.2.2 did, when these values were
+// hard-coded (testdata/*-0.2.2.yml were rendered by its code), except for
+// authentication_backend.password_change, added on purpose since.
+func TestDefaultsRenderAsBeforeTheyCouldBeEdited(t *testing.T) {
+	for name, in := range map[string]Input{"configured": input(), "placeholder": {Settings: store.DefaultSettings()}} {
+		cfg, _, err := Render(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := os.ReadFile("testdata/" + name + "-0.2.2.yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(cfg) != string(want) {
+			t.Errorf("%s changed:\n%s", name, cfg)
+		}
 	}
 }

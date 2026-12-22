@@ -6,7 +6,10 @@
   import { onMount } from 'svelte';
   import { get, post, describe } from '../lib/api.js';
   import { link } from '../lib/router.js';
-  import { toast } from '../lib/state.svelte.js';
+  import { app, toast } from '../lib/state.svelte.js';
+  import AutheliaSettings from '../components/AutheliaSettings.svelte';
+  import ServerEmail from '../components/ServerEmail.svelte';
+  import OverrideEditor from '../components/OverrideEditor.svelte';
   import Modal from '../components/Modal.svelte';
   import Pencil from '@lucide/svelte/icons/pencil';
 
@@ -19,17 +22,23 @@
   let versionOpen = $state(false);
   let version = $state(null);
   let applying = $state(false);
+  // Who may change the settings of this page (the API checks again).
+  const canEdit = $derived(!!(app.session?.rights?.owner || app.session?.rights?.proxy_admin));
 
+  // Only the newest load counts: an older one may answer last, for the other tab.
+  let loads = 0;
   async function load() {
+    const mine = ++loads;
     error = '';
     try {
-      [summary, history, current] = await Promise.all([
+      const answers = await Promise.all([
         get('/api/config/summary'),
         get(`/api/config/components/${component}/history`),
         get(`/api/config/components/${component}/current`).then((r) => r.content),
       ]);
+      if (mine === loads) [summary, history, current] = answers;
     } catch (err) {
-      error = describe(err);
+      if (mine === loads) error = describe(err);
     }
   }
   onMount(load);
@@ -49,15 +58,31 @@
     }
   }
 
-  async function rollback(v) {
-    if (!confirm(`Restore ${v.component} configuration #${v.id} from ${new Date(v.created_at).toLocaleString()}?`)) return;
-    try {
-      await post(`/api/config/versions/${v.id}/rollback`);
-      toast('Previous configuration restored');
-      await load();
-    } catch (err) {
-      toast(describe(err), 'error');
+  const NAMES = { caddy: 'Caddy', authelia: 'Authelia' };
+  // What restoring v does, before anyone agrees to it.
+  function restoreText(v) {
+    const what = `Restore ${NAMES[v.component]} version #${v.id} from ${new Date(v.created_at).toLocaleString()}?`;
+    if (!v.has_inputs) {
+      return `${what}\n\nIt was made before 0.2.3: its file is put back exactly as it was, and the next change replaces it. Until then, ${
+        v.component === 'caddy' ? 'routes changed since and later security fixes are not in it' : 'it has the access rules and Users of that time: someone disabled or removed since could sign in again'
+      }. Your settings and Override are kept.`;
     }
+    return v.component === 'caddy'
+      ? `${what}\n\nThe Caddy Override goes back to what it was then, or is removed if there was none. Routes, Domains, Users, Groups and other settings stay as they are now.`
+      : `${what}\n\nThe Authelia settings (sessions, Login ban, passwords) and the Authelia Override go back to what they were then; the Override is removed if there was none. Routes, Users, Groups, the Server e-mail and other settings stay as they are now.`;
+  }
+
+  async function rollback(v) {
+    if (!confirm(restoreText(v))) return;
+    let failed = '';
+    try {
+      const done = await post(`/api/config/versions/${v.id}/rollback`);
+      toast(`Version #${v.id} restored${done.override === 'suspended' ? '. Its Override is still suspended: save it again to use it.' : ''}`);
+    } catch (err) {
+      failed = `Version #${v.id} was not restored: ${describe(err)}`;
+    }
+    await load(); // a failed attempt may be in the history too
+    if (failed) error = failed;
   }
 
   async function applyNow() {
@@ -82,20 +107,31 @@
     if (s.access === 'admins') return ['ok', 'admins only']; // the Marineris web interface's own protection
     return ['', s.access];
   }
+  // What a Caddy Override may do on an anchor (internal/caddy/override.go).
+  const actionOf = (x) => (x.protected ? '' : x.kind === 'site' ? 'add_handlers' : { 'server:edge': 'add_route', 'app:http': 'add_server', 'app:tls': 'merge' }[x.id]);
+  const caddyExample = `[
+  { "action": "add_handlers", "anchor": "site:app.example.com",
+    "payload": [{ "handler": "headers", "response": { "set": { "X-Robots-Tag": ["noindex"] } } }] }
+]`;
   const role = { ui: 'Marineris web interface', portal: 'login portal', route: 'route' };
   const policy = { two_factor: ['ok', 'two-factor login'], one_factor: ['warn', 'password only'], deny: ['error', 'deny'], bypass: ['warn', 'no login'] };
 </script>
 
+{#snippet badgeOf(c)}
+  {@const o = summary?.overrides[c]}
+  {#if o?.set}{' '}<span class="badge {o.suspended ? 'warn' : ''}">{o.suspended ? 'Override suspended' : 'Override'}</span>{/if}
+{/snippet}
+
 <div class="stack">
   <p class="muted small">
     What the reverse proxy (Caddy) and the single sign-on (Authelia) do. Both are generated from the
-    <a href="/routes" use:link>Routes</a>, <a href="/domains" use:link>Domains</a> and <a href="/settings" use:link>Settings</a> pages: change things there,
-    and every change is validated, applied and rolled back automatically if it fails.
+    <a href="/routes" use:link>Routes</a>, <a href="/domains" use:link>Domains</a> and <a href="/settings" use:link>Settings</a> pages: change things there.
+    How people sign in (sessions, Login ban, passwords) and the Server e-mail are set here, under Authelia. Every change is validated, applied and rolled back automatically if it fails.
   </p>
   <div class="spread">
     <div class="tabs no-margin">
-      <button class:active={component === 'caddy'} onclick={() => pick('caddy')}>Caddy — proxy &amp; certificates</button>
-      <button class:active={component === 'authelia'} onclick={() => pick('authelia')}>Authelia — single sign-on</button>
+      <button class:active={component === 'caddy'} onclick={() => pick('caddy')}>Caddy — proxy &amp; certificates{@render badgeOf('caddy')}</button>
+      <button class:active={component === 'authelia'} onclick={() => pick('authelia')}>Authelia — single sign-on{@render badgeOf('authelia')}</button>
     </div>
     <button onclick={applyNow} disabled={applying}>{applying ? 'Applying…' : 'Re-apply now'}</button>
   </div>
@@ -104,7 +140,7 @@
     <button class:active={view === 'history'} onclick={() => (view = 'history')}>History</button>
     <button class:active={view === 'raw'} onclick={() => (view = 'raw')}>Generated file</button>
   </div>
-  {#if error}<div class="alert error">{error}</div>{/if}
+  {#if error}<div class="alert error" role="alert">{error}</div>{/if}
 
   {#if view === 'overview' && summary}
     {#if component === 'caddy'}
@@ -142,6 +178,43 @@
           </tbody>
         </table>
       </div>
+      <section class="card table-wrap" aria-labelledby="anchors-title">
+        <h2 id="anchors-title">Anchors</h2>
+        <p class="muted small">Stable names in the generated Caddy configuration. A site keeps its anchor when other routes change; it follows the site's address. The Caddy Override aims at them.</p>
+        <table>
+          <thead><tr><th>Anchor</th><th>Type</th><th>Names</th><th>Override actions</th></tr></thead>
+          <tbody>
+            {#each c.anchors as x (x.id)}
+              <tr>
+                <td class="mono small">{x.id}</td>
+                <td class="small">{x.kind}</td>
+                <td class="small">{x.name}{#if x.address}{' '}<span class="muted">· {x.address}</span>{/if}{#if x.protected}{' '}<span class="badge">reserved for Marineris</span>{/if}</td>
+                <td class="mono small">{actionOf(x) || '—'}</td>
+              </tr>
+            {/each}
+            <tr>
+              <td class="mono small">app:pki</td>
+              <td class="small">app</td>
+              <td class="small">Private certificate authorities <span class="muted">· only there once an Override adds one</span></td>
+              <td class="mono small">merge</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+      <OverrideEditor component="caddy" name="Caddy" state={summary.overrides.caddy} {canEdit} onsaved={load} placeholder={caddyExample} accepted="Accepted. Caddy itself checks it when you apply.">
+        {#snippet help()}
+          <p class="small muted">
+            A JSON list of operations, kept when other things change. Each has an <code>action</code>, an <code>anchor</code> from the table above and a <code>payload</code> in Caddy's own JSON:
+          </p>
+          <ul class="small muted">
+            <li><code>add_handlers</code> on a site: handlers that run after CrowdSec, the rate limit and the sign-in, before the application.</li>
+            <li><code>add_route</code> on <code>server:edge</code>: a site for a host Marineris does not manage. It has no sign-in.</li>
+            <li><code>add_server</code> on <code>app:http</code>: the same on another port. Ports other than 80 must also be published in <code>compose.yml</code>.</li>
+            <li><code>merge</code> on <code>app:tls</code> or <code>app:pki</code>: certificates for hosts Marineris does not manage, and private authorities.</li>
+          </ul>
+          <p class="small muted">Refused: Caddy's admin endpoint, the Marineris web interface, the Authelia portal, hosts already in use, identity headers, files outside the static folders.</p>
+        {/snippet}
+      </OverrideEditor>
     {:else}
       {@const a = summary.authelia}
       <div class="grid">
@@ -161,6 +234,17 @@
           <a class="small row tight inline" href="/domains" use:link><Pencil size={13} aria-hidden="true" />Domains</a>
         </div>
       </div>
+      <AutheliaSettings {canEdit} onsaved={load} />
+      <ServerEmail {canEdit} onsaved={load} />
+      <OverrideEditor component="authelia" name="Authelia" state={summary.overrides.authelia} {canEdit} onsaved={load} placeholder={'totp:\n  issuer: My server'}>
+        {#snippet help()}
+          <p class="small muted">
+            YAML merged into the configuration Marineris generates, and kept when other things change: sections merge, lists and values replace. For options the forms do not
+            have, such as <code>totp</code>, <code>webauthn</code> or <code>theme</code>. What keeps the server secure is refused: access rules, sessions, the Login ban, secrets,
+            anything that weakens the second factor.
+          </p>
+        {/snippet}
+      </OverrideEditor>
       <div class="card table-wrap">
         <h2>Access rules <span class="muted small">(the first matching rule applies)</span></h2>
         <table>
@@ -196,7 +280,8 @@
     {/if}
   {:else if view === 'history'}
     <div class="card">
-      <p class="small muted">Every attempt is recorded (encrypted). Failed changes never replace the running configuration.</p>
+      <p class="small muted">Every attempt is recorded (encrypted). Failed changes never replace the running configuration.
+        Restoring a version brings back {component === 'caddy' ? 'the Caddy Override' : 'the Authelia settings and Override'} it was made with, not the Routes, Users or Groups of that time.</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th>#</th><th>When</th><th>By</th><th>Reason</th><th>Status</th><th></th></tr></thead>
@@ -214,7 +299,7 @@
                 <td>
                   <div class="row end">
                     <button class="small" onclick={() => show(v)}>View</button>
-                    {#if v.status === 'superseded'}<button class="small" onclick={() => rollback(v)}>Restore</button>{/if}
+                    {#if canEdit && v.status === 'superseded'}<button class="small" onclick={() => rollback(v)}>Restore</button>{/if}
                   </div>
                 </td>
               </tr>
@@ -228,7 +313,18 @@
   {:else if view === 'raw'}
     <div class="card">
       <h2>Current generated file <span class="muted small">(secrets redacted)</span></h2>
-      <p class="muted small">Read-only: Marineris writes this file again after each change. Raw edits that survive regeneration come in Phase 2.</p>
+      <p class="muted small">
+        Read-only: Marineris writes this file again after each change.
+        {#if summary?.overrides[component].suspended}
+          The Override is suspended: this file does not include it.
+        {:else if summary?.overrides[component].set}
+          {canEdit ? `It includes the ${component === 'caddy' ? 'Caddy' : 'Authelia'} Override.` : 'An Override is set; it is not shown here.'}
+        {:else if component === 'caddy'}
+          What the other pages do not offer goes in the Caddy Override, on the Overview.
+        {:else}
+          Options the forms do not have go in the Authelia Override, on the Overview.
+        {/if}
+      </p>
       <pre>{current}</pre>
     </div>
   {/if}

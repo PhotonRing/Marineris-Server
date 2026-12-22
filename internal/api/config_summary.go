@@ -175,10 +175,18 @@ func (s *Server) handleConfigSummary(w http.ResponseWriter, r *http.Request, rc 
 	for _, u := range ain.Users {
 		users = append(users, map[string]any{"username": u.Username, "groups": nonNil(u.Groups), "disabled": u.Disabled})
 	}
+	overrides, err := s.overrideStates(ctx)
+	if err != nil {
+		return err
+	}
 	return ok(w, map[string]any{
+		// That an Override exists, never what it says; the rest describes
+		// the generated configuration, without it.
+		"overrides": overrides,
 		"caddy": map[string]any{
 			"ca": ca, "acme_email": st.ACMEEmail, "crowdsec": st.CrowdSecEnabled,
 			"default_rate_limit": rateText(&st.DefaultRateLimit), "sites": sites,
+			"anchors": caddy.Anchors(cin),
 		},
 		"authelia": map[string]any{
 			"default_policy": doc.AccessControl.DefaultPolicy, "rules": rules, "portals": portals, "users": users,

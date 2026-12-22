@@ -1,10 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -142,5 +144,60 @@ func TestUpgradeTurnsAdminsOnlyRoutesIntoRestrictedToAdmins(t *testing.T) {
 	}
 	if tiles := fmtList(hubTitles(e.autheliaClient("carol").do("GET", "/api/hub", nil))); tiles != "[blog photos]" {
 		t.Errorf("carol (family): %s", tiles)
+	}
+}
+
+// Upgrading from 0.2.2: settings saved without an Authelia section read as
+// what 0.2.2 hard-coded, and Authelia's configuration does not change by a
+// single byte (testdata/authelia-0.2.2.yml was rendered by 0.2.2's code), except for
+// authentication_backend.password_change, added on purpose since.
+func TestUpgradeFrom022LeavesAutheliaConfigurationUnchanged(t *testing.T) {
+	const old = 4
+	e := newEnvWith(t, func(path string) {
+		seed01x(t, path)
+		db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err := db.Exec(`INSERT INTO settings(key, value) VALUES ('global', ?)`,
+			`{"setup_complete":true,"acme_email":"ops@example.com","ui_host":"`+uiHost+`","ui_protect_with_authelia":true,"auth_subdomain":"auth"}`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO domains(name, wildcard, created_at, updated_at) VALUES ('example.com', 0, ?, ?)`, time.Now().UTC(), time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+		content, err := testBox().Seal([]byte(`{"config":"dGhlbWU6IGRhcmsK","users":"dXNlcnM6IHt9Cg=="}`), "config-history:authelia")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO config_history(id, component, created_at, actor, reason, content, status) VALUES (?, 'authelia', ?, 'admin', 'before', ?, 'applied')`,
+			old, time.Now().UTC(), content); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if r := e.signedIn("bob").do("POST", "/api/config/apply", nil); r.Status != 200 {
+		t.Fatalf("apply: %d %s", r.Status, r.Raw)
+	}
+	want, err := os.ReadFile("testdata/authelia-0.2.2.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(e.srv.Config.AutheliaDir(), "configuration.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("Authelia's configuration changed:\n%s", got)
+	}
+
+	// No Overrides, and the versions made before still open.
+	sum := e.signedIn("bob").do("GET", "/api/config/summary", nil)
+	if got := fmt.Sprint(sum.Body["overrides"]); got != "map[authelia:map[set:false] caddy:map[set:false]]" {
+		t.Errorf("Overrides after the upgrade: %s", got)
+	}
+	r := e.signedIn("bob").do("GET", fmt.Sprintf("/api/config/versions/%d", old), nil)
+	if r.Status != 200 || r.Body["content"] != "theme: dark\n\n---\nusers: {}\n" {
+		t.Errorf("version made before the upgrade: %d %s", r.Status, r.Raw)
 	}
 }

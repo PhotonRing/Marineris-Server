@@ -245,6 +245,16 @@ func (s *Server) table() []Route {
 
 		// Configuration history
 		{G, "/api/config/summary", Authed, Administrator, false, s.handleConfigSummary},
+		{G, "/api/config/authelia/settings", Authed, Administrator, false, s.handleAutheliaSettingsGet},
+		{U, "/api/config/authelia/settings", StepUp, ProxyAdmin, false, s.handleAutheliaSettingsPut},
+		{G, "/api/config/email", Authed, Administrator, false, s.handleServerEmailGet},
+		{U, "/api/config/email", StepUp, ProxyAdmin, false, s.handleServerEmailPut},
+		{D, "/api/config/email", StepUp, ProxyAdmin, false, s.handleServerEmailDelete},
+		{P, "/api/config/email/test", StepUp, ProxyAdmin, false, s.handleServerEmailTest},
+		{G, "/api/config/overrides/{component}", Authed, ProxyAdmin, false, s.handleOverrideGet},
+		{U, "/api/config/overrides/{component}", StepUp, ProxyAdmin, false, s.handleOverridePut},
+		{D, "/api/config/overrides/{component}", StepUp, ProxyAdmin, false, s.handleOverrideDelete},
+		{P, "/api/config/components/{component}/preview", Authed, ProxyAdmin, false, s.handleConfigPreview},
 		{G, "/api/config/components/{component}/current", Authed, Administrator, false, s.handleConfigCurrent},
 		{G, "/api/config/components/{component}/history", Authed, Administrator, false, s.handleConfigHistory},
 		{G, "/api/config/versions/{id}", Authed, Administrator, false, s.handleConfigVersion},

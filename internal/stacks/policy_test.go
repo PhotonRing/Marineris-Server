@@ -2,13 +2,187 @@ package stacks
 
 import (
 	"context"
+	"errors"
+	"maps"
+	"os"
+	"slices"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/photonring/marineris-server/internal/docker"
 )
 
 func manager(t *testing.T) *Manager {
 	t.Helper()
-	return NewManager("/opt/marineris/data/stacks", "tcp://socket-proxy:2375", []string{"/srv", "/mnt"}, []string{"marineris", "marineris-caddy"})
+	return NewManager("/opt/marineris/data/stacks", "tcp://socket-proxy:2375", []string{"/srv", "/mnt"}, []string{"marineris", "marineris-caddy"}, installation(t, "marineris", "marineris-apps"), "marineris-apps")
+}
+
+const uiNetworkID = "beefc0ffee00112233445566778899aabbccddeeff00112233445566778899aa"
+
+type fakeDocker struct {
+	containers []docker.Container
+	networks   []docker.Network
+	err        error
+}
+
+func (f fakeDocker) List(context.Context) ([]docker.Container, error)   { return f.containers, f.err }
+func (f fakeDocker) Networks(context.Context) ([]docker.Network, error) { return f.networks, f.err }
+
+// installation is a server running deploy/compose.yml under a compose project,
+// next to another stack.
+func installation(t *testing.T, project, apps string) fakeDocker {
+	t.Helper()
+	f := fakeDocker{
+		containers: []docker.Container{
+			{ID: "abad1dea0000", Name: "marineris", Stack: project, System: true},
+			{ID: "0123456789ab", Name: "vpn", Stack: "vpn"},
+			{ID: "5555", Name: "by-hand"},
+		},
+		networks: []docker.Network{
+			{ID: "1111", Name: "bridge"},
+			{ID: "2222", Name: "shared"},
+			{ID: "3333", Name: "vpn_default", Stack: "vpn"},
+			{ID: "4444", Name: "beef"},
+		},
+	}
+	for _, key := range ownNetworkKeys(t) {
+		n := docker.Network{ID: "id-of-" + key, Name: project + "_" + key, Stack: project}
+		switch key {
+		case "ui":
+			n.ID = uiNetworkID
+		case "apps":
+			n.Name = apps
+		}
+		f.networks = append(f.networks, n)
+	}
+	return f
+}
+
+// ownNetworkKeys reads the networks of deploy/compose.yml.
+func ownNetworkKeys(t *testing.T) []string {
+	t.Helper()
+	raw, err := os.ReadFile("../../deploy/compose.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Networks map[string]any `yaml:"networks"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	keys := slices.Sorted(maps.Keys(doc.Networks))
+	if !slices.Contains(keys, "ui") || !slices.Contains(keys, "apps") {
+		t.Fatalf("unexpected networks in deploy/compose.yml: %v", keys)
+	}
+	return keys
+}
+
+// refusals returns the messages of the findings that cannot be accepted.
+func refusals(t *testing.T, m *Manager, stack, compose, env string) string {
+	t.Helper()
+	vs, err := m.Check(context.Background(), stack, []byte(compose), []byte(env))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, v := range Blocking(vs, true) {
+		out = append(out, v.Message)
+	}
+	return strings.Join(out, "\n")
+}
+
+func TestStacksCannotJoinMarinerisNetworks(t *testing.T) {
+	for _, project := range []string{"marineris", "home"} {
+		m := NewManager("/stacks", "", nil, nil, installation(t, project, "marineris-apps"), "marineris-apps")
+		for _, key := range ownNetworkKeys(t) {
+			if key == "apps" {
+				continue
+			}
+			name := project + "_" + key
+			for form, y := range map[string]string{
+				"external":        "services: {a: {image: x, networks: [" + name + "]}}\nnetworks: {" + name + ": {external: true}}",
+				"external, name":  "services: {a: {image: x, networks: [n]}}\nnetworks: {n: {external: true, name: " + name + "}}",
+				"name":            "services: {a: {image: x, networks: [n]}}\nnetworks: {n: {name: " + name + "}}",
+				"default network": "services: {a: {image: x}}\nnetworks: {default: {name: " + name + "}}",
+				"interpolated":    "services: {a: {image: x, networks: [n]}}\nnetworks: {n: {external: true, name: \"${P}_" + key + "\"}}",
+				"network_mode":    "services: {a: {image: x, network_mode: " + name + "}}",
+				"pre_start hook":  "services: {a: {image: x, pre_start: [{command: [x], networks: [n]}]}}\nnetworks: {n: {external: true, name: " + name + "}}",
+				"second document": "services: {a: {image: x}}\n---\nnetworks: {default: {external: true, name: " + name + "}}",
+				"one of several":  "services: {a: {image: x, networks: [default, n]}}\nnetworks: {n: {external: true, name: " + name + "}}",
+			} {
+				got := refusals(t, m, "s", y, "P="+project)
+				if !strings.Contains(got, name) || !strings.Contains(got, "marineris-apps") {
+					t.Errorf("%s, %s: refusals %q", name, form, got)
+				}
+			}
+			// A stack named like Marineris's project gets the same network names.
+			if got := refusals(t, m, project, "services: {a: {image: x, networks: ["+key+"]}}\nnetworks: {"+key+": {}}", ""); !strings.Contains(got, name) {
+				t.Errorf("stack %s, network %s: refusals %q", project, key, got)
+			}
+		}
+	}
+}
+
+func TestStacksCannotJoinMarinerisNetworksByID(t *testing.T) {
+	m := manager(t)
+	for form, y := range map[string]string{
+		"network":              "services: {a: {image: x, networks: [n]}}\nnetworks: {n: {external: true, name: " + uiNetworkID + "}}",
+		"network_mode":         "services: {a: {image: x, network_mode: " + uiNetworkID + "}}",
+		"network_mode, prefix": "services: {a: {image: x, network_mode: beefc0ff}}",
+	} {
+		if got := refusals(t, m, "s", y, ""); !strings.Contains(got, "marineris_ui") {
+			t.Errorf("%s: refusals %q", form, got)
+		}
+	}
+}
+
+func TestStacksCannotShareTheNetworkOfAMarinerisContainer(t *testing.T) {
+	m := manager(t)
+	for _, ref := range []string{"marineris", "/marineris", "abad1dea0000", "abad1"} {
+		for form, y := range map[string]string{
+			"service":        "services: {a: {image: x, network_mode: 'container:" + ref + "'}}",
+			"pre_start hook": "services: {a: {image: x, pre_start: [{command: [x], network_mode: 'container:" + ref + "'}]}}",
+		} {
+			if got := refusals(t, m, "s", y, ""); !strings.Contains(got, "container marineris") {
+				t.Errorf("%s, %s: refusals %q", ref, form, got)
+			}
+		}
+	}
+	// Any other container stays a choice of the administrator.
+	vs, err := m.Check(context.Background(), "s", []byte("services: {a: {image: x, network_mode: 'container:vpn'}}"), nil)
+	if err != nil || len(vs) != 1 || !vs[0].Overridable {
+		t.Errorf("container:vpn: %+v %v", vs, err)
+	}
+}
+
+func TestStacksJoinTheAppsAndOtherNetworks(t *testing.T) {
+	for _, apps := range []string{"marineris-apps", "marineris_public"} {
+		m := NewManager("/stacks", "", nil, nil, installation(t, "marineris", apps), apps)
+		for _, y := range []string{
+			"services: {a: {image: x, networks: [default, apps]}}\nnetworks: {apps: {external: true, name: " + apps + "}}",
+			"services: {a: {image: x, network_mode: " + apps + "}}",
+			"services: {a: {image: x, networks: [shared, vpn_default]}}\nnetworks: {shared: {external: true}, vpn_default: {external: true}}",
+			"services: {a: {image: x, network_mode: bridge}, b: {image: x, network_mode: none}, c: {image: x, network_mode: 'service:a'}}",
+			// The name of a network wins over the start of an ID, as in Docker.
+			"services: {a: {image: x, network_mode: beef}}",
+			// Declared but no longer used by any service.
+			"services: {a: {image: x}}\nnetworks: {ui: {external: true, name: marineris_ui}}",
+		} {
+			if got := refusals(t, m, "s", y, ""); got != "" {
+				t.Errorf("%s\nrefused: %s", y, got)
+			}
+		}
+	}
+}
+
+func TestStacksAreRefusedWhenDockerCannotListNetworks(t *testing.T) {
+	m := NewManager("/stacks", "", nil, nil, fakeDocker{err: errors.New("connection refused")}, "marineris-apps")
+	if got := refusals(t, m, "s", "services: {a: {image: x}}", ""); !strings.Contains(got, "Docker does not answer") {
+		t.Fatalf("refusals %q", got)
+	}
 }
 
 func TestSafeStackPasses(t *testing.T) {

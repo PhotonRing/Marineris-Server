@@ -5,10 +5,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +21,7 @@ import (
 	"github.com/photonring/marineris-server/internal/config"
 	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/docker"
+	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/setup"
 	"github.com/photonring/marineris-server/internal/stacks"
@@ -31,8 +35,10 @@ const (
 )
 
 type fakeCaddy struct {
-	mu      sync.Mutex
-	fail    error
+	mu   sync.Mutex
+	fail error
+	// refuses, when set, limits fail to the configurations containing it.
+	refuses string
 	loads   int
 	running []byte
 }
@@ -41,7 +47,7 @@ func (f *fakeCaddy) Load(_ context.Context, cfg []byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.loads++
-	if f.fail != nil {
+	if f.fail != nil && strings.Contains(string(cfg), f.refuses) {
 		return f.fail
 	}
 	f.running = cfg
@@ -61,9 +67,47 @@ func (e *env) settledLoads() int {
 type fakeDocker struct {
 	mu      sync.Mutex
 	actions []string
+	// invalid, when set, is what `authelia validate-config` refuses every
+	// candidate configuration with.
+	invalid string
+	// refuses limits invalid to the configurations containing all of it.
+	refuses []string
+	// onRun, when set, is called at the start of every validation.
+	onRun func()
+	// system are the containers of Marineris itself, when a test has them.
+	system []docker.Container
+	// lastRun is the last helper container started.
+	lastRun docker.RunSpec
 }
 
-func (f *fakeDocker) Run(context.Context, docker.RunSpec) (int64, string, error) { return 0, "", nil }
+func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string, error) {
+	f.mu.Lock()
+	onRun := f.onRun
+	f.mu.Unlock()
+	if onRun != nil {
+		onRun()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastRun = spec
+	cfg := candidateConfig(spec)
+	for _, part := range f.refuses {
+		if !strings.Contains(cfg, part) {
+			return 0, "", nil
+		}
+	}
+	if f.invalid != "" {
+		return 1, f.invalid, nil
+	}
+	return 0, "", nil
+}
+
+// candidateConfig is the configuration.yml a validation is given.
+func candidateConfig(spec docker.RunSpec) string {
+	b, _ := os.ReadFile(filepath.Join(strings.TrimSuffix(spec.Binds[0], ":/config:ro"), "configuration.yml"))
+	return string(b)
+}
+
 func (f *fakeDocker) Action(_ context.Context, ref, action string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -72,19 +116,26 @@ func (f *fakeDocker) Action(_ context.Context, ref, action string) error {
 }
 func (f *fakeDocker) Ping(context.Context) error { return nil }
 func (f *fakeDocker) List(context.Context) ([]docker.Container, error) {
-	return []docker.Container{
+	return append([]docker.Container{
 		{ID: "abc", Name: "web", State: "running", Ports: []int{80}, Networks: []string{}},
 		{ID: "def", Name: "media-jellyfin-1", Stack: "media", Service: "jellyfin", State: "running", Health: "healthy", Ports: []int{8096}, Networks: []string{}},
 		{ID: "ghi", Name: "media-helper-1", Stack: "media", Service: "helper", State: "exited", Ports: []int{}, Networks: []string{}},
 		{ID: "jkl", Name: "tools-app-1", Stack: "tools", Service: "app", State: "running", Ports: []int{80}, Networks: []string{}},
-	}, nil
+	}, f.system...), nil
 }
 func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, error) {
+	for _, c := range f.system {
+		if ref == c.Name || strings.HasPrefix(c.ID, ref) {
+			return &docker.Detail{Container: c}, nil
+		}
+	}
 	return &docker.Detail{Container: docker.Container{ID: "abc", Name: ref}}, nil
 }
-func (f *fakeDocker) Remove(context.Context, string) error              { return nil }
-func (f *fakeDocker) Logs(context.Context, string, int) (string, error) { return "log line", nil }
-func (f *fakeDocker) ConnectToApps(context.Context, string) error       { return nil }
+func (f *fakeDocker) Remove(context.Context, string) error { return nil }
+func (f *fakeDocker) Logs(_ context.Context, ref string, _ int) (string, error) {
+	return "log line of " + ref, nil
+}
+func (f *fakeDocker) ConnectToApps(context.Context, string) error { return nil }
 func (f *fakeDocker) Networks(context.Context) ([]docker.Network, error) {
 	return []docker.Network{}, nil
 }
@@ -93,9 +144,19 @@ func (f *fakeDocker) RemoveVolume(context.Context, string) error       { return 
 
 type fakeStacks struct{}
 
+// marinerisDocker is a server where only Marineris is installed.
+type marinerisDocker struct{}
+
+func (marinerisDocker) List(context.Context) ([]docker.Container, error) {
+	return []docker.Container{{ID: "f00d", Name: "marineris", Stack: "marineris", System: true}}, nil
+}
+func (marinerisDocker) Networks(context.Context) ([]docker.Network, error) {
+	return []docker.Network{{ID: "a1", Name: "marineris_ui", Stack: "marineris"}, {ID: "a2", Name: "marineris-apps", Stack: "marineris"}}, nil
+}
+
 // Check runs the real loader and policy (no Docker involved).
 func (fakeStacks) Check(ctx context.Context, name string, c, e []byte) ([]stacks.Violation, error) {
-	return stacks.NewManager("/srv/marineris-test/stacks", "", []string{"/srv"}, []string{"marineris"}).Check(ctx, name, c, e)
+	return stacks.NewManager("/srv/marineris-test/stacks", "", []string{"/srv"}, []string{"marineris"}, marinerisDocker{}, "marineris-apps").Check(ctx, name, c, e)
 }
 func (fakeStacks) Deploy(context.Context, string, []byte, []byte, bool) error { return nil }
 func (fakeStacks) Recreate(context.Context, string, []byte, []byte, bool, []string, bool) error {
@@ -104,6 +165,25 @@ func (fakeStacks) Recreate(context.Context, string, []byte, []byte, bool, []stri
 func (fakeStacks) Down(context.Context, string, bool) error { return nil }
 func (fakeStacks) Remove(string) error                      { return nil }
 func (fakeStacks) BindRoots() []string                      { return []string{"/srv"} }
+
+// serverLog keeps what the server logs: every Administrator can read it, as
+// the log of its container.
+type serverLog struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *serverLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *serverLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
 
 type env struct {
 	t            *testing.T
@@ -115,6 +195,8 @@ type env struct {
 	local        *httptest.Server
 	setup        *setup.Service
 	autheliaKeys *fakeAutheliaPasskeys
+	configs      *configmgr.Manager
+	log          *serverLog
 }
 
 func newEnv(t *testing.T) *env {
@@ -152,7 +234,8 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	}
 	t.Cleanup(func() { st.Close() })
 	box := testBox()
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	out := &serverLog{}
+	log := slog.New(slog.NewTextHandler(out, nil))
 	fc, fd, fap := &fakeCaddy{}, &fakeDocker{}, &fakeAutheliaPasskeys{}
 	cm := configmgr.New(cfg, st, box, fc, fd, log)
 	cm.HealthTimeout = time.Second
@@ -164,11 +247,12 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		Passkeys:         auth.NewPasskeys(st, "Marineris"),
 		AutheliaPasskeys: fap,
 		Throttle:         auth.NewThrottle(),
+		Email:            &email.Sender{},
 		Configs:          cm, Docker: fd, Stacks: fakeStacks{},
 		Log: log, Version: "test",
 		UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>ui</html>")) }),
 	})
-	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, setup: sv, autheliaKeys: fap}
+	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, setup: sv, autheliaKeys: fap, configs: cm, log: out}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)
 	e.edge = httptest.NewServer(srv.Handler(Edge))
@@ -321,6 +405,35 @@ func (e *env) freshCode(secret string) string {
 	return e.unusedCode(testUser, secret)
 }
 
+// openDB is a second connection to the server's database.
+func (e *env) openDB() *sql.DB {
+	e.t.Helper()
+	db, err := sql.Open("sqlite", "file:"+e.srv.Config.DBPath()+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { db.Close() })
+	return db
+}
+
+// lastApplied is the id of the applied version of a component.
+func (e *env) lastApplied(component string) int64 {
+	e.t.Helper()
+	v, err := e.store.LastAppliedConfig(context.Background(), component)
+	if err != nil {
+		e.t.Fatalf("no applied %s version: %v", component, err)
+	}
+	return v.ID
+}
+
+// forgetInputs makes a version look like one made before 0.2.3.
+func (e *env) forgetInputs(id int64) {
+	e.t.Helper()
+	if _, err := e.openDB().Exec("UPDATE config_history SET inputs = '', overridden = 0 WHERE id = ?", id); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 // unusedCode returns a TOTP code that user's replay protection accepts.
 func (e *env) unusedCode(user, secret string) string {
 	e.t.Helper()
@@ -333,12 +446,7 @@ func (e *env) unusedCode(user, secret string) string {
 	if step <= u.TOTPLastStep {
 		// Pretend the last code was used long ago, so tests do not have
 		// to wait 30 s for the next window.
-		db, err := sql.Open("sqlite", "file:"+e.srv.Config.DBPath()+"?_pragma=busy_timeout(5000)")
-		if err != nil {
-			e.t.Fatal(err)
-		}
-		defer db.Close()
-		if _, err := db.ExecContext(ctx, "UPDATE users SET totp_last_step = ? WHERE id = ?", step-2, u.ID); err != nil {
+		if _, err := e.openDB().ExecContext(ctx, "UPDATE users SET totp_last_step = ? WHERE id = ?", step-2, u.ID); err != nil {
 			e.t.Fatal(err)
 		}
 	}
@@ -348,4 +456,51 @@ func (e *env) unusedCode(user, secret string) string {
 
 func totpNow(secret string) (string, error) {
 	return auth.TOTPCode(secret, auth.TOTPStep(time.Now()))
+}
+
+// caddyRefuses makes Caddy answer err to every configuration containing part
+// ("" for all of them); nil ends it.
+func (e *env) caddyRefuses(part string, err error) {
+	e.caddy.mu.Lock()
+	defer e.caddy.mu.Unlock()
+	e.caddy.refuses, e.caddy.fail = part, err
+}
+
+// autheliaRefuses makes authelia validate-config report problem for every
+// configuration containing all the parts; "" ends it.
+func (e *env) autheliaRefuses(problem string, parts ...string) {
+	e.docker.mu.Lock()
+	defer e.docker.mu.Unlock()
+	e.docker.refuses, e.docker.invalid = parts, problem
+	if problem != "" {
+		e.docker.invalid = "2026-12-21T10:00:00Z  - " + problem
+	}
+}
+
+// appliedEnv is usersEnv with Authelia's configuration applied once.
+func appliedEnv(t *testing.T) (*env, *client) {
+	t.Helper()
+	e := usersEnv(t)
+	owner := e.signedIn(testUser)
+	if r := owner.do("POST", "/api/config/apply", nil); r.Status != 200 {
+		t.Fatalf("first apply: %d %s", r.Status, r.Raw)
+	}
+	return e, owner
+}
+
+// audited lists the audit entries whose action starts with prefix, newest
+// first. The format takes the actor, action, target, success and details.
+func (e *env) audited(prefix, format string) []string {
+	e.t.Helper()
+	entries, err := e.store.ListAudit(context.Background(), 200)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var out []string
+	for _, a := range entries {
+		if strings.HasPrefix(a.Action, prefix) {
+			out = append(out, fmt.Sprintf(format, a.Actor, a.Action, a.Target, a.Success, a.Details))
+		}
+	}
+	return out
 }

@@ -16,18 +16,22 @@ import (
 )
 
 var (
-	labelRE     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	containerRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
-	stackRE     = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
-	groupRE     = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
-	folderRE    = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
-	pathRE      = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)+$`)
-	nameRE      = regexp.MustCompile(`^[\p{L}\p{N}]([\p{L}\p{N} ._()-]{0,62}[\p{L}\p{N}._()-])?$`)
-	personRE    = regexp.MustCompile(`^[\p{L}\p{N}]([\p{L}\p{N} ._()'’-]{0,62}[\p{L}\p{N}._()'’-])?$`)
-	usernameRE  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,31}$`)
-	localPartRE = regexp.MustCompile(`^[A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)*$`)
-	asciiHostRE = regexp.MustCompile(`^[A-Za-z0-9.-]+$`)
-	durationRE  = regexp.MustCompile(`^[1-9][0-9]{0,4}(ms|s|m|h)$`)
+	labelRE       = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	containerRE   = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
+	stackRE       = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+	groupRE       = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
+	folderRE      = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	pathRE        = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)+$`)
+	nameRE        = regexp.MustCompile(`^[\p{L}\p{N}]([\p{L}\p{N} ._()-]{0,62}[\p{L}\p{N}._()-])?$`)
+	personRE      = regexp.MustCompile(`^[\p{L}\p{N}]([\p{L}\p{N} ._()'’-]{0,62}[\p{L}\p{N}._()'’-])?$`)
+	usernameRE    = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,31}$`)
+	localPartRE   = regexp.MustCompile(`^[A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)*$`)
+	asciiHostRE   = regexp.MustCompile(`^[A-Za-z0-9.-]+$`)
+	accountRE     = regexp.MustCompile(`^[\p{L}\p{N}._@+=%/\\~#!-]([\p{L}\p{M}\p{N} ._@+=%/\\~#!-]{0,254}[\p{L}\p{M}\p{N}._@+=%/\\~#!-])?$`)
+	senderRE      = regexp.MustCompile(`^[\p{L}\p{N}]([\p{L}\p{M}\p{N} ._()'’&,+!:/#@|-]{0,98}[\p{L}\p{M}\p{N}._()'’&,+!:/#@|-])?$`)
+	containerIDRE = regexp.MustCompile(`^([0-9a-f]{12}|[0-9a-f]{64})$`)
+	autheliaRE    = regexp.MustCompile(`^[a-z0-9_-]+$`)
+	durationRE    = regexp.MustCompile(`^[1-9][0-9]{0,4}(ms|s|m|h)$`)
 )
 
 // Hostname validates a fully-qualified DNS hostname in lowercase ASCII
@@ -135,6 +139,16 @@ func GroupName(n string) error {
 	return nil
 }
 
+// AutheliaKey checks a key of an Authelia Override. Authelia splits keys at
+// dots ("session.name" would reach into session) and ignores letter case,
+// look-alikes included, so neither may pass.
+func AutheliaKey(k string) error {
+	if !autheliaRE.MatchString(k) {
+		return errors.New(`is not a valid key: only lowercase letters, digits, "_" and "-"`)
+	}
+	return nil
+}
+
 // DisplayName validates a human-readable name: a route's, a DNS profile's or
 // a passkey's. Spaces only inside.
 func DisplayName(n string) error {
@@ -176,6 +190,27 @@ func Email(e string) error {
 	}
 	return nil
 }
+
+// AccountName validates the name a program signs in to a service with: a
+// word, an e-mail address or "DOMAIN\name", accents included.
+func AccountName(n string) error {
+	if !accountRE.MatchString(n) {
+		return errors.New(`must be 1-256 characters: letters, digits, spaces inside, or any of . _ @ + - = % / \ ! ~ #`)
+	}
+	return nil
+}
+
+// SenderName validates the name shown as the sender of an e-mail.
+func SenderName(n string) error {
+	if !senderRE.MatchString(n) {
+		return errors.New("must have a name of 1-100 characters: letters, digits, spaces, apostrophes or any of . _ ( ) & , + ! : / # @ | -, starting with a letter or digit")
+	}
+	return nil
+}
+
+// ContainerID tells whether a host name is the ID of a container, short or
+// whole, which Docker resolves like its name.
+func ContainerID(h string) bool { return containerIDRE.MatchString(strings.ToLower(h)) }
 
 // Port validates a TCP port.
 func Port(p int) error {

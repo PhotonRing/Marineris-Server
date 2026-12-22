@@ -294,6 +294,51 @@ test('a route Restricted to a Group opens for its members only', async ({ browse
   await context.close();
 });
 
+// Last: it changes how everyone signs in.
+test('a shorter session and an Override are applied, and signing in still works', async ({ browser }) => {
+  // The Owner is signed in through Authelia before the change.
+  const signedIn = await browser.newContext();
+  const owner = await signedIn.newPage();
+  await owner.goto(HELLO);
+  await autheliaSignIn(owner, 'admin', PASSWORD, ownerSecret);
+  await expect(owner.locator('body')).toContainText(greets('admin'));
+
+  const page = await ownerPage(browser);
+  await page.goto('/proxy');
+  await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible();
+  await page.getByRole('button', { name: /^Authelia/ }).click();
+  await page.getByLabel('Longest inactivity', { exact: true }).fill('20');
+  await page.getByRole('button', { name: 'Save and apply' }).first().click();
+  await page.waitForTimeout(500);
+  await confirmIfAsked(page);
+  await expect(page.locator('.toast', { hasText: 'applied' })).toBeVisible({ timeout: 90_000 });
+
+  const form = page.getByRole('form', { name: 'Authelia Override' });
+  await form.getByLabel('Text').fill('totp:\n  issuer: Olympus');
+  await form.getByRole('button', { name: 'Preview' }).click();
+  await expect(form.getByRole('region')).toContainText('+    issuer: Olympus', { timeout: 60_000 });
+  await form.getByRole('button', { name: 'Apply' }).click();
+  await expect(form.getByText('Last changed by admin')).toBeVisible({ timeout: 90_000 });
+  await page.getByRole('button', { name: 'Generated file' }).click();
+  await expect(page.locator('pre')).toContainText('issuer: Olympus');
+  await expect(page.locator('pre')).toContainText('inactivity: 20m');
+  await page.context().close();
+
+  // Authelia restarted twice: the Owner is still signed in.
+  await eventually(owner, HELLO, async () => {
+    await expect(owner.locator('body')).toContainText(greets('admin'), { timeout: 2000 });
+  });
+  await signedIn.close();
+
+  // And alice signs in from another browser, with two factors.
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await other.goto(HELLO);
+  await autheliaSignIn(other, 'alice', ALICE_NEW_PASSWORD, aliceSecret);
+  await expect(other.locator('body')).toContainText(greets('alice'));
+  await context.close();
+});
+
 test.afterAll(async () => {
   await alice?.close();
 });

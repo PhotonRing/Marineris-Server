@@ -52,6 +52,67 @@ type Settings struct {
 	CrowdSecEnabled  bool      `json:"crowdsec_enabled"`
 	DefaultRateLimit RateLimit `json:"default_rate_limit"`
 	LoginRateLimit   RateLimit `json:"login_rate_limit"`
+
+	// Sign-in, edited on the Proxy & SSO page
+	Authelia AutheliaSettings `json:"authelia"`
+	// Email is the Server e-mail (nil: none, nothing goes out by e-mail).
+	Email *ServerEmail `json:"email,omitempty"`
+}
+
+// EmailOf is the address u gets e-mail at: their own, or the server's when
+// they have none.
+func (s Settings) EmailOf(u *User) string {
+	if u.Email != "" {
+		return u.Email
+	}
+	return s.ACMEEmail
+}
+
+// How the connection to the SMTP server is encrypted; there is no other way.
+const (
+	EmailTLS      = "tls"      // from the first byte
+	EmailSTARTTLS = "starttls" // upgraded before signing in
+)
+
+// ServerEmail is the SMTP account the server sends e-mail from.
+type ServerEmail struct {
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Security string `json:"security"`
+	Username string `json:"username"`
+	// Password is sealed (package email).
+	Password string `json:"password"`
+	Sender   string `json:"sender"`
+}
+
+// AutheliaSettings tune how Authelia signs Users in. Durations are in
+// seconds. Package authelia holds their ranges (ValidateSettings).
+type AutheliaSettings struct {
+	// Sessions: the longest time without activity, the longest in all, and
+	// how long "remember me" lasts (0: not offered).
+	Inactivity int `json:"inactivity"`
+	Expiration int `json:"expiration"`
+	RememberMe int `json:"remember_me"`
+
+	// Login ban: BanRetries failed sign-ins within BanWindow block the
+	// Username for BanTime.
+	BanRetries int `json:"ban_retries"`
+	BanWindow  int `json:"ban_window"`
+	BanTime    int `json:"ban_time"`
+
+	// Password policy: a minimum length, and a minimum zxcvbn score (0: none).
+	PasswordMinLength int `json:"password_min_length"`
+	PasswordMinScore  int `json:"password_min_score"`
+}
+
+// DefaultAutheliaSettings are the values Marineris used before they could be
+// changed.
+func DefaultAutheliaSettings() AutheliaSettings {
+	return AutheliaSettings{
+		Inactivity: 30 * 60, Expiration: 12 * 3600,
+		BanRetries: 5, BanWindow: 10 * 60, BanTime: 30 * 60,
+		PasswordMinLength: 12,
+	}
 }
 
 // DefaultSettings returns the settings of a fresh installation. Certificates
@@ -68,6 +129,7 @@ func DefaultSettings() Settings {
 		HomePage:              "hub",
 		HubTitle:              "Marineris",
 		HubWidgets:            []string{"clock", "cpu", "memory", "disk", "network", "uptime"},
+		Authelia:              DefaultAutheliaSettings(),
 	}
 }
 
@@ -90,48 +152,39 @@ func (s *Store) GetSettings(ctx context.Context) (Settings, error) {
 	return st, nil
 }
 
-// PutSettings stores the global settings.
-func (s *Store) PutSettings(ctx context.Context, st Settings) error {
-	raw, err := json.Marshal(st)
-	if err != nil {
-		return err
-	}
-	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-		settingsKey, string(raw))
-	return err
-}
-
 // UpdateSettings applies fn to the current settings and stores the result.
 func (s *Store) UpdateSettings(ctx context.Context, fn func(*Settings) error) (Settings, error) {
 	var out Settings
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		st := DefaultSettings()
-		var raw string
-		err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, settingsKey).Scan(&raw)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-		case err != nil:
-			return err
-		default:
-			if err := json.Unmarshal([]byte(raw), &st); err != nil {
-				return err
-			}
-		}
-		if err := fn(&st); err != nil {
-			return err
-		}
-		b, err := json.Marshal(st)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-			settingsKey, string(b)); err != nil {
-			return err
-		}
-		out = st
-		return nil
+		var err error
+		out, err = updateSettings(ctx, tx, fn)
+		return err
 	})
 	return out, err
+}
+
+func updateSettings(ctx context.Context, tx *sql.Tx, fn func(*Settings) error) (Settings, error) {
+	st := DefaultSettings()
+	var raw string
+	err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, settingsKey).Scan(&raw)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return Settings{}, err
+	default:
+		if err := json.Unmarshal([]byte(raw), &st); err != nil {
+			return Settings{}, err
+		}
+	}
+	if err := fn(&st); err != nil {
+		return Settings{}, err
+	}
+	b, err := json.Marshal(st)
+	if err != nil {
+		return Settings{}, err
+	}
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		settingsKey, string(b))
+	return st, err
 }

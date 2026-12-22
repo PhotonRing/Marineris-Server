@@ -108,7 +108,7 @@ func TestThrottleForgetsOldFailures(t *testing.T) {
 }
 
 func TestWeakPasswordSaysWhy(t *testing.T) {
-	err := CheckPasswordPolicy("alice", "short")
+	err := CheckPasswordPolicy("alice", "short", PasswordPolicy{MinLength: 12})
 	var weak ErrWeakPassword
 	if !errors.As(err, &weak) || weak.Reason == "" || !strings.HasPrefix(err.Error(), "password rejected: ") {
 		t.Fatalf("unhelpful rejection: %v", err)

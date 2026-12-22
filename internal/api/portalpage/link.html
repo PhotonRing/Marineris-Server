@@ -22,7 +22,8 @@
         </label>
         <label>
           <span>Choose a password</span>
-          <input id="password" type="password" autocomplete="new-password" required minlength="12" />
+          <input id="password" type="password" autocomplete="new-password" required minlength="12" aria-describedby="policy" />
+          <span id="policy" class="small muted"></span>
         </label>
         <label>
           <span>Type it again</span>
@@ -63,6 +64,7 @@
         </div>
       </form>
       <p id="status" class="status" role="status" hidden></p>
+      <p id="later" hidden><a id="signin" href="/">Go to the sign-in</a></p>
     </main>
   </body>
 </html>

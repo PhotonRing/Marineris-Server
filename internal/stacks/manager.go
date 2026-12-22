@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/compose-spec/compose-go/v2/loader"
 	"github.com/compose-spec/compose-go/v2/types"
@@ -17,6 +18,7 @@ import (
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/docker/compose/v5/pkg/compose"
 
+	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/validate"
 )
@@ -39,12 +41,20 @@ func (e *PolicyError) Error() string {
 	return "stack refused by policy: " + strings.Join(msgs, "; ")
 }
 
+// Docker lists what already exists on the server (docker.Client).
+type Docker interface {
+	List(ctx context.Context) ([]docker.Container, error)
+	Networks(ctx context.Context) ([]docker.Network, error)
+}
+
 // Manager loads, checks and deploys stacks.
 type Manager struct {
 	root          string
 	dockerHost    string
 	bindRoots     []string
 	reservedNames []string
+	docker        Docker
+	appsNetwork   string
 
 	mu      sync.Mutex
 	service api.Compose
@@ -52,8 +62,9 @@ type Manager struct {
 
 // NewManager returns a manager storing stacks under root (which must have
 // the same absolute path on the host and in the Marineris container).
-func NewManager(root, dockerHost string, bindRoots, reservedNames []string) *Manager {
-	return &Manager{root: root, dockerHost: dockerHost, bindRoots: bindRoots, reservedNames: reservedNames}
+// appsNetwork is the only network of Marineris that stacks may join.
+func NewManager(root, dockerHost string, bindRoots, reservedNames []string, dk Docker, appsNetwork string) *Manager {
+	return &Manager{root: root, dockerHost: dockerHost, bindRoots: bindRoots, reservedNames: reservedNames, docker: dk, appsNetwork: appsNetwork}
 }
 
 // BindRoots returns the host directories bind mounts may come from (besides
@@ -64,10 +75,40 @@ func (m *Manager) BindRoots() []string { return append([]string(nil), m.bindRoot
 func (m *Manager) Dir(name string) string { return filepath.Join(m.root, name) }
 
 func (m *Manager) policy(name string) Policy {
-	return Policy{StackDir: m.Dir(name), AllowedBindRoots: m.bindRoots, ReservedNames: m.reservedNames}
+	return Policy{StackDir: m.Dir(name), AllowedBindRoots: m.bindRoots, ReservedNames: m.reservedNames, AppsNetwork: m.appsNetwork}
 }
 
-// Load parses a compose document for stack name without touching Docker.
+// existing lists the containers and networks of the server, telling which ones
+// are Marineris's own. Its networks are those created by the compose project of
+// its containers, whatever that project is called. The networks its containers
+// are attached to would be the wrong list: the Owner may have connected Caddy
+// to an application's network.
+func (m *Manager) existing(ctx context.Context) (containers, networks []Existing, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	cs, err := m.docker.List(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	nets, err := m.docker.Networks(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	projects := map[string]bool{}
+	for _, c := range cs {
+		containers = append(containers, Existing{ID: c.ID, Name: c.Name, Own: c.System})
+		if c.System && c.Stack != "" {
+			projects[c.Stack] = true
+		}
+	}
+	for _, n := range nets {
+		networks = append(networks, Existing{ID: n.ID, Name: n.Name, Own: projects[n.Stack] && n.Name != m.appsNetwork})
+	}
+	return containers, networks, nil
+}
+
+// Load parses a compose document for stack name and checks it against the
+// policy. Docker is only asked for the existing containers and networks.
 // Interpolation only sees the stack's own .env content: never the
 // environment of the Marineris process.
 func (m *Manager) Load(ctx context.Context, name string, composeYAML, env []byte) (*types.Project, []Violation, error) {
@@ -106,7 +147,13 @@ func (m *Manager) Load(ctx context.Context, name string, composeYAML, env []byte
 		}
 		project.Services[svcName] = s
 	}
-	return project, Check(project, m.policy(name)), nil
+	pol := m.policy(name)
+	var derr error
+	if pol.Containers, pol.Networks, derr = m.existing(ctx); derr != nil {
+		// Refuse rather than deploy unchecked; the stack can still be saved.
+		return project, append(Check(project, pol), Violation{Rule: "networks", Message: "Docker does not answer: the networks of this stack could not be checked"}), nil //nolint:nilerr // reported as a violation
+	}
+	return project, Check(project, pol), nil
 }
 
 // Write stores the compose file and .env of a stack on disk (the .env with

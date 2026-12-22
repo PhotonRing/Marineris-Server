@@ -65,8 +65,20 @@ An app that signs its users in through Marineris's single sign-on instead of kee
 _Avoid_: OAuth app, SSO app, integration
 
 **Override**:
-A patch the Owner or a Proxy & SSO Administrator writes, in the file's own format, over the configuration Marineris generates for Caddy or Authelia. It is kept whatever changes are made in the UI afterwards, and cannot touch the settings that keep the server secure.
+A patch the Owner or a Proxy & SSO Administrator writes, in the file's own format, over the configuration Marineris generates for Caddy or Authelia. It is kept whatever changes are made in the UI afterwards, and cannot touch the settings that keep the server secure. Other Administrators see that an Override exists, not what it says.
 _Avoid_: raw config, custom config, manual edit
+
+**Suspended Override**:
+An Override that no longer fits the generated configuration after a later change (it targets a site that was removed, the result fails validation, or the component is not healthy with it while it is without). The change goes through, the configuration is applied without the Override, and the Owner and Proxy & SSO Administrators are told until someone fixes or deletes it.
+_Avoid_: broken override, disabled override
+
+**Login ban**:
+Authelia blocking a Username for a while after too many failed sign-ins in a short time. It can be tuned but never turned off.
+_Avoid_: regulation, lockout (a Disabled User is a different thing)
+
+**Server e-mail**:
+The one SMTP account the server sends e-mail from. Optional: without it, nothing goes out by e-mail and Invites and Reset links are handed over by hand.
+_Avoid_: notifier, SMTP settings, mail config
 
 ## Monitoring
 

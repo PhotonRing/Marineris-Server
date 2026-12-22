@@ -1,0 +1,474 @@
+[
+ {
+  "text": "{}",
+  "error": "the Override must be a JSON list of operations"
+ },
+ {
+  "text": "[]",
+  "error": "the Override is empty: delete it instead"
+ },
+ {
+  "text": "  ",
+  "error": "the Override is empty: delete it instead"
+ },
+ {
+  "text": "[{]",
+  "error": "not valid JSON: invalid character ']' looking for beginning of value"
+ },
+ {
+  "text": "[{\"action\": \"merge\"",
+  "error": "not valid JSON: unexpected end of JSON input"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"host\": [\"a.other.org\"]}], \"handle\": [{\"handler\": \"static_response\", \"body\": \"hello\"}]}}][]",
+  "error": "the Override must be a single JSON list"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"action\": \"merge\"}]",
+  "error": "[0].action: is given twice"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\"}]",
+  "error": "operation 1: payload: is required"
+ },
+ {
+  "text": "[{\"Action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {}}]",
+  "error": "operation 1: Action: is not a field an Override may set (allowed: action, anchor, payload)"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"host\": [\"a.other.org\"]}], \"handle\": [{\"handler\": \"static_response\", \"body\": \"hello\"}]}},\n{\"action\": \"merge\", \"anchor\": \"admin\", \"payload\": {}}]",
+  "error": "operation 2 (merge on admin): Caddy's admin endpoint cannot be changed"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"subroute\", \"routes\": [{\"handle\": [{\"handler\":\"subroute\",\"routes\":[{\"handle\":[{\"handler\":\"subroute\",\"routes\":[{\"handle\":[{\"handler\":\"subroute\",\"routes\":[{\"handle\":[{\"handler\":\"subroute\",\"routes\":[{\"handle\":[{\"handler\":\"subroute\",\"routes\":[{\"handle\":[{\"handler\":\"subroute\",\"routes\":[{\"handle\":[{\"handler\":\"subroute\",\"routes\":[{\"handle\":[{\"handler\":\"subroute\",\"routes\":[{\"handle\":[{\"handler\":\"subroute\",\"routes\":[{\"handle\":[{\"handler\":\"error\"}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]",
+  "error": "[0].payload[0].routes[0].handle[0].routes[0].handle[0].routes[0].handle[0].routes[0].handle[0].routes[0].handle[0].routes[0]: is nested too deeply"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"marineris-ui\", \"payload\": [{\"handler\": \"error\"}]}]",
+  "error": "operation 1 (add_handlers on marineris-ui): the Marineris web interface cannot be changed"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:marineris.example.com\", \"payload\": [{\"handler\": \"error\"}]}]",
+  "error": "operation 1 (add_handlers on site:marineris.example.com): the Marineris web interface cannot be changed"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"authelia-portal\", \"payload\": [{\"handler\": \"error\"}]}]",
+  "error": "operation 1 (add_handlers on authelia-portal): the Authelia portal cannot be changed"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:auth.example.com\", \"payload\": [{\"handler\": \"error\"}]}]",
+  "error": "operation 1 (add_handlers on site:auth.example.com): the Authelia portal cannot be changed"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:http\", \"payload\": {}}]",
+  "error": "operation 1 (merge on app:http): not allowed: an Override may use add_handlers on site:<address>, add_route on server:edge, add_server on app:http, and merge on app:tls or app:pki"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:crowdsec\", \"payload\": {}}]",
+  "error": "operation 1 (merge on app:crowdsec): CrowdSec is set in the Settings"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"server:edge\", \"payload\": {}}]",
+  "error": "operation 1 (merge on server:edge): not allowed: an Override may use add_handlers on site:<address>, add_route on server:edge, add_server on app:http, and merge on app:tls or app:pki"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:probe\", \"payload\": {}}]",
+  "error": "operation 1 (add_route on server:probe): the health check server cannot be changed"
+ },
+ {
+  "text": "[{\"action\": \"replace\", \"anchor\": \"site:docs.example.com\", \"payload\": []}]",
+  "error": "operation 1 (replace on site:docs.example.com): not allowed: an Override may use add_handlers on site:<address>, add_route on server:edge, add_server on app:http, and merge on app:tls or app:pki"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:gone.example.com\", \"payload\": [{\"handler\": \"error\"}]}]",
+  "error": "operation 1 (add_handlers on site:gone.example.com): no such site: it was removed, disabled, or its address changed"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:off.example.com\", \"payload\": [{\"handler\": \"error\"}]}]",
+  "error": "operation 1 (add_handlers on site:off.example.com): no such site: it was removed, disabled, or its address changed"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"subroute\", \"routes\": [{\"match\": [{\"client_ip\": {\"ranges\": [\"10.0.0.0/33\"]}}], \"handle\": [{\"handler\": \"error\"}]}]}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].routes[0].match[0].client_ip.ranges[0]: must be an IP address or a range such as \"192.168.0.0/16\""
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"subroute\", \"routes\": [{\"match\": [{\"remote_ip\": {\"ranges\": [\"private\"]}}], \"handle\": [{\"handler\": \"error\"}]}]}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].routes[0].match[0].remote_ip.ranges[0]: must be an IP address or a range such as \"192.168.0.0/16\""
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"subroute\", \"routes\": [{\"match\": [{\"host\": [\"*\"]}], \"handle\": [{\"handler\": \"error\"}]}]}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].routes[0].match[0].host[0]: must be a fully-qualified name (e.g. app.example.com)"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"subroute\", \"routes\": [{\"match\": [{\"method\": [\"get\"]}], \"handle\": [{\"handler\": \"error\"}]}]}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].routes[0].match[0].method[0]: must be a method in capitals, such as \"GET\""
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"subroute\", \"routes\": [{\"match\": [{\"protocol\": \"gopher\"}], \"handle\": [{\"handler\": \"error\"}]}]}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].routes[0].match[0].protocol: must be one of: http, https, grpc, http/1.0, http/1.0+, http/1.1, http/1.1+, http/2, http/2+, http/3, http/3+"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"subroute\", \"routes\": [{\"match\": [{\"path_regexp\": {\"name\": \"a.b\", \"pattern\": \"a\"}}], \"handle\": [{\"handler\": \"error\"}]}]}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].routes[0].match[0].path_regexp.name: must be 1-64 characters: letters, digits, \"_\" or \"-\""
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match: is required, with the hosts of the site"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"path\": [\"/\"]}], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match[0].host: is required: without it the route would answer for every host"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"host\": [\"a.other.org\"]}, {\"path\": [\"/\"]}], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match[1].host: is required: without it the route would answer for every host"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"host\": []}], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match[0].host: is required: without it the route would answer for every host"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"not\": [{\"host\": [\"a.other.org\"]}]}], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match[0].host: is required: without it the route would answer for every host"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"path_regexp\": {\"pattern\": \".\"}}], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match[0].host: is required: without it the route would answer for every host"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"host\": [\"*.other.org\"]}], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match[0].host: \"*.other.org\" label \"*\" is not valid (one exact name, without wildcard or port)"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"host\": [\"App.example.com\"]}], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match[0].host[0]: must be lowercase"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"host\": [\"app.example.com.\"]}], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match[0].host[0]: label \"\" is not valid"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"host\": [\"app.example.com:443\"]}], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match[0].host[0]: label \"com:443\" is not valid"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"host\": [\"{http.request.host}\"]}], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match[0].host[0]: must not contain a placeholder"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"host\": [\"10.0.0.1\"]}], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match[0].host[0]: must be a hostname, not an IP address"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"host\": [\"app.example.com\"]}], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match[0].host: \"app.example.com\" is used by the route \"app\""
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"host\": [\"off.example.com\"]}], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match[0].host: \"off.example.com\" is used by the route \"off\""
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"host\": [\"marineris.example.com\"]}], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match[0].host: \"marineris.example.com\" is used by the Marineris web interface"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"host\": [\"auth.example.com\"]}], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match[0].host: \"auth.example.com\" is used by the Authelia portal"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"host\": [\"a.other.org\"], \"expression\": \"true\"}], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match[0].expression: is not a field an Override may set (allowed: client_ip, header, header_regexp, host, method, not, path, path_regexp, protocol, query, remote_ip)"
+ },
+ {
+  "text": "[{\"action\": \"add_route\", \"anchor\": \"server:edge\", \"payload\": {\"match\": [{\"host\": [\"a.other.org\"], \"file\": {\"root\": \"/\"}}], \"handle\": [{\"handler\": \"static_response\"}]}}]",
+  "error": "operation 1 (add_route on server:edge): payload.match[0].file: is not a field an Override may set (allowed: client_ip, header, header_regexp, host, method, not, path, path_regexp, protocol, query, remote_ip)"
+ },
+ {
+  "text": "[{\"action\": \"add_server\", \"anchor\": \"app:http\", \"payload\": {\"listen\": [\":443\"], \"routes\": [{\"match\": [{\"host\": [\"a.other.org\"]}], \"handle\": [{\"handler\": \"static_response\"}]}]}}]",
+  "error": "operation 1 (add_server on app:http): payload.listen: port 443 is the server of every site: use add_route on server:edge"
+ },
+ {
+  "text": "[{\"action\": \"add_server\", \"anchor\": \"app:http\", \"payload\": {\"listen\": [\":2020\"], \"routes\": [{\"match\": [{\"host\": [\"a.other.org\"]}], \"handle\": [{\"handler\": \"static_response\"}]}]}}]",
+  "error": "operation 1 (add_server on app:http): payload.listen: port 2020 is used by Marineris"
+ },
+ {
+  "text": "[{\"action\": \"add_server\", \"anchor\": \"app:http\", \"payload\": {\"listen\": [\":8000-9000\"], \"routes\": [{\"match\": [{\"host\": [\"a.other.org\"]}], \"handle\": [{\"handler\": \"static_response\"}]}]}}]",
+  "error": "operation 1 (add_server on app:http): payload.listen: must be one \":<port>\""
+ },
+ {
+  "text": "[{\"action\": \"add_server\", \"anchor\": \"app:http\", \"payload\": {\"listen\": [\"0.0.0.0:8443\"], \"routes\": [{\"match\": [{\"host\": [\"a.other.org\"]}], \"handle\": [{\"handler\": \"static_response\"}]}]}}]",
+  "error": "operation 1 (add_server on app:http): payload.listen: must be one \":<port>\""
+ },
+ {
+  "text": "[{\"action\": \"add_server\", \"anchor\": \"app:http\", \"payload\": {\"listen\": [\"udp/:8443\"], \"routes\": [{\"match\": [{\"host\": [\"a.other.org\"]}], \"handle\": [{\"handler\": \"static_response\"}]}]}}]",
+  "error": "operation 1 (add_server on app:http): payload.listen: must be one \":<port>\""
+ },
+ {
+  "text": "[{\"action\": \"add_server\", \"anchor\": \"app:http\", \"payload\": {\"listen\": [\"unix//run/caddy-admin/x.sock\"], \"routes\": [{\"match\": [{\"host\": [\"a.other.org\"]}], \"handle\": [{\"handler\": \"static_response\"}]}]}}]",
+  "error": "operation 1 (add_server on app:http): payload.listen: must be one \":<port>\""
+ },
+ {
+  "text": "[{\"action\": \"add_server\", \"anchor\": \"app:http\", \"payload\": {\"listen\": [\":08443\"], \"routes\": [{\"match\": [{\"host\": [\"a.other.org\"]}], \"handle\": [{\"handler\": \"static_response\"}]}]}}]",
+  "error": "operation 1 (add_server on app:http): payload.listen: must be one \":<port>\""
+ },
+ {
+  "text": "[{\"action\": \"add_server\", \"anchor\": \"app:http\", \"payload\": {\"listen\": [\":8443\", \":8444\"], \"routes\": [{\"match\": [{\"host\": [\"a.other.org\"]}], \"handle\": [{\"handler\": \"static_response\"}]}]}}]",
+  "error": "operation 1 (add_server on app:http): payload.listen: must be one \":<port>\""
+ },
+ {
+  "text": "[{\"action\": \"add_server\", \"anchor\": \"app:http\", \"payload\": {\"listen\": [\":8443\"], \"routes\": [{\"match\": [{\"host\": [\"app.example.com\"]}], \"handle\": [{\"handler\": \"static_response\"}]}]}}]",
+  "error": "operation 1 (add_server on app:http): payload.routes[0].match[0].host: \"app.example.com\" is used by the route \"app\""
+ },
+ {
+  "text": "[{\"action\": \"add_server\", \"anchor\": \"app:http\", \"payload\": {\"listen\": [\":8443\"], \"routes\": []}}]",
+  "error": "operation 1 (add_server on app:http): payload.routes: is empty"
+ },
+ {
+  "text": "[{\"action\": \"add_server\", \"anchor\": \"app:http\", \"payload\": {\"listen\": [\":8443\"], \"routes\": [], \"trusted_proxies\": {}}}]",
+  "error": "operation 1 (add_server on app:http): payload.trusted_proxies: is not a field an Override may set (allowed: automatic_https, idle_timeout, listen, max_header_bytes, read_header_timeout, read_timeout, routes, write_timeout)"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"templates\"}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].handler: \"templates\" is not a handler an Override may use (allowed: authentication, crowdsec, encode, error, file_server, headers, rate_limit, request_body, reverse_proxy, rewrite, static_response, subroute)"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"vars\", \"client_ip\": \"1.1.1.1\"}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].handler: \"vars\" is not a handler an Override may use (allowed: authentication, crowdsec, encode, error, file_server, headers, rate_limit, request_body, reverse_proxy, rewrite, static_response, subroute)"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"invoke\", \"name\": \"x\"}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].handler: \"invoke\" is not a handler an Override may use (allowed: authentication, crowdsec, encode, error, file_server, headers, rate_limit, request_body, reverse_proxy, rewrite, static_response, subroute)"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"subroute\", \"routes\": [{\"handle\": [{\"handler\": \"acme_server\"}]}]}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].routes[0].handle[0].handler: \"acme_server\" is not a handler an Override may use (allowed: authentication, crowdsec, encode, error, file_server, headers, rate_limit, request_body, reverse_proxy, rewrite, static_response, subroute)"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"headers\", \"@id\": \"marineris-ui\"}]}]",
+  "error": "[0].payload[0].@id: anchors are set by Marineris only"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"headers\", \"\\u0040id\": \"x\"}]}]",
+  "error": "[0].payload[0].@id: anchors are set by Marineris only"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"crowdsec\"}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0]: CrowdSec is off in the Settings"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"static_response\", \"body\": \"{file./data/caddy/key}\"}]}]",
+  "error": "[0].payload[0].body: the placeholder {file./data/caddy/key} is refused (allowed: {http.request.*}, {http.regexp.*}, {http.error.*}, {http.auth.user.*}, {http.reverse_proxy.*}, {time.now*}); for a plain brace, write a space after it"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"static_response\", \"body\": \"{{env.HOME}\"}]}]",
+  "error": "[0].payload[0].body: the placeholder {env.HOME} is refused (allowed: {http.request.*}, {http.regexp.*}, {http.error.*}, {http.auth.user.*}, {http.reverse_proxy.*}, {time.now*}); for a plain brace, write a space after it"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"static_response\", \"headers\": {\"{env.HOME}\": [\"x\"]}}]}]",
+  "error": "[0].payload[0].headers.{env.HOME}: a name must not contain a placeholder"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"headers\", \"request\": {\"set\": {\"Remote-User\": [\"admin\"]}}}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].request.set.Remote-User: is set by the sign-in only: applications trust it to know who is signed in"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"subroute\", \"routes\": [{\"handle\": [{\"handler\": \"headers\", \"request\": {\"add\": {\"remote_groups\": [\"admins\"]}}}]}]}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].routes[0].handle[0].request.add.remote_groups: is set by the sign-in only: applications trust it to know who is signed in"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"headers\", \"request\": {\"replace\": {\"REMOTE-USER\": [{\"search\": \"a\", \"replace\": \"b\"}]}}}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].request.replace.REMOTE-USER: is set by the sign-in only: applications trust it to know who is signed in"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"headers\", \"request\": {\"delete\": [\"Remote-*\"]}}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].request.delete[0]: is not a header name (letters, digits, \"-\" and \"_\")"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"headers\", \"request\": {\"delete\": [\"*\"]}}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].request.delete[0]: is not a header name (letters, digits, \"-\" and \"_\")"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"reverse_proxy\", \"upstreams\": [{\"dial\": \"api:80\"}], \"headers\": {\"request\": {\"set\": {\"Remote-Email\": [\"x\"]}}}}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].headers.request.set.Remote-Email: is set by the sign-in only: applications trust it to know who is signed in"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"reverse_proxy\", \"upstreams\": [{\"dial\": \"0123456789ab:8080\"}]}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].upstreams[0].dial: looks like the ID of a container: give its name"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"reverse_proxy\", \"upstreams\": [{\"dial\": \"marineris:8080\"}]}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].upstreams[0].dial: is one of Marineris's own services"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"reverse_proxy\", \"upstreams\": [{\"dial\": \"marineris-authelia:9091\"}]}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].upstreams[0].dial: is one of Marineris's own services"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"reverse_proxy\", \"upstreams\": [{\"dial\": \"socket-proxy:2375\"}]}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].upstreams[0].dial: is one of Marineris's own services"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"reverse_proxy\", \"upstreams\": [{\"dial\": \"127.0.0.1:2020\"}]}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].upstreams[0].dial: must not target a loopback, link-local, multicast or unspecified address"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"reverse_proxy\", \"upstreams\": [{\"dial\": \"localhost:2020\"}]}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].upstreams[0].dial: must not target localhost"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"reverse_proxy\", \"upstreams\": [{\"dial\": \"unix//run/caddy-admin/admin.sock\"}]}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].upstreams[0].dial: must not contain a path, query or fragment"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"reverse_proxy\", \"upstreams\": [{\"dial\": \"api\"}]}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].upstreams[0].dial: must be host:port"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"reverse_proxy\", \"upstreams\": [{\"dial\": \"{http.request.header.X}:80\"}]}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].upstreams[0].dial: must not contain a placeholder"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"reverse_proxy\", \"upstreams\": [{\"dial\": \"api:80\"}], \"dynamic_upstreams\": {\"source\": \"a\"}}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].dynamic_upstreams: is not a field an Override may set (allowed: flush_interval, handler, headers, load_balancing, rewrite, stream_timeout, transport, upstreams)"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"reverse_proxy\", \"upstreams\": [{\"dial\": \"api:80\"}], \"handle_response\": []}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].handle_response: is not a field an Override may set (allowed: flush_interval, handler, headers, load_balancing, rewrite, stream_timeout, transport, upstreams)"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"reverse_proxy\", \"upstreams\": [{\"dial\": \"api:80\"}], \"transport\": {\"protocol\": \"fastcgi\"}}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].transport.protocol: must be one of: http"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"reverse_proxy\", \"upstreams\": [{\"dial\": \"api:80\"}], \"transport\": {\"protocol\": \"http\", \"forward_proxy_url\": \"http://x\"}}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].transport.forward_proxy_url: is not a field an Override may set (allowed: dial_timeout, protocol, read_timeout, response_header_timeout, tls, versions, write_timeout)"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"reverse_proxy\", \"upstreams\": [{\"dial\": \"api:80\"}], \"transport\": {\"protocol\": \"http\", \"resolver\": {}}}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].transport.resolver: is not a field an Override may set (allowed: dial_timeout, protocol, read_timeout, response_header_timeout, tls, versions, write_timeout)"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"file_server\", \"root\": \"/data\"}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].root: must be a static folder: /srv/static/<name>"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"file_server\", \"root\": \"/srv/static\"}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].root: must be a static folder: /srv/static/<name>"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"file_server\", \"root\": \"/srv/static/../../data\"}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].root: must be a static folder: /srv/static/<name>"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"file_server\"}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].root: is required"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"file_server\", \"root\": \"/srv/static/a\", \"browse\": {\"template_file\": \"/x\"}}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].browse: is not a field an Override may set (allowed: canonical_uris, handler, index_names, pass_thru, root, status_code)"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"rate_limit\", \"rate_limits\": {\"marineris_login\": {\"window\": \"1s\", \"max_events\": 100000}}}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].rate_limits.marineris_login: must be named \"override_<name>\": the whole server shares rate limits by name"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"authentication\", \"providers\": {\"http_basic\": {\"accounts\": [{\"username\": \"x\", \"password\": \"secret\"}]}}}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].providers.http_basic.accounts[0].password: must be a bcrypt hash (see \"caddy hash-password\"), never the password itself"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": [{\"handler\": \"static_response\", \"status_code\": 99}]}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload[0].status_code: must be a number between 100 and 599"
+ },
+ {
+  "text": "[{\"action\": \"add_handlers\", \"anchor\": \"site:docs.example.com\", \"payload\": []}]",
+  "error": "operation 1 (add_handlers on site:docs.example.com): payload: has no handler"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"automation\": {\"policies\": [{\"issuers\": [{\"module\": \"internal\"}]}]}}}]",
+  "error": "operation 1 (merge on app:tls): payload.automation.policies[0].subjects: is required"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"automation\": {\"policies\": [{\"subjects\": []}]}}}]",
+  "error": "operation 1 (merge on app:tls): payload.automation.policies[0].subjects: is empty: the policy would apply to every site"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"automation\": {\"policies\": [{\"subjects\": [\"app.example.com\"]}]}}}]",
+  "error": "operation 1 (merge on app:tls): payload.automation.policies[0].subjects[0]: \"app.example.com\" is used by the route \"app\""
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"automation\": {\"policies\": [{\"subjects\": [\"*.example.com\"]}]}}}]",
+  "error": "operation 1 (merge on app:tls): payload.automation.policies[0].subjects[0]: \"*.example.com\" overlaps the domain example.com, whose certificates are set on the Domains page"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"automation\": {\"policies\": [{\"subjects\": [\"*.com\"]}]}}}]",
+  "error": "operation 1 (merge on app:tls): payload.automation.policies[0].subjects[0]: \"*.com\" must be a fully-qualified name (e.g. app.example.com)"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"automation\": {\"policies\": [{\"subjects\": [\"a.other.org\"]}, {\"subjects\": [\"a.other.org\"]}]}}}]",
+  "error": "operation 1 (merge on app:tls): payload.automation.policies[1].subjects[0]: \"a.other.org\" already has a policy"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"automation\": {\"policies\": [{\"subjects\": [\"a.other.org\"], \"on_demand\": true}]}}}]",
+  "error": "operation 1 (merge on app:tls): payload.automation.policies[0].on_demand: is not a field an Override may set (allowed: issuers, key_type, must_staple, renewal_window_ratio, subjects)"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"automation\": {\"policies\": [{\"subjects\": [\"a.other.org\"], \"storage\": {}}]}}}]",
+  "error": "operation 1 (merge on app:tls): payload.automation.policies[0].storage: is not a field an Override may set (allowed: issuers, key_type, must_staple, renewal_window_ratio, subjects)"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"automation\": {\"policies\": [{\"subjects\": [\"a.other.org\"], \"get_certificate\": []}]}}}]",
+  "error": "operation 1 (merge on app:tls): payload.automation.policies[0].get_certificate: is not a field an Override may set (allowed: issuers, key_type, must_staple, renewal_window_ratio, subjects)"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"automation\": {\"policies\": [{\"subjects\": [\"a.other.org\"], \"issuers\": [{\"module\": \"zerossl\"}]}]}}}]",
+  "error": "operation 1 (merge on app:tls): payload.automation.policies[0].issuers[0].module: must be \"acme\" or \"internal\""
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"automation\": {\"policies\": [{\"subjects\": [\"a.other.org\"], \"issuers\": [{\"module\": \"acme\", \"ca\": \"http://ca.lan\"}]}]}}}]",
+  "error": "operation 1 (merge on app:tls): payload.automation.policies[0].issuers[0].ca: must be an https:// address"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"automation\": {\"policies\": [{\"subjects\": [\"a.other.org\"], \"issuers\": [{\"module\": \"acme\", \"trusted_roots_pem_files\": [\"/x\"]}]}]}}}]",
+  "error": "operation 1 (merge on app:tls): payload.automation.policies[0].issuers[0].trusted_roots_pem_files: is not a field an Override may set (allowed: ca, challenges, email, module, preferred_chains, profile)"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"automation\": {\"policies\": [{\"subjects\": [\"a.other.org\"], \"issuers\": [{\"module\": \"acme\", \"challenges\": {\"dns\": {}}}]}]}}}]",
+  "error": "operation 1 (merge on app:tls): payload.automation.policies[0].issuers[0].challenges.dns: is not a field an Override may set (allowed: http, tls-alpn)"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"automation\": {\"on_demand\": {\"ask\": \"http://x\"}}}}]",
+  "error": "operation 1 (merge on app:tls): payload.automation.on_demand: is not a field an Override may set (allowed: policies)"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"certificates\": {\"load_files\": []}}}]",
+  "error": "operation 1 (merge on app:tls): payload.certificates.load_files: is not a field an Override may set (allowed: automate)"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"certificates\": {\"automate\": [\"app.example.com\"]}}}]",
+  "error": "operation 1 (merge on app:tls): payload.certificates.automate[0]: \"app.example.com\" is used by the route \"app\""
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"dns\": {}}}]",
+  "error": "operation 1 (merge on app:tls): payload.dns: is not a field an Override may set (allowed: automation, cache, certificates, session_tickets)"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:tls\", \"payload\": {\"session_tickets\": {\"key_source\": {}}}}]",
+  "error": "operation 1 (merge on app:tls): payload.session_tickets.key_source: is not a field an Override may set (allowed: disabled)"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:pki\", \"payload\": {\"certificate_authorities\": {\"home\": {\"install_trust\": true}}}}]",
+  "error": "operation 1 (merge on app:pki): payload.certificate_authorities.home.install_trust: must be false: Caddy's container has no trust store to install it in"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:pki\", \"payload\": {\"certificate_authorities\": {\"home\": {\"root\": {\"certificate\": \"/x\"}}}}}]",
+  "error": "operation 1 (merge on app:pki): payload.certificate_authorities.home.root: is not a field an Override may set (allowed: install_trust, intermediate_common_name, intermediate_lifetime, name, root_common_name)"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:pki\", \"payload\": {\"certificate_authorities\": {\"home\": {\"storage\": {}}}}}]",
+  "error": "operation 1 (merge on app:pki): payload.certificate_authorities.home.storage: is not a field an Override may set (allowed: install_trust, intermediate_common_name, intermediate_lifetime, name, root_common_name)"
+ },
+ {
+  "text": "[{\"action\": \"merge\", \"anchor\": \"app:pki\", \"payload\": {\"certificate_authorities\": {\"../certificates\": {}}}}]",
+  "error": "operation 1 (merge on app:pki): payload.certificate_authorities.../certificates: must be 1-32 characters: lowercase letters, digits or '-'"
+ }
+]

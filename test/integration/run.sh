@@ -67,5 +67,12 @@ MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/media
 IT_CERTS=$IT_CERTS
 EOF
 
-compose up -d
+# Who holds the ports Caddy publishes: empty before the stack starts, and the
+# culprit when Docker answers "address already in use".
+ports() {
+  echo "== ports 80 and 443 $1:"
+  $SUDO ss -Hanptu '( sport = :80 or sport = :443 )' || true
+}
+ports "before the stack starts"
+compose up -d || { ports "after the failed start"; docker ps -a --format '{{.Names}}: {{.Status}} {{.Ports}}'; exit 1; }
 go test -tags integration -count=1 -v -timeout 20m ./test/integration/

@@ -316,7 +316,7 @@ networks:
 	}
 
 	// --- Routing ----------------------------------------------------------
-	status, out, _ := edgeGet(t, "https://web."+zone+"/", nil)
+	status, out, _ := edgeGet(t, "https://web."+zone+"/", map[string]string{"remote-user": "admin", "Remote_User": "admin"})
 	if status != 200 || !strings.Contains(out, "hello user=[]") {
 		t.Fatalf("public route: %d %q", status, out)
 	}
@@ -437,6 +437,17 @@ networks:
 	if status, out, _ := edgeGet(t, "https://web."+zone+"/", nil); status != 200 {
 		t.Fatalf("traffic broken after rejected config: %d %q", status, out)
 	}
+
+	// --- Server e-mail: Authelia restarts with it, and without it --------
+	// (a 200 means Authelia is healthy again; nothing is sent)
+	a.must("PUT", "/api/config/email", map[string]any{"host": "smtp." + zone, "port": 465, "security": "tls",
+		"username": "server", "password": "it-smtp-password", "sender": "server@" + zone})
+	if cur := a.must("GET", "/api/config/components/authelia/current", nil); !strings.Contains(fmt.Sprint(cur["content"]), "submissions://smtp."+zone) {
+		t.Error("Authelia runs without the Server e-mail")
+	}
+	docker(t, "exec", "marineris-authelia", "test", "-s", "/secrets/smtp")
+	a.must("DELETE", "/api/config/email", nil)
+	docker(t, "exec", "marineris-authelia", "test", "!", "-s", "/secrets/smtp")
 
 	// --- Overview and audit ---------------------------------------------
 	ov := a.must("GET", "/api/overview", nil)

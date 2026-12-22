@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/mail"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/photonring/marineris-server/internal/authelia"
 	"github.com/photonring/marineris-server/internal/caddy"
 	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/dnsprofiles"
@@ -55,30 +57,7 @@ func (s *Server) commit(ctx context.Context, rc *reqCtx, reason string, a affect
 	if s.Configs == nil {
 		return nil
 	}
-	ctx = context.WithoutCancel(ctx)
-	var err error
-	if a.authelia {
-		err = s.Configs.ApplyAuthelia(ctx, rc.actor(), reason)
-	}
-	if err == nil && a.caddy {
-		err = s.Configs.ApplyCaddy(ctx, rc.actor(), reason)
-	}
-	if err == nil {
-		return nil
-	}
-	if undo != nil {
-		if uerr := undo(ctx); uerr != nil {
-			s.Log.Error("undo after failed apply", "reason", reason, "err", uerr)
-			return err
-		}
-		if a.authelia {
-			_ = s.Configs.ApplyAuthelia(ctx, rc.actor(), "revert: "+reason)
-		}
-		if a.caddy {
-			_ = s.Configs.ApplyCaddy(ctx, rc.actor(), "revert: "+reason)
-		}
-	}
-	return err
+	return s.Configs.Change(context.WithoutCancel(ctx), rc.actor(), reason, a.authelia, a.caddy, undo)
 }
 
 // --- Overview, settings, audit ---------------------------------------------
@@ -137,6 +116,9 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 	}
 	for _, comp := range []string{configmgr.Caddy, configmgr.Authelia} {
 		if vs, err := s.Store.ListConfigVersions(ctx, comp, 1); err == nil && len(vs) == 1 && vs[0].Status != store.ConfigApplied {
+			if _, err := s.hideOverrides(ctx, rc, vs...); err != nil {
+				return err
+			}
 			alerts = append(alerts, alert{"error", "The last " + comp + " configuration change failed: " + vs[0].Error, "/config"})
 		}
 	}
@@ -176,7 +158,29 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 }
 
 func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	return ok(w, rc.settings)
+	return ok(w, settingsView(rc.settings))
+}
+
+// settingsView leaves out the Authelia settings and the Server e-mail: they
+// are read and changed through their own endpoints (authelia_settings.go,
+// server_email.go).
+func settingsView(st store.Settings) any {
+	return struct {
+		store.Settings
+		Authelia *struct{} `json:"authelia,omitempty"`
+		Email    *struct{} `json:"email,omitempty"`
+	}{Settings: st}
+}
+
+// putSettings stores the general settings, leaving the Authelia settings and
+// the Server e-mail as they are: a Proxy & SSO Administrator may be changing them meanwhile.
+func (s *Server) putSettings(ctx context.Context, next store.Settings) error {
+	_, err := s.Store.UpdateSettings(ctx, func(st *store.Settings) error {
+		next.Authelia, next.Email = st.Authelia, st.Email
+		*st = next
+		return nil
+	})
+	return err
 }
 
 func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -275,16 +279,16 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	prev := rc.settings
-	if err := s.Store.PutSettings(ctx, next); err != nil {
+	if err := s.putSettings(ctx, next); err != nil {
 		return err
 	}
 	s.audit(r, rc, "settings.update", "", true, settingsDiff(prev, next))
 	if err := s.commit(ctx, rc, "settings changed", affectsBoth, func(ctx context.Context) error {
-		return s.Store.PutSettings(ctx, prev)
+		return s.putSettings(ctx, prev)
 	}); err != nil {
 		return err
 	}
-	return ok(w, next)
+	return ok(w, settingsView(next))
 }
 
 func settingsDiff(a, b store.Settings) string {
@@ -811,7 +815,9 @@ func (s *Server) prepareRoute(ctx context.Context, req *routeRequest, rt *store.
 	if err := caddy.ValidateRoute(rt); err != nil {
 		return &Error{Status: http.StatusBadRequest, Code: "invalid", Message: err.Error()}
 	}
-	if err := s.precheck(ctx, func(in *caddy.Input) {
+	var own error
+	err := s.precheck(ctx, func(in *caddy.Input) {
+		own = in.Env.CheckRouteTarget(rt)
 		var keep []*store.Route
 		for _, x := range in.Routes {
 			if x.ID != replaceID {
@@ -819,7 +825,11 @@ func (s *Server) prepareRoute(ctx context.Context, req *routeRequest, rt *store.
 			}
 		}
 		in.Routes = append(keep, rt)
-	}); err != nil {
+	})
+	if own != nil {
+		return fieldError("target", own.Error())
+	}
+	if err != nil {
 		return err
 	}
 	if rt.Kind == store.RouteContainer && req.ConnectNetwork && s.Docker != nil {
@@ -951,15 +961,29 @@ func (s *Server) handleConfigCurrent(w http.ResponseWriter, r *http.Request, rc 
 		return err
 	}
 	ctx := r.Context()
+	seesOverrides, err := s.seesOverrides(ctx, rc)
+	if err != nil {
+		return err
+	}
 	var content []byte
 	if c == configmgr.Caddy {
-		content, err = s.Configs.RenderCaddy(ctx)
+		content, err = s.Configs.RenderCaddy(ctx, seesOverrides)
 		if err != nil {
 			return err
 		}
 	} else {
 		cfgB, _ := os.ReadFile(filepath.Join(s.Config.AutheliaDir(), "configuration.yml"))
 		usersB, _ := os.ReadFile(filepath.Join(s.Config.AutheliaDir(), "users_database.yml"))
+		if !seesOverrides {
+			// Rendered, never read: the file may hold an Override.
+			in, err := s.Configs.AutheliaInput(ctx)
+			if err != nil {
+				return err
+			}
+			if cfgB, _, err = authelia.Render(in); err != nil {
+				return err
+			}
+		}
 		content = append(append(cfgB, []byte("\n---\n")...), usersB...)
 	}
 	return ok(w, map[string]string{"component": c, "content": string(s.Configs.Redact(ctx, content))})
@@ -977,6 +1001,9 @@ func (s *Server) handleConfigHistory(w http.ResponseWriter, r *http.Request, rc 
 	if vs == nil {
 		vs = []*store.ConfigVersion{}
 	}
+	if _, err := s.hideOverrides(r.Context(), rc, vs...); err != nil {
+		return err
+	}
 	return ok(w, vs)
 }
 
@@ -990,7 +1017,11 @@ func (s *Server) handleConfigVersion(w http.ResponseWriter, r *http.Request, rc 
 	if err != nil {
 		return err
 	}
-	content, err := s.Configs.Content(v)
+	seesOverrides, err := s.hideOverrides(ctx, rc, v)
+	if err != nil {
+		return err
+	}
+	content, err := s.Configs.Readable(v, seesOverrides)
 	if err != nil {
 		return err
 	}
@@ -1007,16 +1038,32 @@ func (s *Server) handleConfigRollback(w http.ResponseWriter, r *http.Request, rc
 	if err != nil {
 		return err
 	}
-	if v.Component == configmgr.Caddy {
-		err = s.Configs.RollbackCaddy(ctx, rc.actor(), id)
-	} else {
-		err = s.Configs.RollbackAuthelia(ctx, rc.actor(), id)
+	done, err := s.Configs.Restore(ctx, rc.actor(), id)
+	details := fmt.Sprintf("version %d", id)
+	if err == nil {
+		details = restoredText(id, done)
 	}
-	s.audit(r, rc, "config.rollback", v.Component, err == nil, "")
+	s.audit(r, rc, "config.rollback", v.Component, err == nil, details)
 	if err != nil {
-		return err
+		return saveError(err)
 	}
-	return ok(w, map[string]bool{"ok": true})
+	return ok(w, map[string]any{"ok": true, "override": done.Override, "settings_changed": done.Before != done.After})
+}
+
+// restoredText says what a restore brought back, for the audit log, which
+// every Administrator reads: nothing of what an Override says.
+func restoredText(id int64, d configmgr.Restored) string {
+	out := fmt.Sprintf("version %d", id)
+	if !d.Inputs {
+		return out + ", made before 0.2.3: settings and Override kept"
+	}
+	if diff := autheliaSettingsDiff(d.Before, d.After); diff != "" {
+		out += "; " + diff
+	}
+	if d.Override == configmgr.OverrideSuspended {
+		return out + "; Override restored, suspended as it was then"
+	}
+	return out + "; Override " + d.Override
 }
 
 func (s *Server) handleConfigApply(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {

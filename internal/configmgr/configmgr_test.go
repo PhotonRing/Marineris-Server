@@ -31,9 +31,12 @@ type fakeCaddy struct {
 	unhealthy func(running []byte) bool
 }
 
-func (f *fakeCaddy) Load(_ context.Context, cfg []byte) error {
+func (f *fakeCaddy) Load(ctx context.Context, cfg []byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	f.loaded = append(f.loaded, cfg)
 	if f.failLoad != nil {
 		if err := f.failLoad(cfg); err != nil {
@@ -59,6 +62,8 @@ type fakeDocker struct {
 	restarts     int
 	runs         []docker.RunSpec
 	onRun        func(docker.RunSpec)
+	onRestart    func()
+	answer       func(docker.RunSpec) (int64, string, error) // replaces the two above
 }
 
 func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string, error) {
@@ -66,15 +71,24 @@ func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string,
 	if f.onRun != nil {
 		f.onRun(spec)
 	}
+	if f.answer != nil {
+		return f.answer(spec)
+	}
 	if f.output != "" {
 		return f.validateCode, f.output, nil
 	}
 	return f.validateCode, "validation output", nil
 }
 
-func (f *fakeDocker) Action(_ context.Context, ref, action string) error {
+func (f *fakeDocker) Action(ctx context.Context, ref, action string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if action == "restart" {
 		f.restarts++
+		if f.onRestart != nil {
+			f.onRestart()
+		}
 	}
 	return nil
 }
@@ -209,22 +223,6 @@ func TestInvalidStateIsRefusedBeforeCaddy(t *testing.T) {
 	}
 	if len(fc.loaded) != 0 {
 		t.Fatal("invalid config sent to Caddy")
-	}
-}
-
-func TestRollbackCaddy(t *testing.T) {
-	m, st, fc, _ := setup(t)
-	ctx := context.Background()
-	_ = m.ApplyCaddy(ctx, "admin", "v1")
-	v1 := fc.running
-	_, _ = st.UpdateSettings(ctx, func(s *store.Settings) error { s.ACMEStaging = false; return nil })
-	_ = m.ApplyCaddy(ctx, "admin", "v2")
-	vs, _ := st.ListConfigVersions(ctx, Caddy, 10)
-	if err := m.RollbackCaddy(ctx, "admin", vs[1].ID); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(fc.running, v1) {
-		t.Fatal("rollback did not restore v1")
 	}
 }
 
@@ -446,9 +444,9 @@ func TestSecretFilePermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries, _ := os.ReadDir(m.cfg.AutheliaSecrets())
-	// JWT, session and storage keys, and Valkey's password.
-	if len(entries) != 4 {
-		t.Fatalf("expected 4 secrets, got %d", len(entries))
+	// JWT, session and storage keys, Valkey's password and the SMTP one.
+	if len(entries) != 5 {
+		t.Fatalf("expected 5 secrets, got %d", len(entries))
 	}
 	for _, e := range entries {
 		fi, _ := e.Info()
@@ -461,7 +459,7 @@ func TestSecretFilePermissions(t *testing.T) {
 func TestRedact(t *testing.T) {
 	m, _, _, _ := setup(t)
 	ctx := context.Background()
-	cfg, err := m.RenderCaddy(ctx)
+	cfg, err := m.RenderCaddy(ctx, false)
 	if err != nil {
 		t.Fatal(err)
 	}

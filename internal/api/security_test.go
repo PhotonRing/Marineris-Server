@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"flag"
 	"fmt"
 	"net/http"
 	"os"
@@ -14,10 +13,9 @@ import (
 	"time"
 
 	"github.com/photonring/marineris-server/internal/auth"
+	"github.com/photonring/marineris-server/internal/golden"
 	"github.com/photonring/marineris-server/internal/store"
 )
-
-var update = flag.Bool("update-golden", false, "rewrite golden files")
 
 // TestRouteTableGolden pins the list of endpoints, their access levels and
 // who may call them.
@@ -38,20 +36,7 @@ func TestRouteTableGolden(t *testing.T) {
 	}
 	sort.Strings(lines)
 	got := strings.Join(lines, "\n") + "\n"
-	golden := filepath.Join("testdata", "routes.golden")
-	if *update {
-		_ = os.MkdirAll("testdata", 0o755)
-		if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	want, err := os.ReadFile(golden)
-	if err != nil {
-		t.Fatalf("missing golden file (run with -update-golden): %v", err)
-	}
-	if got != string(want) {
-		t.Fatalf("route table changed; review and run with -update-golden.\n--- got ---\n%s--- want ---\n%s", got, want)
-	}
+	golden.Compare(t, filepath.Join("testdata", "routes.golden"), []byte(got))
 }
 
 // Every mutating route must require at least a session, except the few

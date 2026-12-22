@@ -28,6 +28,7 @@ import (
 	"github.com/photonring/marineris-server/internal/config"
 	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/docker"
+	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/icons"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/setup"
@@ -43,7 +44,7 @@ var version = "dev"
 // systemContainers are the containers of the Marineris stack itself.
 var systemContainers = []string{
 	"marineris", "marineris-init", "marineris-caddy", "marineris-authelia",
-	"marineris-crowdsec", "marineris-socket-proxy",
+	"marineris-valkey", "marineris-crowdsec", "marineris-socket-proxy",
 }
 
 func main() {
@@ -197,7 +198,7 @@ func serve() error {
 		return err
 	}
 	bindRoots := splitList(os.Getenv("MARINERIS_ALLOWED_BIND_ROOTS"), "/srv,/mnt,/media")
-	stk := stacks.NewManager(a.cfg.StacksDir(), a.cfg.DockerHost, bindRoots, systemContainers)
+	stk := stacks.NewManager(a.cfg.StacksDir(), a.cfg.DockerHost, bindRoots, systemContainers, dk, a.cfg.AppsNetwork)
 
 	tok, err := a.setup.EnsureToken(ctx)
 	if err != nil {
@@ -226,6 +227,7 @@ func serve() error {
 		AutheliaPasskeys: a.cmgr,
 		Throttle:         auth.NewThrottle(),
 		Configs:          a.cmgr,
+		Email:            &email.Sender{},
 		Docker:           dk,
 		Stacks:           stk,
 		Certs:            certs.NewChecker(a.cfg.CaddyTLSAddr),

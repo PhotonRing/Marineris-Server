@@ -47,10 +47,11 @@ RUN --mount=type=secret,id=extra_ca,required=false \
       done; \
     fi
 
-FROM caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+FROM caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS runtime
 COPY --from=build /out/caddy /usr/bin/caddy
 COPY bootstrap.json /etc/caddy/bootstrap.json
-# Security updates of the base image; curl is not used.
+# Security updates of the base image; curl is not used. CI and the release build
+# this stage without the layer cache, which would keep yesterday's packages.
 # hadolint ignore=DL3017
 RUN apk upgrade --no-cache && apk del --no-cache curl \
     && mkdir -p /run/caddy-admin /var/log/caddy /data /config /srv/static \

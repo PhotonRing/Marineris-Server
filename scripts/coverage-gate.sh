@@ -1,10 +1,12 @@
 #!/bin/sh
-# Fails when a security-critical package drops below its minimum coverage.
+# Fails when a test fails (a pipe hides the exit status of go test from sh) or
+# when a security-critical package drops below its minimum coverage.
 # Usage: go test -cover ./internal/... | scripts/coverage-gate.sh
 set -eu
 fail=0
 while read -r line; do
   echo "$line"
+  case "$line" in FAIL*|"--- FAIL"*) fail=1 ;; esac
   pkg=$(echo "$line" | awk '{print $2}')
   pct=$(echo "$line" | sed -n 's/.*coverage: \([0-9.]*\)% of statements.*/\1/p')
   [ -n "$pct" ] || continue

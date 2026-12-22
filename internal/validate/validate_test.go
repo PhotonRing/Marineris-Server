@@ -112,6 +112,42 @@ func TestNames(t *testing.T) {
 	}
 }
 
+func TestAutheliaKey(t *testing.T) {
+	for k, ok := range map[string]bool{
+		"allowed_periods": true, "default_2fa_method": true, "my-net": true,
+		"": false, "Session": false, "session.name": false, "session ": false, "\u017fession": false, "a\n": false,
+	} {
+		if err := AutheliaKey(k); (err == nil) != ok {
+			t.Errorf("%q: %v", k, err)
+		}
+	}
+}
+
+func TestCaddyOverrideValues(t *testing.T) {
+	hash := "$2a$14$" + strings.Repeat("a", 53)
+	for name, c := range map[string]struct {
+		check    func(string) error
+		good, no []string
+	}{
+		"header": {HeaderName, []string{"X-Robots-Tag", "a", "X_A"}, []string{"", "*", "Remote*", "Remote.User", "X-A\n", "X A", "{x}", "-a"}},
+		"zone":   {OverrideZone, []string{"override_api"}, []string{"", "override_", "marineris_login", "override_a\n", "override_{x}", "x_override_a"}},
+		"hash":   {BcryptHash, []string{hash}, []string{"", "secret", hash + "a", hash[:59], "$1$" + hash}},
+		"ca":     {CAName, []string{"home", "ca-2"}, []string{"", "..", "a/b", "Home", "-a", strings.Repeat("a", 33)}},
+		"regexp": {Regexp, []string{"^/a{2,3}$"}, []string{"(", "a{2,1}", "(?=a)"}},
+	} {
+		for _, v := range c.good {
+			if err := c.check(v); err != nil {
+				t.Errorf("%s %q refused: %v", name, v, err)
+			}
+		}
+		for _, v := range c.no {
+			if c.check(v) == nil {
+				t.Errorf("%s %q accepted", name, v)
+			}
+		}
+	}
+}
+
 func TestEmail(t *testing.T) {
 	for _, e := range []string{"dave@example.com", "j.doe+home@mail.example.org", "A_B-c@Example.COM"} {
 		if err := Email(e); err != nil {
@@ -293,6 +329,43 @@ func FuzzUpstreamURL(f *testing.F) {
 		dial, _, err := UpstreamURL(s)
 		if err == nil && strings.ContainsAny(dial, "\"'{}$\\\n\r/ @") {
 			t.Fatalf("unsafe dial address %q from %q", dial, s)
+		}
+	})
+}
+
+func TestServerEmailNames(t *testing.T) {
+	checkAll(t, "AccountName", AccountName,
+		[]string{"apikey", "server@example.com", "postmaster+a@mg.example.com", `LAN\jose`, "josé", "First Last", "AKIA/abc=", "a", strings.Repeat("a", 256)},
+		[]string{"", " a", "a ", "a\nb", "a:b", "{{ env }}", "$HOME", `a"b`, strings.Repeat("a", 257)})
+	checkAll(t, "SenderName", SenderName,
+		[]string{"Marineris", "Théo’s server", "José O'Neil", "Home & Co, Ltd.", "NAS (cave)", "家のサーバー", "R2-D2 | home"},
+		[]string{"", " a", "a ", "a\r\nBcc: b", `a"b`, "<a>", "{a}", "-a", strings.Repeat("a", 101)})
+	for host, want := range map[string]bool{
+		"0123456789ab": true, "0123456789AB": true, strings.Repeat("a1", 32): true,
+		"0123456789a": false, "0123456789abc": false, "0123456789xy": false, "0123456789ab.lan": false, "nas": false,
+	} {
+		if ContainerID(host) != want {
+			t.Errorf("ContainerID(%q) = %v", host, !want)
+		}
+	}
+}
+
+func FuzzAccountName(f *testing.F) {
+	f.Add("server@example.com")
+	f.Add("a\nb")
+	f.Fuzz(func(t *testing.T, s string) {
+		if AccountName(s) == nil {
+			assertName(t, s, ` @%#!\`)
+		}
+	})
+}
+
+func FuzzSenderName(f *testing.F) {
+	f.Add("Théo’s server")
+	f.Add("a\r\nBcc: b@example.com")
+	f.Fuzz(func(t *testing.T, s string) {
+		if SenderName(s) == nil {
+			assertName(t, s, " '&,!:#@|")
 		}
 	})
 }
