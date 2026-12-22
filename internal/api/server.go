@@ -149,6 +149,10 @@ type Server struct {
 	// ID (links_passkey.go).
 	linkPasskey map[int64]*linkPasskeyPending
 
+	// linkWait is how long the page of an Invite or Reset link waits for
+	// Authelia before it answers (applyNow).
+	linkWait time.Duration
+
 	// bg tracks background applies (see applyAsync).
 	bg sync.WaitGroup
 }
@@ -159,7 +163,7 @@ func (s *Server) Wait() { s.bg.Wait() }
 // New creates the API server.
 func New(d Deps) *Server {
 	s := &Server{Deps: d, mfa: map[string]*mfaPending{}, totpEnrol: map[int64]*totpPending{}, tickets: map[string]*portalTicket{},
-		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}}
+		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second}
 	s.routes = s.table()
 	mustValidRoutes(s.routes)
 	return s
