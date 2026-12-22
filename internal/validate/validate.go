@@ -149,8 +149,8 @@ func AutheliaKey(k string) error {
 	return nil
 }
 
-// DisplayName validates a human-readable name: a route's, a DNS profile's or
-// a passkey's. Spaces only inside.
+// DisplayName validates a human-readable name: a route's, a DNS profile's, a
+// passkey's or an OIDC client's. Spaces only inside.
 func DisplayName(n string) error {
 	if !nameRE.MatchString(n) {
 		return errors.New("must be 1-64 characters: letters, digits, spaces, '.', '_', '(', ')' or '-', starting with a letter or digit")

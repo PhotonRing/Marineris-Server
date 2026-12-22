@@ -95,6 +95,8 @@ type fakeDocker struct {
 	endpointErr error
 	// autheliaCommand is what Authelia's container runs.
 	autheliaCommand []string
+	// inspectErr fails the inspection of a container.
+	inspectErr error
 }
 
 func (f *fakeDocker) AppsEndpoint(_ context.Context, ref string) (docker.AppsEndpoint, error) {
@@ -203,6 +205,9 @@ func (f *fakeDocker) List(context.Context) ([]docker.Container, error) {
 	}, f.system...), nil
 }
 func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, error) {
+	if f.inspectErr != nil {
+		return nil, f.inspectErr
+	}
 	for _, c := range f.system {
 		if ref == c.Name || strings.HasPrefix(c.ID, ref) {
 			return &docker.Detail{Container: c}, nil
@@ -489,6 +494,25 @@ func (c *client) do(method, path string, body any) resp {
 		c.csrf = tok
 	}
 	return out
+}
+
+// mustDo makes a request that must succeed, and returns its answer.
+func mustDo(t *testing.T, c *client, method, path string, body any) resp {
+	t.Helper()
+	r := c.do(method, path, body)
+	if r.Status != 200 {
+		t.Fatalf("%s %s: %d %s", method, path, r.Status, r.Raw)
+	}
+	return r
+}
+
+// setPortalSubdomain moves the sign-in portal of every domain.
+func setPortalSubdomain(t *testing.T, owner *client, subdomain string) {
+	t.Helper()
+	st := mustDo(t, owner, "GET", "/api/settings", nil).Body
+	delete(st, "setup_complete")
+	st["auth_subdomain"] = subdomain
+	mustDo(t, owner, "PUT", "/api/settings", st)
 }
 
 // array decodes a JSON array response.

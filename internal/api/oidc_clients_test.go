@@ -481,20 +481,58 @@ func TestDeletingTheDomainOfAnOIDCClient(t *testing.T) {
 	if b := owner.do("GET", path, nil).Body; b["domain"] != "" || b["domain_id"] != nil || b["issuer"] != "" || b["enabled"] != true {
 		t.Errorf("after the deletion: %v", b)
 	}
+	if got := clientWarnings(owner.do("GET", path, nil)); !slices.Equal(got, []string{"no_domain []"}) {
+		t.Errorf("warnings: %q", got)
+	}
 	if !hasNextcloud(e.autheliaFile()) {
 		t.Error("the client is gone from Authelia")
 	}
 }
 
-// A compose.yml older than 0.2.5 does not give Authelia the second file.
+// A compose.yml older than 0.2.5 does not give Authelia the second file: a
+// client is refused before anything is installed, with an Override or not, and
+// sign-in goes on.
 func TestAnOldComposeFileIsNamed(t *testing.T) {
 	t.Parallel()
+	for _, override := range []string{"", "theme: light"} {
+		t.Run("Override "+override, func(t *testing.T) {
+			t.Parallel()
+			e, owner, domain := oidcEnv(t)
+			if override != "" {
+				mustSave(t, owner, override)
+			}
+			e.docker.autheliaCommand = []string{"/bin/sh", "-c", "exec /app/entrypoint.sh"}
+			e.unhealthyWhen(hasNextcloud)
+			config, restarts := e.autheliaFile(), e.restarts()
+			// Every Administrator reads why: it quotes no Override.
+			bob := e.signedIn("bob")
+			r := bob.do("POST", clientsPath, cloudClient(domain, nil))
+			if r.Status != 502 || !strings.Contains(string(r.Raw), "update compose.yml") {
+				t.Errorf("%d %s", r.Status, r.Raw)
+			}
+			if n := len(owner.do("GET", clientsPath, nil).array()); n != 0 || e.autheliaFile() != config || e.oidcSecrets() != "" || e.restarts() != restarts {
+				t.Errorf("%d clients, %d restarts, second file %q", n, e.restarts()-restarts, e.oidcSecrets())
+			}
+			if s := suspendedOf(t, owner); len(s) != 0 {
+				t.Errorf("suspended: %v", s)
+			}
+			// What needs no second file still goes through.
+			setPortalSubdomain(t, owner, "login")
+			if !strings.Contains(e.autheliaFile(), "login.example.com") {
+				t.Error("a change without a client did not reach Authelia")
+			}
+		})
+	}
+}
+
+// Docker not describing Authelia's container is no reason to refuse a client.
+func TestAnOIDCClientDoesNotNeedTheInspection(t *testing.T) {
+	t.Parallel()
 	e, owner, domain := oidcEnv(t)
-	e.docker.autheliaCommand = []string{"/bin/sh", "-c", "exec /app/entrypoint.sh"}
-	e.unhealthyWhen(hasNextcloud)
-	r := owner.do("POST", clientsPath, cloudClient(domain, nil))
-	if r.Status != 502 || !strings.Contains(string(r.Raw), "update compose.yml") {
-		t.Errorf("%d %s", r.Status, r.Raw)
+	e.docker.inspectErr = errors.New("the daemon does not answer")
+	mustCreateClient(t, owner, cloudClient(domain, nil))
+	if !hasNextcloud(e.autheliaFile()) {
+		t.Error("the client did not reach Authelia")
 	}
 }
 
@@ -545,44 +583,29 @@ func TestCaddyAnswersToThePortalHostsOnTheAppsNetwork(t *testing.T) {
 		}
 	}
 	moved := func(names string) string { return "leave marineris-caddy\njoin marineris-caddy as " + names }
-	do := func(method, path string, body any) resp {
-		t.Helper()
-		r := owner.do(method, path, body)
-		if r.Status != 200 {
-			t.Fatalf("%s %s: %d %s", method, path, r.Status, r.Raw)
-		}
-		return r
-	}
-	subdomain := func(sub string) {
-		t.Helper()
-		st := do("GET", "/api/settings", nil).Body
-		delete(st, "setup_complete")
-		st["auth_subdomain"] = sub
-		do("PUT", "/api/settings", st)
-	}
 
-	other := do("POST", "/api/domains", map[string]any{"name": "other.org"})
+	other := mustDo(t, owner, "POST", "/api/domains", map[string]any{"name": "other.org"})
 	want("a domain without a client", "")
 	path, _ := mustCreateClient(t, owner, cloudClient(domain, nil))
 	want("the first client", moved(own+" auth.example.com auth.other.org"))
 	mustCreateClient(t, owner, cloudClient(domain, map[string]any{"client_id": "photos"}))
-	do("POST", "/api/config/apply", nil)
+	mustDo(t, owner, "POST", "/api/config/apply", nil)
 	want("nothing to change", "")
-	do("DELETE", fmt.Sprintf("/api/domains/%v", other.Body["id"]), nil)
+	mustDo(t, owner, "DELETE", fmt.Sprintf("/api/domains/%v", other.Body["id"]), nil)
 	want("a domain removed", moved(own+" auth.example.com"))
 
 	// Names given by someone else stay, whatever they look like.
 	e.docker.caddyAt.Aliases = append(e.docker.caddyAt.Aliases, "proxy.example.net")
-	subdomain("login")
+	setPortalSubdomain(t, owner, "login")
 	want("another subdomain", moved(own+" proxy.example.net login.example.com"))
 
 	// Docker fails once, then always: Caddy is not left alone.
 	e.docker.failJoins = 1
-	subdomain("auth")
+	setPortalSubdomain(t, owner, "auth")
 	names := own + " proxy.example.net auth.example.com"
 	want("a join that fails once", moved(names)+"\njoin marineris-caddy as "+names)
 	e.docker.failJoins = -1
-	subdomain("login")
+	setPortalSubdomain(t, owner, "login")
 	if got := e.networkCalls(); strings.Count(got, "join") < 2 || e.docker.caddyAt.Joined {
 		t.Errorf("joins that fail: %s", got)
 	}
@@ -590,15 +613,15 @@ func TestCaddyAnswersToThePortalHostsOnTheAppsNetwork(t *testing.T) {
 		t.Error("the failure is not in the log")
 	}
 	e.docker.failJoins = 0
-	do("POST", "/api/config/apply", nil)
+	mustDo(t, owner, "POST", "/api/config/apply", nil)
 	want("the next apply", "join marineris-caddy as "+own+" proxy.example.net login.example.com")
 
 	// Without a client, Caddy's network is left alone.
-	do("DELETE", path, nil)
-	for _, c := range do("GET", clientsPath, nil).array() {
-		do("DELETE", fmt.Sprintf("%s/%v", clientsPath, c["id"]), nil)
+	mustDo(t, owner, "DELETE", path, nil)
+	for _, c := range mustDo(t, owner, "GET", clientsPath, nil).array() {
+		mustDo(t, owner, "DELETE", fmt.Sprintf("%s/%v", clientsPath, c["id"]), nil)
 	}
-	subdomain("auth")
+	setPortalSubdomain(t, owner, "auth")
 	want("without a client", "")
 }
 

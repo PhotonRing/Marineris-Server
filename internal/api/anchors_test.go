@@ -76,13 +76,13 @@ func servedFolder(site map[string]any) string {
 func TestEverySiteServerAndAppLoadedIntoCaddyHasAnAnchor(t *testing.T) {
 	t.Parallel()
 	e, owner := restrictedEnv(t)
-	mustRoute(t, owner, "POST", "/api/routes", routeBody("jellyfin", store.AuthAuthelia))
+	mustDo(t, owner, "POST", "/api/routes", routeBody("jellyfin", store.AuthAuthelia))
 	api := routeBody("photos", store.AuthNone)
 	api["host"], api["path_prefix"] = "jellyfin.example.com", "/photos"
-	mustRoute(t, owner, "POST", "/api/routes", api)
+	mustDo(t, owner, "POST", "/api/routes", api)
 	off := routeBody("blog", store.AuthNone)
 	off["enabled"] = false
-	mustRoute(t, owner, "POST", "/api/routes", off)
+	mustDo(t, owner, "POST", "/api/routes", off)
 
 	want := []string{"app:http", "app:tls", "authelia-portal", "marineris-ui", "server:edge", "server:probe",
 		"site:jellyfin.example.com", "site:jellyfin.example.com/photos"}
@@ -96,7 +96,7 @@ func TestSiteAnchorStaysWhenOtherRoutesChange(t *testing.T) {
 	e, owner := restrictedEnv(t)
 	create := func(name string) string {
 		t.Helper()
-		id := mustRoute(t, owner, "POST", "/api/routes", routeBody(name, store.AuthAuthelia)).Body["id"].(float64)
+		id := mustDo(t, owner, "POST", "/api/routes", routeBody(name, store.AuthAuthelia)).Body["id"].(float64)
 		return "/api/routes/" + strconv.Itoa(int(id))
 	}
 	const anchor = "site:jellyfin.example.com"
@@ -112,19 +112,19 @@ func TestSiteAnchorStaysWhenOtherRoutesChange(t *testing.T) {
 	check("adding a route")
 	moved := routeBody("blog", store.AuthNone)
 	moved["host"] = "zine.example.com" // now sorts after it
-	mustRoute(t, owner, "PUT", blog, moved)
+	mustDo(t, owner, "PUT", blog, moved)
 	check("moving the other route")
-	mustRoute(t, owner, "DELETE", blog, nil)
+	mustDo(t, owner, "DELETE", blog, nil)
 	check("removing the other route")
 
 	renamed := routeBody("jellyfin", store.AuthNone)
 	renamed["name"] = "films"
-	mustRoute(t, owner, "PUT", jellyfin, renamed)
+	mustDo(t, owner, "PUT", jellyfin, renamed)
 	check("renaming its own route")
 
 	// SQLite gives the new route the id of the deleted one: the anchor must
 	// not move to it.
-	mustRoute(t, owner, "DELETE", jellyfin, nil)
+	mustDo(t, owner, "DELETE", jellyfin, nil)
 	if again := create("photos"); again != jellyfin {
 		t.Fatalf("the new route is %s, want the freed %s", again, jellyfin)
 	}
@@ -144,12 +144,12 @@ func TestConfigSummaryListsTheAnchors(t *testing.T) {
 	if err := os.WriteFile(key, []byte("bouncer-key"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	mustRoute(t, owner, "POST", "/api/routes", routeBody("jellyfin", store.AuthAuthelia))
+	mustDo(t, owner, "POST", "/api/routes", routeBody("jellyfin", store.AuthAuthelia))
 	off := routeBody("blog", store.AuthNone)
 	off["enabled"] = false
-	mustRoute(t, owner, "POST", "/api/routes", off)
+	mustDo(t, owner, "POST", "/api/routes", off)
 
-	r := mustRoute(t, owner, "GET", "/api/config/summary", nil)
+	r := mustDo(t, owner, "GET", "/api/config/summary", nil)
 	var body struct {
 		Caddy struct {
 			Anchors []struct {

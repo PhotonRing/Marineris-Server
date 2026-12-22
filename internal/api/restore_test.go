@@ -77,7 +77,7 @@ func TestARestoredAutheliaVersionLasts(t *testing.T) {
 	route := func(name string) {
 		r := routeTo(name, "spa", map[string]any{"folder": name})
 		r["auth"] = "authelia"
-		mustRoute(t, bob, "POST", "/api/routes", r)
+		mustDo(t, bob, "POST", "/api/routes", r)
 	}
 	route("new")
 	e.addUser("zoe")
@@ -129,7 +129,7 @@ func TestARestoredCaddyVersionLastsAndLeavesAutheliaAlone(t *testing.T) {
 	mustSaveCaddy(t, owner, ops(addSite("b.other.org")))
 	mustSettings(t, owner, map[string]any{"inactivity": 900})
 	mustSave(t, owner, "theme: light")
-	mustRoute(t, bob, "POST", "/api/routes", routeTo("new", "spa", map[string]any{"folder": "new"}))
+	mustDo(t, bob, "POST", "/api/routes", routeTo("new", "spa", map[string]any{"folder": "new"}))
 	file, restarts := e.autheliaFile(), len(e.docker.actions)
 
 	mustRestore(t, owner, old)
@@ -147,7 +147,7 @@ func TestARestoredCaddyVersionLastsAndLeavesAutheliaAlone(t *testing.T) {
 	if e.autheliaFile() != file || len(e.docker.actions) != restarts || e.inactivity() != 900 || overrideText(owner, "authelia") != "theme: light" {
 		t.Error("the restore touched Authelia")
 	}
-	mustRoute(t, bob, "POST", "/api/routes", routeTo("newer", "spa", map[string]any{"folder": "newer"}))
+	mustDo(t, bob, "POST", "/api/routes", routeTo("newer", "spa", map[string]any{"folder": "newer"}))
 	check("after the next change", true)
 
 	// One made without an Override.

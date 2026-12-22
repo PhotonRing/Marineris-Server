@@ -771,6 +771,12 @@ func (m *Manager) applyAutheliaLocked(ctx context.Context, a attempt, mail *stor
 		}
 		return nil
 	}
+	// Authelia cannot start with clients and no keys: better to know before it
+	// is stopped. The reason quotes no Override.
+	if needsRestart && len(oidc) > 0 && m.oldCompose(ctx) {
+		m.recordFailure(ctx, a, store.ConfigFailed, errOldCompose)
+		return &ApplyError{Component: Authelia, Stage: "apply", Err: errOldCompose}
+	}
 	if err := m.validateAuthelia(ctx, cfg, users, oidc); err != nil {
 		m.recordFailure(ctx, a, store.ConfigFailed, err)
 		return &ApplyError{Component: Authelia, Stage: "validate", Err: err, Overridden: a.overridden()}
@@ -791,7 +797,7 @@ func (m *Manager) applyAutheliaLocked(ctx context.Context, a attempt, mail *stor
 	}
 	if err := m.restartAuthelia(ctx); err != nil {
 		if len(oidc) > 0 {
-			err = m.withoutOIDCFile(ctx, err)
+			err = m.explainOldCompose(ctx, err)
 		}
 		status, rolled := store.ConfigRolledBack, true
 		if rerr := m.restoreAuthelia(ctx, good); rerr != nil {

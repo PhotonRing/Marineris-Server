@@ -110,7 +110,50 @@ func (m *Manager) endLostAccess(ctx context.Context) error {
 			m.auditLostAccess(ctx, admitted, g, why)
 		}
 	}
+	return errors.Join(append(errs, deleteUnusedSubjects(ctx, db, tables, admitted.users))...)
+}
+
+// deleteUnusedSubjects deletes the OIDC subjects of the Usernames that are no
+// longer a User's: a later User with the same one must not be taken for them.
+// DeleteAutheliaUser does it at once; a sign-in under way can make one again. A
+// subject that a grant still refers to waits for the pass that deletes it.
+func deleteUnusedSubjects(ctx context.Context, db *sql.DB, tables []string, users map[string]*store.User) error {
+	names, err := subjectNames(ctx, db)
+	if err != nil {
+		return fmt.Errorf("reading Authelia's %s: %w", autheliaSubjects, err)
+	}
+	unused := ""
+	for _, t := range tables { // of the fixed list above, never from a request
+		unused += ` AND NOT EXISTS (SELECT 1 FROM ` + t + ` g WHERE g.subject = identifier)`
+	}
+	var errs []error
+	for _, name := range names {
+		if users[strings.ToLower(name)] != nil {
+			continue
+		}
+		if _, err := db.ExecContext(ctx, `DELETE FROM `+autheliaSubjects+` WHERE username = ?`+unused, name); err != nil { //nolint:gosec // fixed table names
+			errs = append(errs, fmt.Errorf("deleting from Authelia's %s: %w", autheliaSubjects, err))
+		}
+	}
 	return errors.Join(errs...)
+}
+
+// subjectNames lists the Usernames Authelia has an OIDC subject for.
+func subjectNames(ctx context.Context, db *sql.DB) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT DISTINCT username FROM `+autheliaSubjects)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
 }
 
 // admissions tells who may sign in to which OIDC client.

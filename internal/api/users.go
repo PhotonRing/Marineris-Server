@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -128,10 +129,22 @@ func (s *Server) handleUserUpdate(w http.ResponseWriter, r *http.Request, rc *re
 	if err != nil {
 		return err
 	}
+	details := ""
+	if email != u.Email {
+		// Refused before anyone is asked to confirm their identity for it.
+		if err := s.Store.CheckUserEmail(r.Context(), u.ID, email); err != nil {
+			return emailRefused(err)
+		}
+		// Apps recognise a User by their address.
+		if err := s.checkStepUp(rc); err != nil {
+			return err
+		}
+		details = "e-mail: " + cmp.Or(u.Email, "none") + " → " + cmp.Or(email, "none")
+	}
 	if err := s.Store.UpdateUserProfile(r.Context(), u.ID, name, email); err != nil {
 		return emailRefused(err)
 	}
-	s.audit(r, rc, "user.update", u.Username, true, "")
+	s.audit(r, rc, "user.update", u.Username, true, details)
 	s.applyAsync(rc.actor(), "user "+u.Username+" updated", true, false)
 	return s.handleUserGet(w, r, rc)
 }

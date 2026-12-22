@@ -99,13 +99,22 @@ func (m *Manager) autheliaConfigFiles() string {
 	return authelia.ConfigFiles("/config/"+autheliaConfigFile, second)
 }
 
-// withoutOIDCFile adds to err, the reason Authelia does not run, that its
-// container never reads the second configuration file: compose.yml is older
-// than Marineris.
-func (m *Manager) withoutOIDCFile(ctx context.Context, err error) error {
-	d, ierr := m.docker.Inspect(context.WithoutCancel(ctx), m.cfg.AutheliaContainer)
-	if ierr != nil || strings.Contains(strings.Join(d.Command, " "), authelia.OIDCFile) {
-		return err
+// errOldCompose: Authelia's container never reads the second configuration
+// file, because compose.yml is older than Marineris.
+var errOldCompose = errors.New("Authelia's container does not read the file with the OIDC signing key: update compose.yml to the one of this version of Marineris, run \"docker compose up -d\", then try again") //nolint:staticcheck // Authelia is a name
+
+// oldCompose reports whether Authelia's container is known not to read the
+// second configuration file. One that cannot be inspected is not.
+func (m *Manager) oldCompose(ctx context.Context) bool {
+	d, err := m.docker.Inspect(ctx, m.cfg.AutheliaContainer)
+	return err == nil && !strings.Contains(strings.Join(d.Command, " "), authelia.OIDCFile)
+}
+
+// explainOldCompose adds errOldCompose to err, the reason Authelia does not
+// run, when it applies: the container could not be inspected before.
+func (m *Manager) explainOldCompose(ctx context.Context, err error) error {
+	if m.oldCompose(context.WithoutCancel(ctx)) {
+		return fmt.Errorf("%w (%w)", errOldCompose, err)
 	}
-	return fmt.Errorf("Authelia's container does not read the file with the OIDC signing key: update compose.yml to the one of this version of Marineris, run \"docker compose up -d\", then try again (%w)", err) //nolint:staticcheck // Authelia is a name
+	return err
 }

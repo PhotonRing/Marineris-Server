@@ -67,20 +67,32 @@ func (s *Store) emailFree(ctx context.Context, tx *sql.Tx, email string) error {
 	return nil
 }
 
+// emailFreeFor is emailFree for a User, who may keep the address they have.
+func (s *Store) emailFreeFor(ctx context.Context, tx *sql.Tx, id int64, email string) error {
+	var current string
+	if err := tx.QueryRowContext(ctx, `SELECT email FROM users WHERE id = ?`, id).Scan(&current); err != nil {
+		return notFound(err)
+	}
+	if strings.EqualFold(current, email) {
+		return nil
+	}
+	return s.emailFree(ctx, tx, email)
+}
+
+// CheckUserEmail tells whether UpdateUserProfile would accept the address, and
+// changes nothing.
+func (s *Store) CheckUserEmail(ctx context.Context, id int64, email string) error {
+	return s.tx(ctx, func(tx *sql.Tx) error { return s.emailFreeFor(ctx, tx, id, email) })
+}
+
 // UpdateUserProfile replaces a user's display name and e-mail. A new address
 // must be free (ErrEmailTaken, ErrEmailReserved); the one they have stays
 // accepted, shared or not. Nothing changes a username: sessions, passkeys and
 // app accounts are keyed by it.
 func (s *Store) UpdateUserProfile(ctx context.Context, id int64, displayName, email string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		var current string
-		if err := tx.QueryRowContext(ctx, `SELECT email FROM users WHERE id = ?`, id).Scan(&current); err != nil {
-			return notFound(err)
-		}
-		if !strings.EqualFold(current, email) {
-			if err := s.emailFree(ctx, tx, email); err != nil {
-				return err
-			}
+		if err := s.emailFreeFor(ctx, tx, id, email); err != nil {
+			return err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE users SET display_name = ?, email = ?, updated_at = ? WHERE id = ?`, displayName, email, s.now(), id)
 		return err

@@ -123,6 +123,6 @@ at start-up and every minute, and makes Caddy leave and rejoin the apps network
 if a name is missing or no longer a portal host, keeping its other names.
 Routes to containers stop for that moment. If Caddy cannot rejoin, Marineris
 tries again at once, then every minute, also after its own restart; the
-Dashboard shows Administrators the failure until it is fixed. Without an enabled
+Status dashboard shows Administrators the failure until it is fixed. Without an enabled
 client, Caddy's network is left alone, unless Marineris itself could not bring
 Caddy back.

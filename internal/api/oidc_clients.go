@@ -1,11 +1,9 @@
 package api
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -46,7 +44,7 @@ func (s *Server) oidcClientViews(ctx context.Context, rc *reqCtx, clients ...*st
 		v := oidcClientView{OIDCClient: c, Warnings: warnings.of(c)}
 		for _, d := range domains {
 			if c.DomainID != nil && *c.DomainID == d.ID {
-				v.Domain, v.Issuer = d.Name, "https://"+rc.settings.AuthSubdomain+"."+d.Name
+				v.Domain, v.Issuer = d.Name, "https://"+rc.settings.PortalHost(d.Name)
 			}
 		}
 		out = append(out, v)
@@ -106,9 +104,10 @@ func callbackAddresses(in []string) ([]string, error) {
 
 // oidcClientFields are what the creation of a client and its general update
 // both set. An option left out stays as it is. A field added here is also added
-// to applyTo, which checks it, and to oidcClientValues, for the audit log.
+// to applyClientFields, which checks it, and to oidcClientValues, for the audit log.
 type oidcClientFields struct {
-	Name     string `json:"name"`
+	Name string `json:"name"`
+	// DomainID: a new client without one gets that of its route.
 	DomainID *int64 `json:"domain_id"`
 	// RouteID is the route that serves the app; null for none. An update without
 	// it keeps the link.
@@ -170,9 +169,9 @@ func (o *optionalID) UnmarshalJSON(b []byte) error {
 	return json.Unmarshal(b, &o.id)
 }
 
-// linkedRoute is the route a request links c to: one that exists and has no
+// linkableRoute is the route a request links c to: one that exists and has no
 // other client, or none.
-func (s *Server) linkedRoute(ctx context.Context, c *store.OIDCClient, id *int64) (*store.LinkedRoute, error) {
+func (s *Server) linkableRoute(ctx context.Context, c *store.OIDCClient, id *int64) (*store.Route, error) {
 	const field = "route_id"
 	if id == nil {
 		return nil, nil
@@ -191,17 +190,31 @@ func (s *Server) linkedRoute(ctx context.Context, c *store.OIDCClient, id *int64
 	if o := linked[rt.ID]; o != nil && o.ID != c.ID {
 		return nil, fieldError(field, "this route already has a client: "+o.Name)
 	}
-	return &store.LinkedRoute{ID: rt.ID, Name: rt.Name}, nil
+	return rt, nil
 }
 
-// applyTo sets the fields on c, once checked.
-func (f oidcClientFields) applyTo(ctx context.Context, s *Server, c *store.OIDCClient, domains []*store.Domain) error {
+// applyClientFields sets the fields of a request on c, once checked.
+func (s *Server) applyClientFields(ctx context.Context, c *store.OIDCClient, f oidcClientFields, domains []*store.Domain) error {
 	name := strings.TrimSpace(f.Name)
 	if err := validate.DisplayName(name); err != nil {
 		return fieldError("name", err.Error())
 	}
+	domainID := f.DomainID
+	if f.RouteID.given {
+		c.Route = nil
+		rt, err := s.linkableRoute(ctx, c, f.RouteID.id)
+		if err != nil {
+			return err
+		}
+		if rt != nil {
+			c.Route = &store.LinkedRoute{ID: rt.ID, Name: rt.Name}
+			if c.ID == 0 && domainID == nil {
+				domainID = domainOf(domains, rt.Host)
+			}
+		}
+	}
 	// A client whose domain was removed may stay without one.
-	if (f.DomainID != nil || c.DomainID != nil || c.ID == 0) && domainName(domains, f.DomainID) == "" {
+	if (domainID != nil || c.DomainID != nil || c.ID == 0) && domainName(domains, domainID) == "" {
 		return fieldError("domain_id", "choose one of your domains")
 	}
 	access := c.Access
@@ -214,34 +227,11 @@ func (f oidcClientFields) applyTo(ctx context.Context, s *Server, c *store.OIDCC
 			return err
 		}
 	}
-	if f.RouteID.given {
-		route, err := s.linkedRoute(ctx, c, f.RouteID.id)
-		if err != nil {
-			return err
-		}
-		c.Route = route
-	}
-	if err := f.oidcOptionFields.applyTo(c); err != nil {
+	if err := f.applyTo(c); err != nil {
 		return err
 	}
-	c.Name, c.DomainID, c.Access = name, f.DomainID, access
+	c.Name, c.DomainID, c.Access = name, domainID, access
 	return nil
-}
-
-// clientAccessText describes who may sign in to a client in the audit log. A
-// Group and a User may have the same name: it says which one is meant.
-func clientAccessText(a store.Access) string {
-	if a.Auth != store.AuthRestricted {
-		return "any User"
-	}
-	var names []string
-	for _, g := range a.AllowList.Groups {
-		names = append(names, "Group "+g.Name)
-	}
-	for _, u := range a.AllowList.Users {
-		names = append(names, "User "+u.Username)
-	}
-	return "Restricted to " + cmp.Or(strings.Join(names, ", "), "no one")
 }
 
 // domainName is "" when the domain does not exist (any more).
@@ -254,65 +244,14 @@ func domainName(domains []*store.Domain, id *int64) string {
 	return ""
 }
 
-// routeName is the name of the route c is linked to, for the audit log.
-func routeName(c *store.OIDCClient) string {
-	if c.Route == nil {
-		return "none"
-	}
-	return c.Route.Name
-}
-
-// oidcClientValues are the values of a client that can change, as the audit
-// log names them; never its secret nor the hash.
-func oidcClientValues(c *store.OIDCClient, domains []*store.Domain) [][2]string {
-	return append([][2]string{
-		{"name", c.Name},
-		{"domain", cmp.Or(domainName(domains, c.DomainID), "none")},
-		{"route", routeName(c)},
-		{"access", clientAccessText(c.Access)},
-		{"Callback addresses", strings.Join(c.Callbacks, ", ")},
-		{"state", onOff(c.Enabled)},
-	}, oidcOptionValues(c.OIDCClientOptions)...)
-}
-
-func onOff(on bool) string {
-	if on {
-		return "on"
-	}
-	return "off"
-}
-
-func oidcOptionValues(o store.OIDCClientOptions) [][2]string {
-	return [][2]string{
-		{"PKCE", onOff(o.PKCE)},
-		{"claims in the ID token", onOff(o.IDTokenClaims)},
-		{"refresh tokens", onOff(o.RefreshTokens)},
-		{"secret sent with", o.SecretMethod},
-	}
-}
-
-// oidcClientCreated is the audit entry of a creation. It names the options that
-// are not the default ones.
-func oidcClientCreated(c *store.OIDCClient, domains []*store.Domain) string {
-	parts := []string{"client ID " + c.ClientID}
-	if c.Public {
-		parts = append(parts, "Public client")
-	}
-	if c.Preset != "" {
-		parts = append(parts, "preset "+c.Preset)
-	}
-	parts = append(parts, "domain "+domainName(domains, c.DomainID))
-	if c.Route != nil {
-		parts = append(parts, "route "+c.Route.Name)
-	}
-	parts = append(parts, "Callback addresses: "+strings.Join(c.Callbacks, ", "), "access: "+clientAccessText(c.Access))
-	usual := oidcOptionValues(defaultOptions(c.Public))
-	for i, v := range oidcOptionValues(c.OIDCClientOptions) {
-		if v != usual[i] {
-			parts = append(parts, v[0]+": "+v[1])
+// domainOf is the id of the domain a host is in, or nil.
+func domainOf(domains []*store.Domain, host string) *int64 {
+	for _, d := range domains {
+		if validate.HostInZone(host, d.Name) {
+			return &d.ID
 		}
 	}
-	return strings.Join(parts, "; ")
+	return nil
 }
 
 func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -335,7 +274,7 @@ func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, 
 	if err := applyPreset(c, req.Preset); err != nil {
 		return err
 	}
-	if err := req.applyTo(ctx, s, c, domains); err != nil {
+	if err := s.applyClientFields(ctx, c, req.oidcClientFields, domains); err != nil {
 		return err
 	}
 	if err := validate.ClientID(c.ClientID); err != nil {
@@ -416,17 +355,11 @@ func (s *Server) changeOIDCClient(r *http.Request, rc *reqCtx, action, done stri
 			return nil, err
 		}
 		c = &next
-		parts := []string{"client ID " + c.ClientID}
-		after := oidcClientValues(c, domains)
-		for i, v := range oidcClientValues(old, domains) {
-			if v != after[i] {
-				parts = append(parts, fmt.Sprintf("%s: %s → %s", v[0], v[1], after[i][1]))
-			}
-		}
-		if len(parts) == 1 && c.SecretHash == old.SecretHash {
+		changes := valueChanges(oidcClientValues(old, domains), oidcClientValues(c, domains))
+		if len(changes) == 0 && c.SecretHash == old.SecretHash {
 			return nil, errUnchanged
 		}
-		details = strings.Join(parts, "; ")
+		details = strings.Join(append([]string{"client ID " + c.ClientID}, changes...), "; ")
 		all = slices.Clone(all)
 		all[i] = c
 		return all, nil
@@ -461,7 +394,7 @@ func (s *Server) handleOIDCClientUpdate(w http.ResponseWriter, r *http.Request, 
 		return err
 	}
 	c, err := s.changeOIDCClient(r, rc, "update", "changed", func(c *store.OIDCClient, domains []*store.Domain) error {
-		return req.applyTo(r.Context(), s, c, domains)
+		return s.applyClientFields(r.Context(), c, req, domains)
 	})
 	return s.answerChanged(w, r, rc, c, err)
 }

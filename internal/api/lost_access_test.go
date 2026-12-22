@@ -94,6 +94,17 @@ func (e *env) grants(db *sql.DB) string {
 	return first
 }
 
+// subjects lists the Users Authelia has an OIDC subject for.
+func (e *env) subjects(db *sql.DB) string {
+	e.t.Helper()
+	e.srv.Wait()
+	var got string
+	if err := db.QueryRow(`SELECT COALESCE(group_concat(username, ' '), '') FROM (SELECT username FROM user_opaque_identifier ORDER BY username)`).Scan(&got); err != nil {
+		e.t.Fatal(err)
+	}
+	return got
+}
+
 // lostAccess lists the audited deletions, oldest first.
 func (e *env) lostAccess() string {
 	e.t.Helper()
@@ -136,16 +147,16 @@ func TestLosingAccessEndsTheTokensAndConsent(t *testing.T) {
 		audit  []string
 	}{
 		"an unrelated change": {func(t *testing.T, e *env, owner *client, _ string) {
-			mustRoute(t, owner, "PUT", userPath(e.userID("carol"), ""), map[string]any{"display_name": "Carol", "email": "carol@example.org"})
+			mustDo(t, owner, "PUT", userPath(e.userID("carol"), ""), map[string]any{"display_name": "Carol", "email": "carol@example.org"})
 		}, allGrants, nil},
 		"a renamed Group": {func(t *testing.T, e *env, owner *client, _ string) {
-			mustRoute(t, owner, "PUT", "/api/groups/family", map[string]any{"name": "home"})
+			mustDo(t, owner, "PUT", "/api/groups/family", map[string]any{"name": "home"})
 		}, allGrants, nil},
 		"User disabled": {func(t *testing.T, e *env, owner *client, _ string) {
-			mustRoute(t, owner, "POST", userPath(e.userID("carol"), "/disable"), nil)
+			mustDo(t, owner, "POST", userPath(e.userID("carol"), "/disable"), nil)
 		}, withoutCarol, []string{entry("Family cloud", "nextcloud", "carol", "the User is disabled"), entry("Photos", "photos", "carol", "the User is disabled")}},
 		"User deleted": {func(t *testing.T, e *env, owner *client, _ string) {
-			mustRoute(t, owner, "DELETE", userPath(e.userID("carol"), ""), nil)
+			mustDo(t, owner, "DELETE", userPath(e.userID("carol"), ""), nil)
 		}, withoutCarol, []string{entry("Family cloud", "nextcloud", "carol", "the User was deleted"), entry("Photos", "photos", "carol", "the User was deleted")}},
 		"Reset link": {func(t *testing.T, e *env, owner *client, _ string) {
 			if r, _ := resetLink(t, owner, e.userID("carol"), "password"); r.Status != 200 {
@@ -153,20 +164,20 @@ func TestLosingAccessEndsTheTokensAndConsent(t *testing.T) {
 			}
 		}, withoutCarol, []string{entry("Family cloud", "nextcloud", "carol", "a Reset link blocks the User"), entry("Photos", "photos", "carol", "a Reset link blocks the User")}},
 		"off the Allow-list": {func(t *testing.T, e *env, owner *client, cloud string) {
-			mustRoute(t, owner, "PUT", cloud, map[string]any{"name": "Family cloud", "domain_id": owner.do("GET", cloud, nil).Body["domain_id"],
+			mustDo(t, owner, "PUT", cloud, map[string]any{"name": "Family cloud", "domain_id": owner.do("GET", cloud, nil).Body["domain_id"],
 				"auth": store.AuthRestricted, "allow_list": map[string]any{"groups": []string{"family"}}})
 		}, "nextcloud/carol photos/admin photos/carol photos/dave", []string{entry("Family cloud", "nextcloud", "dave", "the User is not on the Allow-list")}},
 		"out of the Group": {func(t *testing.T, e *env, owner *client, _ string) {
-			mustRoute(t, owner, "PUT", userPath(e.userID("carol"), "/groups"), map[string]any{"groups": []string{}})
+			mustDo(t, owner, "PUT", userPath(e.userID("carol"), "/groups"), map[string]any{"groups": []string{}})
 		}, "nextcloud/dave photos/admin photos/carol photos/dave", []string{entry("Family cloud", "nextcloud", "carol", "the User is not on the Allow-list")}},
 		"Group deleted": {func(t *testing.T, e *env, owner *client, _ string) {
-			mustRoute(t, owner, "DELETE", "/api/groups/family", nil)
+			mustDo(t, owner, "DELETE", "/api/groups/family", nil)
 		}, "nextcloud/dave photos/admin photos/carol photos/dave", []string{entry("Family cloud", "nextcloud", "carol", "the User is not on the Allow-list")}},
 		"client off": {func(t *testing.T, e *env, owner *client, cloud string) {
-			mustRoute(t, owner, "POST", cloud+"/disable", nil)
+			mustDo(t, owner, "POST", cloud+"/disable", nil)
 		}, onlyPhotos, []string{entry("Family cloud", "nextcloud", "carol", "the client is off"), entry("Family cloud", "nextcloud", "dave", "the client is off")}},
 		"client deleted": {func(t *testing.T, e *env, owner *client, cloud string) {
-			mustRoute(t, owner, "DELETE", cloud, nil)
+			mustDo(t, owner, "DELETE", cloud, nil)
 		}, onlyPhotos, []string{entry("nextcloud", "nextcloud", "carol", "the client was deleted"), entry("nextcloud", "nextcloud", "dave", "the client was deleted")}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -211,8 +222,8 @@ func TestAFailedChangeKeepsTheTokens(t *testing.T) {
 func TestHousekeepingEndsWhatWasIssuedDuringTheChange(t *testing.T) {
 	t.Parallel()
 	e, owner, db, _, _ := lostAccessEnv(t)
-	mustRoute(t, owner, "POST", userPath(e.userID("carol"), "/disable"), nil)
-	mustRoute(t, owner, "DELETE", userPath(e.userID("dave"), ""), nil)
+	mustDo(t, owner, "POST", userPath(e.userID("carol"), "/disable"), nil)
+	mustDo(t, owner, "DELETE", userPath(e.userID("dave"), ""), nil)
 	left := "photos/admin"
 	if got := e.grants(db); got != left {
 		t.Fatalf("after the changes: %q", got)
@@ -246,6 +257,34 @@ func TestHousekeepingEndsWhatWasIssuedDuringTheChange(t *testing.T) {
 	}
 }
 
+// A later User with the same Username must not get the OIDC subject of a deleted
+// one, even when a sign-in under way made it again.
+func TestTheOIDCSubjectOfADeletedUserGoes(t *testing.T) {
+	t.Parallel()
+	e, owner, db, _, _ := lostAccessEnv(t)
+	mustDo(t, owner, "POST", userPath(e.userID("dave"), "/disable"), nil)
+	mustDo(t, owner, "DELETE", userPath(e.userID("carol"), ""), nil)
+	if got := e.subjects(db); got != "admin dave" { // a Disabled User may come back
+		t.Fatalf("after the changes: %q", got)
+	}
+	pass := func(step, grants, subjects string) {
+		t.Helper()
+		e.configs.EndLostAccess(context.Background())
+		if g, s := e.grants(db), e.subjects(db); g != grants || s != subjects {
+			t.Errorf("%s: grants %q, subjects %q; want %q, %q", step, g, s, grants, subjects)
+		}
+	}
+	e.grant(db, "carol", "photos")
+	// While something of theirs cannot be deleted, it stays known as theirs.
+	e.exec(db, `CREATE TRIGGER stuck BEFORE DELETE ON oauth2_consent_session BEGIN SELECT RAISE(ABORT, 'stuck'); END`)
+	pass("a deletion that fails", "photos/admin photos/carol", "admin carol dave")
+	e.exec(db, `DROP TRIGGER stuck`)
+	pass("the next pass", "photos/admin", "admin dave")
+	// A subject alone, as a sign-in that stops at the Consent leaves it.
+	e.exec(db, `INSERT INTO user_opaque_identifier (service, sector_id, username, identifier) VALUES ('openid', '', 'carol', 'x')`)
+	pass("a subject alone", "photos/admin", "admin dave")
+}
+
 // A User or client that cannot be read must cost nobody their tokens.
 func TestUnreadableUsersOrClientsKeepEveryToken(t *testing.T) {
 	t.Parallel()
@@ -261,12 +300,16 @@ func TestUnreadableUsersOrClientsKeepEveryToken(t *testing.T) {
 			t.Parallel()
 			e, _, db, _, _ := lostAccessEnv(t)
 			e.srv.Wait()
+			e.exec(db, `INSERT INTO user_opaque_identifier (service, sector_id, username, identifier) VALUES ('openid', '', 'erased', 'x')`)
 			e.exec(e.openDB(), damage)
 			for range 2 { // the same failure is logged once
 				e.configs.EndLostAccess(context.Background())
 			}
 			if got := e.grants(db); got != allGrants {
 				t.Errorf("left: %q", got)
+			}
+			if got := e.subjects(db); got != "admin carol dave erased" {
+				t.Errorf("subjects left: %q", got)
 			}
 			if n := strings.Count(e.log.String(), "not all deleted yet"); n != 1 {
 				t.Errorf("logged %d times:\n%s", n, e.log)
@@ -280,7 +323,7 @@ func TestAFailedDeletionOfTokensIsRetried(t *testing.T) {
 	t.Parallel()
 	e, owner, db, _, _ := lostAccessEnv(t)
 	e.exec(db, `CREATE TRIGGER stuck BEFORE DELETE ON oauth2_consent_session WHEN OLD.client_id = 'photos' BEGIN SELECT RAISE(ABORT, 'stuck'); END`)
-	mustRoute(t, owner, "POST", userPath(e.userID("carol"), "/disable"), nil)
+	mustDo(t, owner, "POST", userPath(e.userID("carol"), "/disable"), nil)
 	// Whole or not at all, and the other client's are gone all the same.
 	if got := e.grants(db); got != "nextcloud/dave photos/admin photos/carol photos/dave" {
 		t.Errorf("after the failure: %q", got)
@@ -302,8 +345,8 @@ func TestTablesAutheliaDoesNotHaveAreSkipped(t *testing.T) {
 	t.Parallel()
 	e, owner, db, _, _ := lostAccessEnv(t)
 	e.exec(db, `DROP TABLE oauth2_device_code_session`)
-	mustRoute(t, owner, "POST", userPath(e.userID("carol"), "/disable"), nil)
-	mustRoute(t, owner, "DELETE", userPath(e.userID("dave"), ""), nil)
+	mustDo(t, owner, "POST", userPath(e.userID("carol"), "/disable"), nil)
+	mustDo(t, owner, "DELETE", userPath(e.userID("dave"), ""), nil)
 	e.srv.Wait()
 	for _, table := range grantTables {
 		if table == "oauth2_device_code_session" {
@@ -349,7 +392,7 @@ func TestABusyAutheliaDatabaseIsWaitedFor(t *testing.T) {
 		_, err := conn.ExecContext(context.Background(), `COMMIT`)
 		released <- err
 	})
-	mustRoute(t, owner, "POST", cloud+"/disable", nil)
+	mustDo(t, owner, "POST", cloud+"/disable", nil)
 	if err := <-released; err != nil {
 		t.Fatal(err)
 	}

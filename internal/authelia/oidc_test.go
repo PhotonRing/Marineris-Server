@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func oneClient(t *testing.T) Client {
+func oneClient(t testing.TB) Client {
 	t.Helper()
 	_, hash, err := NewClientSecret()
 	if err != nil {
@@ -22,6 +22,7 @@ func TestClientsAreCheckedAgain(t *testing.T) {
 		"ID":                     func(c *Client) { c.ID = "a b" },
 		"name":                   func(c *Client) { c.Name = "{{ env }}" },
 		"secret in clear":        func(c *Client) { c.SecretHash = "$plaintext$secret" },
+		"cut hash":               func(c *Client) { c.SecretHash = c.SecretHash[:40] },
 		"no secret":              func(c *Client) { c.SecretHash = "" },
 		"no way to send it":      func(c *Client) { c.SecretMethod = "none" },
 		"Public with a secret":   func(c *Client) { c.Public, c.SecretMethod = true, "" },

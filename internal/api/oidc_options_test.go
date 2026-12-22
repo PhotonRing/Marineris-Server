@@ -50,7 +50,7 @@ func TestEachOptionOfAnOIDCClientReachesAuthelia(t *testing.T) {
 		}
 	}
 	check("by default", usual, noPolicy)
-	if b := changed(t, owner, "GET", path, nil); b["public"] != false || b["pkce"] != true || b["id_token_claims"] != false || b["refresh_tokens"] != false || b["secret_method"] != "client_secret_basic" {
+	if b := mustDo(t, owner, "GET", path, nil).Body; b["public"] != false || b["pkce"] != true || b["id_token_claims"] != false || b["refresh_tokens"] != false || b["secret_method"] != "client_secret_basic" {
 		t.Errorf("read: %v", b)
 	}
 
@@ -67,7 +67,7 @@ func TestEachOptionOfAnOIDCClientReachesAuthelia(t *testing.T) {
 		{"secret_method", "client_secret_post", "client_secret_basic", "false true S256 client_secret_post <nil> " + plain, noPolicy, "secret sent with: client_secret_basic → client_secret_post"},
 	} {
 		body := map[string]any{"name": "Family cloud", "domain_id": domain, tc.option: tc.on}
-		if got := changed(t, owner, "PUT", path, body); got[tc.option] != tc.on {
+		if got := mustDo(t, owner, "PUT", path, body).Body; got[tc.option] != tc.on {
 			t.Errorf("%s: answer %v", tc.option, got)
 		}
 		check(tc.option, tc.want, tc.policies)
@@ -76,10 +76,10 @@ func TestEachOptionOfAnOIDCClientReachesAuthelia(t *testing.T) {
 		}
 		// Left out, it stays.
 		delete(body, tc.option)
-		changed(t, owner, "PUT", path, body)
+		mustDo(t, owner, "PUT", path, body)
 		check(tc.option+" left out", tc.want, tc.policies)
 		body[tc.option] = tc.off
-		changed(t, owner, "PUT", path, body)
+		mustDo(t, owner, "PUT", path, body)
 		check(tc.option+" as before", usual, noPolicy)
 	}
 }
@@ -125,7 +125,7 @@ func TestAPublicClientHasNoSecretAndAlwaysUsesPKCE(t *testing.T) {
 	}
 	check("created")
 
-	got := changed(t, owner, "PUT", path, map[string]any{"name": "Family cloud", "domain_id": domain, "pkce": false, "secret_method": "client_secret_basic"})
+	got := mustDo(t, owner, "PUT", path, map[string]any{"name": "Family cloud", "domain_id": domain, "pkce": false, "secret_method": "client_secret_basic"}).Body
 	if got["pkce"] != true || got["secret_method"] != "" {
 		t.Errorf("update: %v", got)
 	}
@@ -139,7 +139,7 @@ func TestAPublicClientHasNoSecretAndAlwaysUsesPKCE(t *testing.T) {
 	}
 
 	// The other options are its own to choose.
-	changed(t, owner, "PUT", path, map[string]any{"name": "Family cloud", "domain_id": domain, "id_token_claims": true, "refresh_tokens": true})
+	mustDo(t, owner, "PUT", path, map[string]any{"name": "Family cloud", "domain_id": domain, "id_token_claims": true, "refresh_tokens": true})
 	c, policies := e.renderedClient()
 	if got := options(c); got != "true true S256 none marineris [openid profile email groups offline_access] [authorization_code refresh_token]" || policies != claimsPolicy {
 		t.Errorf("with options: %s, %s", got, policies)

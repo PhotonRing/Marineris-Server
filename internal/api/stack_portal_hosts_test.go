@@ -7,21 +7,6 @@ import (
 )
 
 // mustDo sends a request that has to succeed.
-func mustDo(t *testing.T, c *client, method, path string, body any) {
-	t.Helper()
-	if r := c.do(method, path, body); r.Status != 200 {
-		t.Fatalf("%s %s: %d %s", method, path, r.Status, r.Raw)
-	}
-}
-
-func setPortalSubdomain(t *testing.T, owner *client, subdomain string) {
-	t.Helper()
-	st := owner.do("GET", "/api/settings", nil).Body
-	delete(st, "setup_complete")
-	st["auth_subdomain"] = subdomain
-	mustDo(t, owner, "PUT", "/api/settings", st)
-}
-
 // answersTo is a stack whose container answers to a name.
 func answersTo(name string) string {
 	return "services: {app: {image: x, networks: {default: {aliases: ['" + name + "']}}}}"

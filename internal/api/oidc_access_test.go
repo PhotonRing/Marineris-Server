@@ -83,20 +83,26 @@ func TestARestrictedOIDCClientHasItsOwnPolicy(t *testing.T) {
 	}
 
 	// A Group's new name reaches the policy; the list follows its id.
-	mustRoute(t, owner, "PUT", "/api/groups/family", map[string]any{"name": "home"})
+	mustDo(t, owner, "PUT", "/api/groups/family", map[string]any{"name": "home"})
 	if got := e.clientPolicy("nextcloud"); !strings.Contains(got, "[group:home user:dave]") {
 		t.Errorf("after the rename: %q", got)
 	}
 
 	// Without its last entries, the client admits nobody and stays Restricted.
-	mustRoute(t, owner, "DELETE", "/api/groups/home", nil)
-	mustRoute(t, owner, "DELETE", fmt.Sprintf("/api/users/%d", dave), nil)
+	mustDo(t, owner, "DELETE", "/api/groups/home", nil)
+	mustDo(t, owner, "DELETE", fmt.Sprintf("/api/users/%d", dave), nil)
 	if got := e.clientPolicy("nextcloud"); got != admitsNobody {
 		t.Errorf("empty Allow-list: %q, want %q", got, admitsNobody)
 	}
 	r = owner.do("GET", path, nil)
 	if got := fmt.Sprint(r.Body["auth"], " ", r.Body["allow_list"]); got != "restricted map[groups:[] users:[]]" {
 		t.Errorf("empty Allow-list: %s", got)
+	}
+	if got := clientWarnings(r); !slices.Equal(got, []string{"empty_allow_list []"}) {
+		t.Errorf("warnings with an empty Allow-list: %q", got)
+	}
+	if r := mustDo(t, owner, "PUT", path, updateWith(domain, anyUser())); len(clientWarnings(r)) != 0 {
+		t.Errorf("warnings once open to any User: %q", clientWarnings(r))
 	}
 	log := strings.Join(append(e.audited("group.delete", "%[5]s"), e.audited("user.delete", "%[5]s")...), "\n")
 	if want := "removed from the Allow-list of the OIDC client Family cloud"; log != want+"\n"+want {
@@ -249,13 +255,21 @@ func TestAUserInsteadOfTheGroupOfTheSameName(t *testing.T) {
 	e.addUser("lea", "lea")
 	lea := []int64{e.userID("lea")}
 	client, _ := mustCreateClient(t, owner, cloudClient(domain, restrictedTo(nil, "lea")))
-	route := fmt.Sprintf("/api/routes/%v", mustRoute(t, owner, "POST", "/api/routes", routeBody("media", store.AuthRestricted, "lea")).Body["id"])
-	mustRoute(t, owner, "PUT", client, updateWith(domain, restrictedTo(lea)))
-	mustRoute(t, owner, "PUT", route, withUsers(routeBody("media", store.AuthRestricted), lea...))
+	route := fmt.Sprintf("/api/routes/%v", mustDo(t, owner, "POST", "/api/routes", routeBody("media", store.AuthRestricted, "lea")).Body["id"])
+	mustDo(t, owner, "PUT", client, updateWith(domain, restrictedTo(lea)))
+	mustDo(t, owner, "PUT", route, withUsers(routeBody("media", store.AuthRestricted), lea...))
 	if got := e.clientPolicy("nextcloud"); got != "deny; map[policy:two_factor subject:[user:lea]]" {
 		t.Errorf("client: %s", got)
 	}
 	if rules := e.autheliaRules(); !slices.Contains(rules, "media.example.com  user:lea two_factor") {
 		t.Errorf("route: %v", rules)
+	}
+	for action, want := range map[string]string{
+		"oidc_client.update": "client ID nextcloud; access: Restricted to Group lea → Restricted to User lea",
+		"route.access":       "from Restricted to Group lea to Restricted to User lea",
+	} {
+		if got := e.audited(action, "%[5]s")[0]; got != want {
+			t.Errorf("audit of %s: %q, want %q", action, got, want)
+		}
 	}
 }

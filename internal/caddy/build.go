@@ -182,7 +182,7 @@ func Validate(in Input) error {
 		reserved[h] = "the Marineris web interface"
 	}
 	for z := range zones {
-		reserved[in.Settings.AuthSubdomain+"."+z] = "the Authelia portal"
+		reserved[in.Settings.PortalHost(z)] = "the Authelia portal"
 	}
 
 	seen := map[string]string{}
@@ -436,7 +436,7 @@ func anchored(anchor string, route obj) obj {
 func portalHosts(in Input) []string {
 	var hosts []string
 	for _, d := range in.Domains {
-		hosts = append(hosts, in.Settings.AuthSubdomain+"."+d.Name)
+		hosts = append(hosts, in.Settings.PortalHost(d.Name))
 	}
 	sort.Strings(hosts)
 	return hosts
@@ -487,7 +487,7 @@ func UIPortal(st store.Settings, domains []string) string {
 	if zone == "" {
 		return ""
 	}
-	return st.AuthSubdomain + "." + zone
+	return st.PortalHost(zone)
 }
 
 // coveredHosts lists the served hosts that a managed wildcard (or apex)

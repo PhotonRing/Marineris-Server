@@ -84,10 +84,13 @@ func validateClient(c Client) error {
 		return fmt.Errorf("OIDC client %q: a Public client has no Client secret", c.ID)
 	case c.Public && !c.PKCE:
 		return fmt.Errorf("OIDC client %q: a Public client must use PKCE", c.ID)
-	case !c.Public && !strings.HasPrefix(c.SecretHash, hashPrefix):
-		return fmt.Errorf("OIDC client %q: no Client secret", c.ID)
 	case !c.Public && !slices.Contains(SecretMethods, c.SecretMethod):
 		return fmt.Errorf("OIDC client %q: unknown way to send the secret %q", c.ID, c.SecretMethod)
+	}
+	if !c.Public {
+		if err := validate.ClientSecretHash(c.SecretHash); err != nil {
+			return fmt.Errorf("OIDC client %q: the hash of its Client secret %w", c.ID, err)
+		}
 	}
 	if len(c.Callbacks) == 0 {
 		return fmt.Errorf("OIDC client %q: no Callback address", c.ID)

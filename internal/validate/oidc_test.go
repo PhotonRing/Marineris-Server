@@ -70,3 +70,30 @@ func TestClientID(t *testing.T) {
 }
 
 func FuzzClientID(f *testing.F) { fuzzInert(f, ClientID, "home-assistant", "a:b", "A", "{{ x }}") }
+
+const clientSecretHash = "$pbkdf2-sha512$310000$" + "c8p78n7pUMln0jzvd4aK4Q$" + "JNRBzwAo0ek5qKn50cFzzvE9RXV88h1wJn5KGiHrD0YKtZaR.nCb2CJPOsKaPK0hjf.9yHxzQGZziziccp6Yng"
+
+func TestClientSecretHash(t *testing.T) {
+	if err := ClientSecretHash(clientSecretHash); err != nil {
+		t.Errorf("refused: %v", err)
+	}
+	for _, bad := range []string{"", "secret", "$plaintext$secret", "$pbkdf2-sha512$", clientSecretHash + "a", clientSecretHash + "\n", clientSecretHash[1:], clientSecretHash[:len(clientSecretHash)-1],
+		strings.Replace(clientSecretHash, "310000", "1", 1), strings.Replace(clientSecretHash, "sha512", "sha1", 1), strings.Replace(clientSecretHash, ".", "+", 1)} {
+		if ClientSecretHash(bad) == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func FuzzClientSecretHash(f *testing.F) {
+	f.Add(clientSecretHash)
+	f.Add("$plaintext$secret")
+	f.Fuzz(func(t *testing.T, s string) {
+		if ClientSecretHash(s) == nil {
+			assertInert(t, strings.ReplaceAll(s, "$", ""))
+			if !strings.HasPrefix(s, "$pbkdf2-sha512$") || strings.Count(s, "$") != 4 {
+				t.Fatalf("not the hash of a Client secret: %q", s)
+			}
+		}
+	})
+}

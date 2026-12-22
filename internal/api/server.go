@@ -375,11 +375,13 @@ func (s *Server) wrap(listener string, rt Route) http.Handler {
 				writeError(w, errNotAllowed)
 				return
 			}
-			if rt.Access == StepUp && !s.Sessions.RecentlyAuthenticated(se, StepUpWindow) {
-				writeError(w, &Error{Status: http.StatusForbidden, Code: "reauth_required", Message: "confirm your identity to continue"})
-				return
-			}
 			rc.session, rc.user = se, u
+			if rt.Access == StepUp {
+				if err := s.checkStepUp(rc); err != nil {
+					writeError(w, err)
+					return
+				}
+			}
 		default:
 			writeError(w, &Error{Status: http.StatusInternalServerError, Code: "internal", Message: "route misconfigured"})
 			return
@@ -388,6 +390,16 @@ func (s *Server) wrap(listener string, rt Route) http.Handler {
 			s.fail(w, r, err)
 		}
 	})
+}
+
+// checkStepUp refuses a session without a recent proof of identity. StepUp
+// routes ask it for every request; the handler of another route, for the
+// changes that need one.
+func (s *Server) checkStepUp(rc *reqCtx) *Error {
+	if s.Sessions.RecentlyAuthenticated(rc.session, StepUpWindow) {
+		return nil
+	}
+	return &Error{Status: http.StatusForbidden, Code: "reauth_required", Message: "confirm your identity to continue"}
 }
 
 // errNotAllowed is the answer to a signed-in User lacking the rights a route

@@ -17,7 +17,9 @@ var (
 	// refused.
 	callbackRE = regexp.MustCompile(`^[A-Za-z0-9:/?\[\]@!$&'()*+,;=._~%#-]*$`)
 	schemeRE   = regexp.MustCompile(`^[a-z][a-z0-9+.-]*$`)
-	escapesRE  = regexp.MustCompile(`^([^%]|%[0-9A-Fa-f]{2})*$`)
+	// 16 bytes of salt and 64 of key, in base64 with "." for "+".
+	secretHashRE = regexp.MustCompile(`^\$pbkdf2-sha512\$[1-9][0-9]{5,6}\$[./A-Za-z0-9]{22}\$[./A-Za-z0-9]{86}$`)
+	escapesRE    = regexp.MustCompile(`^([^%]|%[0-9A-Fa-f]{2})*$`)
 )
 
 // ClientID validates the ID of an OIDC client: characters every app can store
@@ -25,6 +27,15 @@ var (
 func ClientID(id string) error {
 	if !clientIDRE.MatchString(id) {
 		return errors.New("must be 2-64 characters: lowercase letters, digits, '.', '_' or '-', starting and ending with a letter or digit")
+	}
+	return nil
+}
+
+// ClientSecretHash validates the hash of a Client secret, in the form Authelia
+// reads.
+func ClientSecretHash(h string) error {
+	if !secretHashRE.MatchString(h) {
+		return errors.New("must be a PBKDF2-SHA512 hash, never the secret itself")
 	}
 	return nil
 }
@@ -39,7 +50,8 @@ var refusedSchemes = []string{
 // CallbackAddress validates a Callback address of an OIDC client: a whole
 // https address, one with the app's own scheme (app.immich:///callback), or
 // http on the User's own computer. Authelia accepts more, wildcards included;
-// a User must only ever be sent back to the exact addresses of the app.
+// a User must only ever be sent back to the exact addresses of the app. It also
+// accepts any port for http://127.0.0.1 and http://[::1] (RFC 8252).
 func CallbackAddress(raw string) error {
 	const whole = "must be a whole address, like https://app.example.com/callback"
 	switch {

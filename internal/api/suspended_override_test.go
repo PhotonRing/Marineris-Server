@@ -89,7 +89,7 @@ func TestRemovingTheSiteOfAnOverrideSuspendsIt(t *testing.T) {
 	}
 
 	// The site is back: the Override waits for someone to save it.
-	mustRoute(t, bob, "POST", "/api/routes", routeTo("docs", "spa", map[string]any{"folder": "docs"}))
+	mustDo(t, bob, "POST", "/api/routes", routeTo("docs", "spa", map[string]any{"folder": "docs"}))
 	if strings.Contains(asJSON(e.loaded()), "noindex") || len(suspendedOf(t, owner)) != 1 {
 		t.Error("reinstated silently")
 	}

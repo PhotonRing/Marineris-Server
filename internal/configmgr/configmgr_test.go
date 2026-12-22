@@ -64,6 +64,7 @@ type fakeDocker struct {
 	onRun        func(docker.RunSpec)
 	onRestart    func()
 	answer       func(docker.RunSpec) (int64, string, error) // replaces the two above
+	inspect      func() (*docker.Detail, error)              // replaces a container of this version's compose.yml
 }
 
 func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string, error) {
@@ -81,7 +82,10 @@ func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string,
 }
 
 func (f *fakeDocker) Inspect(context.Context, string) (*docker.Detail, error) {
-	return &docker.Detail{}, nil
+	if f.inspect != nil {
+		return f.inspect()
+	}
+	return &docker.Detail{Command: []string{"/bin/sh", "-c", "X_AUTHELIA_CONFIG=/config/configuration.yml,/secrets/oidc.yml"}}, nil
 }
 
 func (f *fakeDocker) AppsEndpoint(context.Context, string) (docker.AppsEndpoint, error) {

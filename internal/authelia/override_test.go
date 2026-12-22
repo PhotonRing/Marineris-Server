@@ -173,7 +173,7 @@ func FuzzOverrideLeavesProtectedSectionsAlone(f *testing.F) {
 		f.Add(seed)
 	}
 	withClient := input()
-	withClient.Clients = []Client{{ID: "cloud", Name: "Cloud", SecretHash: hashPrefix, SecretMethod: SecretMethods[0], PKCE: true, Callbacks: []string{"https://cloud.example.com/cb"}}}
+	withClient.Clients = []Client{oneClient(f)}
 	parse := func(cfg []byte) map[string]any {
 		var doc map[string]any
 		if err := yaml.Unmarshal(cfg, &doc); err != nil {
