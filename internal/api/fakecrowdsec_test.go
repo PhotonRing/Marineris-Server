@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +24,9 @@ import (
 //   - a posted decision ignores the allowlists, and its duration counts from
 //     the start_at of its alert;
 //   - decisions are refused to a machine account, and read with the bouncer key;
+//   - an address read with the bouncer key finds the ranges around it, but not
+//     an IPv4 range typed as IPv6; nothing says that a decision is simulated,
+//     and those are left out;
 //   - an alert comes back with all its decisions, ended ones too, whatever the
 //     filter found it by, so the Community list comes in full;
 //   - values stay as they were written (host bits, IPv4 as IPv6);
@@ -366,9 +370,14 @@ func (f *fakeCrowdSec) readDecisions(w http.ResponseWriter, r *http.Request) {
 	var out []any
 	for _, a := range f.alerts {
 		for _, d := range a.decisions {
-			ip := r.URL.Query().Get("ip")
+			ip, origins := r.URL.Query().Get("ip"), r.URL.Query().Get("origins")
+			if origins != "" && !slices.Contains(strings.Split(origins, ","), d.origin) {
+				continue
+			}
 			if d.until.After(time.Now()) && !d.simulated && (ip == "" || fakePrefix(d.value).Overlaps(fakePrefix(ip))) {
-				out = append(out, d.view())
+				v := d.view()
+				delete(v, "simulated")
+				out = append(out, v)
 			}
 		}
 	}
@@ -425,6 +434,13 @@ func TestTheFakeCrowdSecBehavesAsObserved(t *testing.T) {
 	}
 	if code, got := call("GET", "/v1/decisions?ip=192.0.2.50", "X-Api-Key", "bouncer-key", ""); code != 200 || !strings.Contains(got, "192.0.2.50") || strings.Contains(got, "192.0.2.51") {
 		t.Errorf("decisions read with the bouncer key: %d %s", code, got)
+	}
+	if _, got := call("GET", "/v1/decisions?origins=CAPI", "X-Api-Key", "bouncer-key", ""); !strings.Contains(got, "192.0.2.51") || strings.Contains(got, "192.0.2.8") {
+		t.Errorf("decisions of one origin: %s", got)
+	}
+	f.add(0, fakeBan{value: "::ffff:203.0.113.0/120", origin: "cscli", left: time.Hour})
+	if _, got := call("GET", "/v1/decisions?ip=203.0.113.5", "X-Api-Key", "bouncer-key", ""); strings.TrimSpace(got) != "null" {
+		t.Errorf("an IPv4 range typed as IPv6: %s", got)
 	}
 	if code, _ := machine("DELETE", "/v1/decisions/9999", ""); code != 500 {
 		t.Errorf("an unknown decision: %d", code)

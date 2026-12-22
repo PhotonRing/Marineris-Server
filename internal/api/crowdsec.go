@@ -21,6 +21,9 @@ type CrowdSecAPI interface {
 	Check(ctx context.Context) error
 	Alerts(ctx context.Context, f crowdsec.AlertFilter) ([]crowdsec.Alert, error)
 	DeleteDecision(ctx context.Context, id int64) error
+	// DecisionsOn and CommunityCount: see crowdsec_search.go.
+	DecisionsOn(ctx context.Context, address string) ([]crowdsec.Decision, error)
+	CommunityCount(ctx context.Context) (int, error)
 }
 
 // noCrowdSec stands for CrowdSec when Marineris is not on its network.
@@ -56,7 +59,8 @@ func (s *Server) handleCrowdSecStatus(w http.ResponseWriter, r *http.Request, rc
 	if err := s.CrowdSec.Check(r.Context()); err != nil {
 		problem = s.failedCrowdSec(err).Code
 	}
-	return ok(w, map[string]any{"enabled": rc.settings.CrowdSecEnabled, "answering": problem == "", "problem": problem})
+	return ok(w, map[string]any{"enabled": rc.settings.CrowdSecEnabled, "answering": problem == "", "problem": problem,
+		"community_count": s.communityCount(r.Context(), problem == "")})
 }
 
 // Where a Ban comes from.
@@ -64,6 +68,8 @@ const (
 	banFromDetection   = "detection"
 	banFromMarineris   = "marineris"
 	banFromCommandLine = "command_line"
+	banFromCommunity   = "community"
+	banFromList        = "list"
 	banFromElsewhere   = "other"
 )
 
@@ -75,6 +81,10 @@ func banSource(origin string) string {
 		return banFromMarineris
 	case crowdsec.OriginCommandLine, crowdsec.OriginImport:
 		return banFromCommandLine
+	case crowdsec.OriginCommunity:
+		return banFromCommunity
+	case crowdsec.OriginLists:
+		return banFromList
 	}
 	return banFromElsewhere
 }
@@ -102,11 +112,16 @@ type banReason struct {
 // bansIn gathers the Bans of this server among alerts, one per address or
 // range, the latest first.
 func bansIn(alerts []crowdsec.Alert, now time.Time) []*ban {
+	return gatherBans(alerts, now, func(d crowdsec.Decision) bool { return !d.Downloaded() })
+}
+
+// gatherBans does it for the decisions to keep.
+func gatherBans(alerts []crowdsec.Alert, now time.Time, keep func(crowdsec.Decision) bool) []*ban {
 	byAddress := map[validate.AddressRange]*ban{}
 	out := []*ban{}
 	for _, a := range alerts {
 		for _, d := range a.Decisions {
-			if !d.IsBan() || d.Downloaded() {
+			if !d.IsBan() || !keep(d) {
 				continue
 			}
 			where, err := validate.ParseAddressRange(d.Value)

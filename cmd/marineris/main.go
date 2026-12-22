@@ -229,10 +229,15 @@ func serve() error {
 	// that go together in compose.yml.
 	var crowdsecAPI api.CrowdSecAPI
 	if a.cfg.CrowdSecSide != "" {
-		crowdsecAPI = crowdsec.New(a.cfg.CrowdSecURL, func() (string, error) {
+		client := crowdsec.New(a.cfg.CrowdSecURL, func() (string, error) {
 			b, err := secrets.ReadGroupSecretFile(a.cfg.CrowdSecPasswordPath())
 			return strings.TrimSpace(string(b)), err
 		})
+		client.BouncerKey = func() (string, error) {
+			b, err := secrets.ReadGroupSecretFile(a.cfg.BouncerKeyPath())
+			return strings.TrimSpace(string(b)), err
+		}
+		crowdsecAPI = client
 	} else {
 		log.Warn("the CrowdSec page needs the compose.yml of this version")
 	}

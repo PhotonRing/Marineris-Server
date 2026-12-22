@@ -398,6 +398,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	fs := &fakeStacks{server: marinerisDocker{}}
 	fcs := newFakeCrowdSec(t)
 	csc := crowdsec.New(fcs.URL, func() (string, error) { return "machine-password", nil })
+	csc.BouncerKey = func() (string, error) { return "bouncer-key", nil }
 	cm := configmgr.New(cfg, st, box, fc, fd, log)
 	cm.HealthTimeout = time.Second
 	cm.UsersGap = 0 // no real Authelia reads the file

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { searchesOnThePage } from './crowdsec-search.js';
 import { PASSWORD, setupToken, totp, watchConsole } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -276,6 +277,7 @@ test('the CrowdSec page: off, not answering, a lift that fails, and for Administ
   await expect(page.getByRole('status').filter({ hasText: 'CrowdSec does not answer.' })).toContainText('Your routes still work');
   await expect(page.getByRole('alert')).toHaveText('The Bans cannot be listed: CrowdSec does not answer');
   await expect(page.getByText('No address is banned')).toHaveCount(0);
+  await searchesOnThePage(page);
 
   let status = { enabled: false, answering: true, problem: '' };
   await page.route('**/api/crowdsec/status', (r) => r.fulfill({ json: status }));

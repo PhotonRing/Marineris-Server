@@ -1,6 +1,7 @@
 <script>
   // CrowdSec: who is banned and why. Each tab is a component of its own that
-  // reads its own data, so that one that fails leaves the others usable;
+  // reads its own data, so that one that fails leaves the others usable; status
+  // is null until known;
   // recheck reads again whether CrowdSec answers.
   import { onMount } from 'svelte';
   import { get, describe } from '../lib/api.js';
@@ -40,7 +41,7 @@
     {/each}
   </div>
   <div id="panel-{tab.id}" class="stack" role="tabpanel" aria-labelledby="tab-{tab.id}">
-    <tab.component recheck={load} />
+    <tab.component {status} recheck={load} />
   </div>
 
   <CrowdSecHelp />

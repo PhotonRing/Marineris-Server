@@ -162,6 +162,7 @@ func bansAreSeenAndLifted(t *testing.T, a *api) {
 		}
 	}
 	expectWeb(t, "the Ban is not enforced", 403)
+	searchFindsBans(t, a, ip)
 	lift()
 	expectWeb(t, "the Ban is not lifted", 200)
 	if out := docker(t, "exec", "marineris-crowdsec", "cscli", "alerts", "list", "-o", "json"); !strings.Contains(out, "integration-test") {

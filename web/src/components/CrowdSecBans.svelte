@@ -1,15 +1,18 @@
 <script>
-  // The Bans tab: those decided on this server, one line per address or range.
+  // The Bans tab: the search for an address, then the Bans decided on this
+  // server, one line per address or range.
   import { onMount } from 'svelte';
   import { get, describe } from '../lib/api.js';
   import { fromNow } from '../lib/fromnow.js';
+  import CrowdSecSearch from './CrowdSecSearch.svelte';
   import LiftBanDialog from './LiftBanDialog.svelte';
 
-  let { recheck = () => {} } = $props();
+  let { status = null, recheck = () => {} } = $props();
 
   let bans = $state(null);
   let error = $state('');
   let lifting = $state('');
+  let search;
 
   async function load() {
     try {
@@ -22,6 +25,12 @@
   }
   onMount(load);
 
+  // After a Ban or a lift, wherever it was asked.
+  function changed() {
+    load();
+    search.refresh();
+  }
+
   function retry() {
     load();
     recheck();
@@ -29,6 +38,8 @@
 
   const sources = { detection: 'after a Detection', marineris: 'by an Administrator', command_line: 'on the command line', other: 'by another tool' };
 </script>
+
+<CrowdSecSearch bind:this={search} {status} onlift={(address) => (lifting = address)} />
 
 <div class="card">
   <h2>Banned by this server</h2>
@@ -60,7 +71,7 @@
   {/if}
 </div>
 
-<LiftBanDialog bind:address={lifting} onlifted={load} />
+<LiftBanDialog bind:address={lifting} onlifted={changed} />
 
 <style>
   .address,

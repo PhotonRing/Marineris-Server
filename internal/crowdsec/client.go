@@ -5,7 +5,8 @@
 // reached in time, with ErrRefused when it does not accept the account.
 //
 // What a machine account may do: read and create alerts, delete decisions,
-// read allowlists. It may not read decisions: they come with their alert.
+// read allowlists. It may not read decisions: they come with their alert, or
+// are read with the bouncer key (search.go).
 package crowdsec
 
 import (
@@ -49,6 +50,11 @@ var (
 type Client struct {
 	// Timeout bounds each call.
 	Timeout time.Duration
+	// BouncerKey returns the key that reads decisions; it is read again at each
+	// call.
+	BouncerKey func() (string, error)
+	// CountFor is how long CommunityCount keeps its answer.
+	CountFor time.Duration
 
 	base     string
 	password func() (string, error)
@@ -56,6 +62,8 @@ type Client struct {
 
 	// signing holds the token; taking it is the right to read or replace it.
 	signing chan token
+	// counting holds the last count; taking it is the right to renew it.
+	counting chan communityCount
 }
 
 type token struct {
@@ -66,12 +74,14 @@ type token struct {
 // New returns a client of the API at base. The password is read again at each
 // sign-in, so a new one is taken without a restart.
 func New(base string, password func() (string, error)) *Client {
-	c := &Client{Timeout: Timeout, base: strings.TrimSuffix(base, "/"), password: password, signing: make(chan token, 1),
+	c := &Client{Timeout: Timeout, CountFor: CountFor, base: strings.TrimSuffix(base, "/"), password: password,
+		signing: make(chan token, 1), counting: make(chan communityCount, 1),
 		http: &http.Client{
 			Transport:     &http.Transport{Proxy: nil, MaxIdleConns: 4, IdleConnTimeout: time.Minute},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}}
 	c.signing <- token{}
+	c.counting <- communityCount{}
 	return c
 }
 
@@ -153,14 +163,19 @@ func (c *Client) send(ctx context.Context, method, path, tok string, body []byte
 	if err != nil {
 		return err
 	}
-	// CrowdSec signs in nobody whose agent is not "name/version".
-	req.Header.Set("User-Agent", "marineris/1")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
+	return c.do(req, out)
+}
+
+// do sends a request, and decodes its answer into out unless nil.
+func (c *Client) do(req *http.Request, out any) error {
+	// CrowdSec signs in nobody whose agent is not "name/version".
+	req.Header.Set("User-Agent", "marineris/1")
 	res, err := c.http.Do(req) //nolint:gosec // CrowdSec's address comes from the process configuration
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrNotAnswering, err)

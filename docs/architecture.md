@@ -29,7 +29,7 @@
 | `caddy` | Edge proxy, ACME (DNS-01/HTTP-01), CrowdSec bouncer, rate limits | custom xcaddy build, UID 65532 |
 | `authelia` | Forward-auth portal (2FA, passkeys) and OpenID Connect provider of the OIDC clients | upstream, UID 65532 |
 | `valkey` | Authelia's session store: signing in survives Authelia's restarts (configuration changes, upgrades) | upstream, UID 65532 |
-| `crowdsec` | Log analysis and ban decisions; Marineris lists and lifts Bans through its API | upstream |
+| `crowdsec` | Log analysis and ban decisions; Marineris lists, searches and lifts Bans through its API | upstream |
 | `socket-proxy` | Allow-list in front of the Docker API | wollomatic/socket-proxy |
 
 ## Data and source of truth
@@ -48,7 +48,7 @@ Generated files:
 | `data/authelia/configuration.yml`, `users_database.yml` | Authelia (read-only mount) |
 | `data/authelia-unfinished` | Marineris itself: Authelia's last good files, sealed, while a change is being applied. Found at startup, it means that the change was interrupted: Authelia is restarted and checked again |
 | `data/secrets/authelia/*` | Authelia `*_FILE` variables; `redis` is also Valkey's password; `smtp` is the Server e-mail's password, empty without one; `oidc.yml` is a second configuration file of Authelia with the signing key and HMAC secret of OIDC, empty without an enabled client (compose.yml loads it when it is not) |
-| `data/secrets/crowdsec-bouncer.key` (0640) | CrowdSec registers it; Caddy uses it |
+| `data/secrets/crowdsec-bouncer.key` (0640) | CrowdSec registers it; Caddy uses it, and Marineris to search for a banned address and count the Community list |
 | `data/secrets/crowdsec-machine.password` (0640) | password of Marineris's own account in CrowdSec, which registers it at each start: after replacing it, restart CrowdSec's container |
 | `data/stacks/<name>/compose.yaml`, `.env` (0600) | Docker Compose SDK |
 

@@ -220,6 +220,7 @@ func (s *Server) table() []Route {
 		// CrowdSec: Bans of this server
 		{G, "/api/crowdsec/status", Authed, Administrator, false, s.handleCrowdSecStatus},
 		{G, "/api/crowdsec/bans", Authed, Administrator, false, s.handleBanList},
+		{G, "/api/crowdsec/bans/search", Authed, Administrator, false, s.handleBanSearch},
 		{P, "/api/crowdsec/bans/lift", Authed, Administrator, false, s.handleBanLift},
 
 		// Containers
