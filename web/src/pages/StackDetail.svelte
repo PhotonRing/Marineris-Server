@@ -61,6 +61,7 @@
   let compose = $state('');
   let envText = $state('');
   let check = $state(null);
+  let outdated = $state(false); // unsaved text, of a file that changed since
 
   // Logs.
   let logs = $state('');
@@ -95,11 +96,22 @@
     }
   }
 
-  async function loadStack() {
-    stack = await get(base);
+  // Shows the stored stack. Text that was not saved stays in the editors, which
+  // then tell that the stored file is another one.
+  function show(next) {
+    const unsaved = !!stack && (compose !== stack.compose || envText !== stack.env) && (compose !== next.compose || envText !== next.env);
+    outdated = unsaved && (outdated || next.version !== stack.version);
+    stack = next;
+    if (!unsaved) showStored();
+  }
+
+  function showStored() {
     compose = stack.compose;
     envText = stack.env;
+    outdated = false;
   }
+
+  const loadStack = async () => show(await get(base));
 
   onMount(async () => {
     try {
@@ -192,14 +204,9 @@
     acceptOpen = true;
   }
 
-  async function reloadState() {
-    const { compose: _, env: __, ...rest } = await get(base); // keeps the editors as they are
-    stack = { ...stack, ...rest };
-  }
-
-  async function accepted() {
+  async function accepted(now) {
     toast(`Unsafe settings of ${name} accepted`);
-    await reloadState();
+    show(now);
     await afterAccept?.();
   }
 
@@ -210,17 +217,32 @@
       if (done) toast(done);
       await loadSummary();
     } catch (err) {
-      if (err.code === 'waits_for_owner' && isOwner) askAccept(() => run(key, fn, done));
+      if (err.code === 'waits_for_owner' && isOwner) await askAcceptShown(() => run(key, fn, done));
       else await failed(err);
     } finally {
       busy = '';
     }
   }
 
-  // Tells an error. The Owner may have accepted the stack while it was open here.
+  // The Owner accepts the file this page shows, not one stored since.
+  async function askAcceptShown(then) {
+    const { version } = stack;
+    try {
+      await loadStack();
+    } catch (err) {
+      return toast(describe(err), 'error');
+    }
+    if (stack.version === version) askAccept(then);
+    else toast(changed, 'error');
+  }
+
+  const changed = 'The stack changed since this page showed it, and nothing was done. The page now has the stored file: read it, then try again.';
+
+  // Tells an error. Someone else may have changed the stack, or the Owner
+  // accepted it, while it was open here.
   async function failed(err) {
-    toast(describe(err), 'error');
-    if (err.code === 'stack_locked') await reloadState().catch(() => {});
+    toast(err.code === 'stack_changed' ? changed : describe(err), 'error');
+    if (['stack_changed', 'stack_locked'].includes(err.code)) await loadStack().catch(() => {});
   }
 
   const stackAction = (action, done) => run(action, () => post(`${base}/${action}`), done);
@@ -236,7 +258,7 @@
       navigate(`/stacks/${encodeURIComponent(res.name)}`, { replace: true });
     } catch (err) {
       renameError = describe(err);
-      if (err.code === 'stack_locked') await reloadState().catch(() => {});
+      if (err.code === 'stack_locked') await loadStack().catch(() => {});
     } finally {
       busy = '';
     }
@@ -250,7 +272,7 @@
   const serviceAction = (action, done) => run(action, () => post(`${base}/services/${encodeURIComponent(selected)}/${action}`), done);
 
   async function saveService(deploy) {
-    const body = { deploy };
+    const body = { deploy, version: stack.version };
     for (const k of ['image', 'restart', 'environment', 'ports', 'networks', 'labels']) {
       if (!long.has(k)) body[k] = $state.snapshot(form[k]);
     }
@@ -264,8 +286,7 @@
     let stored = null;
     await run('save', async () => {
       stored = await put(`${base}/services/${encodeURIComponent(service)}`, body);
-      compose = stored.compose;
-      stack = { ...stack, ...stored };
+      show(stored);
       if (stored.policy === 'waiting') toast(`${service} saved: the stack waits for the Owner`);
       else toast(stored.deployed ? `${service} saved and recreated` : `${service} saved — recreate it to apply`);
     });
@@ -287,13 +308,15 @@
     busy = 'compose';
     try {
       const saved = await put(base, { name, compose, env: envText });
+      outdated = false;
+      show(saved);
       const waiting = saved.policy === 'waiting';
       toast(waiting ? `Stack ${name} saved: it waits for the Owner` : `Stack ${name} saved`);
       if (deploy && !waiting) {
         await post(`${base}/deploy`);
         toast(`Stack ${name} deployed`);
+        await loadStack();
       }
-      await loadStack();
       await loadSummary();
       check = null;
       if (deploy && waiting && isOwner) askAccept(() => stackAction('deploy', `Stack ${name} deployed`));
@@ -440,6 +463,17 @@
       <section class="card service-panel">
         {#if selected === ''}
           <h3>compose.yaml</h3>
+          {#if outdated}
+            <div class="alert warning outdated" role="status">
+              <span><strong>The stored file is no longer the one you started from.</strong> Your text below is not saved{readOnly ? '' : '; saving it replaces the stored file'}.</span>
+              <details>
+                <summary>Stored file</summary>
+                <pre class="stored" aria-label="Stored compose.yaml">{stack.compose}</pre>
+                {#if stack.env}<pre class="stored" aria-label="Stored .env">{stack.env}</pre>{/if}
+              </details>
+              <button onclick={showStored} title="Replace the text below with the stored file">Discard my text</button>
+            </div>
+          {/if}
           <div class="field">
             <label for="sc">compose.yaml</label>
             <textarea id="sc" class="code tall" bind:value={compose} readonly={readOnly} spellcheck="false"></textarea>
@@ -610,7 +644,7 @@
   {/if}
 </div>
 
-<AcceptDialog bind:open={acceptOpen} {name} deploys={!!afterAccept} onaccepted={accepted} />
+<AcceptDialog bind:open={acceptOpen} {stack} deploys={!!afterAccept} onaccepted={accepted} onchanged={loadStack} />
 
 <Modal bind:open={deleteOpen} title="Delete stack">
   {#if stack?.reserved}
@@ -649,3 +683,22 @@
     <button class="primary" type="submit" form="rename-form" disabled={!!busy || !newName.trim() || newName.trim() === name}>{busy === 'rename' ? 'Renaming…' : 'Rename'}</button>
   {/snippet}
 </Modal>
+
+<style>
+  .outdated {
+    display: grid;
+    gap: 0.6rem;
+    margin-bottom: 1rem;
+    white-space: normal;
+  }
+  .outdated > button {
+    justify-self: start;
+  }
+  .outdated > details {
+    min-width: 0;
+  }
+  .stored {
+    margin: 0.6rem 0 0;
+    max-height: 20rem;
+  }
+</style>

@@ -28,7 +28,7 @@
   let check = $state(null);
   let busy = $state(false);
   let acceptOpen = $state(false);
-  let acceptName = $state('');
+  let acceptStack = $state(null); // as shown to the Owner
   let acceptOpens = false; // the stack's page is opened next
   let deleteOpen = $state(false);
   let deleteName = $state('');
@@ -80,7 +80,7 @@
       if (deploy && waiting && isOwner) {
         editorOpen = false;
         await load();
-        askAccept(name, true);
+        askAccept(saved, true);
         return;
       }
       if (deploy && !waiting) {
@@ -103,21 +103,27 @@
       toast(`${s.name}: ${what === 'down' ? 'stopped' : s.containers ? 'changes applied' : 'deployed'}`);
       await load();
     } catch (err) {
-      if (err.code === 'waits_for_owner' && isOwner) askAccept(s.name, false);
-      else toast(describe(err), 'error');
+      if (err.code !== 'waits_for_owner' || !isOwner) return toast(describe(err), 'error');
+      try {
+        askAccept(await stored(s.name), false);
+      } catch (failure) {
+        toast(describe(failure), 'error');
+      }
     }
   }
 
+  const stored = (stack) => get(`/api/stacks/${encodeURIComponent(stack)}`);
+
   // The Owner accepts a stack that was to be deployed, which it then is.
   function askAccept(stack, opens) {
-    acceptName = stack;
+    acceptStack = stack;
     acceptOpens = opens;
     acceptOpen = true;
   }
 
   async function accepted() {
-    await action({ name: acceptName }, 'deploy');
-    if (acceptOpens) open({ name: acceptName });
+    await action(acceptStack, 'deploy');
+    if (acceptOpens) open(acceptStack);
   }
 
   function askDelete(s) {
@@ -159,7 +165,7 @@
               </a>
               {#if s.reserved}<span class="badge warn" title="This is the name of Marineris's own Compose project: this stack can only be opened and deleted">reserved name</span>
               {:else if s.policy === 'waiting'}<span class="badge warn" title="Its unsafe settings have to be accepted by the Owner before its next deployment: open it to see them">to accept</span>
-              {:else if s.policy === 'refused'}<span class="badge error" title="It cannot be deployed as it is: open it to see why. Its containers are left as they are">refused by the new rules</span>{/if}
+              {:else if s.policy === 'refused'}<span class="badge error" title="It cannot be deployed as it is: open it to see why. Its containers are left as they are">refused</span>{/if}
             </td>
             <td><StateBadge state={s.state} /></td>
             <td>{s.running} / {s.containers} running</td>
@@ -208,7 +214,7 @@
   {/snippet}
 </Modal>
 
-<AcceptDialog bind:open={acceptOpen} name={acceptName} deploys onaccepted={accepted} oncancel={() => acceptOpens && open({ name: acceptName })} />
+<AcceptDialog bind:open={acceptOpen} stack={acceptStack} deploys onaccepted={accepted} onchanged={async () => (acceptStack = await stored(acceptStack.name))} oncancel={() => acceptOpens && open(acceptStack)} />
 
 <Modal bind:open={deleteOpen} title="Delete stack">
   {#if deleteReserved}

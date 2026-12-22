@@ -1,50 +1,46 @@
 <script>
-  // The Owner reads and accepts the unsafe settings of a stored stack. What is
-  // sent back is what is shown: a stack changed meanwhile is shown again.
-  import { get, post, describe } from '../lib/api.js';
+  // The Owner accepts the unsafe settings of the stack that the page shows, read
+  // by the page and not here: one that changed since is not accepted, and the
+  // page shows it again.
+  import { post, describe } from '../lib/api.js';
   import Modal from './Modal.svelte';
 
-  // deploys: the stack is deployed next, by onaccepted.
-  let { open = $bindable(false), name, deploys = false, onaccepted = () => {}, oncancel = () => {} } = $props();
+  // deploys: the stack is deployed next, by onaccepted, which gets the stack as
+  // accepted. onchanged gives this dialog the stored stack.
+  let { open = $bindable(false), stack, deploys = false, onaccepted = () => {}, onchanged = async () => {}, oncancel = () => {} } = $props();
 
-  let stack = $state(null);
   let error = $state('');
   let busy = $state(false);
   let accepted = false; // closing is not a cancellation
-  let base = $derived(`/api/stacks/${encodeURIComponent(name)}`);
   let settings = $derived(stack?.findings.filter((f) => f.level === 'unsafe') ?? []);
   let docker = $derived([...new Set(settings.filter((f) => f.docker_access).map((f) => f.service))]);
 
   $effect(() => {
-    if (open) load();
-  });
-
-  async function load() {
-    stack = null;
+    if (!open) return;
     error = '';
     accepted = false;
-    try {
-      stack = await get(base);
-    } catch (err) {
-      error = describe(err);
-    }
-  }
+  });
 
   async function accept() {
     busy = true;
     error = '';
     try {
-      await post(`${base}/accept`, {
+      const now = await post(`/api/stacks/${encodeURIComponent(stack.name)}/accept`, {
         version: stack.version,
         settings: settings.map(({ service = '', setting, value }) => ({ service, setting, value })),
       });
       accepted = true;
       open = false;
-      onaccepted();
+      onaccepted(now);
     } catch (err) {
-      const changed = err.code === 'stack_changed';
-      if (changed) await load();
-      error = changed ? 'The stack changed since this list was shown, and nothing was accepted. Here is what it contains now.' : describe(err);
+      error = describe(err);
+      if (err.code !== 'stack_changed') return;
+      try {
+        await onchanged();
+        error = 'The file of this stack changed since it was shown, and nothing was accepted. Below is what it contains now: read it before you accept.';
+      } catch (failure) {
+        error = describe(failure);
+      }
     } finally {
       busy = false;
     }
@@ -56,7 +52,7 @@
   {#if error}<div class="alert error">{error}</div>{/if}
   {#if stack}
     <p>
-      The stack <strong>{name}</strong> has settings that can give its containers control of the server. Accept them only if you trust its images
+      The stack <strong>{stack.name}</strong> has settings that can give its containers control of the server. Accept them only if you trust its images
       and know why it needs them. If one is added or changes later, the stack waits for you again.
     </p>
     {#if docker.length}
@@ -69,6 +65,16 @@
         </p>
       </div>
     {/if}
+    <div class="table-wrap">
+      <table aria-label="Images">
+        <thead><tr><th>Service</th><th>Image</th></tr></thead>
+        <tbody>
+          {#each stack.images ?? [] as i (i.service)}
+            <tr><td>{i.service}</td><td class="mono small value">{i.image}</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
     <div class="table-wrap">
       <table aria-label="Unsafe settings">
         <thead><tr><th>Service</th><th>Setting</th><th>Value</th><th>Consequence</th></tr></thead>
@@ -84,8 +90,6 @@
         </tbody>
       </table>
     </div>
-  {:else if !error}
-    <p class="muted">Loading…</p>
   {/if}
   {#snippet actions()}
     <button onclick={() => (open = false)}>Cancel</button>

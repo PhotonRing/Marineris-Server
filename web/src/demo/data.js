@@ -135,7 +135,7 @@ export function seed() {
         compose: 'services:\n  uptime-kuma:\n    image: louislam/uptime-kuma:2\n    container_name: uptime-kuma\n    restart: unless-stopped\n    volumes:\n      - data:/app/data\n    networks:\n      - default\n      - apps\nvolumes:\n  data: {}\nnetworks:\n  apps:\n    external: true\n    name: marineris-apps\n',
       },
       {
-        // Deployed by an earlier version, refused since: volumes_from.
+        // Deployed, and refused as it is: volumes_from.
         name: 'backup', acceptances: [], created_at: ago(2830), updated_at: ago(2830), deployed_at: ago(2825), env: '',
         compose: '# Saves the data of Jellyfin every night.\nservices:\n  restic:\n    image: mazzolino/restic:1.8\n    restart: unless-stopped\n    environment:\n      BACKUP_CRON: "0 30 3 * * *"\n    volumes:\n      - repository:/mnt/restic\n    volumes_from:\n      - container:jellyfin:ro\nvolumes:\n  repository: {}\n',
       },

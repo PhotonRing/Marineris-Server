@@ -1,6 +1,13 @@
 <script>
   // What the API says of a stack, { findings, policy }, or { error }.
   let { check } = $props();
+
+  // Access to Docker is refused until the server allows it, by a line in .env.
+  const who = (v) => {
+    if (v.accepted) return 'accepted by the Owner';
+    if (v.level === 'unsafe') return 'the Owner can accept it';
+    return v.docker_access ? 'the Owner can accept it once the server allows it' : 'nobody can accept it';
+  };
 </script>
 
 {#if check?.error}
@@ -15,12 +22,12 @@
           {#if v.level === 'unsafe'}
             <span class="badge {v.accepted ? 'ok' : 'warn'}" title={v.accepted ? 'The Owner accepted this setting' : 'The Owner can accept this setting'}>{v.accepted ? 'accepted' : 'unsafe'}</span>
           {:else}
-            <span class="badge error" title="Nobody can accept this setting">refused</span>
+            <span class="badge error" title={v.docker_access ? 'The server has to allow this setting first' : 'Nobody can accept this setting'}>refused</span>
           {/if}
           <div>
             {#if v.service}<strong>{v.service}</strong>{/if}
             {#if v.setting}<code>{v.setting}{v.value ? `: ${v.value}` : ''}</code>{/if}
-            <div>{v.message} <span class="muted">({v.accepted ? 'accepted by the Owner' : v.level === 'unsafe' ? 'the Owner can accept it' : 'nobody can accept it'})</span></div>
+            <div>{v.message} <span class="muted">({who(v)})</span></div>
           </div>
         </li>
       {/each}

@@ -7,7 +7,7 @@ import { seed } from './data.js';
 import { emailRoutes } from './email.js';
 import { overrides } from './override.js';
 import { parseServices, editService, topVolumes } from './compose.js';
-import { checkStack, isReadable, lockedVolumes } from './policy.js';
+import { checkStack, imagesOf, isReadable, lockedVolumes } from './policy.js';
 import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from './acceptance.js';
 import { sharedText, titleError, visibleTextError } from '../lib/titles.js';
 
@@ -209,7 +209,7 @@ function hub() {
 // The volumes of the locked stacks, besides the one named self.
 const othersVolumes = (self) => db.stacks.filter((s) => s.acceptances.length && s.name !== self).flatMap(lockedVolumes);
 const stackFindings = ({ name, compose, env }, self = name) => {
-  const found = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers, volumes: db.volumes, locked: othersVolumes(self) });
+  const found = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers, volumes: db.volumes, ownPaths: ['/opt/marineris/src/deploy'], locked: othersVolumes(self) });
   return name === OWN_PROJECT ? [...found, { setting: 'name', value: name, message: ownProject, level: 'refused' }] : found;
 };
 // The findings of a stack and its state, given what the Owner accepted.
@@ -223,11 +223,12 @@ function stackBlocked(findings) {
   return fail(422, 'policy', 'the stack violates the security policy', blocking);
 }
 
+const stackChanged = () => fail(409, 'stack_changed', 'the stack changed meanwhile, nothing was saved: reload it and try again');
 const stackVersion = (s) => JSON.stringify([s.compose, s.env]);
 
 function stackDetail(s) {
   const { acceptances: _, ...shown } = s;
-  return { ...shown, reserved: s.name === OWN_PROJECT, version: stackVersion(s), locked: !!s.acceptances.length, ...stackReview(s) };
+  return { ...shown, reserved: s.name === OWN_PROJECT, version: stackVersion(s), locked: !!s.acceptances.length, images: imagesOf(s.compose, s.env), ...stackReview(s) };
 }
 
 // Saves a stack, without the acceptances that match no finding any more. A file
@@ -775,7 +776,7 @@ const routes = [
     if (!s) return notFound();
     const { findings } = stackReview(s);
     const current = unsafeSettings(findings);
-    if (b.version !== stackVersion(s) || !sameSettings(b.settings || [], current)) return fail(409, 'stack_changed', 'the stack changed meanwhile, nothing was saved: reload it and try again');
+    if (b.version !== stackVersion(s) || !sameSettings(b.settings || [], current)) return stackChanged();
     if (findings.some((f) => f.level !== 'unsafe')) return stackBlocked(findings);
     if (!current.length) return fail(400, 'bad_request', 'the stack has no unsafe setting to accept');
     s.acceptances = current;
@@ -842,7 +843,8 @@ const routes = [
     if (!s || !parseServices(s.compose).some((d) => d.name === p.service)) return notFound();
     const locked = lockedOut(s);
     if (locked) return locked;
-    const { deploy, ...edit } = b;
+    const { deploy, version, ...edit } = b;
+    if (version && version !== stackVersion(s)) return stackChanged();
     let compose;
     try {
       compose = editService(s.compose, p.service, edit);

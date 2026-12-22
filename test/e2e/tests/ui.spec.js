@@ -175,7 +175,7 @@ test('the Owner accepts what the server shows, and sees it again when it changed
   const problems = watchConsole(page);
   const service = { name: 'app', image: 'nginx', restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'not_deployed', containers: [] };
   const finding = (value) => ({ service: 'app', setting: 'devices', value, message: 'direct access to host devices', level: 'unsafe' });
-  const stack = { name: 'home', compose: 'services: {}', env: '', reserved: false, deployed_at: null, version: 'v1', policy: 'waiting', findings: [finding('/dev/a:/dev/a:rwm')] };
+  const stack = { name: 'home', compose: 'services: {}', env: '', reserved: false, deployed_at: null, version: 'v1', policy: 'waiting', images: [{ service: 'app', image: 'nginx:1' }], findings: [finding('/dev/a:/dev/a:rwm')] };
   const accepted = [];
   await page.route('**/api/stacks/home/services', (r) =>
     r.fulfill({ json: { main: 'app', icon: '', state: 'not_deployed', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
@@ -184,7 +184,7 @@ test('the Owner accepts what the server shows, and sees it again when it changed
   await page.route('**/api/stacks/home/accept', (r) => {
     accepted.push(r.request().postDataJSON());
     if (accepted.length === 1) {
-      Object.assign(stack, { version: 'v2', findings: [finding('/dev/b:/dev/b:rwm')] });
+      Object.assign(stack, { version: 'v2', images: [{ service: 'app', image: 'nginx:2' }], findings: [finding('/dev/b:/dev/b:rwm')] });
       return r.fulfill({ status: 409, json: { code: 'stack_changed', error: 'the stack changed' } });
     }
     Object.assign(stack, { policy: 'accepted', findings: stack.findings.map((f) => ({ ...f, accepted: true })) });
@@ -196,8 +196,9 @@ test('the Owner accepts what the server shows, and sees it again when it changed
   const dialog = page.getByRole('dialog', { includeHidden: false });
   await expect(dialog.getByRole('cell', { name: '/dev/a:/dev/a:rwm' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Accept', exact: true }).click();
-  await expect(dialog.getByText(/changed since this list was shown/)).toBeVisible();
+  await expect(dialog.getByText(/changed since it was shown, and nothing was accepted/)).toBeVisible();
   await expect(dialog.getByRole('cell', { name: '/dev/b:/dev/b:rwm' })).toBeVisible();
+  await expect(dialog.getByRole('cell', { name: 'nginx:2' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Accept', exact: true }).click();
   await expect(page.getByText('unsafe, accepted')).toBeVisible();
   expect(accepted).toEqual([
@@ -255,6 +256,7 @@ test('accepting access to Docker has its own warning', async ({ page }) => {
   await expect(warning).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   stack.findings = [device, socket];
+  await page.reload();
   await page.getByRole('button', { name: 'Review and accept' }).click();
   await expect(warning).toContainText('full control of the whole server, Marineris included');
   await expect(warning).toContainText('The containers of manager will');
