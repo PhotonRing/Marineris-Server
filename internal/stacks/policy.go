@@ -50,8 +50,8 @@ type Violation struct {
 	// Partial: the check could not go to its end, so that other findings may
 	// be missing.
 	Partial bool `json:"-"`
-	// DockerAccess: accepting this unsafe setting gives the container Docker,
-	// and with it the whole server.
+	// DockerAccess: the setting gives the container Docker, and with it the
+	// whole server. Refused, it can be accepted once the server allows it.
 	DockerAccess bool `json:"docker_access,omitempty"`
 }
 
@@ -75,8 +75,9 @@ type Policy struct {
 type Server struct {
 	Containers, Networks []Existing
 	Volumes              []Volume
-	// OwnPaths are the folders of the host that Docker says Marineris uses:
-	// its data folder and those behind its volumes.
+	// OwnPaths are the folders and files of the host that Docker says Marineris
+	// uses: its data folder, those behind its volumes, what else it mounts, and
+	// what it was started from.
 	OwnPaths []string
 	// LockedVolumes are those of the locked stacks (locked.go).
 	LockedVolumes []LockedVolume
@@ -281,63 +282,76 @@ func find(list []Existing, ref string, wanted func(Existing) bool) (Existing, bo
 	return Existing{}, false
 }
 
-// checkBind judges a folder or file of the host that a stack mounts. An
-// empty message means that it is allowed. The path is compared as written:
-// symlinks are not followed.
-func checkBind(src string, pol Policy) (Level, string) {
+// verdict is what a rule says of a value; the zero one allows it.
+type verdict struct {
+	level        Level
+	why          string
+	dockerAccess bool
+	lockedBy     string
+}
+
+func (v verdict) allows() bool { return v == verdict{} }
+
+func refusal(format string, args ...any) verdict {
+	return verdict{level: Refused, why: fmt.Sprintf(format, args...)}
+}
+
+// checkBind judges a folder or file of the host that a stack mounts. The path is
+// compared as written: symlinks are not followed.
+func checkBind(src string, pol Policy) verdict {
 	if !filepath.IsAbs(src) {
-		return Refused, fmt.Sprintf("bind mount %q is not an absolute path", src)
+		return refusal("bind mount %q is not an absolute path", src)
 	}
 	clean := filepath.Clean(src)
 	for _, f := range forbiddenPaths {
 		if clean == f {
-			return Refused, fmt.Sprintf("bind mount of %s is never allowed", clean)
+			return refusal("bind mount of %s is never allowed", clean)
 		}
 	}
 	if strings.HasSuffix(clean, "docker.sock") || strings.Contains(clean, "/docker.sock") {
 		if src != dockerSocket {
-			return Refused, fmt.Sprintf("the Docker socket is only accepted under its usual path: write %s instead of %s", dockerSocket, src)
+			return refusal("the Docker socket is only accepted under its usual path: write %s instead of %s", dockerSocket, src)
 		}
 		return judgeDockerAccess(pol)
 	}
 	if within(clean, pol.StackDir) {
-		return "", ""
+		return verdict{}
 	}
 	if within(clean, pol.StacksDir) {
-		return Unsafe, fmt.Sprintf("bind mount %s gives access to the folders of other stacks", clean)
+		return verdict{level: Unsafe, why: fmt.Sprintf("bind mount %s gives access to the folders of other stacks", clean)}
 	}
 	if reachesOwnPath(clean, pol) {
-		return Refused, fmt.Sprintf("bind mount %s reaches the data of Marineris itself", clean)
+		return refusal("bind mount %s reaches the files of Marineris itself", clean)
 	}
 	for _, root := range pol.AllowedBindRoots {
 		if within(clean, root) {
-			return "", ""
+			return verdict{}
 		}
 	}
-	return Refused, fmt.Sprintf("bind mount %s is outside the stack directory and the allowed roots (%s)", clean, strings.Join(pol.AllowedBindRoots, ", "))
+	return refusal("bind mount %s is outside the stack directory and the allowed roots (%s)", clean, strings.Join(pol.AllowedBindRoots, ", "))
 }
 
 // dockerSocket is the one path that leads a stack to Docker. Compose mounts it
 // for use_api_socket.
 const dockerSocket = "/var/run/docker.sock"
 
-const controlsDocker = "gives access to Docker: the container will control the whole server, Marineris included"
-
 // judgeDockerAccess lets the Owner accept access to Docker once the server
 // allows it: the socket itself is among the allowed roots, not a folder that
 // holds it. The socket proxy has the same list.
-func judgeDockerAccess(pol Policy) (Level, string) {
+func judgeDockerAccess(pol Policy) verdict {
 	if slices.Contains(pol.AllowedBindRoots, dockerSocket) {
-		return Unsafe, controlsDocker
+		return verdict{level: Unsafe, why: "gives access to Docker: the container will control the whole server, Marineris included", dockerAccess: true}
 	}
 	// deploy/compose.yml adds the folder of the stacks to the list of .env.
 	roots := slices.DeleteFunc(slices.Clone(pol.AllowedBindRoots), func(root string) bool { return root == pol.StacksDir })
-	return Refused, fmt.Sprintf("access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: %s=%s and run 'docker compose up -d' again",
+	v := refusal("access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: %s=%s and run 'docker compose up -d' again",
 		"MARINERIS_ALLOWED_BIND_ROOTS", strings.Join(append(roots, dockerSocket), ","))
+	v.dockerAccess = true
+	return v
 }
 
-// reachesOwnPath tells whether a folder is one of Marineris's, is inside one,
-// or holds one. Its data folder is known without Docker: it holds the stacks.
+// reachesOwnPath tells whether a path is one of Marineris's, is inside one, or
+// holds one. Its data folder is known without Docker: it holds the stacks.
 func reachesOwnPath(path string, pol Policy) bool {
 	if filepath.Clean(path) == "/" {
 		return true

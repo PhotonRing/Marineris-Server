@@ -26,6 +26,15 @@ func checkServices(c *checker, _ string, v reflect.Value) {
 	c.service = ""
 }
 
+// checkHooks refuses the pre_start hooks by their command: Compose gives them the
+// volumes of their service with volumes_from. What is in them is judged all the
+// same.
+func checkHooks(c *checker, setting string, hooks []types.PreStartHook) {
+	for _, h := range hooks {
+		c.report(Refused, setting, strings.Join(h.Command, " "), "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses")
+	}
+}
+
 // withoutInherited drops the findings a pre_start hook has only because its
 // service has them: Compose gives a hook the settings of its service.
 func withoutInherited(found []Violation) []Violation {
@@ -265,8 +274,8 @@ func checkMounts(c *checker, setting string, mounts []types.ServiceVolumeConfig)
 	for _, m := range mounts {
 		switch m.Type {
 		case types.VolumeTypeBind:
-			if level, why := checkBind(m.Source, c.pol); why != "" {
-				c.report(level, setting, m.String(), why)
+			if v := checkBind(m.Source, c.pol); !v.allows() {
+				c.add(setting, m.String(), v)
 			} else if m.Bind != nil && strings.HasSuffix(m.Bind.Propagation, types.PropagationShared) {
 				c.report(Unsafe, setting, m.String(), sharedMount)
 			}
@@ -293,8 +302,7 @@ func checkMounts(c *checker, setting string, mounts []types.ServiceVolumeConfig)
 // Compose also hands over the registry credentials it knows: Marineris gives
 // it none (Manager.compose).
 func checkAPISocket(c *checker, setting string, _ bool) {
-	level, why := judgeDockerAccess(c.pol)
-	c.report(level, setting, "true", why)
+	c.add(setting, "true", judgeDockerAccess(c.pol))
 }
 
 const sharedMount = "what the container mounts there appears on the host"
@@ -383,7 +391,7 @@ func isBound(options map[string]string) bool {
 // checkVolumeOptions allows network shares, memory, and the folders of the
 // host that a bind mount may use.
 func checkVolumeOptions(c *checker, setting string, options types.Options) {
-	level, why := Unsafe, "volume that can hold a disk or a folder of the host"
+	found := verdict{level: Unsafe, why: "volume that can hold a disk or a folder of the host"}
 	bound := isBound(options)
 	harmless := bound || slices.Contains([]string{"nfs", "nfs4", "cifs", "tmpfs"}, options["type"])
 	for key := range options {
@@ -397,24 +405,24 @@ func checkVolumeOptions(c *checker, setting string, options types.Options) {
 			harmless = false
 		case "shared", "rshared":
 			if harmless {
-				harmless, why = false, sharedMount
+				harmless, found.why = false, sharedMount
 			}
 		}
 	}
 	if bound {
-		if l, w := checkBind(options["device"], c.pol); w != "" {
-			harmless, level, why = false, l, w
+		if v := checkBind(options["device"], c.pol); !v.allows() {
+			harmless, found = false, v
 		}
 	} else if !harmless && c.namesOwnPath(options) {
-		level, why = Refused, "volume that reaches the data of Marineris itself"
+		found = refusal("volume that reaches the files of Marineris itself")
 	}
 	if !harmless {
-		c.report(level, setting, canonical(reflect.ValueOf(options)), why)
+		c.add(setting, canonical(reflect.ValueOf(options)), found)
 	}
 }
 
 // namesOwnPath tells whether the options of a volume (the layers of an
-// overlay...) name a folder that holds Marineris's data.
+// overlay...) name a folder or file of Marineris.
 func (c *checker) namesOwnPath(options map[string]string) bool {
 	paths := strings.FieldsFunc(options["o"], func(r rune) bool { return strings.ContainsRune(",=:", r) })
 	return slices.ContainsFunc(append(paths, options["device"]), func(p string) bool {

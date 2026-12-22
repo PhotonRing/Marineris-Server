@@ -3,13 +3,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkStack, isReadable, lockedVolumes } from './policy.js';
+import { checkStack, imagesOf, isReadable, lockedVolumes } from './policy.js';
 import { parseYaml } from './yaml.js';
 
 const recorded = JSON.parse(readFileSync(new URL('../../../internal/stacks/testdata/policy.golden.json', import.meta.url), 'utf8'));
 // The server of the Go tests.
 const server = {
   roots: ['/srv', '/mnt'],
+  ownPaths: ['/srv/marineris/deploy'],
   networks: [{ id: 'beefc0ffee00112233', name: 'marineris_ui', system: true }, { id: '1', name: 'marineris-apps', system: true }],
   containers: [{ id: 'abad1dea0000', name: 'marineris', system: true }, { id: '0123456789ab', name: 'vpn', system: false }],
   volumes: [
@@ -33,7 +34,7 @@ test('the stack policy: every finding of the server, in its words', () => {
 
 test('values are read after interpolation, and hooks reported once', () => {
   const compose = 'services:\n  a:\n    image: x\n    privileged: ${P}\n    pre_start:\n      - command: x\n        privileged: true\n        cap_add:\n        - ${C:-SYS_ADMIN}\n';
-  assert.deepEqual(checkStack({ name: 's', compose, env: 'P=true', ...server }).map((f) => [f.setting, f.value]), [['privileged', 'true'], ['pre_start.cap_add', 'SYS_ADMIN']]);
+  assert.deepEqual(checkStack({ name: 's', compose, env: 'P=true', ...server }).map((f) => [f.setting, f.value]), [['pre_start', 'x'], ['privileged', 'true'], ['pre_start.cap_add', 'SYS_ADMIN']]);
 });
 
 test('the volumes of a locked stack need the Owner', () => {
@@ -43,6 +44,11 @@ test('the volumes of a locked stack need the Owner', () => {
   const compose = 'services: {a: {image: x}}\nvolumes: {v: {external: true, name: home_data}, w: {external: true, name: shared}}';
   assert.deepEqual(checkStack({ name: 's', compose, ...server, locked }).map((f) => [f.level, f.setting, f.value]), [['unsafe', 'volumes.v.name', 'home_data']]);
   assert.ok(isReadable(compose) && !isReadable('services: ['));
+});
+
+test('the images of a stack, as they will be pulled', () => {
+  assert.deepEqual(imagesOf('services: {b: {image: "x:${TAG}"}, a: {image: y}}', 'TAG=2'), [{ service: 'a', image: 'y' }, { service: 'b', image: 'x:2' }]);
+  assert.deepEqual(imagesOf('services: ['), []);
 });
 
 test('the YAML the demo reads', () => {

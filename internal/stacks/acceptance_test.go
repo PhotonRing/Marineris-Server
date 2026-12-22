@@ -33,6 +33,7 @@ func accept(t *testing.T, compose, env string) []Acceptance {
 func TestDeployableNeedsEveryUnsafeSettingAccepted(t *testing.T) {
 	t.Parallel()
 	const env = "DEVICE=/dev/ttyACM0"
+	const gpu = namedApp + "    gpus: [{driver: nvidia}"
 	hooks := "services:\n  app:\n    image: x\n    pre_start:\n      - {image: x, privileged: true}\n"
 	for name, tc := range map[string]struct {
 		accepted, compose, env string
@@ -48,7 +49,7 @@ func TestDeployableNeedsEveryUnsafeSettingAccepted(t *testing.T) {
 		"another service":         {unsafeCompose, strings.Replace(unsafeCompose, "app:", "web:", 1), env, StateWaiting},
 		"a refused setting":       {unsafeCompose, unsafeCompose + "    volumes: ['/etc:/x']\n", env, StateRefused},
 		"nothing unsafe":          {unsafeCompose, namedApp, "", StateClear},
-		"the same hook again":     {hooks, hooks + "      - {image: x, privileged: true}\n", "", StateWaiting},
+		"the same one again":      {gpu + "]\n", gpu + ", {driver: nvidia}]\n", "", StateWaiting},
 		"never accepted":          {namedApp, unsafeCompose, env, StateWaiting},
 		"accepted in another way": {hooks, namedApp + "    privileged: true\n", "", StateWaiting},
 	} {

@@ -12,6 +12,7 @@ const NO_MODELS = "'models' cannot work here: it needs a program that is not in 
 const NO_BUILD = 'building images is not allowed; use a published image';
 // The one path that leads a stack to Docker.
 const SOCKET = '/var/run/docker.sock';
+const NO_DOCKER = 'access to Docker is not allowed on this server.';
 const CONTROLS_DOCKER = 'gives access to Docker: the container will control the whole server, Marineris included';
 const NO_EXEC = 'cannot work here: Marineris may not run commands in a container';
 const SHARED_MOUNT = 'what the container mounts there appears on the host';
@@ -58,14 +59,14 @@ function mountOf(v, dir) {
   return { ...m, source, propagation, value: `${source}:${text(m.target)}:${[m.read_only ? 'ro' : 'rw', propagation].filter(Boolean).join(',')}` };
 }
 
-// A folder of Marineris, inside one, or holding one.
-const reachesData = (path) => path === '/' || within(path, DATA) || within(DATA, path);
+// A folder or file of Marineris, inside one, or holding one.
+const reachesOwnPath = (path, { ownPaths = [] }) => path === '/' || [DATA, ...ownPaths].some((own) => within(path, own) || within(own, path));
 
 // The Owner can accept access to Docker once the server allows it.
 function judgeDockerAccess({ roots }) {
   if (roots.includes(SOCKET)) return ['unsafe', CONTROLS_DOCKER];
   const line = [...roots.filter((r) => r !== STACKS), SOCKET].join(',');
-  return ['refused', `access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=${line} and run 'docker compose up -d' again`];
+  return ['refused', `${NO_DOCKER} To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=${line} and run 'docker compose up -d' again`];
 }
 
 // The level and message of a folder of the host, nothing when it is allowed.
@@ -79,7 +80,7 @@ function judgeBind(path, ctx) {
   }
   if (within(source, ctx.dir)) return undefined;
   if (within(source, STACKS)) return ['unsafe', `bind mount ${source} gives access to the folders of other stacks`];
-  if (reachesData(source)) return ['refused', `bind mount ${source} reaches the data of Marineris itself`];
+  if (reachesOwnPath(source, ctx)) return ['refused', `bind mount ${source} reaches the files of Marineris itself`];
   if (ctx.roots.some((root) => within(source, root))) return undefined;
   return ['refused', `bind mount ${source} is outside the stack directory and the allowed roots (${ctx.roots.join(', ')})`];
 }
@@ -106,8 +107,8 @@ function volumeOptions(v, add, ctx) {
     found = ['unsafe', 'volume that can hold a disk or a folder of the host'];
   } else if (trimmed.some((f) => ['shared', 'rshared'].includes(f))) found = ['unsafe', SHARED_MOUNT];
   if (bound) found = judgeBind(text(v.device), ctx) || found;
-  else if (found && [...text(v.o).split(/[,=:]/), text(v.device)].some((p) => p.startsWith('/') && !within(clean(p), STACKS) && reachesData(clean(p)))) {
-    found = ['refused', 'volume that reaches the data of Marineris itself'];
+  else if (found && [...text(v.o).split(/[,=:]/), text(v.device)].some((p) => p.startsWith('/') && !within(clean(p), STACKS) && reachesOwnPath(clean(p), ctx))) {
+    found = ['refused', 'volume that reaches the files of Marineris itself'];
   }
   if (found) add(found[0], canonical(v), found[1]);
 }
@@ -250,7 +251,7 @@ const CONTAINER = {
 
 const SERVICE = {
   ...CONTAINER,
-  ...allowAll('profiles develop restart scale attach extends external_links links pre_start depends_on expose healthcheck ports stdin_open tty'),
+  ...allowAll('profiles develop restart scale attach extends external_links links depends_on expose healthcheck ports stdin_open tty'),
   container_name: names,
   deploy: (v, add) => {
     labels(v?.labels, (level, value, why) => add(level, value, why, '.labels'));
@@ -262,6 +263,10 @@ const SERVICE = {
     }
   },
   provider: refused("'provider' cannot work here: it needs a program that is not in Marineris"),
+  // By the command: what is in a hook is judged all the same.
+  pre_start: (v, add) => {
+    for (const h of list(v)) add('refused', list(h?.command).join(' '), "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses");
+  },
   post_start: refused(`'post_start' ${NO_EXEC}`),
   pre_stop: refused(`'pre_stop' ${NO_EXEC}`),
   build: (v, add, { dir }) => add('refused', canonical({ dockerfile: 'Dockerfile', ...(isMap(v) ? v : {}), context: clean(`${dir}/${isMap(v) ? v.context || '.' : v}`) }), NO_BUILD),
@@ -360,6 +365,9 @@ function load(compose, env) {
 
 const nameIn = (doc, stack, section, key) => text(doc[section]?.[key]?.name) || (doc[section]?.[key]?.external ? key : `${stack}_${key}`);
 
+// The image of each service, after interpolation: none when it cannot be read.
+export const imagesOf = (compose, env = '') => entries(load(compose, env).doc?.services).map(([service, s]) => ({ service, image: text(s?.image) }));
+
 export const isReadable = (compose, env = '') => !load(compose, env).findings;
 
 // The volumes of a locked stack, as in internal/stacks/locked.go.
@@ -371,13 +379,13 @@ export function lockedVolumes({ name, compose, env = '', acceptances }) {
 }
 
 // The findings of a stack. networks, containers and volumes are those of the
-// server, locked the volumes of the other stacks that are locked.
+// server, ownPaths the files of Marineris besides its data folder, locked the
+// volumes of the other stacks that are locked.
 export function checkStack(stack) {
-  // The dialog that accepts them warns about access to Docker.
-  return findingsOf(stack).map((f) => (f.message.endsWith(CONTROLS_DOCKER) ? { ...f, docker_access: true } : f));
+  return findingsOf(stack).map((f) => (f.message.endsWith(CONTROLS_DOCKER) || f.message.includes(NO_DOCKER) ? { ...f, docker_access: true } : f));
 }
 
-function findingsOf({ name, compose, env = '', roots, networks, containers, volumes, locked = [] }) {
+function findingsOf({ name, compose, env = '', roots, networks, containers, volumes, ownPaths, locked = [] }) {
   const { doc, findings: unread } = load(compose, env);
   if (unread) return unread;
   const lockedVolume = (volume, add) => {
@@ -385,7 +393,7 @@ function findingsOf({ name, compose, env = '', roots, networks, containers, volu
     if (v) add('unsafe', volume, `the volume "${volume}" belongs to the stack "${v.stack}", whose unsafe settings the Owner accepted`);
   };
   const ctx = {
-    dir: `${STACKS}/${name}`, roots, networks, containers, volumes, lockedVolume,
+    dir: `${STACKS}/${name}`, roots, networks, containers, volumes, ownPaths, lockedVolume,
     networkName: (key) => nameIn(doc, name, 'networks', key),
     declares: (volume) => Object.hasOwn(doc.volumes || {}, volume),
   };
@@ -404,7 +412,8 @@ function findingsOf({ name, compose, env = '', roots, networks, containers, volu
   for (const [service, s] of entries(doc.services)) {
     if (!s?.image && !s?.build && !s?.provider && !s?.extends) out.push({ service, setting: '', value: '', message: `service "${service}" has neither an image nor a build context specified: invalid compose project`, level: 'refused' });
     names(service, (level, value, message) => out.push({ service, setting: 'name', value, message, level }));
-    const own = apply(SERVICE, s, '', service);
+    // A hook without a command has the one of its service.
+    const own = apply(SERVICE, s?.pre_start ? { ...s, pre_start: list(s.pre_start).map((h) => ({ command: s.command, ...h })) } : s, '', service);
     // A hook has the settings of its service: they are reported once.
     const hooks = list(s?.pre_start).flatMap((h) => apply(HOOK, h, 'pre_start.', service));
     out.push(...own, ...hooks.filter((h) => !own.some((o) => `pre_start.${o.setting}` === h.setting && o.value === h.value)));

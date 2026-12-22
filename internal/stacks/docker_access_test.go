@@ -52,8 +52,8 @@ func checkWithRoots(t *testing.T, roots []string, compose string) []Violation {
 
 func TestAccessToDockerNeedsTheServerThenTheOwner(t *testing.T) {
 	for _, c := range dockerAccess {
-		vs := checkWithRoots(t, usualRoots, c.yaml)
-		if len(vs) != 1 || vs[0].Level != Refused || vs[0].key() != c.want || vs[0].DockerAccess {
+		vs := withoutHook(t, c.yaml, checkWithRoots(t, usualRoots, c.yaml))
+		if len(vs) != 1 || vs[0].Level != Refused || vs[0].Key() != c.want || !vs[0].DockerAccess {
 			t.Errorf("not allowed on the server: %s\nfindings %+v", c.yaml, vs)
 		} else {
 			for _, part := range []string{"MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock ", ".env", "docker compose up -d"} {
@@ -62,8 +62,8 @@ func TestAccessToDockerNeedsTheServerThenTheOwner(t *testing.T) {
 				}
 			}
 		}
-		vs = checkWithRoots(t, dockerRoots, c.yaml)
-		if len(vs) != 1 || vs[0].Level != Unsafe || vs[0].key() != c.want || !vs[0].DockerAccess || !strings.Contains(vs[0].Message, "control the whole server") {
+		vs = withoutHook(t, c.yaml, checkWithRoots(t, dockerRoots, c.yaml))
+		if len(vs) != 1 || vs[0].Level != Unsafe || vs[0].Key() != c.want || !vs[0].DockerAccess || !strings.Contains(vs[0].Message, "control the whole server") {
 			t.Errorf("allowed on the server: %s\nfindings %+v", c.yaml, vs)
 			continue
 		}
@@ -85,8 +85,8 @@ func TestOnlyOnePathLeadsToDocker(t *testing.T) {
 			"volume":         volume("v: {driver_opts: {type: none, o: bind, device: " + path + "}}"),
 		} {
 			// Allowing that path does not make it one to use.
-			vs := checkWithRoots(t, append(slices.Clone(dockerRoots), path), y)
-			if len(vs) != 1 || vs[0].Level != Refused || !strings.Contains(vs[0].Message, "/var/run/docker.sock") {
+			vs := withoutHook(t, y, checkWithRoots(t, append(slices.Clone(dockerRoots), path), y))
+			if len(vs) != 1 || vs[0].Level != Refused || vs[0].DockerAccess || !strings.Contains(vs[0].Message, "/var/run/docker.sock") {
 				t.Errorf("%s, %s: findings %+v", path, form, vs)
 			}
 		}

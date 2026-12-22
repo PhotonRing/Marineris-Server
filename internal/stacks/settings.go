@@ -99,7 +99,7 @@ var settings = map[reflect.Type]fields{
 		"external_links": allowed,
 		"links":          allowed,
 		"net":            refused("'net' is obsolete: use network_mode"),
-		"pre_start":      allowed,
+		"pre_start":      judged(checkHooks).andInside(),
 		"post_start":     refused("'post_start' cannot work here: Marineris may not run commands in a container"),
 		"pre_stop":       refused("'pre_stop' cannot work here: Marineris may not run commands in a container"),
 	},
@@ -317,7 +317,16 @@ type checker struct {
 }
 
 func (c *checker) report(level Level, setting, value, why string) {
-	c.out = append(c.out, Violation{Service: c.service, Setting: setting, Value: value, Message: why, Level: level, DockerAccess: why == controlsDocker})
+	c.add(setting, value, verdict{level: level, why: why})
+}
+
+// add reports what a rule says of a value, unless it allows it.
+func (c *checker) add(setting, value string, v verdict) {
+	if v.allows() {
+		return
+	}
+	c.out = append(c.out, Violation{Service: c.service, Setting: setting, Value: value, Message: v.why, Level: v.level,
+		DockerAccess: v.dockerAccess, LockedBy: v.lockedBy})
 }
 
 // enter applies the classification of the objects inside a value.

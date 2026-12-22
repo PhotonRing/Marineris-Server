@@ -58,8 +58,8 @@ func NewReview(vs []Violation, accepted []Acceptance) Review {
 	r := Review{Findings: make([]Violation, 0, len(vs)), Policy: StateClear}
 	for _, v := range vs {
 		v.Accepted = false
-		if v.Level == Unsafe && left[v.key()] > 0 {
-			left[v.key()]--
+		if v.Level == Unsafe && left[v.Key()] > 0 {
+			left[v.Key()]--
 			v.Accepted = true
 		}
 		switch {
@@ -100,14 +100,15 @@ func policyError(vs []Violation, blocks func(Violation) bool) error {
 	return &PolicyError{Violations: out}
 }
 
-func (v Violation) key() Setting { return Setting{v.Service, v.Setting, v.Value} }
+// Key is what accepting the finding is about.
+func (v Violation) Key() Setting { return Setting{v.Service, v.Setting, v.Value} }
 
 // UnsafeSettings lists what the Owner has to accept, accepted or not.
 func UnsafeSettings(vs []Violation) []Setting {
 	out := []Setting{}
 	for _, v := range vs {
 		if v.Level == Unsafe {
-			out = append(out, v.key())
+			out = append(out, v.Key())
 		}
 	}
 	return out

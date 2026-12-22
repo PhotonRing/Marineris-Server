@@ -1,6 +1,7 @@
 package stacks
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirupsen/logrus"
 	"gopkg.in/yaml.v3"
 
 	"github.com/photonring/marineris-server/internal/docker"
@@ -42,7 +44,7 @@ func installation(t *testing.T, project, apps string) fakeDocker {
 	t.Helper()
 	f := fakeDocker{
 		containers: []docker.Container{
-			{ID: "abad1dea0000", Name: "marineris", Stack: project, System: true},
+			{ID: "abad1dea0000", Name: "marineris", Stack: project, System: true, ProjectDir: "/srv/marineris/deploy"},
 			{ID: "0123456789ab", Name: "vpn", Stack: "vpn"},
 			{ID: "5555", Name: "by-hand"},
 		},
@@ -104,6 +106,27 @@ func ownKeys(t *testing.T, section string, expected ...string) []string {
 		}
 	}
 	return keys
+}
+
+func mustCheck(t *testing.T, m *Manager, compose string) []Violation {
+	t.Helper()
+	vs, err := m.Check(t.Context(), "s", []byte(compose), nil)
+	if err != nil {
+		t.Fatalf("%s\n%v", compose, err)
+	}
+	return vs
+}
+
+// withoutHook returns the findings of a file besides the refusal of its hook,
+// which has to be there if it has one: what is in a hook is judged all the same.
+func withoutHook(t *testing.T, compose string, vs []Violation) []Violation {
+	t.Helper()
+	isHook := func(v Violation) bool { return v.Setting == "pre_start" && v.Level == Refused }
+	partial := slices.ContainsFunc(vs, func(v Violation) bool { return v.Partial })
+	if !partial && strings.Contains(compose, "pre_start") != slices.ContainsFunc(vs, isHook) {
+		t.Errorf("%s\nfindings %+v: the refusal of the hook", compose, vs)
+	}
+	return slices.DeleteFunc(slices.Clone(vs), isHook)
 }
 
 // refusals returns the messages of the findings that cannot be accepted.
@@ -290,6 +313,20 @@ func TestStackNameValidated(t *testing.T) {
 		if _, _, err := m.Load(context.Background(), n, []byte("services: {a: {image: x}}"), nil); err == nil {
 			t.Errorf("name %q accepted", n)
 		}
+	}
+}
+
+// The list of stacks loads every file, each time it is shown.
+func TestAVariableThatIsNotSetIsNotLogged(t *testing.T) {
+	var log bytes.Buffer
+	logrus.SetOutput(&log)
+	t.Cleanup(func() { logrus.SetOutput(os.Stderr) })
+	p, vs, err := manager(t).Load(t.Context(), "s", []byte("services: {a: {image: 'x:${TAG}', environment: {A: '${B:-c}', D: $$E}}}"), nil)
+	if err != nil || len(vs) != 0 || p.Services["a"].Image != "x:" || *p.Services["a"].Environment["A"] != "c" || *p.Services["a"].Environment["D"] != "$E" {
+		t.Fatalf("%+v %+v %v", p, vs, err)
+	}
+	if log.Len() != 0 {
+		t.Errorf("logged: %s", &log)
 	}
 }
 

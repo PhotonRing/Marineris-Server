@@ -96,6 +96,6 @@ func (c *checker) checkLockedVolume(setting, name string) {
 		return
 	}
 	owner := c.pol.LockedVolumes[i].Stack
-	c.report(Unsafe, setting, name, fmt.Sprintf("the volume %q belongs to the stack %q, whose unsafe settings the Owner accepted", name, owner))
-	c.out[len(c.out)-1].LockedBy = owner
+	c.add(setting, name, verdict{level: Unsafe, lockedBy: owner,
+		why: fmt.Sprintf("the volume %q belongs to the stack %q, whose unsafe settings the Owner accepted", name, owner)})
 }

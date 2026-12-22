@@ -91,6 +91,8 @@ var containerCases = []struct {
 	{"volumes: ['/opt/marineris/data:/d']", finding{Refused, "volumes", "/opt/marineris/data:/d:rw"}},
 	{"volumes: ['/opt/marineris/data/authelia:/d:ro']", finding{Refused, "volumes", "/opt/marineris/data/authelia:/d:ro"}},
 	{"volumes: ['/opt/marineris:/d']", finding{Refused, "volumes", "/opt/marineris:/d:rw"}},
+	{"volumes: ['/srv/marineris/deploy/.env:/d']", finding{Refused, "volumes", "/srv/marineris/deploy/.env:/d:rw"}},
+	{"volumes: ['/srv/marineris:/d:ro']", finding{Refused, "volumes", "/srv/marineris:/d:ro"}},
 	{"volumes: ['../other:/d']", finding{Unsafe, "volumes", "/opt/marineris/data/stacks/other:/d:rw"}},
 	{"volumes: [{type: bind, source: ../other/config, target: /d, read_only: true}]", finding{Unsafe, "volumes", "/opt/marineris/data/stacks/other/config:/d:ro"}},
 	{"volumes: ['..:/d']", finding{Unsafe, "volumes", "/opt/marineris/data/stacks:/d:rw"}},
@@ -139,6 +141,7 @@ var fileCases = []struct {
 	{volume("v: {driver_opts: {type: none, o: 'bind,rshared', device: /srv/media}}"), finding{Unsafe, "volumes.v.driver_opts", `{device: /srv/media, o: "bind,rshared", type: none}`}},
 	{volume("v: {driver_opts: {type: overlay, o: 'lowerdir=/srv/a:/srv/b', device: overlay}}"), finding{Unsafe, "volumes.v.driver_opts", "{device: overlay, o: lowerdir=/srv/a:/srv/b, type: overlay}"}},
 	{volume("v: {driver_opts: {type: overlay, o: 'lowerdir=/srv/a:/opt/marineris', device: overlay}}"), finding{Refused, "volumes.v.driver_opts", "{device: overlay, o: lowerdir=/srv/a:/opt/marineris, type: overlay}"}},
+	{volume("v: {driver_opts: {type: overlay, o: 'lowerdir=/srv/a:/srv/marineris/deploy', device: overlay}}"), finding{Refused, "volumes.v.driver_opts", "{device: overlay, o: lowerdir=/srv/a:/srv/marineris/deploy, type: overlay}"}},
 	{volume("v: {driver_opts: {type: overlay, o: 'lowerdir=/', device: overlay}}"), finding{Refused, "volumes.v.driver_opts", "{device: overlay, o: lowerdir=/, type: overlay}"}},
 	{volume("v: {driver_opts: {type: nfs, o: 'addr=10.0.0.2', device: ':/m', other: x}}"), finding{Unsafe, "volumes.v.driver_opts", "{device: :/m, o: addr=10.0.0.2, other: x, type: nfs}"}},
 	// Volumes of Marineris, by their final name.
@@ -185,7 +188,7 @@ var reservedServices = []string{"marineris", "authelia", "crowdsec", "marineris-
 // Networks and models the container cases refer to.
 const declared = "\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}"
 
-// ordinaryStacks deploy without any finding.
+// ordinaryStacks deploy without any finding, but for the refusal of a hook.
 var ordinaryStacks = []string{
 	`services:
   jellyfin:
@@ -307,6 +310,7 @@ func TestStackPolicy(t *testing.T) {
 		t.Helper()
 		vs := checkCompose(t, compose)
 		all = append(all, recorded{Compose: compose, Findings: vs})
+		vs = withoutHook(t, compose, vs)
 		if len(vs) != 1 {
 			t.Errorf("%s\nfindings %+v, want one", compose, vs)
 			return
@@ -337,7 +341,7 @@ func TestStackPolicy(t *testing.T) {
 	for _, compose := range ordinaryStacks {
 		vs := checkCompose(t, compose)
 		all = append(all, recorded{Compose: compose, Findings: vs})
-		if len(vs) != 0 {
+		if vs = withoutHook(t, compose, vs); len(vs) != 0 {
 			t.Errorf("%s\nfindings %+v, want none", compose, vs)
 		}
 	}
@@ -407,8 +411,22 @@ func TestAHookIsNotReportedForWhatItsServiceHas(t *testing.T) {
 		got = append(got, v.Setting+" "+v.Value)
 	}
 	slices.Sort(got)
-	if want := []string{"cap_add SYS_ADMIN", "pre_start.cap_add NET_ADMIN", "privileged true"}; !slices.Equal(got, want) {
+	if want := []string{"cap_add SYS_ADMIN", "pre_start x", "pre_start.cap_add NET_ADMIN", "privileged true"}; !slices.Equal(got, want) {
 		t.Fatalf("findings %q, want %q", got, want)
+	}
+}
+
+// Whatever a hook does, the server cannot run it.
+func TestHooksAreRefusedWithTheReason(t *testing.T) {
+	for file, want := range map[string]string{
+		"services: {a: {image: x, pre_start: [{command: [chown, '1000', /data]}]}}":        "chown 1000 /data",
+		"services: {a: {image: x, command: [serve], pre_start: [{image: y}]}}":             "serve",
+		"services: {a: {image: x, environment: {P: secret}, pre_start: [{user: '1000'}]}}": "",
+	} {
+		vs := checkCompose(t, file)
+		if len(vs) != 1 || vs[0].Level != Refused || vs[0].Key() != (Setting{"a", "pre_start", want}) || !strings.Contains(vs[0].Message, "cannot work here") {
+			t.Errorf("%s\nfindings %+v", file, vs)
+		}
 	}
 }
 

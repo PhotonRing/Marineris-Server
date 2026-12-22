@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/compose-spec/compose-go/v2/loader"
+	"github.com/compose-spec/compose-go/v2/template"
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/docker/cli/cli/command"
 	"github.com/docker/cli/cli/flags"
@@ -132,7 +134,7 @@ func (m *Manager) existingAround(ctx context.Context, cs []docker.Container) (Se
 	for _, c := range cs {
 		s.Containers = append(s.Containers, Existing{ID: c.ID, Name: c.Name, Own: c.System})
 		if c.System {
-			s.OwnPaths = append(s.OwnPaths, hostPaths(c.Mounts, filepath.Dir(m.root))...)
+			s.OwnPaths = append(s.OwnPaths, m.hostFiles(c)...)
 		}
 	}
 	for _, n := range nets {
@@ -150,8 +152,44 @@ func (m *Manager) existingAround(ctx context.Context, cs []docker.Container) (Se
 			}
 		}
 	}
+	slices.Sort(s.OwnPaths)
+	s.OwnPaths = slices.Compact(s.OwnPaths) // its containers share most of them
 	s.LockedVolumes, err = m.lockedVolumes(ctx, vols)
 	return s, err
+}
+
+// hostFiles returns what one of Marineris's containers has on the host: the data
+// folder, what else it mounts, and the folder and files of its Compose project,
+// whose .env says what the server allows.
+func (m *Manager) hostFiles(c docker.Container) []string {
+	out := hostPaths(c.Mounts, filepath.Dir(m.root))
+	folders := []string{c.ProjectDir}
+	for _, mt := range c.Mounts {
+		folders = append(folders, mt.Source)
+	}
+	for _, folder := range folders {
+		if folder != "" && !m.isShared(folder) {
+			out = append(out, folder)
+		}
+	}
+	if c.ProjectDir != "" {
+		out = append(out, filepath.Join(c.ProjectDir, ".env"))
+	}
+	for _, f := range c.ProjectFiles {
+		if !filepath.IsAbs(f) {
+			f = filepath.Join(c.ProjectDir, f)
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// isShared tells whether a folder is an allowed root, or holds one: were all of
+// it Marineris's, stacks could no longer use what the server allows them.
+func (m *Manager) isShared(folder string) bool {
+	return filepath.Clean(folder) == "/" || slices.ContainsFunc(m.BindRoots(), func(root string) bool {
+		return filepath.Clean(root) != filepath.Clean(m.root) && within(root, folder)
+	})
 }
 
 // hostPaths returns where on the host a folder seen by a container is,
@@ -390,6 +428,11 @@ func (m *Manager) Remove(name string) error {
 // include/extends files are disabled (PreScan also refuses them).
 func loadFromDetails(ctx context.Context, cd types.ConfigDetails, name string) (*types.Project, error) {
 	return loader.LoadWithContext(ctx, cd, func(o *loader.Options) {
+		// A file is loaded each time its stack is shown or listed: a variable
+		// that .env does not set is not worth a line in the log every time.
+		o.Interpolate.Substitute = func(s string, mapping template.Mapping) (string, error) {
+			return template.SubstituteWithOptions(s, mapping, template.WithoutLogging)
+		}
 		o.SetProjectName(name, true)
 		o.ResolvePaths = true
 		o.SkipInclude = true
@@ -417,6 +460,26 @@ func parseEnv(env []byte) (map[string]string, error) {
 		out[k] = v
 	}
 	return out, nil
+}
+
+// ServiceImage is the image of a service.
+type ServiceImage struct {
+	Service string `json:"service"`
+	Image   string `json:"image"`
+}
+
+// Images returns the image of each service, after interpolation: none when the
+// file cannot be read.
+func (m *Manager) Images(ctx context.Context, name string, composeYAML, env []byte) []ServiceImage {
+	out := []ServiceImage{}
+	project, _, err := m.parse(ctx, name, composeYAML, env)
+	if err != nil || project == nil {
+		return out
+	}
+	for _, service := range slices.Sorted(maps.Keys(project.Services)) {
+		out = append(out, ServiceImage{Service: service, Image: project.Services[service].Image})
+	}
+	return out
 }
 
 // Check loads a stack and returns its policy findings without deploying.

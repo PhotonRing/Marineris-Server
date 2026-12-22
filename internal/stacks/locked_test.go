@@ -28,10 +28,7 @@ func TestTheVolumesOfALockedStackNeedTheOwner(t *testing.T) {
 			"name":           volume("v: {name: " + name + "}"),
 			"pre_start hook": undeclared("'" + name + ":/v'"),
 		} {
-			vs, err := m.Check(t.Context(), "s", []byte(y), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			vs := withoutHook(t, y, mustCheck(t, m, y))
 			if want == "" && len(vs) != 0 || want != "" && (len(vs) != 1 || vs[0].Level != want || vs[0].Value != name) {
 				t.Errorf("%s, %s: %+v", name, form, vs)
 			}
