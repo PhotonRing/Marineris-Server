@@ -61,23 +61,23 @@ func TestAGroupNamesTheOIDCClientsAdmittingItsMembers(t *testing.T) {
 
 	// One that is off keeps its setup, and one open to any User admits them all.
 	open, _ := mustCreateClient(t, owner, cloudClient(domain, map[string]any{"client_id": "open", "name": "open"}))
-	mustRoute(t, owner, "POST", open+"/disable", nil)
+	mustDo(t, owner, "POST", open+"/disable", nil)
 	check(map[string]string{"family": "family, open", "friends": "direct, open", "nobody": ""})
 
 	// dave joins family: what admits him now concerns it.
-	r := mustRoute(t, owner, "PUT", fmt.Sprintf("/api/groups/family/members/%d", e.userID("dave")), nil)
+	r := mustDo(t, owner, "PUT", fmt.Sprintf("/api/groups/family/members/%d", e.userID("dave")), nil)
 	if got := namesIn(r.Body, "member_clients"); got != "direct, family, open" {
 		t.Errorf("once dave is a member: %s", got)
 	}
 	// The warning does not block.
-	mustRoute(t, owner, "PUT", "/api/groups/family", map[string]any{"name": "home"})
+	mustDo(t, owner, "PUT", "/api/groups/family", map[string]any{"name": "home"})
 	check(map[string]string{"home": "direct, family, open"})
 }
 
 func TestADomainNamesItsOIDCClients(t *testing.T) {
 	t.Parallel()
 	_, owner, domain := oidcEnv(t)
-	other := int64(mustRoute(t, owner, "POST", "/api/domains", map[string]any{"name": "other.org"}).Body["id"].(float64))
+	other := int64(mustDo(t, owner, "POST", "/api/domains", map[string]any{"name": "other.org"}).Body["id"].(float64))
 	path, _ := mustCreateClient(t, owner, cloudClient(domain, nil))
 	mustCreateClient(t, owner, cloudClient(other, map[string]any{"client_id": "wiki", "name": "Wiki"}))
 	mustCreateClient(t, owner, cloudClient(other, map[string]any{"client_id": "git", "name": "Git"}))
@@ -92,14 +92,14 @@ func TestADomainNamesItsOIDCClients(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	// Without its domain, a client stays until it gets another.
-	mustRoute(t, owner, "DELETE", fmt.Sprintf("/api/domains/%d", other), nil)
+	mustDo(t, owner, "DELETE", fmt.Sprintf("/api/domains/%d", other), nil)
 	if got, want := domains(), []string{"example.com: Family cloud"}; !slices.Equal(got, want) {
 		t.Errorf("after the removal: %q, want %q", got, want)
 	}
 	if got := len(owner.do("GET", clientsPath, nil).array()); got != 3 {
 		t.Errorf("%d clients left", got)
 	}
-	mustRoute(t, owner, "PUT", path, updateWith(domain, map[string]any{"name": "Cloud"}))
+	mustDo(t, owner, "PUT", path, updateWith(domain, map[string]any{"name": "Cloud"}))
 	if got := domains(); !slices.Equal(got, []string{"example.com: Cloud"}) {
 		t.Errorf("after the change: %q", got)
 	}

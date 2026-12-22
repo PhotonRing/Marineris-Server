@@ -67,9 +67,9 @@ func TestPublicRoutesRemoveIdentityHeaders(t *testing.T) {
 	e, _ := restrictedEnv(t)
 	e.addUser("bob", store.GroupAdmins)
 	bob := e.signedIn("bob")
-	mustRoute(t, bob, "POST", "/api/routes", routeTo("app", "container", map[string]any{"container": "web", "port": 80}))
-	mustRoute(t, bob, "POST", "/api/routes", routeTo("nas", "external", map[string]any{"url": "http://10.0.0.9:5000"}))
-	mustRoute(t, bob, "POST", "/api/routes", routeTo("docs", "spa", map[string]any{"folder": "docs"}))
+	mustDo(t, bob, "POST", "/api/routes", routeTo("app", "container", map[string]any{"container": "web", "port": 80}))
+	mustDo(t, bob, "POST", "/api/routes", routeTo("nas", "external", map[string]any{"url": "http://10.0.0.9:5000"}))
+	mustDo(t, bob, "POST", "/api/routes", routeTo("docs", "spa", map[string]any{"folder": "docs"}))
 	// Saved by an earlier version: still rendered, and protected.
 	if err := e.store.CreateRoute(context.Background(), &store.Route{Name: "old", Host: "old.example.com", Kind: store.RouteContainer,
 		Target: store.RouteTarget{Container: "marineris", Port: 8080}, Auth: store.AuthNone, Enabled: true}); err != nil {
@@ -91,7 +91,7 @@ func TestRoutesCannotTargetMarinerisItself(t *testing.T) {
 	e, _ := restrictedEnv(t)
 	e.addUser("bob", store.GroupAdmins)
 	bob := e.signedIn("bob")
-	id := mustRoute(t, bob, "POST", "/api/routes", routeTo("app", "container", map[string]any{"container": "web", "port": 80})).Body["id"]
+	id := mustDo(t, bob, "POST", "/api/routes", routeTo("app", "container", map[string]any{"container": "web", "port": 80})).Body["id"]
 	loads := e.settledLoads()
 	container := func(name string) map[string]any {
 		return routeTo("own", "container", map[string]any{"container": name, "port": 8080})
@@ -118,7 +118,7 @@ func TestRoutesCannotTargetMarinerisItself(t *testing.T) {
 		t.Errorf("%d configurations loaded", n-loads)
 	}
 	// Names that only look alike.
-	mustRoute(t, bob, "POST", "/api/routes", routeTo("three", "external", map[string]any{"url": "http://0123456789ab.lan"}))
-	mustRoute(t, bob, "POST", "/api/routes", routeTo("one", "container", map[string]any{"container": "marineris-backup", "port": 80}))
-	mustRoute(t, bob, "POST", "/api/routes", routeTo("two", "external", map[string]any{"url": "https://marineris.example.org"}))
+	mustDo(t, bob, "POST", "/api/routes", routeTo("three", "external", map[string]any{"url": "http://0123456789ab.lan"}))
+	mustDo(t, bob, "POST", "/api/routes", routeTo("one", "container", map[string]any{"container": "marineris-backup", "port": 80}))
+	mustDo(t, bob, "POST", "/api/routes", routeTo("two", "external", map[string]any{"url": "https://marineris.example.org"}))
 }

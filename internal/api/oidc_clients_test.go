@@ -583,44 +583,29 @@ func TestCaddyAnswersToThePortalHostsOnTheAppsNetwork(t *testing.T) {
 		}
 	}
 	moved := func(names string) string { return "leave marineris-caddy\njoin marineris-caddy as " + names }
-	do := func(method, path string, body any) resp {
-		t.Helper()
-		r := owner.do(method, path, body)
-		if r.Status != 200 {
-			t.Fatalf("%s %s: %d %s", method, path, r.Status, r.Raw)
-		}
-		return r
-	}
-	subdomain := func(sub string) {
-		t.Helper()
-		st := do("GET", "/api/settings", nil).Body
-		delete(st, "setup_complete")
-		st["auth_subdomain"] = sub
-		do("PUT", "/api/settings", st)
-	}
 
-	other := do("POST", "/api/domains", map[string]any{"name": "other.org"})
+	other := mustDo(t, owner, "POST", "/api/domains", map[string]any{"name": "other.org"})
 	want("a domain without a client", "")
 	path, _ := mustCreateClient(t, owner, cloudClient(domain, nil))
 	want("the first client", moved(own+" auth.example.com auth.other.org"))
 	mustCreateClient(t, owner, cloudClient(domain, map[string]any{"client_id": "photos"}))
-	do("POST", "/api/config/apply", nil)
+	mustDo(t, owner, "POST", "/api/config/apply", nil)
 	want("nothing to change", "")
-	do("DELETE", fmt.Sprintf("/api/domains/%v", other.Body["id"]), nil)
+	mustDo(t, owner, "DELETE", fmt.Sprintf("/api/domains/%v", other.Body["id"]), nil)
 	want("a domain removed", moved(own+" auth.example.com"))
 
 	// Names given by someone else stay, whatever they look like.
 	e.docker.caddyAt.Aliases = append(e.docker.caddyAt.Aliases, "proxy.example.net")
-	subdomain("login")
+	setPortalSubdomain(t, owner, "login")
 	want("another subdomain", moved(own+" proxy.example.net login.example.com"))
 
 	// Docker fails once, then always: Caddy is not left alone.
 	e.docker.failJoins = 1
-	subdomain("auth")
+	setPortalSubdomain(t, owner, "auth")
 	names := own + " proxy.example.net auth.example.com"
 	want("a join that fails once", moved(names)+"\njoin marineris-caddy as "+names)
 	e.docker.failJoins = -1
-	subdomain("login")
+	setPortalSubdomain(t, owner, "login")
 	if got := e.networkCalls(); strings.Count(got, "join") < 2 || e.docker.caddyAt.Joined {
 		t.Errorf("joins that fail: %s", got)
 	}
@@ -628,15 +613,15 @@ func TestCaddyAnswersToThePortalHostsOnTheAppsNetwork(t *testing.T) {
 		t.Error("the failure is not in the log")
 	}
 	e.docker.failJoins = 0
-	do("POST", "/api/config/apply", nil)
+	mustDo(t, owner, "POST", "/api/config/apply", nil)
 	want("the next apply", "join marineris-caddy as "+own+" proxy.example.net login.example.com")
 
 	// Without a client, Caddy's network is left alone.
-	do("DELETE", path, nil)
-	for _, c := range do("GET", clientsPath, nil).array() {
-		do("DELETE", fmt.Sprintf("%s/%v", clientsPath, c["id"]), nil)
+	mustDo(t, owner, "DELETE", path, nil)
+	for _, c := range mustDo(t, owner, "GET", clientsPath, nil).array() {
+		mustDo(t, owner, "DELETE", fmt.Sprintf("%s/%v", clientsPath, c["id"]), nil)
 	}
-	subdomain("auth")
+	setPortalSubdomain(t, owner, "auth")
 	want("without a client", "")
 }
 

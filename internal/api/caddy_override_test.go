@@ -37,11 +37,11 @@ func caddyEnv(t *testing.T) (*env, *client) {
 	e.addUser("bob", store.GroupAdmins)
 	app := routeTo("app", "container", map[string]any{"container": "web", "port": 80})
 	app["auth"], app["rate_limit"] = "authelia", map[string]any{"events": 100, "window": "1m"}
-	mustRoute(t, owner, "POST", "/api/routes", app)
-	mustRoute(t, owner, "POST", "/api/routes", routeTo("docs", "spa", map[string]any{"folder": "docs"}))
+	mustDo(t, owner, "POST", "/api/routes", app)
+	mustDo(t, owner, "POST", "/api/routes", routeTo("docs", "spa", map[string]any{"folder": "docs"}))
 	off := routeTo("off", "spa", map[string]any{"folder": "off"})
 	off["enabled"] = false
-	mustRoute(t, owner, "POST", "/api/routes", off)
+	mustDo(t, owner, "POST", "/api/routes", off)
 	e.settledLoads()
 	return e, e.signedIn(testUser)
 }
@@ -113,7 +113,7 @@ func TestSiteHandlersRunAfterTheProtectionsAndFollowTheirSite(t *testing.T) {
 	// Routes sorted before and between them come and go.
 	var ids []any
 	for _, name := range []string{"aaa", "bbb"} {
-		ids = append(ids, mustRoute(t, owner, "POST", "/api/routes", routeTo(name, "spa", map[string]any{"folder": name})).Body["id"])
+		ids = append(ids, mustDo(t, owner, "POST", "/api/routes", routeTo(name, "spa", map[string]any{"folder": name})).Body["id"])
 	}
 	check("routes added")
 	if got := handlerNames(e.siteChain("site:aaa.example.com")); got != "headers subroute" {

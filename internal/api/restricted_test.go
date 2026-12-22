@@ -44,20 +44,11 @@ func routeBody(name, auth string, groups ...string) map[string]any {
 	return b
 }
 
-func mustRoute(t *testing.T, c *client, method, path string, body map[string]any) resp {
-	t.Helper()
-	r := c.do(method, path, body)
-	if r.Status != 200 {
-		t.Fatalf("%s %s: %d %s", method, path, r.Status, r.Raw)
-	}
-	return r
-}
-
 func TestRestrictedRouteIsOnlyOnTheHubOfItsGroupsMembers(t *testing.T) {
 	t.Parallel()
 	e, owner := restrictedEnv(t)
-	mustRoute(t, owner, "POST", "/api/routes", routeBody("jellyfin", store.AuthRestricted, "family"))
-	mustRoute(t, owner, "POST", "/api/routes", routeBody("photos", store.AuthAuthelia))
+	mustDo(t, owner, "POST", "/api/routes", routeBody("jellyfin", store.AuthRestricted, "family"))
+	mustDo(t, owner, "POST", "/api/routes", routeBody("photos", store.AuthAuthelia))
 
 	for user, want := range map[string]string{
 		"carol": "[jellyfin photos]",
@@ -85,10 +76,10 @@ func fmtList(s []string) string {
 func TestHubIconOfARestrictedRouteIsOnlyForItsGroupsMembers(t *testing.T) {
 	t.Parallel()
 	e, owner := restrictedEnv(t)
-	id := int(mustRoute(t, owner, "POST", "/api/routes", routeBody("jellyfin", store.AuthRestricted, "family")).Body["id"].(float64))
+	id := int(mustDo(t, owner, "POST", "/api/routes", routeBody("jellyfin", store.AuthRestricted, "family")).Body["id"].(float64))
 	path := "/api/routes/" + strconv.Itoa(id)
 	svg := "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4="
-	mustRoute(t, owner, "PUT", path+"/icon", map[string]any{"data": svg})
+	mustDo(t, owner, "PUT", path+"/icon", map[string]any{"data": svg})
 	icon := "/api/hub/icons/" + strconv.Itoa(id)
 	if r := e.autheliaClient("carol").do("GET", icon, nil); r.Status != 200 {
 		t.Errorf("carol (family): %d", r.Status)
@@ -173,11 +164,11 @@ func (e *env) autheliaRules() []string {
 func TestAutheliaEnforcesTheAllowList(t *testing.T) {
 	t.Parallel()
 	e, owner := restrictedEnv(t)
-	media := mustRoute(t, owner, "POST", "/api/routes", routeBody("media", store.AuthRestricted, "family", "friends"))
+	media := mustDo(t, owner, "POST", "/api/routes", routeBody("media", store.AuthRestricted, "family", "friends"))
 	photos := routeBody("photos", store.AuthAuthelia)
 	photos["host"] = "media.example.com"
 	photos["path_prefix"] = "/photos"
-	mustRoute(t, owner, "POST", "/api/routes", photos)
+	mustDo(t, owner, "POST", "/api/routes", photos)
 	want := []string{
 		"marineris.example.com   two_factor", // the UI: every User, the API decides the rest
 		"media.example.com ^/photos([/?#].*)?$  two_factor",
@@ -190,7 +181,7 @@ func TestAutheliaEnforcesTheAllowList(t *testing.T) {
 
 	// Changing only the Allow-list reaches Authelia.
 	path := "/api/routes/" + strconv.Itoa(int(media.Body["id"].(float64)))
-	mustRoute(t, owner, "PUT", path, routeBody("media", store.AuthRestricted, "admins"))
+	mustDo(t, owner, "PUT", path, routeBody("media", store.AuthRestricted, "admins"))
 	if got := e.autheliaRules(); !slices.Contains(got, "media.example.com  group:admins two_factor") || slices.Contains(got, "media.example.com  group:family,group:friends two_factor") {
 		t.Fatalf("after the Allow-list change: %v", got)
 	}
@@ -203,7 +194,7 @@ func TestAutheliaEnforcesTheAllowList(t *testing.T) {
 	}
 
 	// Back to Public: Caddy and Authelia drop the route's rules.
-	mustRoute(t, owner, "PUT", path, routeBody("media", store.AuthNone))
+	mustDo(t, owner, "PUT", path, routeBody("media", store.AuthNone))
 	for _, rule := range e.autheliaRules() {
 		if strings.HasPrefix(rule, "media.example.com  ") {
 			t.Errorf("rule left for a Public route: %s", rule)
@@ -214,11 +205,11 @@ func TestAutheliaEnforcesTheAllowList(t *testing.T) {
 func TestRouteAccessChangesAreAudited(t *testing.T) {
 	t.Parallel()
 	e, owner := restrictedEnv(t)
-	r := mustRoute(t, owner, "POST", "/api/routes", routeBody("media", store.AuthAuthelia))
+	r := mustDo(t, owner, "POST", "/api/routes", routeBody("media", store.AuthAuthelia))
 	path := "/api/routes/" + strconv.Itoa(int(r.Body["id"].(float64)))
-	mustRoute(t, owner, "PUT", path, routeBody("media", store.AuthRestricted, "friends", "family"))
-	mustRoute(t, owner, "PUT", path, routeBody("media", store.AuthRestricted, "family"))
-	mustRoute(t, owner, "PUT", path, withUsers(routeBody("media", store.AuthRestricted, "family"), e.userID("dave")))
+	mustDo(t, owner, "PUT", path, routeBody("media", store.AuthRestricted, "friends", "family"))
+	mustDo(t, owner, "PUT", path, routeBody("media", store.AuthRestricted, "family"))
+	mustDo(t, owner, "PUT", path, withUsers(routeBody("media", store.AuthRestricted, "family"), e.userID("dave")))
 	entries, err := e.store.ListAudit(context.Background(), 100)
 	if err != nil {
 		t.Fatal(err)
@@ -244,7 +235,7 @@ func TestRouteAccessChangesAreAudited(t *testing.T) {
 func TestARouteAccessChangeThatFailsToApplyIsNotAudited(t *testing.T) {
 	t.Parallel()
 	e, owner := restrictedEnv(t)
-	r := mustRoute(t, owner, "POST", "/api/routes", routeBody("media", store.AuthAuthelia))
+	r := mustDo(t, owner, "POST", "/api/routes", routeBody("media", store.AuthAuthelia))
 	path := "/api/routes/" + strconv.Itoa(int(r.Body["id"].(float64)))
 	e.caddy.fail = fmt.Errorf("simulated Caddy failure")
 	if r := owner.do("PUT", path, routeBody("media", store.AuthRestricted, "family")); r.Status != http.StatusBadGateway {
@@ -280,10 +271,10 @@ func TestAUserListedDirectlyOpensARestrictedRoute(t *testing.T) {
 	e, owner := restrictedEnv(t)
 	e.addUser("erin")
 	dave := e.userID("dave")
-	r := mustRoute(t, owner, "POST", "/api/routes", withUsers(routeBody("media", store.AuthRestricted, "family"), dave))
+	r := mustDo(t, owner, "POST", "/api/routes", withUsers(routeBody("media", store.AuthRestricted, "family"), dave))
 	id := strconv.Itoa(int(r.Body["id"].(float64)))
 	svg := "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4="
-	mustRoute(t, owner, "PUT", "/api/routes/"+id+"/icon", map[string]any{"data": svg})
+	mustDo(t, owner, "PUT", "/api/routes/"+id+"/icon", map[string]any{"data": svg})
 
 	for user, want := range map[string]bool{"carol": true, "dave": true, "erin": false, testUser: false} {
 		c := e.autheliaClient(user)
@@ -319,15 +310,15 @@ func TestDeletingAUserRemovesThemFromEveryAllowList(t *testing.T) {
 	t.Parallel()
 	e, owner := restrictedEnv(t)
 	dave := e.userID("dave")
-	mustRoute(t, owner, "POST", "/api/routes", withUsers(routeBody("media", store.AuthRestricted, "family"), dave))
-	mustRoute(t, owner, "POST", "/api/routes", withUsers(routeBody("notes", store.AuthRestricted), dave))
+	mustDo(t, owner, "POST", "/api/routes", withUsers(routeBody("media", store.AuthRestricted, "family"), dave))
+	mustDo(t, owner, "POST", "/api/routes", withUsers(routeBody("notes", store.AuthRestricted), dave))
 	// dave opens photos through friends only: deleting him leaves its Allow-list as is.
-	mustRoute(t, owner, "POST", "/api/routes", routeBody("photos", store.AuthRestricted, "friends"))
+	mustDo(t, owner, "POST", "/api/routes", routeBody("photos", store.AuthRestricted, "friends"))
 	if got := e.autheliaRules(); !slices.Contains(got, "notes.example.com  user:dave two_factor") {
 		t.Fatalf("rules before: %v", got)
 	}
 
-	mustRoute(t, e.signedIn(testUser), "DELETE", "/api/users/"+strconv.FormatInt(dave, 10), nil)
+	mustDo(t, e.signedIn(testUser), "DELETE", "/api/users/"+strconv.FormatInt(dave, 10), nil)
 
 	lists := map[string]string{}
 	for _, rt := range owner.do("GET", "/api/routes", nil).array() {

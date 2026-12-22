@@ -146,7 +146,7 @@ func TestAClientWhoseAppNeedsAnEmailNamesTheUsersWithoutOne(t *testing.T) {
 		t.Errorf("warnings: %v", got)
 	}
 	// Those who cannot sign in anyway are not named.
-	mustRoute(t, owner, "POST", userPath(e.userID("dave"), "/disable"), nil)
+	mustDo(t, owner, "POST", userPath(e.userID("dave"), "/disable"), nil)
 	if r, _ := resetLink(t, owner, e.userID("frank"), "password"); r.Status != 200 {
 		t.Fatalf("reset: %d %s", r.Status, r.Raw)
 	}

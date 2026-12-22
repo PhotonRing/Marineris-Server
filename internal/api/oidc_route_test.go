@@ -16,7 +16,7 @@ import (
 func linkedEnv(t *testing.T) (e *env, owner *client, domain int64, route string, routeID any) {
 	t.Helper()
 	e, owner, domain = oidcAccessEnv(t)
-	routeID = mustRoute(t, owner, "POST", "/api/routes", routeBody("cloud", store.AuthAuthelia)).Body["id"]
+	routeID = mustDo(t, owner, "POST", "/api/routes", routeBody("cloud", store.AuthAuthelia)).Body["id"]
 	return e, owner, domain, fmt.Sprintf("/api/routes/%v", routeID), routeID
 }
 
@@ -42,7 +42,7 @@ func clientWarnings(r resp) []string {
 func TestAnOIDCClientIsLinkedToARoute(t *testing.T) {
 	t.Parallel()
 	e, owner, domain, route, id := linkedEnv(t)
-	other := mustRoute(t, owner, "POST", "/api/routes", routeBody("photos", store.AuthNone)).Body["id"]
+	other := mustDo(t, owner, "POST", "/api/routes", routeBody("photos", store.AuthNone)).Body["id"]
 	linked := fmt.Sprint(id, " cloud")
 	before := owner.do("GET", "/api/routes", nil).array()
 
@@ -103,7 +103,7 @@ func TestAnOIDCClientIsLinkedToARoute(t *testing.T) {
 	}
 
 	// Without the route, the client stays, and the answer says which one.
-	r := mustRoute(t, owner, "DELETE", route, nil)
+	r := mustDo(t, owner, "DELETE", route, nil)
 	if r.Body["unlinked_client"] != "Family cloud" {
 		t.Errorf("deletion: %s", r.Raw)
 	}
@@ -119,10 +119,10 @@ func TestAnOIDCClientIsLinkedToARoute(t *testing.T) {
 func TestANewOIDCClientTakesTheDomainOfItsRoute(t *testing.T) {
 	t.Parallel()
 	_, owner, _, _, id := linkedEnv(t)
-	mustRoute(t, owner, "POST", "/api/domains", map[string]any{"name": "other.org"})
+	mustDo(t, owner, "POST", "/api/domains", map[string]any{"name": "other.org"})
 	photos := routeBody("photos", store.AuthNone)
 	photos["host"] = "photos.other.org"
-	photosID := mustRoute(t, owner, "POST", "/api/routes", photos).Body["id"]
+	photosID := mustDo(t, owner, "POST", "/api/routes", photos).Body["id"]
 	create := func(clientID string, changes map[string]any) resp {
 		b := cloudClient(0, map[string]any{"client_id": clientID, "name": clientID})
 		delete(b, "domain_id")
@@ -172,9 +172,9 @@ func TestTheHubShowsWhatTheRouteAndItsOIDCClientBothAdmit(t *testing.T) {
 	e, owner, domain := oidcAccessEnv(t)
 	e.addUser("erin", "family", "friends")
 	e.addUser("frank")
-	id := mustRoute(t, owner, "POST", "/api/routes", routeBody("cloud", store.AuthRestricted, "family")).Body["id"]
+	id := mustDo(t, owner, "POST", "/api/routes", routeBody("cloud", store.AuthRestricted, "family")).Body["id"]
 	icon := fmt.Sprintf("/api/hub/icons/%v", id)
-	mustRoute(t, owner, "PUT", fmt.Sprintf("/api/routes/%v/icon", id), map[string]any{"data": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4="})
+	mustDo(t, owner, "PUT", fmt.Sprintf("/api/routes/%v/icon", id), map[string]any{"data": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4="})
 	users := map[string]*client{}
 	for _, u := range []string{"carol", "dave", "erin", "frank"} {
 		users[u] = e.signedIn(u)
@@ -197,17 +197,17 @@ func TestTheHubShowsWhatTheRouteAndItsOIDCClientBothAdmit(t *testing.T) {
 	path, _ := mustCreateClient(t, owner, cloudClient(domain, access))
 	check("not linked", "carol", "erin")
 	access["route_id"] = id
-	mustRoute(t, owner, "PUT", path, updateWith(domain, access))
+	mustDo(t, owner, "PUT", path, updateWith(domain, access))
 	check("linked", "erin")
-	mustRoute(t, owner, "POST", path+"/disable", nil)
+	mustDo(t, owner, "POST", path+"/disable", nil)
 	check("client off", "carol", "erin")
-	mustRoute(t, owner, "POST", path+"/enable", nil)
+	mustDo(t, owner, "POST", path+"/enable", nil)
 	check("client on again", "erin")
 	// Administrators manage every route: the Routes page shows its icon.
 	if r := owner.do("GET", icon, nil); r.Status != 200 {
 		t.Errorf("the Owner's icon: %d", r.Status)
 	}
-	mustRoute(t, owner, "DELETE", path, nil)
+	mustDo(t, owner, "DELETE", path, nil)
 	check("client deleted", "carol", "erin")
 }
 
@@ -229,7 +229,7 @@ func TestAnOIDCClientSaysWhatItsRouteMeansForIt(t *testing.T) {
 	}
 	body := routeBody("cloud", store.AuthNone)
 	body["host"], body["path_prefix"] = cases.Host, cases.PathPrefix
-	r := mustRoute(t, owner, "POST", "/api/routes", body)
+	r := mustDo(t, owner, "POST", "/api/routes", body)
 	route := fmt.Sprintf("/api/routes/%v", r.Body["id"])
 	path, _ := mustCreateClient(t, owner, cloudClient(domain, map[string]any{"callback_addresses": append(slices.Clone(cases.Elsewhere), cases.AtTheRoute...)}))
 	check := func(step string, want ...string) {
@@ -240,15 +240,15 @@ func TestAnOIDCClientSaysWhatItsRouteMeansForIt(t *testing.T) {
 	}
 	mismatch := func(addresses []string) string { return "address_mismatch " + fmt.Sprint(addresses) }
 	check("without a route")
-	mustRoute(t, owner, "PUT", path, updateWith(domain, map[string]any{"route_id": r.Body["id"]}))
+	mustDo(t, owner, "PUT", path, updateWith(domain, map[string]any{"route_id": r.Body["id"]}))
 	check("linked", mismatch(cases.Elsewhere))
-	mustRoute(t, owner, "PUT", path+"/callback-addresses", map[string]any{"callback_addresses": cases.AtTheRoute})
+	mustDo(t, owner, "PUT", path+"/callback-addresses", map[string]any{"callback_addresses": cases.AtTheRoute})
 	check("every address at the route")
 
 	// The route moves, and is no longer Public.
 	body["host"], body["auth"] = "files.example.com", store.AuthAuthelia
-	mustRoute(t, owner, "PUT", route, body)
+	mustDo(t, owner, "PUT", route, body)
 	check("moved", mismatch(cases.AtTheRoute[:3]), "route_access []")
-	mustRoute(t, owner, "DELETE", route, nil)
+	mustDo(t, owner, "DELETE", route, nil)
 	check("route deleted")
 }

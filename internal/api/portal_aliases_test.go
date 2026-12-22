@@ -68,18 +68,10 @@ func TestHousekeepingKeepsThePortalReachable(t *testing.T) {
 	e.checkAliases("put back", "")
 
 	// A name Marineris gave for a host that is no longer the portal's.
-	st := owner.do("GET", "/api/settings", nil).Body
-	delete(st, "setup_complete")
-	st["auth_subdomain"] = "login"
-	if r := owner.do("PUT", "/api/settings", st); r.Status != 200 {
-		t.Fatalf("settings: %d %s", r.Status, r.Raw)
-	}
+	setPortalSubdomain(t, owner, "login")
 	e.networkCalls()
 	e.docker.failLeaves = 1
-	st["auth_subdomain"] = "auth"
-	if r := owner.do("PUT", "/api/settings", st); r.Status != 200 {
-		t.Fatalf("settings: %d %s", r.Status, r.Raw)
-	}
+	setPortalSubdomain(t, owner, "auth")
 	e.networkCalls()
 	if !slices.Contains(e.docker.caddyAt.Aliases, "login.example.com") {
 		t.Fatal("Caddy has no stale name; the test proves nothing")

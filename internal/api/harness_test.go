@@ -496,6 +496,25 @@ func (c *client) do(method, path string, body any) resp {
 	return out
 }
 
+// mustDo makes a request that must succeed, and returns its answer.
+func mustDo(t *testing.T, c *client, method, path string, body any) resp {
+	t.Helper()
+	r := c.do(method, path, body)
+	if r.Status != 200 {
+		t.Fatalf("%s %s: %d %s", method, path, r.Status, r.Raw)
+	}
+	return r
+}
+
+// setPortalSubdomain moves the sign-in portal of every domain.
+func setPortalSubdomain(t *testing.T, owner *client, subdomain string) {
+	t.Helper()
+	st := mustDo(t, owner, "GET", "/api/settings", nil).Body
+	delete(st, "setup_complete")
+	st["auth_subdomain"] = subdomain
+	mustDo(t, owner, "PUT", "/api/settings", st)
+}
+
 // array decodes a JSON array response.
 func (r resp) array() []map[string]any {
 	var out []map[string]any

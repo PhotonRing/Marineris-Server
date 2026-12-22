@@ -26,9 +26,9 @@ func routeLists(c *client) map[string]string {
 func TestRenamingAGroupKeepsItOnEveryAllowList(t *testing.T) {
 	t.Parallel()
 	e, owner := restrictedEnv(t)
-	mustRoute(t, owner, "POST", "/api/routes", routeBody("media", store.AuthRestricted, "family"))
+	mustDo(t, owner, "POST", "/api/routes", routeBody("media", store.AuthRestricted, "family"))
 
-	mustRoute(t, owner, "PUT", "/api/groups/family", map[string]any{"name": "kin"})
+	mustDo(t, owner, "PUT", "/api/groups/family", map[string]any{"name": "kin"})
 
 	if got, want := routeLists(owner)["media"], "restricted map[groups:[map[id:3 name:kin]] users:[]]"; got != want {
 		t.Errorf("media: %s, want %s", got, want)
@@ -54,9 +54,9 @@ func groupRoutes(c *client) map[string]string {
 func TestDeletingAGroupRemovesItFromEveryAllowList(t *testing.T) {
 	t.Parallel()
 	e, owner := restrictedEnv(t)
-	media := mustRoute(t, owner, "POST", "/api/routes", routeBody("media", store.AuthRestricted, "family", "friends"))
-	solo := mustRoute(t, owner, "POST", "/api/routes", routeBody("solo", store.AuthRestricted, "family"))
-	mustRoute(t, owner, "POST", "/api/routes", routeBody("photos", store.AuthAuthelia))
+	media := mustDo(t, owner, "POST", "/api/routes", routeBody("media", store.AuthRestricted, "family", "friends"))
+	solo := mustDo(t, owner, "POST", "/api/routes", routeBody("solo", store.AuthRestricted, "family"))
+	mustDo(t, owner, "POST", "/api/routes", routeBody("photos", store.AuthAuthelia))
 
 	// The Groups page tells which Restricted routes allow family, and where
 	// it is the only entry (that route will refuse everyone without it).
@@ -68,7 +68,7 @@ func TestDeletingAGroupRemovesItFromEveryAllowList(t *testing.T) {
 		t.Errorf("admins' routes: %s", got)
 	}
 
-	mustRoute(t, e.signedIn(testUser), "DELETE", "/api/groups/family", nil)
+	mustDo(t, e.signedIn(testUser), "DELETE", "/api/groups/family", nil)
 
 	lists := routeLists(owner)
 	if want := "restricted map[groups:[map[id:4 name:friends]] users:[]]"; lists["media"] != want {
@@ -108,10 +108,10 @@ func TestDeletingAGroupRemovesItFromEveryAllowList(t *testing.T) {
 func TestMembershipChangesTakeEffectOnTheNextRequest(t *testing.T) {
 	t.Parallel()
 	e, owner := restrictedEnv(t)
-	r := mustRoute(t, owner, "POST", "/api/routes", routeBody("media", store.AuthRestricted, "family"))
+	r := mustDo(t, owner, "POST", "/api/routes", routeBody("media", store.AuthRestricted, "family"))
 	id := strconv.Itoa(int(r.Body["id"].(float64)))
 	svg := "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4="
-	mustRoute(t, owner, "PUT", "/api/routes/"+id+"/icon", map[string]any{"data": svg})
+	mustDo(t, owner, "PUT", "/api/routes/"+id+"/icon", map[string]any{"data": svg})
 	rules := e.autheliaRules()
 
 	// dave's session stays open throughout.
@@ -124,7 +124,7 @@ func TestMembershipChangesTakeEffectOnTheNextRequest(t *testing.T) {
 	}
 	member := "/api/groups/family/members/" + strconv.FormatInt(e.userID("dave"), 10)
 
-	mustRoute(t, owner, "PUT", member, nil)
+	mustDo(t, owner, "PUT", member, nil)
 	if tile, icon := opens(); !tile || icon != 200 {
 		t.Errorf("added to family: tile %v, icon %d", tile, icon)
 	}
@@ -132,7 +132,7 @@ func TestMembershipChangesTakeEffectOnTheNextRequest(t *testing.T) {
 		t.Errorf("Authelia's users file: dave in %v", got)
 	}
 
-	mustRoute(t, owner, "DELETE", member, nil)
+	mustDo(t, owner, "DELETE", member, nil)
 	if tile, icon := opens(); tile || icon != 404 {
 		t.Errorf("removed from family: tile %v, icon %d", tile, icon)
 	}
@@ -149,15 +149,15 @@ func TestAUsersPageListsTheRestrictedRoutesThatAllowThem(t *testing.T) {
 	t.Parallel()
 	e, owner := restrictedEnv(t)
 	dave := e.userID("dave")
-	media := mustRoute(t, owner, "POST", "/api/routes", withUsers(routeBody("media", store.AuthRestricted, "family"), dave))
+	media := mustDo(t, owner, "POST", "/api/routes", withUsers(routeBody("media", store.AuthRestricted, "family"), dave))
 	notes := routeBody("notes", store.AuthRestricted, "friends", "family")
 	notes["enabled"] = false
-	notesID := mustRoute(t, owner, "POST", "/api/routes", notes).Body["id"]
-	mustRoute(t, owner, "POST", "/api/routes", routeBody("photos", store.AuthAuthelia))
-	mustRoute(t, owner, "PUT", "/api/groups/family/members/"+strconv.FormatInt(dave, 10), nil)
+	notesID := mustDo(t, owner, "POST", "/api/routes", notes).Body["id"]
+	mustDo(t, owner, "POST", "/api/routes", routeBody("photos", store.AuthAuthelia))
+	mustDo(t, owner, "PUT", "/api/groups/family/members/"+strconv.FormatInt(dave, 10), nil)
 
 	routesOf := func(id int64) string {
-		return fmt.Sprint(mustRoute(t, owner, "GET", "/api/users/"+strconv.FormatInt(id, 10), nil).Body["routes"])
+		return fmt.Sprint(mustDo(t, owner, "GET", "/api/users/"+strconv.FormatInt(id, 10), nil).Body["routes"])
 	}
 	want := fmt.Sprintf("[map[direct:true enabled:true groups:[family] id:%v name:media] map[direct:false enabled:false groups:[family friends] id:%v name:notes]]", media.Body["id"], notesID)
 	if got := routesOf(dave); got != want {

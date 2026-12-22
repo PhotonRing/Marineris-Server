@@ -8,16 +8,6 @@ import (
 	"testing"
 )
 
-// changed makes a request that must succeed, and returns its answer.
-func changed(t *testing.T, c *client, method, path string, body any) map[string]any {
-	t.Helper()
-	r := c.do(method, path, body)
-	if r.Status != 200 {
-		t.Fatalf("%s %s: %d %s", method, path, r.Status, r.Raw)
-	}
-	return r.Body
-}
-
 // lastClientAudit is the newest audit entry about a client.
 func (e *env) lastClientAudit() string {
 	e.t.Helper()
@@ -27,15 +17,15 @@ func (e *env) lastClientAudit() string {
 func TestTheNameAndDomainOfAnOIDCClientChange(t *testing.T) {
 	t.Parallel()
 	e, owner, domain := oidcEnv(t)
-	other := changed(t, owner, "POST", "/api/domains", map[string]any{"name": "other.org"})["id"]
+	other := mustDo(t, owner, "POST", "/api/domains", map[string]any{"name": "other.org"}).Body["id"]
 	path, secret := mustCreateClient(t, owner, cloudClient(domain, nil))
 	bob := e.signedIn("bob") // an Administrator
 
-	got := changed(t, bob, "PUT", path, map[string]any{"name": " Cloud ", "domain_id": other})
+	got := mustDo(t, bob, "PUT", path, map[string]any{"name": " Cloud ", "domain_id": other}).Body
 	if got["name"] != "Cloud" || got["domain"] != "other.org" || got["issuer"] != "https://auth.other.org" || got["client_id"] != "nextcloud" {
 		t.Errorf("answer: %v", got)
 	}
-	if read := changed(t, bob, "GET", path, nil); fmt.Sprint(read) != fmt.Sprint(got) {
+	if read := mustDo(t, bob, "GET", path, nil).Body; fmt.Sprint(read) != fmt.Sprint(got) {
 		t.Errorf("read:\n got  %v\n want %v", read, got)
 	}
 	if c := e.autheliaFile(); !strings.Contains(c, "client_name: Cloud\n") || !hashOf(t, hashIn(t, c), secret) {
@@ -47,17 +37,17 @@ func TestTheNameAndDomainOfAnOIDCClientChange(t *testing.T) {
 
 	// Saved again as it is: nothing happens.
 	entries, restarts := len(e.audited("oidc_client.", "%[2]s")), e.restarts()
-	changed(t, bob, "PUT", path, map[string]any{"name": "Cloud", "domain_id": other})
+	mustDo(t, bob, "PUT", path, map[string]any{"name": "Cloud", "domain_id": other})
 	if len(e.audited("oidc_client.", "%[2]s")) != entries || e.restarts() != restarts {
 		t.Error("a save without a change was applied or audited")
 	}
 
 	// Its domain is removed: it can be renamed without one, then gets another.
-	changed(t, owner, "DELETE", fmt.Sprintf("/api/domains/%v", other), nil)
-	if got := changed(t, bob, "PUT", path, map[string]any{"name": "Files", "domain_id": nil}); got["name"] != "Files" || got["domain"] != "" {
+	mustDo(t, owner, "DELETE", fmt.Sprintf("/api/domains/%v", other), nil)
+	if got := mustDo(t, bob, "PUT", path, map[string]any{"name": "Files", "domain_id": nil}).Body; got["name"] != "Files" || got["domain"] != "" {
 		t.Errorf("renamed without a domain: %v", got)
 	}
-	if got := changed(t, bob, "PUT", path, map[string]any{"name": "Files", "domain_id": domain}); got["issuer"] != "https://auth.example.com" {
+	if got := mustDo(t, bob, "PUT", path, map[string]any{"name": "Files", "domain_id": domain}).Body; got["issuer"] != "https://auth.example.com" {
 		t.Errorf("another domain: %v", got)
 	}
 	if got, want := e.lastClientAudit(), "bob oidc_client.update Files true client ID nextcloud; domain: none → example.com"; got != want {
@@ -102,7 +92,7 @@ func TestTheCallbackAddressesOfAnOIDCClientChange(t *testing.T) {
 	t.Parallel()
 	e, owner, domain := oidcEnv(t)
 	path, _ := mustCreateClient(t, owner, cloudClient(domain, map[string]any{"callback_addresses": []string{"https://cloud.example.com/old"}}))
-	got := changed(t, owner, "PUT", path+"/callback-addresses", map[string]any{"callback_addresses": []string{" https://cloud.example.com/new ", "app.cloud:///cb"}})
+	got := mustDo(t, owner, "PUT", path+"/callback-addresses", map[string]any{"callback_addresses": []string{" https://cloud.example.com/new ", "app.cloud:///cb"}}).Body
 	if fmt.Sprint(got["callback_addresses"]) != "[https://cloud.example.com/new app.cloud:///cb]" {
 		t.Errorf("answer: %v", got)
 	}
@@ -159,7 +149,7 @@ func TestAnOIDCClientIsTurnedOffAndOn(t *testing.T) {
 	other, _ := mustCreateClient(t, owner, cloudClient(domain, map[string]any{"client_id": "photos", "name": "Photos"}))
 	keys := e.oidcSecrets()
 
-	if got := changed(t, owner, "POST", other+"/disable", nil); got["enabled"] != false {
+	if got := mustDo(t, owner, "POST", other+"/disable", nil).Body; got["enabled"] != false {
 		t.Errorf("answer: %v", got)
 	}
 	if c := e.autheliaFile(); strings.Contains(c, "photos") || !hasNextcloud(c) || e.oidcSecrets() != keys {
@@ -168,7 +158,7 @@ func TestAnOIDCClientIsTurnedOffAndOn(t *testing.T) {
 	config := e.autheliaFile()
 
 	// The last one: as if there had never been a client.
-	changed(t, owner, "POST", path+"/disable", nil)
+	mustDo(t, owner, "POST", path+"/disable", nil)
 	if e.autheliaFile() != without || e.oidcSecrets() != "" {
 		t.Errorf("both are off: second file %q, configuration\n%s", e.oidcSecrets(), e.autheliaFile())
 	}
@@ -178,13 +168,13 @@ func TestAnOIDCClientIsTurnedOffAndOn(t *testing.T) {
 
 	// Off, it can still be changed, and Authelia is left alone.
 	restarts := e.restarts()
-	changed(t, owner, "PUT", path, map[string]any{"name": "Cloud", "domain_id": domain})
+	mustDo(t, owner, "PUT", path, map[string]any{"name": "Cloud", "domain_id": domain})
 	if e.restarts() != restarts || e.autheliaFile() != without {
 		t.Error("a change to a client that is off reached Authelia")
 	}
-	changed(t, owner, "PUT", path, map[string]any{"name": "Family cloud", "domain_id": domain})
+	mustDo(t, owner, "PUT", path, map[string]any{"name": "Family cloud", "domain_id": domain})
 
-	if got := changed(t, owner, "POST", path+"/enable", nil); got["enabled"] != true {
+	if got := mustDo(t, owner, "POST", path+"/enable", nil).Body; got["enabled"] != true {
 		t.Errorf("answer: %v", got)
 	}
 	if e.autheliaFile() != config || e.oidcSecrets() != keys || !hashOf(t, hashIn(t, config), secret) {
@@ -194,7 +184,7 @@ func TestAnOIDCClientIsTurnedOffAndOn(t *testing.T) {
 		t.Errorf("audit:\n got  %s\n want %s", got, want)
 	}
 	entries := len(e.audited("oidc_client.", "%[2]s"))
-	changed(t, owner, "POST", path+"/enable", nil)
+	mustDo(t, owner, "POST", path+"/enable", nil)
 	if len(e.audited("oidc_client.", "%[2]s")) != entries {
 		t.Error("turning on a client that is on was audited")
 	}
@@ -225,7 +215,7 @@ func TestAFailedChangeKeepsTheOIDCClient(t *testing.T) {
 					body["domain_id"] = domain
 				}
 				if name == "enable" {
-					changed(t, owner, "POST", path+"/disable", nil)
+					mustDo(t, owner, "POST", path+"/disable", nil)
 				}
 				before, config, second := string(owner.do("GET", path, nil).Raw), e.autheliaFile(), e.oidcSecrets()
 				reason := "previous configuration restored"
