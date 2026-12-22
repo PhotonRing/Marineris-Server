@@ -11,6 +11,9 @@
 # Usage: scripts/check.sh
 set -eu
 cd "$(dirname "$0")/.."
+# mise refuses the mise.toml of a new clone or worktree until it is trusted:
+# running this script is enough to trust it for this run.
+export MISE_TRUSTED_CONFIG_PATHS="$PWD"
 
 GO_IMAGE=golang:1.27-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1
 GOLANGCI_VERSION=v2.15.0
