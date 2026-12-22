@@ -31,6 +31,9 @@ type fakeAutheliaPasskeys struct {
 	// failAdd, when set, is what AddAutheliaPasskey answers (Authelia's
 	// import failing).
 	failAdd error
+	// deleteUser, when set, also deletes a User from a real database
+	// (env.autheliaDB).
+	deleteUser func(ctx context.Context, username string) error
 }
 
 func (f *fakeAutheliaPasskeys) AutheliaPasskeys(_ context.Context, username string) ([]configmgr.AutheliaPasskey, error) {
@@ -93,6 +96,9 @@ func (f *fakeAutheliaPasskeys) DeleteAutheliaUser(ctx context.Context, username 
 		if strings.HasSuffix(k, "/"+username) {
 			delete(f.handles, k)
 		}
+	}
+	if f.deleteUser != nil {
+		return f.deleteUser(ctx, username)
 	}
 	return nil
 }

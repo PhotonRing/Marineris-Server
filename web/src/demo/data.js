@@ -3,6 +3,7 @@
 // the moment the page loads.
 import providers from './providers.json';
 import configs from './configs.json';
+import oidcPresets from '../../../internal/api/oidc_presets.json';
 import { SAMPLE } from './override-caddy.js';
 
 // The newest released version (CHANGELOG.md), set by vite.config.js.
@@ -45,7 +46,7 @@ function container(n, name, image, extra = {}) {
 }
 
 export function seed() {
-  const admin = { id: 1, username: 'admin', display_name: 'admin', email: '', disabled: false, groups: ['admins'], created_at: ago(43200), updated_at: ago(43200) };
+  const admin = { id: 1, username: 'admin', display_name: 'admin', email: 'admin@mars.example', disabled: false, groups: ['admins'], created_at: ago(43200), updated_at: ago(43200) };
   const containers = [
     container(1, 'marineris', `ghcr.io/photonring/marineris:${VERSION}`, { health: 'healthy', status: 'Up 3 days (healthy)', ports: [8080, 8081], stack: 'marineris', service: 'marineris', networks: ['marineris_auth', 'marineris_docker-api', 'marineris_outbound', 'marineris_ui'], system: true }),
     container(2, 'marineris-caddy', `ghcr.io/photonring/marineris-caddy:${VERSION}`, { ports: [80, 443, 2019], stack: 'marineris', service: 'caddy', networks: ['marineris-apps', 'marineris_auth', 'marineris_crowdsec', 'marineris_edge', 'marineris_ui'], system: true }),
@@ -76,10 +77,11 @@ export function seed() {
     meta: { listener: 'edge', name: 'Marineris', setup_complete: true, ui_host: 'mars.example', version: `${VERSION} (demo)` },
     user: admin,
     // The Users page (admin is the Owner).
+    // Marc has Léa's e-mail: both are flagged.
     users: [
       admin,
       { id: 2, username: 'lea', display_name: 'Léa', email: 'lea@mars.example', disabled: false, groups: ['family'], created_at: ago(20000), updated_at: ago(20000) },
-      { id: 3, username: 'marc', display_name: 'Marc', email: '', disabled: true, groups: ['friends'], created_at: ago(9000), updated_at: ago(600) },
+      { id: 3, username: 'marc', display_name: 'Marc', email: 'Lea@mars.example', disabled: true, groups: ['friends'], created_at: ago(9000), updated_at: ago(600) },
     ],
     groupNames: ['family', 'friends'],
     groupIds,
@@ -114,6 +116,19 @@ export function seed() {
     domains: [
       { id: 1, name: 'mars.example', dns_profile_id: 1, wildcard: true, created_at: ago(2995), updated_at: ago(2995) },
       { id: 2, name: 'valles.example', dns_profile_id: null, wildcard: false, created_at: ago(1600), updated_at: ago(1600) },
+    ],
+    oidcPresets, // the server's own
+    oidcClients: [
+      {
+        id: 1, client_id: 'immich', name: 'Immich', domain_id: 1, auth: 'restricted', allow_list: { ...allow('family'), users: [{ id: 1, username: 'admin', display_name: 'admin' }] }, enabled: true, created_at: ago(1200), updated_at: ago(1200),
+        callback_addresses: ['https://photos.mars.example/auth/login', 'https://photos.mars.example/user-settings', 'app.immich:///oauth-callback'],
+        public: false, preset: 'immich', pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_post',
+      },
+      {
+        id: 2, client_id: 'grafana', name: 'Grafana', domain_id: 2, auth: 'authelia', allow_list: allow(), enabled: false, created_at: ago(700), updated_at: ago(650),
+        callback_addresses: ['https://grafana.valles.example/login/generic_oauth'],
+        public: false, preset: 'grafana', pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_basic',
+      },
     ],
     routes,
     sampleRoutes: routes.map(({ host, path_prefix }) => ({ host, path_prefix })), // those of configs.caddy
@@ -180,6 +195,8 @@ export function seed() {
     ],
     audit: [
       ['stack.create', 'home', '', 90],
+      ['oidc_client.create', 'Grafana', 'client ID grafana; domain valles.example; Callback addresses: https://grafana.valles.example/login/generic_oauth; access: any User', 700],
+      ['oidc_client.create', 'Immich', 'client ID immich; domain mars.example; Callback addresses: https://photos.mars.example/auth/login, https://photos.mars.example/user-settings, app.immich:///oauth-callback; access: Restricted to Group family, User admin', 1200],
       ['override.suspend', 'authelia', 'after: startup', 60, 'system'],
       ['override.save', 'authelia', '', 1300],
       ['override.save', 'caddy', '', 1400],

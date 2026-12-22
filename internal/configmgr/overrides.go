@@ -189,6 +189,9 @@ type overrideChange struct {
 func (m *Manager) changeOverride(ctx context.Context, c overrideChange) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if c.component == Authelia {
+		defer m.endLostAccessLocked(ctx)
+	}
 	from, err := m.storedInputs(ctx)
 	if err != nil {
 		return err
@@ -288,6 +291,8 @@ type Preview struct {
 	// configuration to the merged one for an Override, from the present
 	// configuration to the next one for settings. Empty when nothing changes.
 	Diff string `json:"diff"`
+	// Note says what of an accepted Override is left out for now.
+	Note string `json:"note,omitempty"`
 }
 
 // Preview validates a change and shows its effect. It applies, stores and
@@ -357,7 +362,14 @@ func (m *Manager) previewAuthelia(ctx context.Context, from Inputs, c Candidate)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.validateAuthelia(ctx, after, users); err != nil {
+	if c.Override != nil {
+		p.Note = authelia.OverrideNote(in, *c.Override)
+	}
+	oidc, err := m.oidcFile(ctx, after)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.validateAuthelia(ctx, after, users, oidc); err != nil {
 		p.Valid, p.Errors = false, []string{err.Error()}
 	}
 	return p, nil

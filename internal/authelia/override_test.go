@@ -1,6 +1,7 @@
 package authelia
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"strings"
@@ -14,6 +15,8 @@ import (
 // Every way we know to reach a setting that keeps the server secure.
 func TestAutheliaOverrideRefusesWhatKeepsTheServerSecure(t *testing.T) {
 	var refusals golden.Refusals
+	withClient := input()
+	withClient.Clients = []Client{oneClient(t)}
 	for _, tc := range []struct{ override, key string }{
 		// The spec's list.
 		{"access_control: {default_policy: bypass}", "access_control.default_policy"},
@@ -30,16 +33,42 @@ func TestAutheliaOverrideRefusesWhatKeepsTheServerSecure(t *testing.T) {
 		{"definitions: {network: {password: [10.0.0.0/8]}}", "definitions.network.password"},
 		{"definitions: {network: {a_file: [10.0.0.0/8]}}", "definitions.network.a_file"},
 		{"totp: {disable: true}\nwebauthn: {disable: true}", "webauthn.disable"},
-		{"identity_providers: {oidc: {clients: [{authorization_policy: one_factor}]}}", "identity_providers.oidc.clients.0.authorization_policy"},
-		{"identity_providers: {oidc: {authorization_policies: {a: {default_policy: One_Factor}}}}", "identity_providers.oidc.authorization_policies.a.default_policy"},
-		{"identity_providers: {oidc: {authorization_policies: {a: {rules: [{policy: bypass}]}}}}", "identity_providers.oidc.authorization_policies.a.rules.0.policy"},
-		{"identity_providers: {oidc: {clients: [{client_secret: x}]}}", "identity_providers.oidc.clients.0.client_secret"},
+
+		// What the OIDC clients page decides, under every name Authelia reads.
+		{"identity_providers: {oidc: {clients: [{client_id: a, public: true}]}}", "identity_providers.oidc.clients"},
+		{"identity_providers: {oidc: {clients: []}}", "identity_providers.oidc.clients"},
+		{"identity_providers: {oidc: {clients: ~}}", "identity_providers.oidc.clients"},
+		{"identity_providers: {oidc: {authorization_policies: {a: {default_policy: two_factor}}}}", "identity_providers.oidc.authorization_policies"},
+		{"identity_providers: {oidc: {claims_policies: {marineris: {id_token: [email]}}}}", "identity_providers.oidc.claims_policies.marineris"},
+		{"identity_providers: {oidc: {jwks: [{key: x}]}}", "identity_providers.oidc.jwks"},
+		{"identity_providers: {oidc: {jwks: []}}", "identity_providers.oidc.jwks"},
+		{"identity_providers: {oidc: {issuer_private_key: x}}", "identity_providers.oidc.issuer_private_key"},
+		{"identity_providers: {oidc: {issuer_certificate_chain: x}}", "identity_providers.oidc.issuer_certificate_chain"},
+		{"identity_providers: {oidc: {enable_pkce_plain_challenge: true}}", "identity_providers.oidc.enable_pkce_plain_challenge"},
+		{"identity_providers: {oidc: {enable_client_debug_messages: 1}}", "identity_providers.oidc.enable_client_debug_messages"},
+		{"totp: &c {clients: []}\nidentity_providers: {oidc: {<<: *c}}", "identity_providers.oidc.clients"},
+		{"identity_providers: {oidc.clients: []}", "identity_providers.oidc.clients"},
+		{"identity_providers: {oidc: {Clients: []}}", "identity_providers.oidc.Clients"},
+		{"identity_providers: [{oidc: {clients: []}}]", "identity_providers"},
+		{"identity_providers: {oidc: [{clients: []}]}", "identity_providers.oidc"},
 
 		// The same in blocks, the only YAML the demo reads.
-		{"identity_providers:\n  oidc:\n    authorization_policies:\n      a:\n        default_policy: one_factor", "identity_providers.oidc.authorization_policies.a.default_policy"},
-		{"identity_providers:\n  oidc:\n    authorization_policies:\n      a:\n        default_policy: 'Bypass'", "identity_providers.oidc.authorization_policies.a.default_policy"},
-		{"identity_providers:\n  oidc:\n    authorization_policies:\n      a:\n        default_policy:", "identity_providers.oidc.authorization_policies.a.default_policy"},
+		{"identity_providers:\n  oidc:\n    clients:", "identity_providers.oidc.clients"},
+		{"identity_providers:\n  oidc:\n    clients: x", "identity_providers.oidc.clients"},
+		{"identity_providers:\n  oidc:\n    authorization_policies:\n      a:\n        default_policy: two_factor", "identity_providers.oidc.authorization_policies"},
+		{"identity_providers:\n  oidc:\n    claims_policies:\n      marineris:", "identity_providers.oidc.claims_policies.marineris"},
 		{"identity_providers:\n  oidc:\n    hmac_secret: x", "identity_providers.oidc.hmac_secret"},
+		{"identity_providers:\n  oidc:\n    jwks:", "identity_providers.oidc.jwks"},
+		{"identity_providers:\n  oidc:\n    issuer_private_key: x", "identity_providers.oidc.issuer_private_key"},
+		{"identity_providers:\n  oidc:\n    issuer_certificate_chain: x", "identity_providers.oidc.issuer_certificate_chain"},
+		{"identity_providers:\n  oidc:\n    enable_pkce_plain_challenge: true", "identity_providers.oidc.enable_pkce_plain_challenge"},
+		{"identity_providers:\n  oidc:\n    enable_pkce_plain_challenge: 'false'", "identity_providers.oidc.enable_pkce_plain_challenge"},
+		{"identity_providers:\n  oidc:\n    enable_client_debug_messages: true", "identity_providers.oidc.enable_client_debug_messages"},
+		{"identity_providers:\n  oidc:\n    enable_client_debug_messages:", "identity_providers.oidc.enable_client_debug_messages"},
+		{"identity_providers:\n  oidc:\n    lifespans:\n      access_token: 2h\n    clients: x", "identity_providers.oidc.clients"},
+		{"identity_providers:", "identity_providers"},
+		{"identity_providers: x", "identity_providers"},
+		{"identity_providers:\n  oidc: x", "identity_providers.oidc"},
 		{"definitions:\n  network:\n    password: x", "definitions.network.password"},
 		{"theme: light\nsession:\n  name: x\n  domain: y", "session.domain"},
 		{"regulation:\n  max_retries: 0", "regulation.max_retries"},
@@ -128,39 +157,102 @@ func TestAutheliaOverrideRefusesWhatKeepsTheServerSecure(t *testing.T) {
 		if !errors.As(err, &oe) || oe.Key != tc.key || oe.Reason == "" || cfg != nil {
 			t.Errorf("%.80q: %v", tc.override, err)
 		}
+		if _, with := RenderOverridden(withClient, tc.override); fmt.Sprint(with) != fmt.Sprint(err) {
+			t.Errorf("%.80q: %v with an OIDC client, %v without", tc.override, with, err)
+		}
 		refusals.Add(tc.override, err)
 	}
 	refusals.Compare(t, "testdata/override-refusals.golden.json")
 }
 
-// Whatever is accepted leaves Marineris's own sections as generated.
+// Whatever is accepted leaves Marineris's own sections as generated, and what
+// the OIDC clients page decides.
 func FuzzOverrideLeavesProtectedSectionsAlone(f *testing.F) {
-	for _, seed := range []string{"theme: light", "totp: {skew: 2}", "session.name: x", "Session: {name: x}", "totp: &t {name: x}\n<<: {session: *t}", "a: &a [1]\nb: *a"} {
+	for _, seed := range []string{"theme: light", "totp: {skew: 2}", "session.name: x", "Session: {name: x}", "totp: &t {name: x}\n<<: {session: *t}", "a: &a [1]\nb: *a",
+		"identity_providers: {oidc: {lifespans: {access_token: 2h}}}", "identity_providers: {oidc: {clients: []}}", "identity_providers: {oidc: ~}"} {
 		f.Add(seed)
 	}
-	plain, _, err := Render(input())
-	if err != nil {
-		f.Fatal(err)
+	withClient := input()
+	withClient.Clients = []Client{oneClient(f)}
+	parse := func(cfg []byte) map[string]any {
+		var doc map[string]any
+		if err := yaml.Unmarshal(cfg, &doc); err != nil {
+			f.Fatal(err)
+		}
+		return doc
 	}
-	var want map[string]any
-	if err := yaml.Unmarshal(plain, &want); err != nil {
-		f.Fatal(err)
+	oidcOf := func(doc map[string]any) map[string]any {
+		providers, _ := doc["identity_providers"].(map[string]any)
+		oidc, _ := providers["oidc"].(map[string]any)
+		return oidc
 	}
 	f.Fuzz(func(t *testing.T, override string) {
-		cfg, err := RenderOverridden(input(), override)
-		if err != nil {
-			return
-		}
-		var got map[string]any
-		if err := yaml.Unmarshal(cfg, &got); err != nil {
-			t.Fatalf("%q: %v", override, err)
-		}
-		for key := range got {
-			if refusedKeys[strings.ToLower(key)] != "" && fmt.Sprint(got[key]) != fmt.Sprint(want[key]) || strings.Contains(key, ".") {
-				t.Errorf("%q changed %s: %v", override, key, got[key])
+		for _, in := range []Input{input(), withClient} {
+			plain, _, err := Render(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := RenderOverridden(in, override)
+			if err != nil {
+				continue
+			}
+			got, want := parse(cfg), parse(plain)
+			for key := range got {
+				if refusedKeys[strings.ToLower(key)] != "" && fmt.Sprint(got[key]) != fmt.Sprint(want[key]) || strings.Contains(key, ".") {
+					t.Errorf("%q changed %s: %v", override, key, got[key])
+				}
+			}
+			oidc := oidcOf(got)
+			if len(in.Clients) == 0 && oidc != nil {
+				t.Errorf("%q: an oidc section without a client: %v", override, oidc)
+			}
+			if fmt.Sprint(oidc["clients"]) != fmt.Sprint(oidcOf(want)["clients"]) {
+				t.Errorf("%q changed the clients: %v", override, oidc["clients"])
+			}
+			for _, key := range []string{"authorization_policies", "hmac_secret", "jwks", "issuer_private_key", "issuer_certificate_chain"} {
+				if oidc[key] != nil {
+					t.Errorf("%q set %s", override, key)
+				}
 			}
 		}
 	})
+}
+
+// Authelia refuses an oidc section without clients: the Override's is left out
+// then, with a note, and the rest still applies.
+func TestTheOIDCPartOfAnOverrideNeedsAClient(t *testing.T) {
+	withClient := input()
+	withClient.Clients = []Client{oneClient(t)}
+	const lifetimes = "identity_providers: {oidc: {lifespans: {access_token: 2h}, enable_pkce_plain_challenge: false}}"
+	for _, tc := range []struct {
+		name, override string
+		in             Input
+		same           bool // as without the Override
+		noted          bool
+		want           string
+	}{
+		{"no client", lifetimes, input(), true, true, ""},
+		{"no client, and more", lifetimes + "\ntheme: light", input(), false, true, "theme: light"},
+		{"a client", lifetimes, withClient, false, false, "access_token: 2h"},
+		{"nothing in it, no client", "identity_providers: {oidc: ~}", input(), true, false, ""},
+		{"nothing in it, a client", "identity_providers: {oidc: ~}", withClient, true, false, ""},
+		{"an empty section", "identity_providers: {}", input(), true, false, ""},
+	} {
+		plain, _, err := Render(tc.in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := RenderOverridden(tc.in, tc.override)
+		if err != nil || bytes.Equal(cfg, plain) != tc.same || !strings.Contains(string(cfg), tc.want) {
+			t.Errorf("%s: %v\n%s", tc.name, err, cfg)
+		}
+		if len(tc.in.Clients) == 0 && strings.Contains(string(cfg), "identity_providers") {
+			t.Errorf("%s: an oidc section without a client:\n%s", tc.name, cfg)
+		}
+		if note := OverrideNote(tc.in, tc.override); (note != "") != tc.noted {
+			t.Errorf("%s: note %q", tc.name, note)
+		}
+	}
 }
 
 func TestAutheliaOverrideIsMergedIntoTheGeneratedConfiguration(t *testing.T) {

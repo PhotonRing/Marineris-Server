@@ -19,7 +19,10 @@ type User struct {
 	Username    string `json:"username"`
 	DisplayName string `json:"display_name"`
 	Email       string `json:"email"`
-	Disabled    bool   `json:"disabled"`
+	// EmailShared: another User has the same address, so apps get none for
+	// either (AppEmail). Read-only: worked out from the Users.
+	EmailShared bool `json:"email_shared"`
+	Disabled    bool `json:"disabled"`
 	// ResetPending: a Reset link blocks the User until it is used or
 	// revoked. Read-only: set through CreateReset.
 	ResetPending bool `json:"reset_pending"`
@@ -58,12 +61,13 @@ func (u *User) IsProxyAdmin() bool {
 // and whether a Reset link blocks them.
 const userCols = `id, username, display_name, email, disabled, password_hash, totp_secret, totp_last_step, authelia_totp, recovery_codes, webauthn_id, created_at, updated_at,
 	(SELECT COALESCE(group_concat(g.name, char(10)), '') FROM group_members m JOIN groups g ON g.id = m.group_id WHERE m.user_id = users.id),
-	` + unfinishedReset
+	` + unfinishedReset + `,
+	` + sharedEmail
 
 func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	var u User
 	var codes, groups string
-	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Disabled, &u.PasswordHash, &u.TOTPSecret, &u.TOTPLastStep, &u.AutheliaTOTP, &codes, &u.WebAuthnID, &u.CreatedAt, &u.UpdatedAt, &groups, &u.ResetPending); err != nil {
+	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Disabled, &u.PasswordHash, &u.TOTPSecret, &u.TOTPLastStep, &u.AutheliaTOTP, &codes, &u.WebAuthnID, &u.CreatedAt, &u.UpdatedAt, &groups, &u.ResetPending, &u.EmailShared); err != nil {
 		return nil, notFound(err)
 	}
 	if err := json.Unmarshal([]byte(codes), &u.RecoveryCodes); err != nil {
@@ -85,7 +89,8 @@ func (s *Store) CountUsers(ctx context.Context) (int, error) {
 }
 
 // CreateUser inserts a user, in no group, and sets its ID. The display name
-// defaults to the username.
+// defaults to the username. No other user may have the e-mail
+// (ErrEmailTaken).
 func (s *Store) CreateUser(ctx context.Context, u *User) error {
 	return s.tx(ctx, func(tx *sql.Tx) error { return s.insertUser(ctx, tx, u) })
 }
@@ -97,6 +102,9 @@ func (s *Store) insertUser(ctx context.Context, tx *sql.Tx, u *User) error {
 	}
 	if u.DisplayName == "" {
 		u.DisplayName = u.Username
+	}
+	if err := emailUnused(ctx, tx, u.Email); err != nil {
+		return err
 	}
 	now := s.now()
 	res, err := tx.ExecContext(ctx,
@@ -222,8 +230,10 @@ func (s *Store) GetUserByWebAuthnID(ctx context.Context, handle []byte) (*User, 
 }
 
 // ListUsers returns all users.
-func (s *Store) ListUsers(ctx context.Context) ([]*User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+userCols+` FROM users ORDER BY id`)
+func (s *Store) ListUsers(ctx context.Context) ([]*User, error) { return listUsers(ctx, s.db) }
+
+func listUsers(ctx context.Context, q querier) ([]*User, error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+userCols+` FROM users ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -237,12 +247,6 @@ func (s *Store) ListUsers(ctx context.Context) ([]*User, error) {
 		out = append(out, u)
 	}
 	return out, rows.Err()
-}
-
-// UpdateUserProfile replaces a user's display name and e-mail. Nothing
-// changes a username: sessions, passkeys and app accounts are keyed by it.
-func (s *Store) UpdateUserProfile(ctx context.Context, id int64, displayName, email string) error {
-	return s.execOne(ctx, `UPDATE users SET display_name = ?, email = ?, updated_at = ? WHERE id = ?`, displayName, email, s.now(), id)
 }
 
 // SetUserDisabled disables or enables a user. Disabling also ends all of the

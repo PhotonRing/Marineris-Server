@@ -26,7 +26,13 @@ const DEMO_ONLY = 'the demo only reads "key: value" lines, nested by indentation
 const isBool = (v) => (v && !v.quoted && /^(true|True|TRUE|false|False|FALSE)$/.test(v.text) ? '' : 'must be true or false');
 const isOn = (v) => !!v && !isBool(v) && v.text.toLowerCase() === 'true';
 const between = (lo, hi) => (v) => (v && !v.quoted && /^\d+$/.test(v.text) && +v.text >= lo && +v.text <= hi ? '' : `must be a number between ${lo} and ${hi}`);
+const MAPPING = 'must be a mapping (key: value)';
+const isFalse = (why) => (v) => (v && !isBool(v) && !isOn(v) ? '' : `must be false: ${why}`);
 const VALUES = {
+  identity_providers: (v) => (v instanceof Map ? '' : MAPPING),
+  'identity_providers.oidc': (v) => (v === null || v instanceof Map ? '' : MAPPING),
+  'identity_providers.oidc.enable_pkce_plain_challenge': isFalse('apps must prove themselves with S256'),
+  'identity_providers.oidc.enable_client_debug_messages': isFalse("apps would receive Authelia's internal errors"),
   'totp.disable': isBool,
   'webauthn.disable': isBool,
   'totp.skew': between(0, 2),
@@ -38,7 +44,17 @@ const VALUES = {
   'webauthn.selection_criteria.user_verification': (v) => (['preferred', 'required'].includes(v?.text) ? '' : `${FACTORS}: must be "preferred" or "required"`),
   'webauthn.user_verification': () => 'use webauthn.selection_criteria.user_verification',
 };
-const POLICIES = ['policy', 'default_policy', 'authorization_policy'];
+const KEYS = 'the signing key and the HMAC secret are made by Marineris, for the clients of the OIDC clients page';
+// Refused whatever their value.
+const PATHS = {
+  'identity_providers.oidc.clients': 'clients are managed on the OIDC clients page',
+  'identity_providers.oidc.authorization_policies': 'who may sign in to a client is set on the OIDC clients page',
+  'identity_providers.oidc.claims_policies.marineris': "this name is Marineris's own, for the clients of the OIDC clients page",
+  'identity_providers.oidc.hmac_secret': KEYS,
+  'identity_providers.oidc.jwks': KEYS,
+  'identity_providers.oidc.issuer_private_key': KEYS,
+  'identity_providers.oidc.issuer_certificate_chain': KEYS,
+};
 
 // The text as nested Maps, whose other values are { text, quoted } or null;
 // throws { key, why }.
@@ -89,26 +105,43 @@ function check(map, path = []) {
       if (!Object.hasOwn(REFUSED, k)) refuse('is not a key an Override may set');
       refuse(REFUSED[k], v instanceof Map ? `${k}.${sortedKeys(v)[0]}` : k);
     }
+    if (Object.hasOwn(PATHS, key)) refuse(PATHS[key]);
     if (/(secret|key|password|_file)$/.test(k)) refuse('secrets cannot be set in an Override');
-    if (POLICIES.includes(k) && (!v?.text || /^(one_factor|bypass)$/i.test(v.text))) refuse('must ask for two factors');
     const why = Object.hasOwn(VALUES, key) && VALUES[key](v);
     if (why) refuse(why);
     if (v instanceof Map) check(v, at);
   }
 }
 
+// Like fitOIDC in internal/authelia/override.go: Authelia refuses an oidc
+// section without clients. Tells whether settings were left out.
+function fitOIDC(patch, hasClients) {
+  const providers = patch.get('identity_providers');
+  if (!providers) return false;
+  const some = !!providers.get('oidc')?.size;
+  if (!some || !hasClients) providers.delete('oidc');
+  if (!providers.size) patch.delete('identity_providers');
+  return some && !hasClients;
+}
+// The generated file has the section only while a client is enabled.
+const hasClients = (generated) => generated.split('\n').includes('identity_providers:');
+
+export const noteAuthelia = (generated, text) =>
+  fitOIDC(parse(text), hasClients(generated)) ? 'identity_providers.oidc is left out while no OIDC client is enabled, because Authelia refuses it then. Authelia checks and applies it once a client is enabled' : '';
+
 // The settings of a text, as [path, value] pairs. isSection tells whether the
 // generated file has a mapping at a path.
-function settings(text, isSection) {
+function settings(text, isSection, hasClients) {
   const patch = parse(text);
   check(patch);
+  fitOIDC(patch, hasClients);
   const out = [];
   const walk = (map, path) => {
     for (const k of sortedKeys(map)) {
       const v = map.get(k);
       const at = [...path, k];
       if (v instanceof Map) walk(v, at);
-      else if (isSection(at)) throw { key: at.join('.'), why: 'must be a mapping (key: value)' };
+      else if (isSection(at)) throw { key: at.join('.'), why: MAPPING };
       else out.push([at, v === null ? 'null' : v.quoted ? `'${v.text}'` : v.text]);
     }
   };
@@ -152,7 +185,7 @@ export function mergeAuthelia(generated, text) {
     }
     return /:$/.test(lines[at]) && /^ +[a-z0-9_-]+:/.test(lines[at + 1]);
   };
-  for (const [path, value] of settings(text, isSection)) set(lines, path, value);
+  for (const [path, value] of settings(text, isSection, hasClients(generated))) set(lines, path, value);
   return lines.join('\n');
 }
 
@@ -267,7 +300,9 @@ export function overrides({ db, ok, fail, notFound, audit, applied }) {
     })],
     ['POST', '/api/config/components/{component}/preview', guarded((component, b) => {
       try {
-        return ok({ valid: true, errors: [], diff: unified(generated(component), merged(component, b.override)) });
+        const diff = unified(generated(component), merged(component, b.override));
+        const note = component === 'authelia' ? noteAuthelia(db.configs.authelia, b.override) : '';
+        return ok({ valid: true, errors: [], diff, ...(note && { note }) });
       } catch (err) {
         return ok({ valid: false, errors: [refusal(err)], diff: '' });
       }

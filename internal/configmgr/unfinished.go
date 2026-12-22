@@ -25,6 +25,7 @@ type autheliaFiles struct {
 	Config   []byte `json:"config"` // nil: there were none
 	Users    []byte `json:"users"`
 	Password []byte `json:"password"` // of the Server e-mail
+	OIDC     []byte `json:"oidc"`     // second configuration file (authelia.OIDCFile)
 }
 
 const unfinishedCtx = "authelia-unfinished"
@@ -38,6 +39,7 @@ func (m *Manager) installedAuthelia() autheliaFiles {
 	f.Config, _ = os.ReadFile(filepath.Join(m.cfg.AutheliaDir(), autheliaConfigFile)) //nolint:gosec // path from process configuration
 	f.Users, _ = os.ReadFile(filepath.Join(m.cfg.AutheliaDir(), autheliaUsersFile))   //nolint:gosec // path from process configuration
 	f.Password, _ = secrets.ReadSecretFile(m.smtpPasswordPath())
+	f.OIDC, _ = secrets.ReadSecretFile(m.oidcFilePath())
 	return f
 }
 

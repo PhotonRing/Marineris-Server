@@ -6,6 +6,7 @@
   // follow that rule, the API enforces it (mayActOn).
   import { onMount } from 'svelte';
   import { get, post, put, del, describe } from '../lib/api.js';
+  import { APP_SESSION, namesOf } from '../lib/access.js';
   import { link } from '../lib/router.js';
   import { app, toast } from '../lib/state.svelte.js';
   import Modal from '../components/Modal.svelte';
@@ -119,15 +120,17 @@
     }
   }
 
-  // The delete confirmation: whose access goes, and which routes will
-  // refuse everyone (the Group was their only Allow-list entry).
+  // The delete confirmation: whose access goes, and which routes and OIDC
+  // clients will refuse everyone (the Group was their only Allow-list entry).
   function deleteQuestion(g) {
     const n = g.members.length;
     let q = `Delete the Group ${g.name}? Its ${n} member${n === 1 ? '' : 's'} stay, without this Group.`;
     const routes = g.routes || [];
-    if (routes.length) q += `\n\nIt leaves the Allow-list of: ${routes.map((r) => r.name).join(', ')}.`;
-    const last = routes.filter((r) => r.last).map((r) => r.name);
-    if (last.length) q += `\n${last.join(', ')} will refuse everyone until ${last.length === 1 ? 'it gets' : 'they get'} another Allow-list.`;
+    if (routes.length) q += `\n\nIt leaves the Allow-list of: ${namesOf(routes)}.`;
+    const clients = g.clients || [];
+    if (clients.length) q += `\n\nIt leaves the Allow-list of the OIDC client${clients.length === 1 ? '' : 's'}: ${namesOf(clients)}. Members admitted only through it can no longer sign in there. ${APP_SESSION}`;
+    const last = [...routes, ...clients].filter((x) => x.last).map((x) => x.name);
+    if (last.length) q += `\n\n${last.join(', ')} will refuse everyone until ${last.length === 1 ? 'it gets' : 'they get'} another Allow-list.`;
     return q;
   }
 
@@ -165,7 +168,8 @@
     {#if error}<div class="alert error">{error}</div>{/if}
     <p class="small muted">
       A User may be in several Groups. Changes reach Authelia at once. The built-in <code>admins</code> and
-      <code>proxy-admins</code> are managed by the Owner.
+      <code>proxy-admins</code> are managed by the Owner. Each Group shows the Restricted routes and OIDC clients that
+      admit it; the others are open to every User.
     </p>
     <form onsubmit={create} class="row">
       <input bind:value={newName} placeholder="new-group" aria-label="New Group name" maxlength="32" required />
@@ -208,6 +212,13 @@
           {#each g.routes as r, i (r.id)}{i ? ', ' : ' '}<a href="/routes" use:link>{r.name}</a>{/each}
         </p>
       {/if}
+      {#if g.clients?.length}
+        <p class="small">
+          May sign in to
+          {#each g.clients as c, i (c.id)}{i ? ', ' : ' '}<a href="/oidc-clients" use:link>{c.name}</a>{/each}.
+          <span class="muted">Someone who leaves the Group may lose this access. {APP_SESSION}</span>
+        </p>
+      {/if}
       {#if !editable(g)}<p class="small muted">Managed by the Owner.</p>{/if}
     </div>
   {:else}
@@ -222,6 +233,10 @@
       <label for="rn">New name</label>
       <input id="rn" bind:value={renameTo} maxlength="32" required />
     </div>
+    {#if renaming?.member_clients?.length}
+      <!-- One line: an alert keeps line breaks. -->
+      <div class="alert warning">These OIDC clients admit members of this Group: <strong>{namesOf(renaming.member_clients)}</strong>. Their apps receive the new name at the next sign-in: where a role is set up with the old one, change it in the app.</div>
+    {/if}
   </form>
   {#snippet actions()}
     <button onclick={() => (renameOpen = false)}>Cancel</button>

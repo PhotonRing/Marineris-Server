@@ -64,6 +64,7 @@ type fakeDocker struct {
 	onRun        func(docker.RunSpec)
 	onRestart    func()
 	answer       func(docker.RunSpec) (int64, string, error) // replaces the two above
+	inspect      func() (*docker.Detail, error)              // replaces a container of this version's compose.yml
 }
 
 func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string, error) {
@@ -79,6 +80,19 @@ func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string,
 	}
 	return f.validateCode, "validation output", nil
 }
+
+func (f *fakeDocker) Inspect(context.Context, string) (*docker.Detail, error) {
+	if f.inspect != nil {
+		return f.inspect()
+	}
+	return &docker.Detail{Command: []string{"/bin/sh", "-c", "X_AUTHELIA_CONFIG=/config/configuration.yml,/secrets/oidc.yml"}}, nil
+}
+
+func (f *fakeDocker) AppsEndpoint(context.Context, string) (docker.AppsEndpoint, error) {
+	return docker.AppsEndpoint{Joined: true}, nil
+}
+func (f *fakeDocker) LeaveApps(context.Context, string) error                     { return nil }
+func (f *fakeDocker) JoinApps(context.Context, string, docker.AppsEndpoint) error { return nil }
 
 func (f *fakeDocker) Action(ctx context.Context, ref, action string) error {
 	if ctx.Err() != nil {
@@ -322,9 +336,9 @@ func TestAutheliaUsersFileFollowsGroups(t *testing.T) {
 		got[name] = fmt.Sprintf("%s|%s|%v|disabled=%v", u.DisplayName, u.Email, u.Groups, u.Disabled)
 	}
 	want := map[string]string{
-		"admin": "admin|ops@example.com|[admins]|disabled=false",
+		"admin": "admin||[admins]|disabled=false",
 		"carol": "Carol C.|carol@example.org|[admins family proxy-admins]|disabled=false",
-		"dave":  "dave|ops@example.com|[]|disabled=true",
+		"dave":  "dave||[]|disabled=true",
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("users file:\n got  %v\n want %v", got, want)
@@ -455,9 +469,10 @@ func TestSecretFilePermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries, _ := os.ReadDir(m.cfg.AutheliaSecrets())
-	// JWT, session and storage keys, Valkey's password and the SMTP one.
-	if len(entries) != 5 {
-		t.Fatalf("expected 5 secrets, got %d", len(entries))
+	// JWT, session and storage keys, Valkey's password, the SMTP one and
+	// the OIDC clients' second configuration file.
+	if len(entries) != 6 {
+		t.Fatalf("expected 6 secrets, got %d", len(entries))
 	}
 	for _, e := range entries {
 		fi, _ := e.Info()

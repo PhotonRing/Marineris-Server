@@ -56,7 +56,7 @@ Who may reach a route: **Public** (anyone), **Signed-in** (any User, after a two
 _Avoid_: auth, protection, policy
 
 **Allow-list**:
-The Users and Groups a Restricted route admits, and nobody else: the Owner and Administrators get no implicit access (see `docs/adr/0002-allow-list-is-the-only-rule.md`). "Administrators only" is the Allow-list holding the `admins` Group.
+The Users and Groups a Restricted route or OIDC client admits, and nobody else: the Owner and Administrators get no implicit access (see `docs/adr/0002-allow-list-is-the-only-rule.md`). "Administrators only" is the Allow-list holding the `admins` Group.
 
 ## Stacks
 
@@ -71,8 +71,28 @@ _Avoid_: privileged stack, dangerous stack, trusted stack
 ## Single sign-on
 
 **OIDC client**:
-An app that signs its users in through Marineris's single sign-on instead of keeping its own passwords (e.g. Nextcloud, Immich). Any User may sign in to it unless it is Restricted to an Allow-list, as a route can be; the app also receives the User's Groups to decide what each one may do.
+An app that signs its users in through Marineris's single sign-on instead of keeping its own passwords (e.g. Nextcloud, Immich). Administrators manage them. Any User may sign in to it unless it is Restricted to an Allow-list, as a route can be; the app also receives the User's Groups to decide what each one may do. It may be linked to the route that serves the app (a route has at most one): a new client starts with the route's access, then each keeps its own, and while the client is on, the Hub shows that route only to Users both admit. Deleting the route leaves the client, without a route.
 _Avoid_: OAuth app, SSO app, integration
+
+**Preset**:
+What Marineris knows of an app that can be an OIDC client: its Callback addresses, the options it needs, whether it needs an e-mail, and the steps to follow in the app. A client is created from one, or from none; it keeps its own values afterwards.
+_Avoid_: template, app profile
+
+**Public client**:
+An OIDC client that cannot keep a secret, such as a mobile app or one running in the browser. Unrelated to a Public route, which anyone may reach.
+_Avoid_: public app
+
+**Client secret**:
+The password an OIDC client proves itself with. Marineris shows it once, when it is created or replaced.
+_Avoid_: API key, token
+
+**Callback address**:
+An address of the app where a User may be sent back after signing in; any other is refused.
+_Avoid_: redirect URI (the apps' own word for it)
+
+**Consent**:
+A User's agreement that an OIDC client receives their name, e-mail and Groups. It is asked at each sign-in, unless the User turns on "Remember Consent": it is then remembered for a year. It cannot be remembered for a client that keeps Users signed in.
+_Avoid_: authorization, permission
 
 **Override**:
 A patch the Owner or a Proxy & SSO Administrator writes, in the file's own format, over the configuration Marineris generates for Caddy or Authelia. It is kept whatever changes are made in the UI afterwards, and cannot touch the settings that keep the server secure. Other Administrators see that an Override exists, not what it says.

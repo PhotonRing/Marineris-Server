@@ -3,7 +3,8 @@
 //
 // Secrets (JWT, session and storage keys) are never written into the
 // rendered files: Authelia reads them from files through its *_FILE
-// environment variables, which the compose stack sets.
+// environment variables, which the compose stack sets, and those of its OIDC
+// provider from a configuration file of their own (OIDCFile).
 package authelia
 
 import (
@@ -52,6 +53,18 @@ type Input struct {
 	// Protected are the routes behind Authelia.
 	Protected []Resource
 	Users     []User
+	// Clients are the enabled OIDC clients.
+	Clients []Client
+}
+
+// PortalHosts are the hosts of the sign-in portal, one per domain, sorted.
+func (in Input) PortalHosts() []string {
+	var out []string
+	for _, d := range in.Domains {
+		out = append(out, in.Settings.PortalHost(d))
+	}
+	slices.Sort(out)
+	return out
 }
 
 // Resource is a host, optionally narrowed to a path prefix ("/app"), that
@@ -109,6 +122,11 @@ func Validate(in Input) error {
 			problems = append(problems, "user without name or password")
 		}
 	}
+	for _, c := range in.Clients {
+		if err := validateClient(c); err != nil {
+			problems = append(problems, err.Error())
+		}
+	}
 	if len(problems) > 0 {
 		return fmt.Errorf("invalid Authelia input: %v", problems)
 	}
@@ -148,7 +166,7 @@ func configDoc(in Input) m {
 	for _, d := range domains {
 		cookies = append(cookies, m{
 			"domain":       d,
-			"authelia_url": "https://" + in.Settings.AuthSubdomain + "." + d,
+			"authelia_url": "https://" + in.Settings.PortalHost(d),
 		})
 	}
 	if len(cookies) == 0 {
@@ -189,7 +207,7 @@ func configDoc(in Input) m {
 		rules = append(rules, m{"domain": []string{"deny." + PlaceholderDomain}, "policy": "deny"})
 	}
 
-	return m{
+	doc := m{
 		// disable_healthcheck: Authelia would otherwise write a helper file
 		// into /app, which is impossible on the read-only root filesystem.
 		// compose.yml probes /api/health instead.
@@ -270,6 +288,10 @@ func configDoc(in Input) m {
 		"notifier": notifierDoc(in.Settings.Email),
 		"ntp":      m{"disable_startup_check": true},
 	}
+	if len(in.Clients) > 0 {
+		doc["identity_providers"] = m{"oidc": oidcDoc(in.Clients)}
+	}
+	return doc
 }
 
 // placeholderHash is an argon2id hash of a random value that was discarded
@@ -310,6 +332,28 @@ func usersDoc(users []User) m {
 		}
 	}
 	return m{"users": out}
+}
+
+// SetEmails returns the users file users with the e-mail of every User
+// replaced by the one in emails, by Username (none: an empty address).
+func SetEmails(users []byte, emails map[string]string) ([]byte, error) {
+	var doc struct {
+		Users map[string]m `yaml:"users"`
+	}
+	if err := yaml.Unmarshal(users, &doc); err != nil {
+		return nil, fmt.Errorf("authelia: reading the users file: %w", err)
+	}
+	for name, u := range doc.Users {
+		if u == nil {
+			return nil, fmt.Errorf("authelia: the users file has nothing on %q", name)
+		}
+		u["email"] = emails[name]
+	}
+	out, err := yaml.Marshal(m{"users": doc.Users})
+	if err != nil {
+		return nil, err
+	}
+	return append([]byte(generatedHeader), out...), nil
 }
 
 // resources sorts resources by host, longest path prefix first, and merges

@@ -25,6 +25,7 @@
   let created = $state(null); // the Invite just created, with its link
   let linkOpen = $state(false);
 
+  let sharing = $derived(users.filter((u) => u.email_shared));
   let invites = $derived(links.filter((l) => l.kind === 'invite'));
 
   async function load() {
@@ -94,6 +95,13 @@
       What a User may do comes from their Groups: members of <code>admins</code> are Administrators. Only the Owner manages
       Administrators.
     </p>
+    {#if sharing.length}
+      <div class="alert warning">
+        <strong>Shared e-mail addresses.</strong>
+        {#each sharing as u, i (u.id)}{i ? ', ' : ''}<a href="/users/{u.id}" use:link>{u.display_name}</a>{/each}:
+        another User has the same address, so apps get no e-mail for them until each has their own.
+      </div>
+    {/if}
     <div class="table-wrap">
       <table>
         <thead><tr><th>Name</th><th>Username</th><th>E-mail</th><th>Groups</th><th>State</th></tr></thead>
@@ -105,7 +113,10 @@
                 {#if u.owner}<span class="badge ok">Owner</span>{/if}
               </td>
               <td class="mono">{u.username}</td>
-              <td class="small">{u.email || '—'}</td>
+              <td class="small">
+                {u.email || '—'}
+                {#if u.email_shared}<span class="badge warn">shared</span>{/if}
+              </td>
               <td>
                 {#each u.groups as g (g)}<span class="badge">{g}</span> {:else}<span class="muted">—</span>{/each}
               </td>
@@ -170,6 +181,7 @@
     <div class="field">
       <label for="iv-em">E-mail</label>
       <input id="iv-em" type="email" bind:value={form.email} placeholder="optional" />
+      <div class="help">Apps may recognise them by it: no two Users may have the same one.</div>
     </div>
     <div class="field">
       <span class="label">Groups</span>

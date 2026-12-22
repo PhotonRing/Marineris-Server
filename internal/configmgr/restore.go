@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/photonring/marineris-server/internal/authelia"
 	"github.com/photonring/marineris-server/internal/store"
 )
 
@@ -41,6 +42,9 @@ func (m *Manager) Restore(ctx context.Context, actor string, versionID int64) (R
 	v, err := m.store.GetConfigVersion(ctx, versionID)
 	if err != nil {
 		return Restored{}, err
+	}
+	if v.Component == Authelia {
+		defer m.endLostAccessLocked(ctx)
 	}
 	was, err := m.versionInputs(v)
 	if err != nil {
@@ -118,7 +122,9 @@ func (m *Manager) overrideOf(ctx context.Context, actor string, v *store.ConfigV
 }
 
 // reapplyLocked puts back the files of a version made before 0.2.3 as they
-// were. What is stored does not change, so the next change replaces them.
+// were, except the Users' e-mails and the OIDC clients, which are always the
+// present ones. What is stored does not change, so the next change replaces
+// them.
 func (m *Manager) reapplyLocked(ctx context.Context, actor, reason string, v *store.ConfigVersion) error {
 	raw, err := m.Content(v)
 	if err != nil {
@@ -135,6 +141,24 @@ func (m *Manager) reapplyLocked(ctx context.Context, actor, reason string, v *st
 	}
 	st, err := m.store.GetSettings(ctx)
 	if err != nil {
+		return err
+	}
+	present, err := m.store.ListUsers(ctx)
+	if err != nil {
+		return err
+	}
+	emails := map[string]string{}
+	for _, u := range present {
+		emails[u.Username] = u.AppEmail()
+	}
+	if b.Users, err = authelia.SetEmails(b.Users, emails); err != nil {
+		return err
+	}
+	clients, err := m.store.ListOIDCClients(ctx)
+	if err != nil {
+		return err
+	}
+	if b.Config, err = authelia.SetClients(b.Config, renderedClients(clients)); err != nil {
 		return err
 	}
 	if err := m.applyAutheliaLocked(ctx, attempt{component: Authelia, actor: actor, reason: reason}, st.Email, b.Config, b.Users); err != nil {

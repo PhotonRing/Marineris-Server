@@ -114,7 +114,7 @@ func (s *Server) handleInviteCreate(w http.ResponseWriter, r *http.Request, rc *
 	case errors.Is(err, store.ErrUsernameReserved):
 		return fieldError("username", "is reserved by a pending Invite")
 	case err != nil:
-		return err
+		return emailRefused(err)
 	}
 	l, err = s.Store.GetPendingLink(ctx, l.ID)
 	if err != nil {

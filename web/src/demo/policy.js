@@ -156,10 +156,12 @@ const namespace = (...own) => (v, add, { containers }) => {
   if (own.includes(mode) || mode.startsWith('service:')) return;
   add('unsafe', mode, mode === 'host' ? HOST_NAMESPACE : mode.startsWith('container:') ? OTHER_NAMESPACE : 'namespace that Marineris does not know');
 };
-// Names of Marineris's own containers, compared as DNS does, by the first label.
-const names = (v, add) => {
+// Names of Marineris's own containers, by the first label, and the hosts of the
+// sign-in portal, compared as DNS does.
+const names = (v, add, { portalHosts }) => {
   for (const name of list(v).map(text)) {
-    if (/^(marineris|authelia|crowdsec|marineris-[^.]*)(\.|$)/i.test(name)) add('refused', name, `the name "${name}" is reserved for Marineris itself`);
+    if (portalHosts.includes(name.toLowerCase().replace(/\.+$/, ''))) add('refused', name, `the name "${name}" is reserved for the sign-in portal`);
+    else if (/^(marineris|authelia|crowdsec|marineris-[^.]*)(\.|$)/i.test(name)) add('refused', name, `the name "${name}" is reserved for Marineris itself`);
   }
 };
 const labels = (v, add) => { for (const [k, x] of pairs(v)) if (k === LABEL) add('refused', `${k}=${x}`, `the ${LABEL} label is reserved for Marineris itself`); };
@@ -211,7 +213,7 @@ const CONTAINER = {
     for (const key of isMap(v) ? Object.keys(v).sort() : list(v).map(text).sort()) {
       network(ctx.networkName(key), add, ctx);
       options('network option that Marineris does not know', (k) => /^com\.docker\.network\.endpoint\.(sysctls|ifname)$/.test(k))(v[key]?.driver_opts, (level, value, why) => add(level, value, why, `.${key}.driver_opts`));
-      names(v[key]?.aliases, (level, value, why) => add(level, value, why, `.${key}.aliases`));
+      names(v[key]?.aliases, (level, value, why) => add(level, value, why, `.${key}.aliases`), ctx);
     }
   },
   pid: namespace(),
@@ -387,7 +389,7 @@ export function checkStack(stack) {
   return findingsOf(stack).map((f) => (f.message.endsWith(CONTROLS_DOCKER) || f.message.includes(NO_DOCKER) ? { ...f, docker_access: true } : f));
 }
 
-function findingsOf({ name, compose, env = '', roots, networks, containers, volumes, ownPaths, locked = [] }) {
+function findingsOf({ name, compose, env = '', roots, networks, containers, volumes, ownPaths, portalHosts = [], locked = [] }) {
   const { doc, findings: unread } = load(compose, env);
   if (unread) return unread;
   const lockedVolume = (volume, add) => {
@@ -395,7 +397,7 @@ function findingsOf({ name, compose, env = '', roots, networks, containers, volu
     if (v) add('unsafe', volume, `the volume "${volume}" belongs to the stack "${v.stack}", whose unsafe settings the Owner accepted`);
   };
   const ctx = {
-    dir: `${STACKS}/${name}`, roots, networks, containers, volumes, ownPaths, lockedVolume,
+    dir: `${STACKS}/${name}`, roots, networks, containers, volumes, ownPaths, portalHosts, lockedVolume,
     networkName: (key) => nameIn(doc, name, 'networks', key),
     declares: (volume) => Object.hasOwn(doc.volumes || {}, volume),
   };
@@ -413,7 +415,7 @@ function findingsOf({ name, compose, env = '', roots, networks, containers, volu
   const out = [];
   for (const [service, s] of entries(doc.services)) {
     if (!s?.image && !s?.build && !s?.provider && !s?.extends) out.push({ service, setting: '', value: '', message: `service "${service}" has neither an image nor a build context specified: invalid compose project`, level: 'refused' });
-    names(service, (level, value, message) => out.push({ service, setting: 'name', value, message, level }));
+    names(service, (level, value, message) => out.push({ service, setting: 'name', value, message, level }), ctx);
     // A hook without a command has the one of its service.
     const own = apply(SERVICE, s?.pre_start ? { ...s, pre_start: list(s.pre_start).map((h) => ({ command: s.command, ...h })) } : s, '', service);
     // A hook has the settings of its service: they are reported once.

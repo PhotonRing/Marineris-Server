@@ -54,10 +54,15 @@ test('setup wizard', async ({ page }) => {
 test('every page renders without errors or CSP violations', async ({ page }) => {
   const problems = watchConsole(page);
   await login(page, 1);
-  for (const name of ['Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'Domains & certificates', 'DNS profiles', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
+  for (const name of ['Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
     await page.getByRole('link', { name, exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   }
+  // Neither a client nor a domain yet, and certificates from the staging CA.
+  await page.getByRole('link', { name: 'OIDC clients', exact: true }).click();
+  await expect(page.getByText('No OIDC clients yet')).toBeVisible();
+  await expect(page.getByText(/staging CA/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New client' })).toBeDisabled();
   // Hub with its widgets (they poll the metrics endpoint).
   await page.getByRole('link', { name: 'Hub', exact: true }).click();
   await expect(page.getByText('Memory', { exact: true })).toBeVisible();

@@ -24,6 +24,7 @@ IT_BASE="${IT_BASE:-$default_base}"
 export IT_TAG IT_CERTS="$IT_BASE/certs"
 DATA="$IT_BASE/data"
 ENVFILE="$IT_BASE/it.env"
+export IT_ENV_FILE="$ENVFILE" # the tests recreate a container
 
 if docker volume ls -q | grep -q '^marineris_' || docker ps -a --format '{{.Names}}' | grep -Eq '^marineris(-|$)'; then
   echo "A Marineris stack exists on this computer: this suite would delete it. Remove it first (demo: deploy/demo/demo.sh down)." >&2
@@ -63,8 +64,9 @@ cleanup() {
     done
   fi
   if [ "${KEEP:-0}" != "1" ]; then
-    compose down -v --remove-orphans >/dev/null 2>&1 || true
+    # First: the apps network cannot be removed while it is on it.
     docker rm -f it-web >/dev/null 2>&1 || true
+    compose down -v --remove-orphans >/dev/null 2>&1 || true
     remove_base || true
   fi
   exit $status

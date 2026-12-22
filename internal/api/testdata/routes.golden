@@ -11,6 +11,7 @@ DELETE /api/groups/proxy-admins/members/{id}      stepup  owner  both
 DELETE /api/groups/{name}                         stepup  admin  both
 DELETE /api/groups/{name}/members/{id}            authed  admin  both
 DELETE /api/links/{id}                            authed  admin  both
+DELETE /api/oidc-clients/{id}                     stepup  admin  both
 DELETE /api/routes/{id}                           authed  admin  both
 DELETE /api/routes/{id}/icon                      authed  admin  both
 DELETE /api/stacks/{name}                         stepup  admin  both
@@ -43,6 +44,9 @@ GET    /api/hub/icons/{id}                        authed  user   both
 GET    /api/links                                 authed  admin  both
 GET    /api/meta                                  public  anyone both
 GET    /api/networks                              authed  admin  both
+GET    /api/oidc-clients                          authed  admin  both
+GET    /api/oidc-clients/{id}                     authed  admin  both
+GET    /api/oidc-presets                          authed  admin  both
 GET    /api/overview                              authed  admin  both
 GET    /api/routes                                authed  admin  both
 GET    /api/settings                              authed  admin  both
@@ -81,6 +85,10 @@ POST   /api/dns/profiles/{id}/test                authed  admin  both
 POST   /api/domains                               authed  admin  both
 POST   /api/groups                                authed  admin  both
 POST   /api/invites                               stepup  admin  both
+POST   /api/oidc-clients                          stepup  admin  both
+POST   /api/oidc-clients/{id}/disable             authed  admin  both
+POST   /api/oidc-clients/{id}/enable              authed  admin  both
+POST   /api/oidc-clients/{id}/secret              stepup  admin  both
 POST   /api/owner                                 stepup  owner  both
 POST   /api/routes                                authed  admin  both
 POST   /api/setup/begin                           setup   anyone local
@@ -119,6 +127,8 @@ PUT    /api/groups/admins/members/{id}            stepup  owner  both
 PUT    /api/groups/proxy-admins/members/{id}      stepup  owner  both
 PUT    /api/groups/{name}                         authed  admin  both
 PUT    /api/groups/{name}/members/{id}            authed  admin  both
+PUT    /api/oidc-clients/{id}                     authed  admin  both
+PUT    /api/oidc-clients/{id}/callback-addresses  stepup  admin  both
 PUT    /api/routes/{id}                           authed  admin  both
 PUT    /api/routes/{id}/icon                      authed  admin  both
 PUT    /api/settings                              stepup  admin  both

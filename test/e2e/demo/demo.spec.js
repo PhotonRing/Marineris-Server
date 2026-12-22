@@ -19,7 +19,7 @@ test('every page of the demo renders, signed in, with sample data', async ({ pag
   await expect(page.getByRole('note')).toContainText('Demo');
   await expect(page.getByRole('heading', { level: 2, name: 'Marineris' })).toBeVisible();
   await expect(page.getByText('Jellyfin')).toBeVisible();
-  for (const name of ['Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'Domains & certificates', 'DNS profiles', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
+  for (const name of ['Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
     await page.getByRole('link', { name, exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
     expect(page.url()).toContain('/Marineris-Server/#/');
@@ -501,7 +501,26 @@ test('Authelia Override: previewed, refused, applied and deleted; hidden from ot
 
   await text.fill('identity_providers:\n  oidc:\n    authorization_policies:\n      family:\n        default_policy: one_factor');
   await form.getByRole('button', { name: 'Preview' }).click();
-  await expect(form.getByRole('status')).toContainText('identity_providers.oidc.authorization_policies.family.default_policy: must ask for two factors');
+  await expect(form.getByRole('status')).toContainText('identity_providers.oidc.authorization_policies: who may sign in to a client is set on the OIDC clients page');
+
+  // Token lifetimes apply while a client is enabled (the Immich sample), and
+  // wait for one otherwise.
+  const lifetimes = 'identity_providers:\n  oidc:\n    lifespans:\n      access_token: 2h';
+  await text.fill(lifetimes);
+  await form.getByRole('button', { name: 'Preview' }).click();
+  await expect(diff).toContainText('+            access_token: 2h');
+  await expect(form.getByRole('status')).not.toContainText('is left out');
+  await page.goto('./#/oidc-clients');
+  const immich = page.getByRole('row', { name: /Immich/ });
+  await immich.getByRole('button', { name: 'Delete' }).click();
+  await confirmIdentity(page);
+  await expect(immich).toHaveCount(0);
+  await page.goto('./#/proxy');
+  await page.getByRole('button', { name: /Authelia/ }).click();
+  await text.fill(lifetimes);
+  await form.getByRole('button', { name: 'Preview' }).click();
+  await expect(form.getByRole('status')).toContainText('Valid. It changes nothing.');
+  await expect(form.getByRole('status')).toContainText('identity_providers.oidc is left out while no OIDC client is enabled');
 
   await text.fill('totp:\n  issuer: Mars server');
   await form.getByRole('button', { name: 'Apply' }).click();
@@ -1270,4 +1289,648 @@ test('the page of a stack fits the width of a phone', async ({ page }) => {
     await page.getByRole('button', { name: /compose\.yaml/ }).first().click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name}, compose.yaml`).toBeLessThanOrEqual(390);
   }
+});
+
+test("e-mail addresses: a shared one is flagged until it is fixed, one in use is refused", async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/users');
+  const shared = page.locator('.alert', { hasText: 'Shared e-mail addresses' });
+  await expect(shared).toContainText('Léa, Marc');
+  await expect(page.locator('.badge', { hasText: 'shared' })).toHaveCount(2);
+  // An Invite cannot take an address in use, whatever its case.
+  await page.getByRole('button', { name: 'Invite someone' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Username').fill('zoe');
+  await dialog.getByLabel('E-mail').fill('ADMIN@mars.example');
+  await dialog.getByRole('button', { name: 'Create the Invite' }).click();
+  await expect(dialog.getByText('email: is already used by another User')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  // Marc's name can be changed as he is; another address clears both flags.
+  await shared.getByRole('link', { name: 'Marc' }).click();
+  await expect(page.getByText('Another User has the same address')).toBeVisible();
+  await page.getByLabel('Display name').fill('Marc B.');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Marc B.' })).toBeVisible();
+  // Apps may know them by their address: another one needs a step-up. Given up,
+  // nothing is saved and what was typed stays.
+  const stepUp = page.getByRole('dialog').filter({ hasText: "Confirm it's you" });
+  await expect(stepUp).toHaveCount(0);
+  await page.getByLabel('Display name').fill('Marc C.');
+  await page.getByLabel('E-mail').fill('marc@mars.example');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(stepUp).toBeVisible();
+  await stepUp.getByRole('button', { name: 'Close' }).click();
+  await expect(stepUp).toHaveCount(0);
+  await expect(page.getByLabel('E-mail')).toHaveValue('marc@mars.example');
+  await expect(page.getByLabel('Display name')).toHaveValue('Marc C.');
+  await expect(page.getByRole('heading', { name: 'Marc B.' })).toBeVisible();
+  await expect(page.getByText('Another User has the same address')).toBeVisible();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await confirmIdentity(page);
+  await expect(page.getByRole('heading', { name: 'Marc C.' })).toBeVisible();
+  await expect(page.getByText('Another User has the same address')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Users', exact: true }).first().click();
+  await expect(page.getByText('marc@mars.example')).toBeVisible();
+  await expect(shared).toHaveCount(0);
+  await expect(page.locator('.badge', { hasText: 'shared' })).toHaveCount(0);
+  await page.goto('./#/audit');
+  await expect(page.getByText('e-mail: Lea@mars.example → marc@mars.example')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('an OIDC client is created, its secret is shown once, and it is deleted', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const problems = watch(page);
+  await page.goto('./#/oidc-clients');
+  // The samples, with their access and state.
+  await expect(page.getByRole('row', { name: /Immich/ })).toContainText('Restricted family, admin');
+  await expect(page.getByRole('row', { name: /Immich/ }).getByText('On', { exact: true })).toBeVisible();
+  await expect(page.getByRole('row', { name: /Grafana/ }).getByText('Off', { exact: true })).toBeVisible();
+  await expect(page.getByRole('row', { name: /Grafana/ })).toContainText('Any User');
+
+  await page.getByRole('button', { name: 'New client' }).click();
+  const form = page.getByRole('dialog').filter({ hasText: 'New OIDC client' });
+  const clientID = form.getByLabel('Client ID');
+  // The ID follows the name until it is edited.
+  await form.getByLabel('Name', { exact: true }).fill('Ma Médiathèque');
+  await expect(clientID).toHaveValue('ma-mediatheque');
+  await clientID.fill('grafana');
+  await form.getByLabel('Name', { exact: true }).fill('Forgejo');
+  await expect(clientID).toHaveValue('grafana');
+  await form.getByLabel('Domain').selectOption('valles.example');
+  const callback = form.getByLabel('Callback address 1');
+  await callback.fill('https://*.valles.example/callback');
+  await form.getByRole('button', { name: 'Create client' }).click();
+  await confirmIdentity(page);
+  // Refusals show next to their field, with the reason.
+  await expect(form.getByRole('group', { name: 'Callback addresses' }).getByRole('alert')).toHaveText('"https://*.valles.example/callback" must be an exact address: wildcards (*) are refused');
+  await callback.fill('https://git.valles.example/user/oauth2/marineris/callback');
+  await form.getByRole('button', { name: 'Create client' }).click();
+  await expect(form.getByRole('alert')).toHaveText('another client already has this ID');
+  await expect(clientID).toHaveAttribute('aria-invalid', 'true');
+  await clientID.fill('forgejo');
+  await form.getByRole('button', { name: 'Create client' }).click();
+
+  const setup = page.getByRole('dialog').filter({ hasText: 'Set up Forgejo' });
+  await expect(setup.getByLabel('Issuer', { exact: true })).toHaveValue('https://auth.valles.example');
+  await expect(setup.getByLabel('Client ID', { exact: true })).toHaveValue('forgejo');
+  await expect(setup).toContainText('will not be shown again');
+  await expect(setup).toContainText('unless they turn on “Remember Consent”');
+  const secret = await setup.getByLabel('Client secret', { exact: true }).inputValue();
+  expect(secret).toMatch(/^[\w-]{43}$/);
+  await setup.getByRole('button', { name: 'Copy Client secret' }).click();
+  await expect(page.getByText('Client secret copied')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(secret);
+  await setup.getByRole('button', { name: 'Done' }).click();
+
+  // Opened again: the same values, without the secret.
+  const row = page.getByRole('row', { name: /Forgejo/ });
+  await row.getByRole('button', { name: 'Instructions' }).click();
+  await expect(setup.getByLabel('Issuer', { exact: true })).toHaveValue('https://auth.valles.example');
+  await expect(setup.getByLabel('Client secret', { exact: true })).toHaveCount(0);
+  await expect(setup).toContainText('cannot be shown again');
+  await setup.getByRole('button', { name: 'Done' }).click();
+
+  let question = '';
+  page.once('dialog', (d) => {
+    question = d.message();
+    d.accept();
+  });
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await expect(row).toHaveCount(0);
+  expect(question).toContain('Delete the OIDC client Forgejo?');
+  await page.goto('./#/audit');
+  await expect(page.getByText('oidc_client.delete')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('an OIDC client is created from a preset, with the steps to follow in its app', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const problems = watch(page);
+  await page.goto('./#/oidc-clients');
+  await page.getByRole('button', { name: 'New client' }).click();
+  const form = page.getByRole('dialog').filter({ hasText: 'New OIDC client' });
+  const preset = form.getByLabel('Preset');
+  const address = form.getByLabel('Address of the app');
+  const callback = (n) => form.getByLabel(`Callback address ${n}`);
+  const options = form.locator('summary');
+  await expect(preset.locator('option:checked')).toHaveText('None (any other app)');
+  await expect(address).toHaveCount(0);
+
+  // The address typed gives the Callback addresses, the mobile app's included.
+  await preset.selectOption('Immich');
+  await expect(form).toContainText('Immich needs an e-mail address for each User');
+  await expect(form.getByLabel('Name', { exact: true })).toHaveValue('Immich');
+  await address.fill('pictures.valles.example/');
+  await expect(callback(1)).toHaveValue('https://pictures.valles.example/auth/login');
+  await expect(callback(2)).toHaveValue('https://pictures.valles.example/user-settings');
+  await expect(callback(3)).toHaveValue('app.immich:///oauth-callback');
+  await expect(form.getByLabel('Domain')).toHaveValue('2');
+  await expect(options).toContainText('client_secret_post');
+
+  // Another preset replaces them, and a route gives the address.
+  await preset.selectOption('Paperless-ngx');
+  await expect(callback(1)).toHaveValue('https://pictures.valles.example/accounts/oidc/marineris/login/callback/');
+  await expect(callback(2)).toHaveCount(0);
+  await expect(options).not.toContainText('client_secret_post');
+  await form.getByLabel('Route of the app').selectOption({ label: 'docs (https://docs.valles.example)' });
+  await expect(address).toHaveCount(0);
+  await expect(callback(1)).toHaveValue('https://docs.valles.example/accounts/oidc/marineris/login/callback/');
+  // What is edited stays.
+  await form.getByLabel('Name', { exact: true }).fill('Papers');
+  await preset.selectOption('Immich');
+  await expect(form.getByLabel('Name', { exact: true })).toHaveValue('Papers');
+  await preset.selectOption('Paperless-ngx');
+  await form.getByRole('button', { name: 'Create client' }).click();
+  await confirmIdentity(page);
+
+  // The app's own names, with the values to paste.
+  const setup = page.getByRole('dialog').filter({ hasText: 'Set up Papers' });
+  const providers = setup.getByRole('textbox', { name: 'PAPERLESS_SOCIALACCOUNT_PROVIDERS' });
+  await expect(setup.getByRole('textbox', { name: 'PAPERLESS_URL' })).toHaveValue('https://docs.valles.example');
+  await expect(setup).toContainText('will not be shown again');
+  const app = JSON.parse(await providers.inputValue()).openid_connect.APPS[0];
+  expect(app).toMatchObject({ client_id: 'papers', settings: { server_url: 'https://auth.valles.example' } });
+  expect(app.secret).toMatch(/^[\w-]{43}$/);
+  await setup.getByRole('button', { name: 'Copy PAPERLESS_SOCIALACCOUNT_PROVIDERS' }).click();
+  await expect(page.getByText('PAPERLESS_SOCIALACCOUNT_PROVIDERS copied')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(app.secret);
+  await setup.getByRole('button', { name: 'Done' }).click();
+
+  // Opened again: the same steps, without the secret.
+  await page.getByRole('row', { name: /Papers/ }).getByRole('button', { name: 'Instructions' }).click();
+  await expect(setup.getByRole('textbox', { name: 'PAPERLESS_URL' })).toHaveValue('https://docs.valles.example');
+  expect(JSON.parse(await providers.inputValue()).openid_connect.APPS[0].secret).toBe('CLIENT_SECRET');
+  await expect(setup).toContainText('Put the Client secret in place of CLIENT_SECRET');
+  await expect(setup.getByRole('button', { name: 'Replace the secret' })).toBeVisible();
+  await setup.getByRole('button', { name: 'Done' }).click();
+
+  // Immich names the admitted Users it gets no e-mail for: Léa shares theirs.
+  const immich = page.getByRole('row', { name: /Immich/ });
+  await expect(immich.getByText('e-mail missing')).toBeVisible();
+  await immich.getByRole('button', { name: 'Instructions' }).click();
+  const photos = page.getByRole('dialog').filter({ hasText: 'Set up Immich' });
+  await expect(photos).toContainText('gets none for: lea.');
+  await expect(photos.getByRole('textbox', { name: 'issuer_url' })).toHaveValue('https://auth.mars.example');
+  await photos.getByRole('link', { name: 'Users' }).click();
+  await expect(page.getByRole('row', { name: /lea/ }).first()).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('an OIDC client is Restricted to Users and Groups, whose pages list it', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/oidc-clients');
+  await page.getByRole('button', { name: 'New client' }).click();
+  const form = page.getByRole('dialog').filter({ hasText: 'New OIDC client' });
+  await form.getByLabel('Name', { exact: true }).fill('Paperless');
+  await form.getByLabel('Callback address 1').fill('https://paper.mars.example/callback');
+  const allow = page.getByRole('group', { name: 'Allow-list' });
+  await expect(allow).toHaveCount(0);
+  await form.getByLabel('Who may sign in').selectOption('restricted');
+  // With no one, it is refused, next to the field.
+  await form.getByRole('button', { name: 'Create client' }).click();
+  await confirmIdentity(page);
+  await expect(allow.getByRole('alert')).toHaveText('a Restricted client admits at least one User or Group');
+  const search = allow.getByRole('combobox', { name: 'Allow-list' });
+  await search.fill('fri');
+  await allow.getByRole('option', { name: 'Group friends' }).click();
+  await form.getByRole('button', { name: 'Create client' }).click();
+  await page.getByRole('dialog').filter({ hasText: 'Set up Paperless' }).getByRole('button', { name: 'Done' }).click();
+  const row = page.getByRole('row', { name: /Paperless/ });
+  await expect(row).toContainText('Restricted friends');
+
+  // Léa is added, and the audit log has the old and new access.
+  await row.getByRole('button', { name: 'Edit' }).click();
+  const access = page.getByRole('dialog').filter({ hasText: 'Edit Paperless' });
+  await expect(allow.getByRole('button', { name: 'Remove friends' })).toBeVisible();
+  await search.fill('lea');
+  await allow.getByRole('option', { name: /^User Léa/ }).click();
+  await access.getByRole('button', { name: 'Save' }).click();
+  await expect(row).toContainText('Restricted friends, lea');
+  await page.goto('./#/audit');
+  await expect(page.getByText('client ID paperless; access: Restricted to Group friends → Restricted to Group friends, User lea')).toBeVisible();
+
+  // The pages of a User and of a Group.
+  await page.goto('./#/users/2');
+  const clients = page.locator('.card', { has: page.getByRole('heading', { name: 'OIDC clients' }) });
+  await expect(clients.locator('p', { hasText: 'Paperless' })).toContainText('directly');
+  await expect(clients.locator('p', { hasText: 'Immich' })).toContainText('through family');
+  await expect(clients.locator('p', { hasText: 'Grafana' })).toContainText('open to any User');
+  await page.goto('./#/groups');
+  const card = page.locator('.card', { has: page.getByRole('heading', { name: 'friends', exact: true }) });
+  await expect(card).toContainText('May sign in to Paperless');
+
+  // Without its last entry, it admits nobody and is flagged.
+  await page.goto('./#/oidc-clients');
+  await row.getByRole('button', { name: 'Edit' }).click();
+  await allow.getByRole('button', { name: /^Remove Léa/ }).click();
+  await access.getByRole('button', { name: 'Save' }).click();
+  await expect(row).not.toContainText('lea');
+  await page.goto('./#/groups');
+  page.once('dialog', (d) => d.accept());
+  await card.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('Group friends deleted')).toBeVisible();
+  await page.goto('./#/oidc-clients');
+  await expect(row.getByText('Restricted', { exact: true })).toBeVisible();
+  await expect(row.getByText('empty Allow-list')).toBeVisible();
+
+  // It can be renamed as it is: the access was not touched.
+  await row.getByRole('button', { name: 'Edit' }).click();
+  await access.getByLabel('Name', { exact: true }).fill('Paperless archive');
+  await access.getByRole('button', { name: 'Save' }).click();
+  await expect(row).toContainText('Paperless archive');
+  await expect(row.getByText('empty Allow-list')).toBeVisible();
+  await expect(access).toHaveCount(0);
+
+  // Open to any User again.
+  await row.getByRole('button', { name: 'Edit' }).click();
+  await access.getByLabel('Who may sign in').selectOption('authelia');
+  await access.getByRole('button', { name: 'Save' }).click();
+  await expect(row).toContainText('Any User');
+  expect(problems).toEqual([]);
+});
+
+test('an OIDC client is changed, turned off and on, and given a new secret', async ({ page }) => {
+  const problems = watch(page);
+  const questions = [];
+  page.on('dialog', (d) => {
+    questions.push(d.message());
+    d.accept();
+  });
+  await page.goto('./#/oidc-clients');
+  const row = page.getByRole('row', { name: /immich/ });
+
+  // The name and the domain: no step-up. The client ID stays.
+  await row.getByRole('button', { name: 'Edit' }).click();
+  const form = page.getByRole('dialog').filter({ hasText: 'Edit Immich' });
+  await expect(form.getByLabel('Client ID')).not.toBeEditable();
+  await form.getByLabel('Name', { exact: true }).fill('Photos');
+  await expect(form.getByLabel('Client ID')).toHaveValue('immich');
+  await form.getByLabel('Domain').selectOption('valles.example');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(row).toContainText('Photos');
+  await expect(row).toContainText('valles.example');
+
+  // The Callback addresses need one; giving it up saves nothing.
+  await row.getByRole('button', { name: 'Edit' }).click();
+  const again = page.getByRole('dialog').filter({ hasText: 'Edit Photos' });
+  await again.getByLabel('Name', { exact: true }).fill('Pictures');
+  await again.getByLabel('Callback address 1').fill('https://photos.valles.example/auth/login');
+  await again.getByRole('button', { name: 'Save' }).click();
+  const stepUp = page.getByRole('dialog').filter({ hasText: "Confirm it's you" });
+  await stepUp.getByRole('button', { name: 'Close' }).click();
+  await expect(stepUp).toHaveCount(0);
+  await expect(again).toBeVisible();
+  await expect(row).toContainText('Photos');
+  // The addresses are saved first: when the rest is refused, the form says so.
+  const kept = again.getByText('The new Callback addresses are already saved');
+  await again.getByLabel('Name', { exact: true }).fill('');
+  await again.getByRole('button', { name: 'Save' }).click();
+  await confirmIdentity(page);
+  await expect(again.getByText('must be 1-64 characters')).toBeVisible();
+  await expect(kept).toBeInViewport();
+  await again.getByLabel('Name', { exact: true }).fill('Pictures');
+  await again.getByRole('button', { name: 'Save' }).click();
+  await expect(again).toHaveCount(0);
+  await expect(row).toContainText('Pictures');
+
+  // Off and on; only turning off asks.
+  await row.getByRole('button', { name: 'Turn off' }).click();
+  await expect(row.getByText('Off', { exact: true })).toBeVisible();
+  await row.getByRole('button', { name: 'Turn on' }).click();
+  await expect(row.getByText('On', { exact: true })).toBeVisible();
+  expect(questions).toHaveLength(1);
+  expect(questions[0]).toContain('Turn off the OIDC client Pictures?');
+
+  // The new secret is shown once.
+  await row.getByRole('button', { name: 'Instructions' }).click();
+  const setup = page.getByRole('dialog').filter({ hasText: 'Set up Pictures' });
+  await expect(setup).toContainText('https://photos.valles.example/auth/login');
+  await setup.getByRole('button', { name: 'Replace the secret' }).click();
+  await expect(setup.getByLabel('Client secret', { exact: true })).toHaveValue(/^[\w-]{43}$/);
+  expect(questions[1]).toContain('until you paste the new one into it');
+  await setup.getByRole('button', { name: 'Done' }).click();
+  await row.getByRole('button', { name: 'Instructions' }).click();
+  await expect(setup.getByLabel('Client secret', { exact: true })).toHaveCount(0);
+  await setup.getByRole('button', { name: 'Done' }).click();
+
+  await page.goto('./#/audit');
+  await expect(page.getByText('client ID immich; name: Immich → Photos; domain: mars.example → valles.example')).toBeVisible();
+  for (const action of ['callbacks', 'disable', 'enable', 'secret']) await expect(page.getByText(`oidc_client.${action}`, { exact: true })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('an OIDC client has a type, chosen once, and options', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/oidc-clients');
+  await page.getByRole('button', { name: 'New client' }).click();
+  const form = page.getByRole('dialog').filter({ hasText: 'New OIDC client' });
+  const pkce = form.getByRole('checkbox', { name: 'Require PKCE' });
+  const claims = form.getByRole('checkbox', { name: 'Include name, e-mail and Groups in the ID token' });
+  const refresh = form.getByRole('checkbox', { name: 'Keep Users signed in' });
+  const method = form.getByLabel('How the app sends its secret');
+  // Folded, with what is chosen in a few words.
+  const unfold = (dialog) => dialog.getByText('Type and options').click();
+  await expect(form).toContainText('Type and options with a secret, PKCE');
+  await expect(pkce).toBeHidden();
+  await unfold(form);
+  await expect(form.getByRole('radio', { name: 'With a secret' })).toBeChecked();
+  await expect(pkce).toBeChecked();
+  await expect(claims).not.toBeChecked();
+  await expect(refresh).not.toBeChecked();
+  await expect(method).toHaveValue('client_secret_basic');
+  await expect(form).toContainText('asks Users for their Consent at each sign-in to the app');
+
+  // A Public client: PKCE cannot be turned off, and there is no secret.
+  await pkce.uncheck();
+  await form.getByRole('radio', { name: 'Public client' }).check();
+  await expect(pkce).toBeChecked();
+  await expect(pkce).toBeDisabled();
+  await expect(method).toHaveCount(0);
+  await refresh.check();
+  await form.getByLabel('Name', { exact: true }).fill('Phone app');
+  await form.getByLabel('Callback address 1').fill('app.phone:///callback');
+  await form.getByRole('button', { name: 'Create client' }).click();
+  await confirmIdentity(page);
+  const setup = page.getByRole('dialog').filter({ hasText: 'Set up Phone app' });
+  await expect(setup).toContainText('A Public client has no Client secret');
+  await expect(setup).toContainText('The app must use PKCE (S256).');
+  await expect(setup).toContainText('It cannot be remembered');
+  await expect(setup.getByLabel('Scopes', { exact: true })).toHaveValue('openid profile email groups offline_access');
+  await expect(setup.getByLabel('Client secret', { exact: true })).toHaveCount(0);
+  await expect(setup.getByRole('button', { name: 'Replace the secret' })).toHaveCount(0);
+  await setup.getByRole('button', { name: 'Done' }).click();
+  const phone = page.getByRole('row', { name: /Phone app/ });
+  await expect(phone).toContainText('Public client');
+  await phone.getByRole('button', { name: 'Edit' }).click();
+  const edit = page.getByRole('dialog').filter({ hasText: 'Edit Phone app' });
+  await expect(edit).toContainText('Type and options Public client, PKCE, Users kept signed in');
+  await unfold(edit);
+  await expect(edit).toContainText('Public client, without a secret. It cannot be changed.');
+  await expect(edit.getByRole('radio')).toHaveCount(0);
+  await expect(refresh).toHaveCount(0); // the other dialog is gone
+  await expect(edit.getByRole('checkbox', { name: 'Keep Users signed in' })).toBeChecked();
+  await edit.getByRole('button', { name: 'Cancel' }).click();
+
+  // The options of a client with a secret change without a step-up.
+  const immich = page.getByRole('row', { name: /Immich/ });
+  await immich.getByRole('button', { name: 'Edit' }).click();
+  const change = page.getByRole('dialog').filter({ hasText: 'Edit Immich' });
+  await unfold(change);
+  await change.getByRole('checkbox', { name: 'Require PKCE' }).uncheck();
+  await change.getByRole('checkbox', { name: 'Include name, e-mail and Groups in the ID token' }).check();
+  await change.getByLabel('How the app sends its secret').selectOption('client_secret_basic');
+  await change.getByRole('button', { name: 'Save' }).click();
+  await expect(change).toHaveCount(0);
+  await immich.getByRole('button', { name: 'Instructions' }).click();
+  const values = page.getByRole('dialog').filter({ hasText: 'Set up Immich' });
+  await expect(values).toContainText('The app must send its secret with the client_secret_basic method.');
+  await expect(values).toContainText('Groups in the ID token');
+  await expect(values).toContainText('unless they turn on “Remember Consent”');
+  await values.getByRole('button', { name: 'Done' }).click();
+  await page.goto('./#/audit');
+  await expect(page.getByText('client ID immich; PKCE: on → off; claims in the ID token: off → on; secret sent with: client_secret_post → client_secret_basic')).toBeVisible();
+  await expect(page.getByText('client ID phone-app; Public client; domain mars.example; Callback addresses: app.phone:///callback; access: any User; refresh tokens: on')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('deleting an OIDC client asks to confirm, then for a step-up', async ({ page }) => {
+  await page.goto('./#/oidc-clients');
+  const row = page.getByRole('row', { name: /Grafana/ });
+  page.once('dialog', (d) => d.dismiss());
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  page.once('dialog', (d) => d.accept());
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('dialog').filter({ hasText: "Confirm it's you" })).toBeVisible();
+  await expect(row).toBeVisible();
+  await confirmIdentity(page);
+  await expect(row).toHaveCount(0);
+});
+
+test('the OIDC clients page follows the domains and the certificate authority', async ({ page }) => {
+  page.on('dialog', (d) => d.accept());
+  await page.goto('./#/oidc-clients');
+  const staging = page.getByText(/staging CA/);
+  await expect(page.getByRole('row', { name: /Grafana/ })).toBeVisible();
+  await expect(staging).toHaveCount(0);
+  await page.goto('./#/settings');
+  await page.getByRole('checkbox', { name: /staging/ }).check();
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(page.getByText('Settings saved and applied')).toBeVisible();
+  // Grafana's domain is removed: its issuer goes with it.
+  await page.goto('./#/routes');
+  await page.getByRole('row', { name: /docs\.valles\.example/ }).getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('row', { name: /docs\.valles\.example/ })).toHaveCount(0);
+  await page.goto('./#/domains');
+  await page.getByRole('row', { name: /valles\.example/ }).getByRole('button', { name: 'Remove' }).first().click();
+  await expect(page.getByText('Domain valles.example removed')).toBeVisible();
+  await page.goto('./#/oidc-clients');
+  await expect(staging).toContainText('refuse');
+  const row = page.getByRole('row', { name: /Grafana/ });
+  await expect(row).toContainText('no domain');
+  await row.getByRole('button', { name: 'Instructions' }).click();
+  await expect(page.getByRole('dialog')).toContainText('has no issuer');
+  await page.getByRole('button', { name: 'Done' }).click();
+  // Editing gives it another domain.
+  await row.getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByLabel('Domain')).toHaveValue('');
+  await page.getByLabel('Domain').selectOption('mars.example');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(row).toContainText('mars.example');
+  // One domain left: nothing to choose.
+  await page.getByRole('button', { name: 'New client' }).click();
+  await expect(page.getByLabel('Name', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Domain')).toHaveCount(0);
+});
+
+test('single sign-on is added from the route of the app, and follows what becomes of the route', async ({ page }) => {
+  const problems = watch(page);
+  const questions = [];
+  page.on('dialog', (d) => {
+    questions.push(d.message());
+    d.accept();
+  });
+  const tile = async (shown) => {
+    await page.goto('./#/hub');
+    await expect(page.getByRole('link', { name: /^Jellyfin/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^pictures/ })).toHaveCount(shown ? 1 : 0);
+  };
+  await page.goto('./#/routes');
+  await page.getByRole('button', { name: 'New route' }).click();
+  const routeForm = page.getByRole('dialog').filter({ hasText: 'New route' });
+  await routeForm.getByLabel('Container', { exact: true }).selectOption('whoami');
+  await routeForm.getByLabel('Subdomain').fill('pictures');
+  await routeForm.getByLabel('Name', { exact: true }).fill('pictures');
+  await routeForm.getByLabel('Access', { exact: true }).selectOption('restricted');
+  const allow = page.getByRole('group', { name: 'Allow-list' });
+  const pick = async (text, option) => {
+    await allow.getByRole('combobox', { name: 'Allow-list' }).fill(text);
+    await allow.getByRole('option', { name: option }).click();
+  };
+  await pick('admins', 'Group admins');
+  await routeForm.getByRole('button', { name: 'Add single sign-on' }).click();
+
+  // The form starts from the route, and shows both accesses.
+  const form = page.getByRole('dialog').filter({ hasText: 'New OIDC client' });
+  const route = form.getByLabel('Route of the app');
+  const callback = form.getByLabel('Callback address 1');
+  await expect(route.locator('option:checked')).toHaveText('pictures (https://pictures.mars.example)');
+  await expect(form.getByLabel('Name', { exact: true })).toHaveValue('pictures');
+  await expect(form.getByLabel('Client ID')).toHaveValue('pictures');
+  await expect(callback).toHaveValue('https://pictures.mars.example/');
+  await expect(form.getByLabel('Who may sign in')).toHaveValue('restricted');
+  await expect(allow.getByRole('button', { name: 'Remove admins' })).toBeVisible();
+  const routeAccess = page.getByRole('group', { name: 'Who may reach its route' });
+  await expect(routeAccess).toContainText('Restricted admins');
+  const note = 'usually cannot pass the portal';
+  await expect(form).toContainText(note);
+  // Another route fills it in again: a Public one gives any User, without the note.
+  await route.selectOption({ label: 'docs (https://docs.valles.example)' });
+  await expect(form.getByLabel('Name', { exact: true })).toHaveValue('docs');
+  await expect(form.getByLabel('Domain')).toHaveValue('2');
+  await expect(form.getByLabel('Who may sign in')).toHaveValue('authelia');
+  await expect(routeAccess).toContainText('Public');
+  await expect(form).not.toContainText(note);
+  await route.selectOption({ label: 'pictures (https://pictures.mars.example)' });
+  await callback.fill('https://pictures.mars.example/oauth/callback');
+  await form.getByRole('button', { name: 'Create client' }).click();
+  await confirmIdentity(page);
+  const setup = page.getByRole('dialog').filter({ hasText: 'Set up pictures' });
+  await expect(setup).toContainText(note);
+  await setup.getByRole('button', { name: 'Done' }).click();
+  const row = page.getByRole('row', { name: /pictures/ });
+  await expect(row).toContainText('Route: pictures');
+  await expect(row).not.toContainText('address mismatch');
+  await tile(true);
+
+  // The route has its client: no other one can take it.
+  await page.goto('./#/oidc-clients');
+  await page.getByRole('button', { name: 'New client' }).click();
+  await expect(route.locator('option', { hasText: 'pictures' })).toHaveCount(0);
+  await form.getByRole('button', { name: 'Cancel' }).click();
+
+  // The Hub follows the client's access while it is on. The route's stays.
+  await row.getByRole('button', { name: 'Edit' }).click();
+  const edit = page.getByRole('dialog').filter({ hasText: 'Edit pictures' });
+  await pick('friends', 'Group friends');
+  await allow.getByRole('button', { name: 'Remove admins' }).click();
+  await expect(routeAccess).toContainText('Restricted admins');
+  await edit.getByRole('button', { name: 'Save' }).click();
+  await expect(row).toContainText('Restricted friends');
+  await tile(false);
+  await page.goto('./#/oidc-clients');
+  await row.getByRole('button', { name: 'Turn off' }).click();
+  await expect(row.getByText('Off', { exact: true })).toBeVisible();
+  await tile(true);
+
+  // The route moves: the client is flagged, and says which address is wrong.
+  await page.goto('./#/routes');
+  await row.getByRole('button', { name: 'Edit' }).click();
+  const routeEdit = page.getByRole('dialog').filter({ hasText: 'Edit route' });
+  await expect(routeEdit).toContainText('signs its Users in with the OIDC client pictures');
+  await routeEdit.getByLabel('Subdomain').fill('photos');
+  await routeEdit.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(row).toContainText('photos.mars.example');
+  await expect(row).toContainText('Restricted admins');
+  await page.goto('./#/oidc-clients');
+  await expect(row.getByText('address mismatch')).toBeVisible();
+  await row.getByRole('button', { name: 'Edit' }).click();
+  await expect(edit).toContainText('Not at the address of the route, https://photos.mars.example: https://pictures.mars.example/oauth/callback.');
+  await edit.getByRole('button', { name: 'Cancel' }).click();
+
+  // Deleting the route keeps the client, and says so.
+  await page.goto('./#/routes');
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('Its OIDC client pictures is kept, without a route')).toBeVisible();
+  expect(questions.at(-1)).toContain('Its OIDC client pictures is kept');
+  await page.goto('./#/oidc-clients');
+  await expect(row).toBeVisible();
+  await expect(row).not.toContainText('Route:');
+  await expect(row).not.toContainText('address mismatch');
+  expect(problems).toEqual([]);
+});
+
+test('the OIDC clients concerned are named before a deletion, a rename or a new portal subdomain', async ({ page }) => {
+  const problems = watch(page);
+  const questions = [];
+  let answer = false;
+  page.on('dialog', (d) => {
+    questions.push(d.message());
+    return answer ? d.accept() : d.dismiss();
+  });
+  const card = (name) => page.locator('.card', { has: page.getByRole('heading', { name, exact: true }) });
+
+  // Deleting Léa: her accounts in the apps stay.
+  await page.goto('./#/users/2');
+  await page.getByRole('button', { name: 'Delete…' }).click();
+  const deletion = page.getByRole('dialog').filter({ hasText: 'Delete lea' });
+  await expect(deletion).toContainText('a later User with the same Username or e-mail could inherit it');
+  await expect(deletion).toContainText('OIDC clients that admit them: Grafana, Immich.');
+  await deletion.getByRole('button', { name: 'Cancel' }).click();
+
+  // Renaming a Group names what admits its members, through it or not.
+  await page.goto('./#/groups');
+  const renaming = page.getByRole('dialog').filter({ hasText: 'New name' });
+  await card('friends').getByRole('button', { name: 'Rename' }).click();
+  await expect(renaming).toContainText('admit members of this Group: Grafana.');
+  await renaming.getByRole('button', { name: 'Cancel' }).click();
+  await card('family').getByRole('button', { name: 'Rename' }).click();
+  await expect(renaming).toContainText('admit members of this Group: Grafana, Immich.');
+  await renaming.getByLabel('New name').fill('home');
+  await renaming.getByRole('button', { name: 'Rename' }).click();
+  await expect(page.getByText('Group renamed to home')).toBeVisible();
+
+  // Deleting it: Immich also admits admin, so it does not refuse everyone.
+  await card('home').getByRole('button', { name: 'Delete' }).click();
+  expect(questions.at(-1)).toContain('It leaves the Allow-list of the OIDC client: Immich.');
+  expect(questions.at(-1)).not.toContain('Immich will refuse everyone');
+
+  // Without admin, it would.
+  await page.goto('./#/oidc-clients');
+  await page.getByRole('row', { name: /Immich/ }).getByRole('button', { name: 'Edit' }).click();
+  await page.getByRole('button', { name: 'Remove admin' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.goto('./#/groups');
+  await card('home').getByRole('button', { name: 'Delete' }).click();
+  expect(questions.at(-1)).toMatch(/Immich will refuse everyone until/);
+
+  // Removing a domain.
+  await page.goto('./#/domains');
+  await page.getByRole('row', { name: /valles\.example/ }).getByRole('button', { name: 'Remove' }).first().click();
+  expect(questions.at(-1)).toContain('OIDC clients on this domain: Grafana.');
+
+  // The portal subdomain: refused, nothing is saved; accepted, it is.
+  await page.goto('./#/settings');
+  const save = page.getByRole('button', { name: 'Save & apply' });
+  const asked = questions.length;
+  await page.getByLabel('Authelia portal subdomain').fill('login');
+  await save.click();
+  await expect.poll(() => questions.length).toBe(asked + 1);
+  expect(questions.at(-1)).toContain('OIDC clients concerned: Grafana, Immich.');
+  await expect(page.getByText('Settings saved and applied')).toHaveCount(0);
+  answer = true;
+  await save.click();
+  await expect(page.getByText('Settings saved and applied')).toBeVisible();
+  expect(questions).toHaveLength(asked + 2);
+  // Another setting does not ask.
+  await page.getByLabel('Hub title').fill('Home');
+  await save.click();
+  await expect(page.getByLabel('Hub title')).toHaveValue('Home');
+  expect(questions).toHaveLength(asked + 2);
+  expect(problems).toEqual([]);
+});
+
+test('leaving the OIDC clients page before it has loaded does not lead back to it', async ({ page }) => {
+  await page.goto('./#/account');
+  await expect(page.getByRole('heading', { level: 1, name: 'Account' })).toBeVisible();
+  await slowBy(page, 2);
+  await page.getByRole('link', { name: 'OIDC clients', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'OIDC clients' })).toBeVisible();
+  await page.getByRole('link', { name: 'Routes', exact: true }).click();
+  await expect(page.getByRole('cell', { name: 'media.mars.example' })).toBeVisible();
+  await page.waitForTimeout(1000); // the answers for the page left behind have arrived
+  await expect(page.getByRole('heading', { level: 1, name: 'Routes' })).toBeVisible();
 });

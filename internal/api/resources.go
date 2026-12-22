@@ -8,9 +8,6 @@ import (
 	"net/mail"
 	"os"
 	"path/filepath"
-	"slices"
-	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -118,7 +115,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 			if _, err := s.hideOverrides(ctx, rc, vs...); err != nil {
 				return err
 			}
-			alerts = append(alerts, alert{"error", "The last " + comp + " configuration change failed: " + vs[0].Error, "/config"})
+			alerts = append(alerts, alert{"error", "The last " + comp + " configuration change failed: " + vs[0].Error, "/proxy"})
 		}
 	}
 	containers := map[string]int{"total": 0, "running": 0}
@@ -136,6 +133,11 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 	}
 	if !dockerOK {
 		alerts = append(alerts, alert{"error", "Docker is not reachable through the socket proxy.", ""})
+	}
+	if s.Configs != nil {
+		if problem := s.Configs.PortalAliasesProblem(); problem != "" {
+			alerts = append(alerts, alert{"error", problem + ". Marineris tries again every minute.", ""})
+		}
 	}
 	enabled := 0
 	for _, rt := range routes {
@@ -502,10 +504,29 @@ func (s *Server) handleDomainList(w http.ResponseWriter, r *http.Request, rc *re
 	if err != nil {
 		return err
 	}
-	if ds == nil {
-		ds = []*store.Domain{}
+	clients, err := s.Store.ListOIDCClients(r.Context())
+	if err != nil {
+		return err
 	}
-	return ok(w, ds)
+	out := []domainView{}
+	for _, d := range ds {
+		out = append(out, domainView{Domain: d, Clients: clientsOf(clients, d.ID)})
+	}
+	return ok(w, out)
+}
+
+// domainView is a domain with the OIDC clients that removing it leaves without
+// one.
+type domainView struct {
+	*store.Domain
+	Clients []store.ClientRef `json:"clients"`
+}
+
+// clientsOf names those of clients whose issuer is on the domain.
+func clientsOf(clients []*store.OIDCClient, domain int64) []store.ClientRef {
+	return store.ClientRefs(clients, func(c *store.OIDCClient) bool {
+		return c.DomainID != nil && *c.DomainID == domain
+	})
 }
 
 func (s *Server) domainDNS(ctx context.Context, d *store.Domain) (*caddy.DNS, error) {
@@ -622,12 +643,20 @@ func (s *Server) handleDomainDelete(w http.ResponseWriter, r *http.Request, rc *
 	}); err != nil {
 		return err
 	}
+	clients, err := s.Store.ListOIDCClients(ctx)
+	if err != nil {
+		return err
+	}
+	var had []int64 // the OIDC clients of the domain
+	for _, c := range clientsOf(clients, id) {
+		had = append(had, c.ID)
+	}
 	if err := s.Store.DeleteDomain(ctx, id); err != nil {
 		return err
 	}
 	s.audit(r, rc, "domain.delete", d.Name, true, "")
 	if err := s.commit(ctx, rc, "domain "+d.Name+" removed", affectsBoth, func(ctx context.Context) error {
-		return s.Store.CreateDomain(ctx, d)
+		return s.Store.RestoreDomain(ctx, d, had)
 	}); err != nil {
 		return err
 	}
@@ -645,7 +674,7 @@ func (s *Server) handleCertificates(w http.ResponseWriter, r *http.Request, rc *
 		return err
 	}
 	for _, d := range ds {
-		hosts = append(hosts, rc.settings.AuthSubdomain+"."+d.Name)
+		hosts = append(hosts, rc.settings.PortalHost(d.Name))
 	}
 	rs, err := s.Store.ListRoutes(ctx)
 	if err != nil {
@@ -680,89 +709,19 @@ type routeRequest struct {
 	AllowList *allowListRequest `json:"allow_list"`
 }
 
-type allowListRequest struct {
-	Users  []int64  `json:"users"`
-	Groups []string `json:"groups"`
-}
-
-// applyAccess checks the access level and resolves the Allow-list of the
-// request into rt: a Restricted route admits at least one existing User or
-// Group; Public and Signed-in routes have no Allow-list.
+// applyAccess checks the access level of the request and resolves its
+// Allow-list into rt.
 func (s *Server) applyAccess(ctx context.Context, req *routeRequest, rt *store.Route) error {
-	var users []int64
-	var groups []string
-	if req.AllowList != nil {
-		users, groups = req.AllowList.Users, req.AllowList.Groups
-	}
-	rt.AllowList = store.NewAllowList()
 	switch req.Auth {
-	case store.AuthNone, store.AuthAuthelia:
-		if len(users) > 0 || len(groups) > 0 {
-			return fieldError("allow_list", "only a Restricted route has an Allow-list")
-		}
-		return nil
-	case store.AuthRestricted:
+	case store.AuthNone, store.AuthAuthelia, store.AuthRestricted:
 	case accessAdmins:
 		return fieldError("auth", `"admins" is gone: use "restricted" with the admins Group on the Allow-list`)
 	default:
 		return fieldError("auth", "must be none (Public), authelia (Signed-in) or restricted")
 	}
-	if len(users) == 0 && len(groups) == 0 {
-		return fieldError("allow_list", "a Restricted route admits at least one User or Group")
-	}
-	if len(groups) > 0 {
-		all, err := s.Store.ListGroups(ctx)
-		if err != nil {
-			return err
-		}
-		seen := map[int64]bool{}
-		for _, name := range groups {
-			i := slices.IndexFunc(all, func(g *store.Group) bool { return strings.EqualFold(g.Name, strings.TrimSpace(name)) })
-			if i < 0 {
-				return fieldError("allow_list", "unknown Group "+strconv.Quote(name))
-			}
-			if g := all[i]; !seen[g.ID] {
-				seen[g.ID] = true
-				rt.AllowList.Groups = append(rt.AllowList.Groups, store.AllowedGroup{ID: g.ID, Name: g.Name})
-			}
-		}
-		sort.Slice(rt.AllowList.Groups, func(i, j int) bool { return rt.AllowList.Groups[i].Name < rt.AllowList.Groups[j].Name })
-	}
-	if len(users) > 0 {
-		all, err := s.Store.ListUsers(ctx)
-		if err != nil {
-			return err
-		}
-		seen := map[int64]bool{}
-		for _, id := range users {
-			i := slices.IndexFunc(all, func(u *store.User) bool { return u.ID == id })
-			if i < 0 {
-				return fieldError("allow_list", "unknown User "+strconv.FormatInt(id, 10))
-			}
-			if u := all[i]; !seen[u.ID] {
-				seen[u.ID] = true
-				rt.AllowList.Users = append(rt.AllowList.Users, store.AllowedUser{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName})
-			}
-		}
-		sort.Slice(rt.AllowList.Users, func(i, j int) bool { return rt.AllowList.Users[i].Username < rt.AllowList.Users[j].Username })
-	}
-	return nil
-}
-
-// accessText describes a route's access in the audit log, with the names
-// on its Allow-list.
-func accessText(rt *store.Route) string {
-	switch rt.Auth {
-	case store.AuthNone:
-		return "Public"
-	case store.AuthAuthelia:
-		return "Signed-in"
-	}
-	names := rt.AllowList.Names()
-	if len(names) == 0 {
-		return "Restricted to no one"
-	}
-	return "Restricted to " + strings.Join(names, ", ")
+	a, err := s.resolveAccess(ctx, "route", req.Auth, req.AllowList)
+	rt.Auth, rt.AllowList = a.Auth, a.AllowList
+	return err
 }
 
 func (req *routeRequest) route() *store.Route {
@@ -809,13 +768,22 @@ func (s *Server) handleRouteList(w http.ResponseWriter, r *http.Request, rc *req
 	if err != nil {
 		return err
 	}
+	clients, err := s.Store.OIDCClientsByRoute(r.Context())
+	if err != nil {
+		return err
+	}
 	type routeView struct {
 		*store.Route
-		Icon string `json:"icon"` // resolved hub icon (own, linked or automatic)
+		Icon   string           `json:"icon"`   // resolved hub icon (own, linked or automatic)
+		Client *store.ClientRef `json:"client"` // the OIDC client linked to it, if any
 	}
 	out := make([]routeView, 0, len(rs))
 	for _, rt := range rs {
-		out = append(out, routeView{Route: rt, Icon: ir.url(rt)})
+		v := routeView{Route: rt, Icon: ir.url(rt)}
+		if c := clients[rt.ID]; c != nil {
+			v.Client = &store.ClientRef{ID: c.ID, Name: c.Name}
+		}
+		out = append(out, v)
 	}
 	return ok(w, out)
 }
@@ -869,7 +837,7 @@ func (s *Server) handleRouteCreate(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	s.audit(r, rc, "route.create", rt.Name, true, rt.Host+rt.PathPrefix)
-	s.audit(r, rc, "route.access", rt.Name, true, accessText(rt))
+	s.audit(r, rc, "route.access", rt.Name, true, accessText(rt.Access()))
 	a := affectsCaddy
 	if store.UsesAuthelia(rt.Auth) {
 		a = affectsBoth
@@ -913,7 +881,7 @@ func (s *Server) handleRouteUpdate(w http.ResponseWriter, r *http.Request, rc *r
 	if err := s.Store.UpdateRoute(ctx, rt); err != nil {
 		return err
 	}
-	accessChanged := accessText(rt) != accessText(prev)
+	accessChanged := !rt.Access().Equal(prev.Access())
 	// Authelia is applied before Caddy (commit): a route switched to or
 	// from Public is never reachable without Authelia in between.
 	a := affectsCaddy
@@ -927,7 +895,7 @@ func (s *Server) handleRouteUpdate(w http.ResponseWriter, r *http.Request, rc *r
 	}
 	s.audit(r, rc, "route.update", rt.Name, true, rt.Host+rt.PathPrefix)
 	if accessChanged {
-		s.audit(r, rc, "route.access", rt.Name, true, "from "+accessText(prev)+" to "+accessText(rt))
+		s.audit(r, rc, "route.access", rt.Name, true, "from "+accessText(prev.Access())+" to "+accessText(rt.Access()))
 	}
 	return ok(w, rt)
 }
@@ -942,16 +910,29 @@ func (s *Server) handleRouteDelete(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return err
 	}
+	clients, err := s.Store.OIDCClientsByRoute(ctx)
+	if err != nil {
+		return err
+	}
+	client := clients[id]
 	if err := s.Store.DeleteRoute(ctx, id); err != nil {
 		return err
 	}
-	s.audit(r, rc, "route.delete", rt.Name, true, rt.Host+rt.PathPrefix)
+	details, answer := rt.Host+rt.PathPrefix, map[string]any{"ok": true}
+	if client != nil {
+		details += "; its OIDC client " + client.Name + " is kept, without a route"
+		answer["unlinked_client"] = client.Name
+	}
+	s.audit(r, rc, "route.delete", rt.Name, true, details)
 	if err := s.commit(ctx, rc, "route "+rt.Name+" removed", affectsBoth, func(ctx context.Context) error {
-		return s.Store.CreateRoute(ctx, rt)
+		if err := s.Store.CreateRoute(ctx, rt); err != nil || client == nil {
+			return err
+		}
+		return s.Store.LinkOIDCClient(ctx, client.ID, rt.ID)
 	}); err != nil {
 		return err
 	}
-	return ok(w, map[string]bool{"ok": true})
+	return ok(w, answer)
 }
 
 // --- Configuration history -------------------------------------------------

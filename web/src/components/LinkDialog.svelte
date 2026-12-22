@@ -4,7 +4,7 @@
   import { encode } from 'uqr';
   import Copy from '@lucide/svelte/icons/copy';
   import Modal from './Modal.svelte';
-  import { toast } from '../lib/state.svelte.js';
+  import { copy } from '../lib/copy.js';
 
   let { open = $bindable(false), title = 'Link', url = '', children } = $props();
 
@@ -20,15 +20,6 @@
     });
     return d;
   });
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(url);
-      toast('Link copied');
-    } catch {
-      toast('Copy failed: select the link and copy it', 'error');
-    }
-  }
 </script>
 
 <Modal bind:open {title}>
@@ -36,7 +27,7 @@
   <div class="alert">This link is shown only once. Pass it on now: anyone holding it can use it.</div>
   <div class="row">
     <input class="mono grow" value={url} readonly aria-label="Link" onfocus={(e) => e.currentTarget.select()} />
-    <button class="primary" type="button" onclick={copy}><Copy size={14} aria-hidden="true" />Copy</button>
+    <button class="primary" type="button" onclick={() => copy(url, 'Link')}><Copy size={14} aria-hidden="true" />Copy</button>
   </div>
   {#if qr}
     <svg

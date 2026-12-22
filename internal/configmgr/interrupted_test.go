@@ -209,6 +209,35 @@ func TestAnInterruptedPasswordChangeIsFinished(t *testing.T) {
 	}
 }
 
+// Marineris stops while Authelia starts with the first OIDC client: it was
+// never stored, so the next start takes it and the signing key away.
+func TestAnInterruptedOIDCClientLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
+	m, st, _, _ := setup(t)
+	ctx := context.Background()
+	if err := m.ApplyAuthelia(ctx, "admin", "first"); err != nil {
+		t.Fatal(err)
+	}
+	good := installed(m)
+	client := cloudClient(t)
+	m.AutheliaHealth = func(context.Context) error { die(); return nil }
+	m = killed(t, m, func(m *Manager) {
+		_ = addClient(ctx, m, st, client)
+	})
+	if !strings.Contains(installed(m), "cloud.example.com") || len(must(os.ReadFile(m.oidcFilePath()))) == 0 {
+		t.Fatal("precondition: the client's files are installed")
+	}
+	if err := m.ApplyAll(ctx, "system", "startup"); err != nil {
+		t.Fatal(err)
+	}
+	if all, err := st.ListOIDCClients(ctx); err != nil || len(all) != 0 {
+		t.Errorf("clients %v %v", all, err)
+	}
+	if installed(m) != good || len(must(os.ReadFile(m.oidcFilePath()))) != 0 {
+		t.Errorf("Authelia is left with\n%s", installed(m))
+	}
+}
+
 // The first start after an upgrade from 0.2.2, which kept no trace of
 // unfinished applies, with a history that may be missing.
 func TestAnUpgradeDoesNotRestartAutheliaForNothing(t *testing.T) {

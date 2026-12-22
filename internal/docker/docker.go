@@ -412,6 +412,58 @@ func (c *Client) ConnectToApps(ctx context.Context, ref string) error {
 	return err
 }
 
+// AppsEndpoint is a container's place on the apps network.
+type AppsEndpoint struct {
+	Joined bool
+	// Aliases are the names the other containers reach it by there, besides
+	// its own.
+	Aliases []string
+	// The rest of its settings, kept when it joins again.
+	settings *network.EndpointSettings
+}
+
+// AppsEndpoint returns the place of a container on the apps network.
+func (c *Client) AppsEndpoint(ctx context.Context, ref string) (AppsEndpoint, error) {
+	if err := checkRef(ref); err != nil {
+		return AppsEndpoint{}, err
+	}
+	res, err := c.api.ContainerInspect(ctx, ref, client.ContainerInspectOptions{})
+	if err != nil {
+		return AppsEndpoint{}, err
+	}
+	if res.Container.NetworkSettings == nil {
+		return AppsEndpoint{}, nil
+	}
+	at := res.Container.NetworkSettings.Networks[c.appsNetwork]
+	if at == nil {
+		return AppsEndpoint{}, nil
+	}
+	return AppsEndpoint{Joined: true, Aliases: slices.Clone(at.Aliases), settings: at}, nil
+}
+
+// LeaveApps detaches a container from the apps network.
+func (c *Client) LeaveApps(ctx context.Context, ref string) error {
+	if err := checkRef(ref); err != nil {
+		return err
+	}
+	_, err := c.api.NetworkDisconnect(ctx, c.appsNetwork, client.NetworkDisconnectOptions{Container: ref})
+	return err
+}
+
+// JoinApps attaches a container to the apps network with the aliases of at,
+// and the other settings it had when at was read.
+func (c *Client) JoinApps(ctx context.Context, ref string, at AppsEndpoint) error {
+	if err := checkRef(ref); err != nil {
+		return err
+	}
+	to := &network.EndpointSettings{Aliases: at.Aliases}
+	if at.settings != nil {
+		to.IPAMConfig, to.DriverOpts, to.GwPriority = at.settings.IPAMConfig, at.settings.DriverOpts, at.settings.GwPriority
+	}
+	_, err := c.api.NetworkConnect(ctx, c.appsNetwork, client.NetworkConnectOptions{Container: ref, EndpointConfig: to})
+	return err
+}
+
 // Network is a summary of a Docker network.
 type Network struct {
 	ID       string `json:"id"`

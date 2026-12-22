@@ -253,6 +253,39 @@ func TestAutheliaValidateConfig(t *testing.T) {
 			Username: "server@example.com", Sender: `"Marineris" <server@example.com>`}
 		return in
 	}
+	withClient := input()
+	secret, hash, err := NewClientSecret()
+	if err != nil || secret == "" {
+		t.Fatal(err)
+	}
+	withClient.Clients = []Client{{ID: "nextcloud", Name: "Family cloud (home)", SecretHash: hash, SecretMethod: SecretMethods[0], PKCE: true,
+		Callbacks: []string{"https://cloud.example.com/apps/user_oidc/code?a=b%20c", "http://localhost:8080/", "app.cloud:///callback"}},
+		// A dot separates the keys of Authelia's configuration.
+		{ID: "photos.example.com", Name: "Photos", SecretHash: hash, SecretMethod: SecretMethods[0], PKCE: true,
+			Callbacks: []string{"https://photos.example.com/cb"}, Restricted: true, Subjects: []string{"group:family", "user:lea"}},
+		{ID: "nobody", Name: "Nobody", SecretHash: hash, SecretMethod: SecretMethods[0], PKCE: true,
+			Callbacks: []string{"https://nobody.example.com/cb"}, Restricted: true}}
+	// Each option, on its own and all of them.
+	base := withClient.Clients[0]
+	withOptions := input()
+	for id, change := range map[string]func(*Client){
+		"no-pkce": func(c *Client) { c.PKCE = false },
+		"claims":  func(c *Client) { c.IDTokenClaims = true },
+		"refresh": func(c *Client) { c.RefreshTokens = true },
+		"post":    func(c *Client) { c.SecretMethod = "client_secret_post" },
+		"public":  func(c *Client) { c.Public, c.SecretHash, c.SecretMethod = true, "", "" },
+		"all": func(c *Client) {
+			c.PKCE, c.IDTokenClaims, c.RefreshTokens, c.SecretMethod = false, true, true, "client_secret_post"
+		},
+		"all-open": func(c *Client) {
+			c.Public, c.SecretHash, c.SecretMethod, c.IDTokenClaims, c.RefreshTokens = true, "", "", true, true
+		},
+	} {
+		c := base
+		c.ID = id
+		change(&c)
+		withOptions.Clients = append(withOptions.Clients, c)
+	}
 	// What an Override may set.
 	const override = `theme: auto
 default_2fa_method: totp
@@ -263,15 +296,26 @@ ntp: {max_desync: 5s}
 privacy_policy: {enabled: true, policy_url: 'https://example.com/privacy'}
 definitions: {network: {home: [192.168.1.0/24]}}
 `
+	const oidcOverride = `identity_providers:
+  oidc:
+    lifespans: {access_token: 2h, refresh_token: 1w, custom: {long: {id_token: 3h}}}
+    enable_pkce_plain_challenge: false
+    minimum_parameter_entropy: 16
+    cors: {endpoints: [token, userinfo], allowed_origins_from_client_redirect_uris: true}
+`
 	for name, in := range map[string]Input{
 		"configured": input(), "overridden": input(), "tuned": tuned, "placeholder": {Settings: store.DefaultSettings()},
 		"email over TLS": withEmail(store.EmailTLS, 465), "email over STARTTLS": withEmail(store.EmailSTARTTLS, 587),
+		"OIDC client": withClient, "OIDC client, overridden": withClient, "OIDC clients with options": withOptions, "OIDC part without a client": input(),
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			cfg, users, err := Render(in)
-			if name == "overridden" {
+			switch name {
+			case "overridden":
 				cfg, err = RenderOverridden(in, override)
+			case "OIDC client, overridden", "OIDC part without a client":
+				cfg, err = RenderOverridden(in, oidcOverride)
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -285,11 +329,24 @@ definitions: {network: {home: [192.168.1.0/24]}}
 			for _, f := range []string{"jwt", "session", "storage", SessionStorePasswordFile, SMTPPasswordFile} {
 				_ = os.WriteFile(filepath.Join(sec, f), []byte(strings.Repeat("x", 64)), 0o644)
 			}
+			second := ""
+			if UsesOIDC(cfg) {
+				keys, err := NewOIDCKeys()
+				if err != nil {
+					t.Fatal(err)
+				}
+				file, err := RenderOIDCKeys(keys)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = os.WriteFile(filepath.Join(sec, OIDCFile), file, 0o644)
+				second = "/secrets/" + OIDCFile
+			}
 			args := []string{"run", "--rm", "-v", dir + ":/config:ro", "-v", sec + ":/secrets:ro"}
 			if in.Settings.Email != nil {
 				args = append(args, "-e", SMTPPasswordEnv("/secrets"))
 			}
-			out, err := exec.Command("docker", append(args, append(EnvArgs("/secrets"), image, "authelia", "validate-config", "--config", "/config/configuration.yml")...)...).CombinedOutput()
+			out, err := exec.Command("docker", append(args, append(EnvArgs("/secrets"), image, "authelia", "validate-config", "--config", ConfigFiles("/config/configuration.yml", second))...)...).CombinedOutput()
 			if err != nil || !strings.Contains(string(out), "without errors") {
 				t.Fatalf("authelia rejected config: %v\n%s\n%s", err, out, cfg)
 			}

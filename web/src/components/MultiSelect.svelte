@@ -95,11 +95,24 @@
     active = shown.length ? 0 : -1;
   }
 
+  // Leaving closes the list. In a dialog that moves what is below it: a click
+  // on a button there ends first, or it would miss the button.
+  let pressed = false;
+
   function focusout(e) {
-    if (!root.contains(e.relatedTarget)) {
-      open = false;
-      active = -1;
-    }
+    if (!pressed && !root.contains(e.relatedTarget)) close();
+  }
+
+  function released() {
+    pressed = false;
+    setTimeout(() => {
+      if (root && !root.contains(document.activeElement)) close();
+    });
+  }
+
+  function close() {
+    open = false;
+    active = -1;
   }
 
   $effect(() => {
@@ -114,6 +127,8 @@
     {#if Icon}<Icon size={14} aria-hidden="true" />{/if}<span class="visually-hidden">{k.label}</span>
   {/if}
 {/snippet}
+
+<svelte:window onpointerdowncapture={() => (pressed = true)} onpointerup={released} onpointercancel={released} />
 
 <div class="ms" bind:this={root} onfocusout={focusout}>
   {#if chosen.length}
@@ -217,6 +232,11 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+  }
+  /* A dialog cuts what goes past its edge, and its buttons are often next. */
+  :global(dialog) .ms-list {
+    position: static;
+    box-shadow: none;
   }
   .ms-head {
     padding: 0.3rem 0.5rem 0.15rem;

@@ -16,6 +16,7 @@
   import StackDetail from './pages/StackDetail.svelte';
   import Storage from './pages/Storage.svelte';
   import Routes from './pages/Routes.svelte';
+  import OidcClients from './pages/OidcClients.svelte';
   import Domains from './pages/Domains.svelte';
   import DNS from './pages/DNS.svelte';
   import Config from './pages/Config.svelte';
@@ -34,6 +35,7 @@
   import Layers from '@lucide/svelte/icons/layers';
   import HardDrive from '@lucide/svelte/icons/hard-drive';
   import Route from '@lucide/svelte/icons/route';
+  import KeyRound from '@lucide/svelte/icons/key-round';
   import GlobeLock from '@lucide/svelte/icons/globe-lock';
   import Network from '@lucide/svelte/icons/network';
   import FileCog from '@lucide/svelte/icons/file-cog';
@@ -54,6 +56,7 @@
     { path: '/storage', label: 'Volumes & networks', icon: HardDrive, component: Storage, admin: true },
     { section: 'Edge', admin: true },
     { path: '/routes', label: 'Routes', icon: Route, component: Routes, admin: true },
+    { path: '/oidc-clients', label: 'OIDC clients', icon: KeyRound, component: OidcClients, admin: true },
     { path: '/domains', label: 'Domains & certificates', icon: GlobeLock, component: Domains, admin: true },
     { path: '/dns', label: 'DNS profiles', icon: Network, component: DNS, admin: true },
     { section: 'System', admin: true },
@@ -70,13 +73,16 @@
 
   // "/" shows the page chosen in Settings → Home page (always the Hub for
   // non-Administrators). /stacks/<name> is the page of one stack
-  // (highlighted as Stacks in the menu). An admin page opened by someone
+  // (highlighted as Stacks in the menu), and
+  // /oidc-clients/new/<route> the OIDC clients page with a new one. An admin page opened by someone
   // else shows that they may not open it.
   let current = $derived.by(() => {
     const page = $path.startsWith('/stacks/')
       ? { path: $path, nav: '/stacks', label: 'Stacks', component: StackDetail, admin: true }
       : $path.startsWith('/users/')
       ? { path: $path, nav: '/users', label: 'User', component: UserDetail, admin: true }
+      : $path.startsWith('/oidc-clients/')
+      ? pages.find((p) => p.path === '/oidc-clients')
       : pages.find((p) => p.path === ($path === '/' ? (isAdmin && app.home === 'dashboard' ? '/dashboard' : '/hub') : $path)) || pages[0];
     return page.admin && !isAdmin ? { path: page.path, label: 'Not allowed', component: NotAllowed } : page;
   });

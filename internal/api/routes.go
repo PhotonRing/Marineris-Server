@@ -152,7 +152,8 @@ func (s *Server) table() []Route {
 		{U, "/api/branding/{asset}", StepUp, Administrator, false, s.handleBrandingAssetPut},
 		{D, "/api/branding/{asset}", StepUp, Administrator, false, s.handleBrandingAssetDelete},
 
-		// Users (who may be acted on: mayActOn, people.go)
+		// Users (who may be acted on: mayActOn, people.go). An update that
+		// changes the e-mail also needs a step-up (handleUserUpdate).
 		{G, "/api/users", Authed, Administrator, false, s.handleUserList},
 		{G, "/api/users/{id}", Authed, Administrator, false, s.handleUserGet},
 		{U, "/api/users/{id}", Authed, Administrator, false, s.handleUserUpdate},
@@ -203,6 +204,18 @@ func (s *Server) table() []Route {
 		{P, "/api/routes", Authed, Administrator, false, s.handleRouteCreate},
 		{U, "/api/routes/{id}", Authed, Administrator, false, s.handleRouteUpdate},
 		{D, "/api/routes/{id}", Authed, Administrator, false, s.handleRouteDelete},
+
+		// OIDC clients (the Client secret is shown once, when created or replaced)
+		{G, "/api/oidc-clients", Authed, Administrator, false, s.handleOIDCClientList},
+		{P, "/api/oidc-clients", StepUp, Administrator, false, s.handleOIDCClientCreate},
+		{G, "/api/oidc-clients/{id}", Authed, Administrator, false, s.handleOIDCClientGet},
+		{U, "/api/oidc-clients/{id}", Authed, Administrator, false, s.handleOIDCClientUpdate},
+		{U, "/api/oidc-clients/{id}/callback-addresses", StepUp, Administrator, false, s.handleOIDCClientCallbacks},
+		{P, "/api/oidc-clients/{id}/secret", StepUp, Administrator, false, s.handleOIDCClientSecret},
+		{P, "/api/oidc-clients/{id}/enable", Authed, Administrator, false, s.handleOIDCClientEnable(true)},
+		{P, "/api/oidc-clients/{id}/disable", Authed, Administrator, false, s.handleOIDCClientEnable(false)},
+		{D, "/api/oidc-clients/{id}", StepUp, Administrator, false, s.handleOIDCClientDelete},
+		{G, "/api/oidc-presets", Authed, Administrator, false, s.handleOIDCPresetList},
 
 		// Containers
 		{G, "/api/containers", Authed, Administrator, false, s.handleContainerList},

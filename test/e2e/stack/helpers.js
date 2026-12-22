@@ -24,6 +24,11 @@ export function setupToken() {
 // Marineris refuse a code seen before, so a step whose code was used waits
 // for the next one.
 const used = new Map();
+
+// The Owner made by the first-run setup (setup.js): { secret, cookies }.
+export const owner = JSON.parse(process.env.STACK_OWNER ?? '{}');
+if (owner.secret) used.set(owner.secret, owner.step);
+
 export async function freshCode(secret) {
   for (;;) {
     const step = Math.floor(Date.now() / 30000);
@@ -36,8 +41,12 @@ export async function freshCode(secret) {
 }
 
 // The Owner's API client on the local listener, with the CSRF token.
+// Before the setup there is no Owner to be signed in as.
 export async function ownerAPI() {
-  const ctx = await request.newContext({ baseURL: LOCAL, extraHTTPHeaders: { Origin: LOCAL } });
+  const ctx = await request.newContext({
+    baseURL: LOCAL, extraHTTPHeaders: { Origin: LOCAL },
+    ...(owner.cookies ? { storageState: { cookies: owner.cookies, origins: [] } } : {}),
+  });
   let csrf = '';
   const call = async (method, path, data) => {
     const res = await ctx.fetch(path, { method, data, headers: csrf ? { 'X-CSRF-Token': csrf } : {} });
@@ -46,6 +55,7 @@ export async function ownerAPI() {
     if (body.csrf_token) csrf = body.csrf_token;
     return body;
   };
+  if (owner.cookies) await call('GET', '/api/auth/session');
   return { ctx, call };
 }
 
@@ -86,4 +96,30 @@ export async function waitServed(page, url, check, timeout = 3 * 60_000) {
     await page.waitForTimeout(3000);
   }
   throw new Error(`${url} not served as expected: ${last}`);
+}
+
+// Opens url, which leads to Authelia's sign-in page, until that page shows. A
+// container that restarts changes the network interfaces of this computer, and
+// Chromium then drops what it is loading (ERR_NETWORK_CHANGED).
+export async function openSignIn(page, url) {
+  await waitServed(page, url, async (p) =>
+    p.url().startsWith(PORTAL) && p.getByRole('textbox', { name: 'Username' }).waitFor({ timeout: 10_000 }).then(() => true, () => false));
+}
+
+// A new User, arranged with an Invite made by call (the Owner's API client,
+// after a step-up) and accepted on the portal. Returns their authenticator's
+// secret.
+export async function newUser(browser, call, { username, password, groups = [] }) {
+  const { url } = await call('POST', '/api/invites', { username, groups });
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await waitServed(page, url, (p) => p.getByLabel('Choose a password').waitFor({ timeout: 10_000 }).then(() => true, () => false));
+  await page.getByLabel('Choose a password').fill(password);
+  await page.getByLabel('Type it again').fill(password);
+  const secret = (await page.locator('#secret').textContent()).trim();
+  await page.getByLabel('Code').fill(await freshCode(secret));
+  await page.getByRole('button', { name: /^Join / }).click();
+  await page.waitForURL((u) => !u.pathname.startsWith('/marineris-link'), { timeout: 60_000 });
+  await context.close();
+  return secret;
 }

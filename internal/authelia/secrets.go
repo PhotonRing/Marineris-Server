@@ -45,11 +45,18 @@ func EnsureSecrets(dir string) error {
 			return err
 		}
 	}
-	p := filepath.Join(dir, SMTPPasswordFile)
-	if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
-		return err
+	for _, name := range []string{SMTPPasswordFile, OIDCFile} {
+		p := filepath.Join(dir, name)
+		if _, err := os.Stat(p); err == nil {
+			continue
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err := secrets.WriteSecretFile(p, nil, true); err != nil {
+			return err
+		}
 	}
-	return secrets.WriteSecretFile(p, nil, true)
+	return nil
 }
 
 // EnvArgs returns `docker run` -e arguments pointing Authelia at the secret

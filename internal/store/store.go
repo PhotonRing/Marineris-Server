@@ -300,12 +300,64 @@ ALTER TABLE config_history ADD COLUMN overridden INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE stacks DROP COLUMN unsafe_ack;
 ALTER TABLE stacks ADD COLUMN acceptances TEXT NOT NULL DEFAULT '';
 `,
+	// 11: the Owner has an e-mail of their own (giveOwnerCertificateEmail).
+	``,
+	// 12: OIDC clients. One whose domain is removed stays, without a domain.
+	`
+CREATE TABLE oidc_clients (
+	id          INTEGER PRIMARY KEY,
+	client_id   TEXT NOT NULL UNIQUE COLLATE NOCASE,
+	name        TEXT NOT NULL,
+	secret_hash TEXT NOT NULL,
+	callbacks   TEXT NOT NULL,
+	domain_id   INTEGER REFERENCES domains(id) ON DELETE SET NULL,
+	enabled     INTEGER NOT NULL DEFAULT 1,
+	created_at  TIMESTAMP NOT NULL,
+	updated_at  TIMESTAMP NOT NULL
+);
+CREATE INDEX oidc_clients_domain ON oidc_clients(domain_id);
+`,
+	// 13: OIDC clients are open to any User or Restricted to an Allow-list,
+	// stored as the routes' ones are.
+	`
+ALTER TABLE oidc_clients ADD COLUMN auth TEXT NOT NULL DEFAULT 'authelia';
+CREATE TABLE oidc_client_allow (
+	id        INTEGER PRIMARY KEY,
+	client_id INTEGER NOT NULL REFERENCES oidc_clients(id) ON DELETE CASCADE,
+	user_id   INTEGER REFERENCES users(id) ON DELETE CASCADE,
+	group_id  INTEGER REFERENCES groups(id) ON DELETE CASCADE,
+	CHECK ((user_id IS NULL) <> (group_id IS NULL)),
+	UNIQUE (client_id, user_id),
+	UNIQUE (client_id, group_id)
+);
+CREATE INDEX oidc_client_allow_user ON oidc_client_allow(user_id);
+CREATE INDEX oidc_client_allow_group ON oidc_client_allow(group_id);
+`,
+	// 14: the type and options of an OIDC client.
+	`
+ALTER TABLE oidc_clients ADD COLUMN public INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE oidc_clients ADD COLUMN pkce INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE oidc_clients ADD COLUMN id_token_claims INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE oidc_clients ADD COLUMN refresh_tokens INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE oidc_clients ADD COLUMN secret_method TEXT NOT NULL DEFAULT 'client_secret_basic';
+`,
+	// 15: an OIDC client may be linked to the route that serves its app, and
+	// outlives it. A route has at most one client.
+	`
+ALTER TABLE oidc_clients ADD COLUMN route_id INTEGER REFERENCES routes(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX oidc_clients_route ON oidc_clients(route_id);
+`,
+	// 16: the preset an OIDC client was created from.
+	`
+ALTER TABLE oidc_clients ADD COLUMN preset TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // migrationSteps are the parts of migrations, by number, that SQL cannot
 // express. Each runs after the SQL of its migration, in its transaction.
 var migrationSteps = map[int]func(context.Context, *sql.Tx) error{
-	9: cleanTitles,
+	9:  cleanTitles,
+	11: giveOwnerCertificateEmail,
 }
 
 func (s *Store) migrate(ctx context.Context) error {
@@ -341,6 +393,11 @@ func (s *Store) migrate(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// querier is the database, or a transaction on it.
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
 func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error {

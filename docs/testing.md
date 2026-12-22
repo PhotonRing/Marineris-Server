@@ -7,11 +7,11 @@ below runs in GitHub Actions (see [When the CI runs](#when-the-ci-runs)).
 |---|---|---|---|
 | Unit | Crypto, store, auth (RFC 6238 vectors), validators, config builders, policy, apply/rollback engine | `internal/**/*_test.go` | `make test` |
 | API security | Golden route table; every route × anonymous / missing CSRF / foreign origin / no Origin / cross-site / stale step-up; login, MFA, replay, throttling, fixation, enumeration; secrets never returned; failed apply reverts the DB | `internal/api/*_test.go` | `make test` |
-| Fuzzing | Hostnames, paths, folders, upstream URLs, sealed values, password hashes, compose pre-scan, Caddy JSON injection, the values and texts of Overrides, the names of the Server e-mail, the titles shown to Users | `Fuzz*` | `make fuzz` (CI: seed corpus with the unit tests, 4 min each weekly, in 4 parallel jobs). A test fails when a validator of `internal/validate` has no fuzz test |
+| Fuzzing | Hostnames, paths, folders, upstream URLs, sealed values, password hashes, compose pre-scan, Caddy JSON injection, the values and texts of Overrides, the names of the Server e-mail, the titles shown to Users, the client IDs, Callback addresses and secret hashes of OIDC clients | `Fuzz*` | `make fuzz` (CI: seed corpus with the unit tests, 4 min each weekly, in 4 parallel jobs). A test fails when a validator of `internal/validate` has no fuzz test |
 | Real binaries | Generated Caddy config through `caddy validate` (every module and field exists); generated Authelia config through `authelia validate-config` | `TestCaddyValidate`, `TestAutheliaValidateConfig` | CI job *real-tools* |
 | Browser e2e | Setup wizard, login, wrong credentials, every page without CSP violations, **passkey registration and login** with a virtual authenticator, cookie flags | `test/e2e` | `make e2e` |
-| Browser e2e, whole stack | Against `deploy/demo/demo.sh up` (Caddy, Authelia, Valkey): an Invite accepted with an authenticator or a passkey (virtual authenticator), sign-in through Authelia, what a non-Administrator sees and is refused, a disabled User's open session refused, a Reset link, a route Restricted to a Group (a User not on its Allow-list stopped by Authelia right after the password; Group membership changes taking effect on the next request, without signing in again), a shorter session and an Authelia Override applied while the Owner stays signed in | `test/e2e/stack` | `npx playwright test -c playwright.stack.config.js` in `test/e2e`, on a fresh demo (CI job *e2e-stack*) |
-| Integration | The real compose stack with a test ACME CA (Pebble + DNS): setup, certificates issued, routing, Authelia forward-auth and header spoofing, an Authelia sign-in surviving Authelia's and Valkey's restarts, Authelia restarted with a Server e-mail and without it, stack deployed through the socket proxy, an Unsafe stack that waits for the Owner, is accepted, then deploys, CrowdSec ban enforced at the edge, rejected config rolled back with traffic intact, socket-proxy deny list, runtime hardening of every container | `test/integration` | `make integration` |
+| Browser e2e, whole stack | Against `deploy/demo/demo.sh up` (Caddy, Authelia, Valkey): an Invite accepted with an authenticator or a passkey (virtual authenticator), sign-in through Authelia, what a non-Administrator sees and is refused, a disabled User's open session refused, a Reset link, a route Restricted to a Group (a User not on its Allow-list stopped by Authelia right after the password; Group membership changes taking effect on the next request, without signing in again), a shorter session and an Authelia Override applied while the Owner stays signed in, an OIDC sign-in to a small app that is only on the apps network and trusts only the stack's CA (`oidc-app/app.mjs`: Consent remembered when the User asks for it, claims received, a wrong Callback address refused, a replaced Client secret refused; as a Public client, sign-in refused without PKCE and refresh tokens that work; Restricted to a Group, then to a User too, then to an empty Allow-list: who is admitted signs in, everyone else is sent back to the app with `access_denied`; a disabled User refused, and their refresh token dead while the others' work; nobody signed in through a client that is off, nor by a token from before once it is on again) | `test/e2e/stack` | `npx playwright test -c playwright.stack.config.js` in `test/e2e`, on a fresh demo (CI job *e2e-stack*) |
+| Integration | The real compose stack with a test ACME CA (Pebble + DNS): setup, certificates issued, routing, Authelia forward-auth and header spoofing, an Authelia sign-in surviving Authelia's and Valkey's restarts, Authelia restarted with a Server e-mail and without it, stack deployed through the socket proxy, an Unsafe stack that waits for the Owner, is accepted, then deploys, CrowdSec ban enforced at the edge, rejected config rolled back with traffic intact, the portal reached from a container that is only on the apps network, again after Caddy's container is recreated and still without a way out to the internet, socket-proxy deny list, runtime hardening of every container | `test/integration` | `make integration` |
 | Static analysis | golangci-lint (gosec, errorlint, staticcheck…), svelte-check, shellcheck, hadolint, actionlint-clean workflows | `.golangci.yml` | `make lint` |
 | Supply chain & secrets | gitleaks (full history), govulncheck, npm audit, Trivy (images and IaC), CodeQL (Go, JS) | `ci.yml` | CI |
 | Dynamic scan | OWASP ZAP baseline on both listeners, failing on missing security headers, cookie flags, information leaks | `ci.yml`, `.zap/rules.tsv` | CI |
@@ -62,6 +62,11 @@ A high or critical CodeQL alert left open fails **CI result** (job
 
 Before pushing, `scripts/check.sh` catches most failures locally.
 
+The tests of what Marineris deletes in Authelia's database use the tables of a
+real one, `internal/authelia/testdata/database-4.39.28.sql`: when Authelia is
+updated to a version with other tables, take the `.schema` of the database it
+creates and rename the file.
+
 ## Online demo
 
 The demo on GitHub Pages is the real web UI built with `VITE_DEMO=1`
@@ -76,7 +81,14 @@ Go tests record their refusals in `internal/*/testdata/*refusals.golden.json`
 (rewritten with `-update-golden`), and `web/src/demo/overrides.test.js`
 (`npm run test:scripts`) compares the demo's with them. The findings of the
 stack policy work the same way, with `internal/stacks/testdata/policy.golden.json`
-and `web/src/demo/policy.test.js`.
+and `web/src/demo/policy.test.js`. Callback addresses too, with
+`internal/validate/testdata/callback_addresses.json` (written by hand) and
+`web/src/demo/oidc.test.js`, and so does telling whether they are at the address
+of the client's route, with `internal/api/testdata/callback_routes.json`.
+
+The presets of the OIDC clients have no copy: the demo's build reads the
+server's `internal/api/oidc_presets.json`. The CI does not run the apps
+themselves: try a preset that is added or changed with the real app.
 
 ## Operational checks (runbooks)
 

@@ -190,7 +190,7 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	ownContainers := append([]string{a.cfg.AutheliaContainer}, systemContainers...)
+	ownContainers := append([]string{a.cfg.AutheliaContainer, a.cfg.CaddyContainer}, systemContainers...)
 	dk, err := docker.New(a.cfg.DockerHost, a.cfg.AppsNetwork, ownContainers)
 	if err != nil {
 		return err
@@ -328,10 +328,23 @@ func (a *app) applyOnStartup(ctx context.Context) {
 func (a *app) housekeeping(ctx context.Context) {
 	t := time.NewTicker(10 * time.Minute)
 	defer t.Stop()
+	// More often than the rest: apps cannot sign anyone in once Caddy's
+	// container has been recreated, and no route to a container works while
+	// Caddy could not rejoin the apps network. At once too, because the
+	// startup apply does not get there when Authelia fails.
+	// The tokens of whoever lost access to an app as well: a token issued during
+	// the change, or a deletion that failed, is dealt with within a minute. When
+	// there is nothing to delete, it only reads.
+	often := time.NewTicker(time.Minute)
+	defer often.Stop()
+	a.cmgr.CheckPortalAliases(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-often.C:
+			a.cmgr.CheckPortalAliases(ctx)
+			a.cmgr.EndLostAccess(ctx)
 		case <-t.C:
 			if n, err := a.store.PurgeExpiredSessions(ctx, time.Now().UTC(), a.cfg.SessionIdle); err == nil && n > 0 {
 				a.log.Info("purged expired sessions", "count", n)

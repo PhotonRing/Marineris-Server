@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { get, post, put, del, describe } from '../lib/api.js';
   import { toast } from '../lib/state.svelte.js';
+  import { namesOf } from '../lib/access.js';
   import { link } from '../lib/router.js';
   import Modal from '../components/Modal.svelte';
 
@@ -72,8 +73,14 @@
     }
   }
 
+  function removeQuestion(d) {
+    let q = `Remove ${d.name}? Routes using it must be deleted first.`;
+    if (d.clients?.length) q += `\n\nOIDC clients on this domain: ${namesOf(d.clients)}.\nThey stay, without a domain, and nobody can sign in to their apps through it. Choose another domain for each on the OIDC clients page, then give its app the new issuer.`;
+    return q;
+  }
+
   async function remove(d) {
-    if (!confirm(`Remove ${d.name}? Routes using it must be deleted first.`)) return;
+    if (!confirm(removeQuestion(d))) return;
     try {
       await del(`/api/domains/${d.id}`);
       toast(`Domain ${d.name} removed`);

@@ -1,10 +1,10 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/photonring/marineris-server/internal/configmgr"
@@ -26,41 +26,9 @@ type userView struct {
 	Reset *store.Link `json:"reset,omitempty"`
 	// Routes: the Restricted routes whose Allow-list admits the User, on
 	// the User's own page (nil in the list).
-	Routes *[]userRoute `json:"routes,omitempty"`
-}
-
-// userRoute is a Restricted route admitting a User: directly, and through
-// which of their Groups.
-type userRoute struct {
-	ID      int64    `json:"id"`
-	Name    string   `json:"name"`
-	Enabled bool     `json:"enabled"`
-	Direct  bool     `json:"direct"`
-	Groups  []string `json:"groups"`
-}
-
-// routesAllowing lists the Restricted routes whose Allow-list admits u.
-func (s *Server) routesAllowing(ctx context.Context, u *store.User) ([]userRoute, error) {
-	routes, err := s.Store.ListRoutes(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := []userRoute{}
-	for _, rt := range routes {
-		if rt.Auth != store.AuthRestricted {
-			continue
-		}
-		direct, groups := rt.AllowedThrough(u)
-		if !direct && len(groups) == 0 {
-			continue
-		}
-		if groups == nil {
-			groups = []string{}
-		}
-		out = append(out, userRoute{ID: rt.ID, Name: rt.Name, Enabled: rt.Enabled, Direct: direct, Groups: groups})
-	}
-	slices.SortStableFunc(out, func(a, b userRoute) int { return strings.Compare(a.Name, b.Name) })
-	return out, nil
+	Routes *[]admission `json:"routes,omitempty"`
+	// Clients: the OIDC clients that admit the User, there too.
+	Clients *[]clientAdmission `json:"clients,omitempty"`
 }
 
 func viewOf(u *store.User, owner int64) userView {
@@ -105,7 +73,11 @@ func (s *Server) handleUserGet(w http.ResponseWriter, r *http.Request, rc *reqCt
 	if err != nil {
 		return err
 	}
-	v.Routes = &routes
+	clients, err := s.clientsAdmitting(ctx, u)
+	if err != nil {
+		return err
+	}
+	v.Routes, v.Clients = &routes, &clients
 	if u.ResetPending {
 		if v.Reset, err = s.Store.UserReset(ctx, u.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
@@ -157,10 +129,22 @@ func (s *Server) handleUserUpdate(w http.ResponseWriter, r *http.Request, rc *re
 	if err != nil {
 		return err
 	}
-	if err := s.Store.UpdateUserProfile(r.Context(), u.ID, name, email); err != nil {
-		return err
+	details := ""
+	if email != u.Email {
+		// Refused before anyone is asked to confirm their identity for it.
+		if err := s.Store.CheckUserEmail(r.Context(), u.ID, email); err != nil {
+			return emailRefused(err)
+		}
+		// Apps recognise a User by their address.
+		if err := s.checkStepUp(rc); err != nil {
+			return err
+		}
+		details = "e-mail: " + cmp.Or(u.Email, "none") + " → " + cmp.Or(email, "none")
 	}
-	s.audit(r, rc, "user.update", u.Username, true, "")
+	if err := s.Store.UpdateUserProfile(r.Context(), u.ID, name, email); err != nil {
+		return emailRefused(err)
+	}
+	s.audit(r, rc, "user.update", u.Username, true, details)
 	s.applyAsync(rc.actor(), "user "+u.Username+" updated", true, false)
 	return s.handleUserGet(w, r, rc)
 }
@@ -196,10 +180,19 @@ func (s *Server) handleUserDelete(w http.ResponseWriter, r *http.Request, rc *re
 	if err != nil {
 		return err
 	}
-	var listed []string
+	admitting, err := s.clientsAdmitting(ctx, u)
+	if err != nil {
+		return err
+	}
+	var routes, clients []string // with the User themselves on the Allow-list
 	for _, rt := range allowing {
 		if rt.Direct {
-			listed = append(listed, rt.Name)
+			routes = append(routes, rt.Name)
+		}
+	}
+	for _, c := range admitting {
+		if c.Direct {
+			clients = append(clients, c.Name)
 		}
 	}
 	// Sessions, Marineris passkeys, Group memberships and Allow-list
@@ -207,7 +200,7 @@ func (s *Server) handleUserDelete(w http.ResponseWriter, r *http.Request, rc *re
 	if err := s.Store.DeleteUser(ctx, u.ID); err != nil {
 		return err
 	}
-	s.audit(r, rc, "user.delete", u.Username, true, allowListsLeft(listed))
+	s.audit(r, rc, "user.delete", u.Username, true, allowListsLeft(routes, clients))
 	s.applyAsync(rc.actor(), "user "+u.Username+" deleted", true, false)
 	out := map[string]any{"ok": true}
 	// Authelia's own rows (passkeys, authenticator): a later User with the
