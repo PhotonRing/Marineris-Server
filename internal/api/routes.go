@@ -152,7 +152,8 @@ func (s *Server) table() []Route {
 		{U, "/api/branding/{asset}", StepUp, Administrator, false, s.handleBrandingAssetPut},
 		{D, "/api/branding/{asset}", StepUp, Administrator, false, s.handleBrandingAssetDelete},
 
-		// Users (who may be acted on: mayActOn, people.go)
+		// Users (who may be acted on: mayActOn, people.go). An update that
+		// changes the e-mail also needs a step-up (handleUserUpdate).
 		{G, "/api/users", Authed, Administrator, false, s.handleUserList},
 		{G, "/api/users/{id}", Authed, Administrator, false, s.handleUserGet},
 		{U, "/api/users/{id}", Authed, Administrator, false, s.handleUserUpdate},

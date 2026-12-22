@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -104,6 +106,57 @@ func TestAdministratorEditsDisplayNameAndEmail(t *testing.T) {
 	// Editing one's own display name and e-mail is allowed.
 	if r := c.do("PUT", userPath(e.userID("bob"), ""), map[string]string{"display_name": "Bob", "email": ""}); r.Status != 200 {
 		t.Fatalf("own User: %d %s", r.Status, r.Raw)
+	}
+}
+
+// Apps recognise a User by their e-mail address: changing it needs a step-up
+// and says so in the audit log.
+func TestChangingAnEmailNeedsStepUp(t *testing.T) {
+	t.Parallel()
+	e := usersEnv(t)
+	carol := userPath(e.userID("carol"), "")
+	fresh, stale := e.signedIn("bob"), e.autheliaClient("bob")
+	stale.do("GET", "/api/auth/session", nil)
+	put := func(c *client, name, email string) resp {
+		return c.do("PUT", carol, map[string]string{"display_name": name, "email": email})
+	}
+	refused := func(step, name, email string) {
+		t.Helper()
+		if r := put(stale, name, email); r.Status != 403 || r.code() != "reauth_required" {
+			t.Errorf("%s without step-up: %d %s", step, r.Status, r.Raw)
+		}
+	}
+	accepted := func(step string, r resp) {
+		t.Helper()
+		if r.Status != 200 {
+			t.Errorf("%s: %d %s", step, r.Status, r.Raw)
+		}
+	}
+	refused("a first address", "Carol D.", "carol@example.com")
+	if b := fresh.do("GET", carol, nil).Body; b["display_name"] != "carol" || b["email"] != "" {
+		t.Errorf("a refused change was saved: %v", b)
+	}
+	accepted("a name alone", put(stale, "Carol", ""))
+	accepted("a first address", put(fresh, "Carol", "carol@example.com"))
+	accepted("a name alone, with an address", put(stale, "Carol D.", " carol@example.com "))
+	refused("another address", "Carol D.", "carol@example.org")
+	refused("no address any more", "Carol D.", "")
+	accepted("both", put(fresh, "Carol", "carol@example.org"))
+	accepted("nothing", put(stale, "Carol", "carol@example.org"))
+	accepted("no address any more", put(fresh, "Carol", ""))
+
+	got := e.audited("user.update", "%[1]s %[3]s %[4]v %[5]s")
+	slices.Reverse(got)
+	want := []string{
+		"bob carol true display name: carol → Carol",
+		"bob carol true e-mail: none → carol@example.com",
+		"bob carol true display name: Carol → Carol D.",
+		"bob carol true display name: Carol D. → Carol; e-mail: carol@example.com → carol@example.org",
+		"bob carol true ",
+		"bob carol true e-mail: carol@example.org → none",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("audit:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

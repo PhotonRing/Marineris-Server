@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -416,17 +415,11 @@ func (s *Server) changeOIDCClient(r *http.Request, rc *reqCtx, action, done stri
 			return nil, err
 		}
 		c = &next
-		parts := []string{"client ID " + c.ClientID}
-		after := oidcClientValues(c, domains)
-		for i, v := range oidcClientValues(old, domains) {
-			if v != after[i] {
-				parts = append(parts, fmt.Sprintf("%s: %s → %s", v[0], v[1], after[i][1]))
-			}
-		}
-		if len(parts) == 1 && c.SecretHash == old.SecretHash {
+		changes := valueChanges(oidcClientValues(old, domains), oidcClientValues(c, domains))
+		if len(changes) == 0 && c.SecretHash == old.SecretHash {
 			return nil, errUnchanged
 		}
-		details = strings.Join(parts, "; ")
+		details = strings.Join(append([]string{"client ID " + c.ClientID}, changes...), "; ")
 		all = slices.Clone(all)
 		all[i] = c
 		return all, nil
