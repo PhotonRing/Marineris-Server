@@ -1072,3 +1072,19 @@ test('restoring a version: its Override and Authelia settings come back and stay
   await expect(page.getByRole('row', { name: /config\.rollback authelia version 4; inactivity: 30m → 1h; Override removed/ }).first()).toBeVisible();
   expect(problems).toEqual([]);
 });
+
+test('the page of a stack fits the width of a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const name of ['media', 'backup', 'home']) {
+    await page.goto('./#/stacks');
+    await page.goto(`./#/stacks/${name}`);
+    await expect(page.getByRole('navigation', { name: 'Services' })).toBeVisible();
+    const tabs = page.locator('.service-panel .tabs button');
+    for (let i = 0; i < await tabs.count(); i++) {
+      await tabs.nth(i).click();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name}, ${await tabs.nth(i).innerText()}`).toBeLessThanOrEqual(390);
+    }
+    await page.getByRole('button', { name: /compose\.yaml/ }).first().click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name}, compose.yaml`).toBeLessThanOrEqual(390);
+  }
+});
