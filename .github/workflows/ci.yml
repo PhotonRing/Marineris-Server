@@ -3,8 +3,9 @@ name: CI
 # The only workflow that tests the code. It runs:
 # - on pull requests, once per push (a newer push cancels the older run);
 #   documentation-only changes only run lint and secret scanning;
-# - from the release workflow, before images are published;
-# - weekly, with long fuzzing (and the code-scanning baseline of main).
+# - from the release workflow, before images are published, unless the pull
+#   request already tested the same files (scripts/tested-tree.sh);
+# - weekly, with long fuzzing and repeated race tests (and the code-scanning baseline of main).
 #
 # Jobs only run when the files they test changed (scripts/changed-areas.sh).
 # "CI result" sums them up: it is the check the main branch ruleset requires
@@ -529,8 +530,24 @@ jobs:
 
   # ----------------------------------------------------------------- weekly
 
+  # A race between a test and the work Marineris does in the background only
+  # shows on some runs: repeat the packages that have such work.
+  race:
+    name: "Weekly: repeated race tests"
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go test -race -count=5 -timeout 50m ./internal/api ./internal/configmgr ./internal/store
+
   fuzz:
-    name: Extended fuzzing
+    name: "Weekly: extended fuzzing"
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 90

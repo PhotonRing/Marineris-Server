@@ -4,7 +4,8 @@ name: Release
 # "Unreleased" in CHANGELOG.md to a new "## [X.Y.Z] - date" section and merge
 # to main. On every push to main, this workflow looks at the newest version
 # section of CHANGELOG.md; if its tag vX.Y.Z does not exist yet, it runs the
-# full test suite, publishes the signed images, creates the tag and the GitHub
+# full test suite (unless the pull request passed it on exactly the same
+# files: scripts/tested-tree.sh), publishes the signed images, creates the tag and the GitHub
 # release (notes taken from that section), publishes the demo site (GitHub
 # Pages) and deletes merged branches.
 # It only starts when CHANGELOG.md changes (or by hand, e.g. to retry).
@@ -28,9 +29,14 @@ jobs:
   version:
     name: Is there a version to release?
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
     outputs:
       tag: ${{ steps.v.outputs.tag }}
       release: ${{ steps.v.outputs.release }}
+      tested: ${{ steps.tested.outputs.tested }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,11 +61,16 @@ jobs:
             echo "release=true" >> "$GITHUB_OUTPUT"
             git tag "$tag" && scripts/release-notes.sh "$tag" > /dev/null
           fi
+      - id: tested
+        if: steps.v.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "tested=$(scripts/tested-tree.sh "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
 
   checks:
     name: Full test suite
     needs: version
-    if: needs.version.outputs.release == 'true'
+    if: needs.version.outputs.release == 'true' && needs.version.outputs.tested != 'true'
     # A called workflow may not use more permissions than its caller grants
     # (CodeQL uploads its results).
     permissions:
@@ -70,6 +81,11 @@ jobs:
   images:
     name: Publish signed images
     needs: [version, checks]
+    # Without a status function in "if", a skipped job skips all that follow.
+    if: >-
+      !cancelled() && needs.version.outputs.release == 'true' &&
+      (needs.checks.result == 'success' ||
+      (needs.checks.result == 'skipped' && needs.version.outputs.tested == 'true'))
     # arm64 is emulated (QEMU).
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -152,6 +168,7 @@ jobs:
   release:
     name: Tag and GitHub release
     needs: [version, images]
+    if: "!cancelled() && needs.images.result == 'success'"
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -181,6 +198,7 @@ jobs:
   demo:
     name: Publish the demo site
     needs: release
+    if: "!cancelled() && needs.release.result == 'success'"
     # A called workflow may not use more permissions than its caller grants.
     permissions:
       contents: read
@@ -191,6 +209,7 @@ jobs:
   cleanup-branches:
     name: Keep only main
     needs: release
+    if: "!cancelled() && needs.release.result == 'success'"
     runs-on: ubuntu-24.04
     permissions:
       contents: write # delete merged branches

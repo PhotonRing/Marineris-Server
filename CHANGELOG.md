@@ -12,7 +12,7 @@ fixes, major = breaking changes).
 
 **Releasing is automatic:** move the entries of *Unreleased* to a new
 `## [X.Y.Z] - date` section and merge to `main`. The release workflow sees the
-new version, runs the full test suite, publishes the signed images, creates the
+new version, checks that the full test suite passed, publishes the signed images, creates the
 tag `vX.Y.Z` and the GitHub release — whose body is that section, followed by
 the list of commits and the image digests — then deletes merged branches.
 
