@@ -1311,13 +1311,30 @@ test("e-mail addresses: a shared one is flagged until it is fixed, one in use is
   await page.getByLabel('Display name').fill('Marc B.');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Marc B.' })).toBeVisible();
+  // Apps may know them by their address: another one needs a step-up. Given up,
+  // nothing is saved and what was typed stays.
+  const stepUp = page.getByRole('dialog').filter({ hasText: "Confirm it's you" });
+  await expect(stepUp).toHaveCount(0);
+  await page.getByLabel('Display name').fill('Marc C.');
   await page.getByLabel('E-mail').fill('marc@mars.example');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(stepUp).toBeVisible();
+  await stepUp.getByRole('button', { name: 'Close' }).click();
+  await expect(stepUp).toHaveCount(0);
+  await expect(page.getByLabel('E-mail')).toHaveValue('marc@mars.example');
+  await expect(page.getByLabel('Display name')).toHaveValue('Marc C.');
+  await expect(page.getByRole('heading', { name: 'Marc B.' })).toBeVisible();
+  await expect(page.getByText('Another User has the same address')).toBeVisible();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await confirmIdentity(page);
+  await expect(page.getByRole('heading', { name: 'Marc C.' })).toBeVisible();
   await expect(page.getByText('Another User has the same address')).toHaveCount(0);
   await page.getByRole('link', { name: 'Users', exact: true }).first().click();
   await expect(page.getByText('marc@mars.example')).toBeVisible();
   await expect(shared).toHaveCount(0);
   await expect(page.locator('.badge', { hasText: 'shared' })).toHaveCount(0);
+  await page.goto('./#/audit');
+  await expect(page.getByText('e-mail: Lea@mars.example → marc@mars.example')).toBeVisible();
   expect(problems).toEqual([]);
 });
 

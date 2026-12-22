@@ -987,8 +987,13 @@ const routes = [
     const email = (b.email || '').trim();
     const why = emailError(email, { users: db.users, invites: db.links || [], current: u.email });
     if (why) return fail(400, 'invalid', `email: ${why}`, { field: 'email' });
+    // Apps may know them by their address: changing it needs a step-up.
+    const moved = email !== u.email;
+    const stepUp = moved && unconfirmed();
+    if (stepUp) return stepUp;
+    const details = moved ? `e-mail: ${u.email || 'none'} → ${email || 'none'}` : '';
     Object.assign(u, { display_name: name, email, updated_at: iso() });
-    audit('user.update', u.username);
+    audit('user.update', u.username, details);
     applied(`user ${u.username} updated`, ['authelia']);
     return ok(userDetail(u));
   })],
