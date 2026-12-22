@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { watch } from './helpers.js';
+import { confirmIdentity, watch } from './helpers.js';
 
 const lines = (page) => page.getByRole('tabpanel').locator('tbody tr');
 
@@ -60,13 +60,11 @@ test('the Detections stay visible while CrowdSec is off, and fit a phone', async
   await page.goto('./#/crowdsec');
   await page.getByRole('button', { name: 'Turn off', exact: true }).click();
   await page.getByRole('button', { name: 'Turn CrowdSec off' }).click();
-  const identity = page.getByRole('dialog').filter({ hasText: "Confirm it's you" });
-  await identity.getByLabel('Password').fill('demo');
-  await identity.getByLabel('Authenticator code').fill('123456');
-  await identity.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await confirmIdentity(page);
+  await expect(page.locator('.toast')).toHaveText('CrowdSec is off: Bans are not enforced');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('tab', { name: 'Detections' }).click();
-  await expect(page.getByText('Bans are not enforced')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Bans are not enforced' })).toBeVisible();
   await expect(lines(page)).toHaveCount(50);
   await page.addStyleTag({ content: '* { letter-spacing: 1px }' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

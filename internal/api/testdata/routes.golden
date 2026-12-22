@@ -85,6 +85,7 @@ POST   /api/config/versions/{id}/rollback         stepup  proxy  both
 POST   /api/containers/{id}/restart               authed  admin  both
 POST   /api/containers/{id}/start                 authed  admin  both
 POST   /api/containers/{id}/stop                  authed  admin  both
+POST   /api/crowdsec/bans                         authed  admin  both
 POST   /api/crowdsec/bans/lift                    authed  admin  both
 POST   /api/crowdsec/disable                      stepup  admin  both
 POST   /api/crowdsec/enable                       authed  admin  both
