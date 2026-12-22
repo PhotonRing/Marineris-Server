@@ -80,6 +80,9 @@ var containerCases = []struct {
 	{"hostname: crowdsec.lan", finding{Refused, "hostname", "crowdsec.lan"}},
 	{"networks: {default: {aliases: [web, authelia]}}", finding{Refused, "networks.default.aliases", "authelia"}},
 	{"networks: {default: {aliases: [CrowdSec]}}", finding{Refused, "networks.default.aliases", "CrowdSec"}},
+	{"hostname: auth.example.com", finding{Refused, "hostname", "auth.example.com"}},
+	{"hostname: Auth.Other.org.", finding{Refused, "hostname", "Auth.Other.org."}},
+	{"networks: {default: {aliases: [web, AUTH.example.com]}}", finding{Refused, "networks.default.aliases", "AUTH.example.com"}},
 	{"networks: {shared: {aliases: [marineris-anything]}}", finding{Refused, "networks.shared.aliases", "marineris-anything"}},
 	{"volumes: ['/srv/media:/media:rshared']", finding{Unsafe, "volumes", "/srv/media:/media:rw,rshared"}},
 	{"volumes: [{type: cluster, source: v, target: /v}]", finding{Unsafe, "volumes", "cluster:v:/v:rw"}},
@@ -112,6 +115,7 @@ var fileCases = []struct {
 	{"services: {a: {image: x, container_name: marineris}}", finding{Refused, "container_name", "marineris"}},
 	{"services: {a: {image: x, container_name: marineris-anything}}", finding{Refused, "container_name", "marineris-anything"}},
 	{"services: {a: {image: x, container_name: Authelia}}", finding{Refused, "container_name", "Authelia"}},
+	{"services: {a: {image: x, container_name: Auth.example.com}}", finding{Refused, "container_name", "Auth.example.com"}},
 	{"services: {a: {image: x, container_name: crowdsec}}", finding{Refused, "container_name", "crowdsec"}},
 	{"services: {a: {provider: {type: tool}}}", finding{Refused, "provider", "{type: tool}"}},
 	{"services: {a: {image: x, post_start: [{command: [x]}]}}", finding{Refused, "post_start", "{command: [x]}"}},
@@ -182,8 +186,11 @@ func undeclared(mount string) string {
 	return "services: {a: {image: x, pre_start: [{command: [x], volumes: [" + mount + "]}]}}"
 }
 
+// The hosts of the sign-in portal on the server of these tests.
+var portalHosts = map[string]bool{"auth.example.com": true, "auth.other.org": true}
+
 // Names no service takes, compared as DNS does.
-var reservedServices = []string{"marineris", "authelia", "crowdsec", "marineris-anything", "Authelia", "crowdsec.", "authelia.lan"}
+var reservedServices = []string{"marineris", "authelia", "crowdsec", "marineris-anything", "Authelia", "crowdsec.", "authelia.lan", "auth.example.com", "Auth.Other.org"}
 
 // Networks and models the container cases refer to.
 const declared = "\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}"
@@ -282,6 +289,7 @@ networks:
 	undeclared("'vpn_data:/v', 's_nas:/n', 'new:/w', ./data:/d, /srv/media:/m, /v2"),
 	"services: {caddy: {image: x, container_name: caddy, hostname: caddy}, valkey: {image: x, container_name: valkey, networks: {default: {aliases: [valkey, cache]}}}}",
 	"services: {my-authelia: {image: x, container_name: marinerisk, hostname: app.marineris.example, networks: {default: {aliases: [crowdsec-ui, authelia2]}}}}",
+	"services: {auth: {image: x, container_name: auth, hostname: app.example.com, networks: {default: {aliases: [auth.example.net, auth.example.com.lan, my-auth.example.com]}}}}",
 	"services: {a: {image: x, develop: {watch: [{path: /src, action: sync, target: /src}]}}}",
 }
 
@@ -296,6 +304,7 @@ func checkCompose(t *testing.T, compose string) []Violation {
 	t.Helper()
 	d := installation(t, "marineris", "marineris-apps")
 	m := NewManager("/opt/marineris/data/stacks", "", []string{"/srv", "/mnt"}, []string{"marineris", "marineris-caddy"}, d, "marineris-apps")
+	m.SetPortalHosts(func(context.Context) (map[string]bool, error) { return portalHosts, nil })
 	vs, err := m.Check(context.Background(), "s", []byte(compose), nil)
 	if err != nil {
 		t.Fatalf("%s\n%v", compose, err)

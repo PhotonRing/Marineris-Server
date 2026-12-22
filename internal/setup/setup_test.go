@@ -70,6 +70,9 @@ func TestSetupHappyPath(t *testing.T) {
 		t.Fatalf("%+v", settings)
 	}
 	u, _ := st.GetUserByName(ctx, "admin")
+	if u.Email != "ops@example.com" {
+		t.Fatalf("the Owner's e-mail: %q", u.Email)
+	}
 	if strings.Contains(u.TOTPSecret, "=") || u.TOTPLastStep == 0 {
 		t.Fatal("TOTP not sealed or replay counter not initialised")
 	}
@@ -85,6 +88,23 @@ func TestSetupHappyPath(t *testing.T) {
 	}
 	if tok3, _ := s.EnsureToken(ctx); tok3 != "" {
 		t.Fatal("no token may exist after setup")
+	}
+}
+
+// A certificate address no User may have is not saved as the Owner's own.
+func TestSetupKeepsAnUnusualCertificateAddressToItself(t *testing.T) {
+	ctx := context.Background()
+	s, st, _ := newService(t)
+	tok, _ := s.EnsureToken(ctx)
+	req := validRequest(t, s, tok)
+	req.ACMEEmail = "o'ps@example.com"
+	if _, err := s.Finish(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	settings, _ := st.GetSettings(ctx)
+	u, _ := st.GetUserByName(ctx, "admin")
+	if settings.ACMEEmail != req.ACMEEmail || u.Email != "" {
+		t.Fatalf("certificate address %q, the Owner's %q", settings.ACMEEmail, u.Email)
 	}
 }
 

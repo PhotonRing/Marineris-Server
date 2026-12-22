@@ -300,7 +300,9 @@ ALTER TABLE config_history ADD COLUMN overridden INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE stacks DROP COLUMN unsafe_ack;
 ALTER TABLE stacks ADD COLUMN acceptances TEXT NOT NULL DEFAULT '';
 `,
-	// 11: OIDC clients. One whose domain is removed stays, without a domain.
+	// 11: the Owner has an e-mail of their own (giveOwnerCertificateEmail).
+	``,
+	// 12: OIDC clients. One whose domain is removed stays, without a domain.
 	`
 CREATE TABLE oidc_clients (
 	id          INTEGER PRIMARY KEY,
@@ -320,7 +322,8 @@ CREATE INDEX oidc_clients_domain ON oidc_clients(domain_id);
 // migrationSteps are the parts of migrations, by number, that SQL cannot
 // express. Each runs after the SQL of its migration, in its transaction.
 var migrationSteps = map[int]func(context.Context, *sql.Tx) error{
-	9: cleanTitles,
+	9:  cleanTitles,
+	11: giveOwnerCertificateEmail,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

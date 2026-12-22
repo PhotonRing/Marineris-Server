@@ -45,7 +45,7 @@ function container(n, name, image, extra = {}) {
 }
 
 export function seed() {
-  const admin = { id: 1, username: 'admin', display_name: 'admin', email: '', disabled: false, groups: ['admins'], created_at: ago(43200), updated_at: ago(43200) };
+  const admin = { id: 1, username: 'admin', display_name: 'admin', email: 'admin@mars.example', disabled: false, groups: ['admins'], created_at: ago(43200), updated_at: ago(43200) };
   const containers = [
     container(1, 'marineris', `ghcr.io/photonring/marineris:${VERSION}`, { health: 'healthy', status: 'Up 3 days (healthy)', ports: [8080, 8081], stack: 'marineris', service: 'marineris', networks: ['marineris_auth', 'marineris_docker-api', 'marineris_outbound', 'marineris_ui'], system: true }),
     container(2, 'marineris-caddy', `ghcr.io/photonring/marineris-caddy:${VERSION}`, { ports: [80, 443, 2019], stack: 'marineris', service: 'caddy', networks: ['marineris-apps', 'marineris_auth', 'marineris_crowdsec', 'marineris_edge', 'marineris_ui'], system: true }),
@@ -76,10 +76,11 @@ export function seed() {
     meta: { listener: 'edge', name: 'Marineris', setup_complete: true, ui_host: 'mars.example', version: `${VERSION} (demo)` },
     user: admin,
     // The Users page (admin is the Owner).
+    // Marc has Léa's e-mail: both are flagged.
     users: [
       admin,
       { id: 2, username: 'lea', display_name: 'Léa', email: 'lea@mars.example', disabled: false, groups: ['family'], created_at: ago(20000), updated_at: ago(20000) },
-      { id: 3, username: 'marc', display_name: 'Marc', email: '', disabled: true, groups: ['friends'], created_at: ago(9000), updated_at: ago(600) },
+      { id: 3, username: 'marc', display_name: 'Marc', email: 'Lea@mars.example', disabled: true, groups: ['friends'], created_at: ago(9000), updated_at: ago(600) },
     ],
     groupNames: ['family', 'friends'],
     groupIds,

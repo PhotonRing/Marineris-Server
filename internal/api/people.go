@@ -100,6 +100,18 @@ func cleanEmail(v string) (string, error) {
 	return v, nil
 }
 
+// emailRefused turns the store's refusal of an e-mail address into a field
+// error; other errors stay as they are.
+func emailRefused(err error) error {
+	switch {
+	case errors.Is(err, store.ErrEmailTaken):
+		return fieldError("email", "is already used by another User")
+	case errors.Is(err, store.ErrEmailReserved):
+		return fieldError("email", "is reserved by a pending Invite")
+	}
+	return err
+}
+
 func cleanUsername(v string) (string, error) {
 	v = strings.TrimSpace(v)
 	if err := validate.Username(v); err != nil {

@@ -83,6 +83,9 @@ type Server struct {
 	LockedVolumes []LockedVolume
 	// OwnProjects are the Compose projects of Marineris (names.go).
 	OwnProjects map[string]bool
+	// PortalHosts are the hosts of the sign-in portal, as DNS compares them
+	// (portal.go).
+	PortalHosts map[string]bool
 }
 
 // Volume is a volume that exists on the server.

@@ -394,8 +394,9 @@ func TestATestEmailIsDelivered(t *testing.T) {
 			e, owner := appliedEnv(t)
 			srv := newSMTPServer(t, tc.setUp)
 			e.useSMTP(srv)
-			// Submitted, not saved: to the server's address, the Owner having
-			// none of their own.
+			// Submitted, not saved: to the certificate address, the Owner
+			// having none of their own.
+			mustEmail(t, e, owner, testUser, "")
 			r := owner.do("POST", serverEmailPath+"/test", serverEmail(map[string]any{"security": tc.security}))
 			if r.Status != 200 || r.Body["ok"] != true || r.Body["to"] != "ops@example.com" {
 				t.Fatalf("submitted: %d %s", r.Status, r.Raw)

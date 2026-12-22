@@ -334,6 +334,28 @@ func usersDoc(users []User) m {
 	return m{"users": out}
 }
 
+// SetEmails returns the users file users with the e-mail of every User
+// replaced by the one in emails, by Username (none: an empty address).
+func SetEmails(users []byte, emails map[string]string) ([]byte, error) {
+	var doc struct {
+		Users map[string]m `yaml:"users"`
+	}
+	if err := yaml.Unmarshal(users, &doc); err != nil {
+		return nil, fmt.Errorf("authelia: reading the users file: %w", err)
+	}
+	for name, u := range doc.Users {
+		if u == nil {
+			return nil, fmt.Errorf("authelia: the users file has nothing on %q", name)
+		}
+		u["email"] = emails[name]
+	}
+	out, err := yaml.Marshal(m{"users": doc.Users})
+	if err != nil {
+		return nil, err
+	}
+	return append([]byte(generatedHeader), out...), nil
+}
+
 // resources sorts resources by host, longest path prefix first, and merges
 // duplicates (admin-only wins).
 func resources(in []Resource) []Resource {

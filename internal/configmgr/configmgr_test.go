@@ -332,9 +332,9 @@ func TestAutheliaUsersFileFollowsGroups(t *testing.T) {
 		got[name] = fmt.Sprintf("%s|%s|%v|disabled=%v", u.DisplayName, u.Email, u.Groups, u.Disabled)
 	}
 	want := map[string]string{
-		"admin": "admin|ops@example.com|[admins]|disabled=false",
+		"admin": "admin||[admins]|disabled=false",
 		"carol": "Carol C.|carol@example.org|[admins family proxy-admins]|disabled=false",
-		"dave":  "dave|ops@example.com|[]|disabled=true",
+		"dave":  "dave||[]|disabled=true",
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("users file:\n got  %v\n want %v", got, want)

@@ -67,7 +67,7 @@ func TestUsersListShowsGroupsStateAndOwner(t *testing.T) {
 		got = append(got, fmt.Sprintf("%v %v %v %v %v owner=%v", u["username"], u["display_name"], u["email"], u["groups"], u["state"], u["owner"]))
 	}
 	want := []string{
-		"admin admin  [admins] active owner=true",
+		"admin admin ops@example.com [admins] active owner=true",
 		"bob bob  [admins] active owner=false",
 		"carol carol  [family] active owner=false",
 	}

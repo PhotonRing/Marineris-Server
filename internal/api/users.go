@@ -158,7 +158,7 @@ func (s *Server) handleUserUpdate(w http.ResponseWriter, r *http.Request, rc *re
 		return err
 	}
 	if err := s.Store.UpdateUserProfile(r.Context(), u.ID, name, email); err != nil {
-		return err
+		return emailRefused(err)
 	}
 	s.audit(r, rc, "user.update", u.Username, true, "")
 	s.applyAsync(rc.actor(), "user "+u.Username+" updated", true, false)

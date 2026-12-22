@@ -77,7 +77,8 @@ var ErrUsernameTaken = errors.New("store: username taken")
 var ErrUsernameReserved = errors.New("store: username reserved by a pending invite")
 
 // CreateInvite stores an Invite with its token's hash. The Username must be
-// free: neither a User's nor reserved by another pending Invite.
+// free: neither a User's nor reserved by another pending Invite. The same
+// goes for the e-mail (ErrEmailTaken, ErrEmailReserved).
 func (s *Store) CreateInvite(ctx context.Context, l *Link, tokenHash string) error {
 	groups, err := json.Marshal(nonNil(l.GroupIDs))
 	if err != nil {
@@ -99,6 +100,9 @@ func (s *Store) CreateInvite(ctx context.Context, l *Link, tokenHash string) err
 		}
 		if n > 0 {
 			return ErrUsernameReserved
+		}
+		if err := s.emailFree(ctx, tx, l.Email); err != nil {
+			return err
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO user_links(kind, token_hash, username, display_name, email, groups, created_by, created_at, expires_at)
 			VALUES ('invite', ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -366,8 +370,9 @@ func (s *Store) useLink(ctx context.Context, tx *sql.Tx, id int64) error {
 
 // AcceptInvite uses the pending Invite l and creates its User, with the
 // Invite's names and the Groups that still exist, in one transaction. It
-// fails with ErrNotFound when the Invite is no longer pending and with
-// ErrUsernameTaken when a User got the Username meanwhile.
+// fails with ErrNotFound when the Invite is no longer pending, and with
+// ErrUsernameTaken or ErrEmailTaken when a User got the Username or the
+// e-mail meanwhile.
 func (s *Store) AcceptInvite(ctx context.Context, l *Link, u *User) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		if err := s.useLink(ctx, tx, l.ID); err != nil {

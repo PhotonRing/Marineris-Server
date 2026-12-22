@@ -1643,6 +1643,99 @@
   ]
  },
  {
+  "compose": "services: {a: {image: x, hostname: auth.example.com}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "hostname",
+    "value": "auth.example.com",
+    "message": "the name \"auth.example.com\" is reserved for the sign-in portal",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], hostname: auth.example.com}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.hostname",
+    "value": "auth.example.com",
+    "message": "the name \"auth.example.com\" is reserved for the sign-in portal",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, hostname: Auth.Other.org.}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "hostname",
+    "value": "Auth.Other.org.",
+    "message": "the name \"Auth.Other.org.\" is reserved for the sign-in portal",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], hostname: Auth.Other.org.}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.hostname",
+    "value": "Auth.Other.org.",
+    "message": "the name \"Auth.Other.org.\" is reserved for the sign-in portal",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, networks: {default: {aliases: [web, AUTH.example.com]}}}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "networks.default.aliases",
+    "value": "AUTH.example.com",
+    "message": "the name \"AUTH.example.com\" is reserved for the sign-in portal",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], networks: {default: {aliases: [web, AUTH.example.com]}}}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start",
+    "value": "x",
+    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
+    "level": "refused"
+   },
+   {
+    "service": "a",
+    "setting": "pre_start.networks.default.aliases",
+    "value": "AUTH.example.com",
+    "message": "the name \"AUTH.example.com\" is reserved for the sign-in portal",
+    "level": "refused"
+   }
+  ]
+ },
+ {
   "compose": "services: {a: {image: x, networks: {shared: {aliases: [marineris-anything]}}}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
   "findings": [
    {
@@ -2310,6 +2403,18 @@
     "setting": "container_name",
     "value": "Authelia",
     "message": "the name \"Authelia\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, container_name: Auth.example.com}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "container_name",
+    "value": "Auth.example.com",
+    "message": "the name \"Auth.example.com\" is reserved for the sign-in portal",
     "level": "refused"
    }
   ]
@@ -3073,6 +3178,30 @@
   ]
  },
  {
+  "compose": "services: {auth.example.com: {image: x}}",
+  "findings": [
+   {
+    "service": "auth.example.com",
+    "setting": "name",
+    "value": "auth.example.com",
+    "message": "the name \"auth.example.com\" is reserved for the sign-in portal",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {Auth.Other.org: {image: x}}",
+  "findings": [
+   {
+    "service": "Auth.Other.org",
+    "setting": "name",
+    "value": "Auth.Other.org",
+    "message": "the name \"Auth.Other.org\" is reserved for the sign-in portal",
+    "level": "refused"
+   }
+  ]
+ },
+ {
   "compose": "services:\n  jellyfin:\n    image: jellyfin/jellyfin:10.10\n    container_name: jellyfin\n    hostname: jellyfin\n    user: \"1000:1000\"\n    restart: unless-stopped\n    init: true\n    environment:\n      TZ: Europe/Paris\n    volumes:\n      - config:/config\n      - ./cache:/cache\n      - /srv/media:/media:ro\n    tmpfs: [/tmp]\n    ports: [\"8096:8096\"]\n    cap_drop: [ALL]\n    cap_add: [CHOWN, NET_BIND_SERVICE]\n    security_opt: [\"no-new-privileges:true\"]\n    read_only: true\n    networks: [default, apps]\n    labels:\n      io.marineris.main: \"true\"\n    healthcheck:\n      test: [\"CMD\", \"true\"]\n      interval: 30s\n    external_links: [other]\n    logging:\n      driver: json-file\n      options: {max-size: 10m, max-file: \"3\"}\n    x-note: kept\nvolumes:\n  config: {}\nnetworks:\n  apps:\n    external: true\n    name: marineris-apps\nx-note: {any: thing}\n",
   "findings": []
  },
@@ -3118,6 +3247,10 @@
  },
  {
   "compose": "services: {my-authelia: {image: x, container_name: marinerisk, hostname: app.marineris.example, networks: {default: {aliases: [crowdsec-ui, authelia2]}}}}",
+  "findings": []
+ },
+ {
+  "compose": "services: {auth: {image: x, container_name: auth, hostname: app.example.com, networks: {default: {aliases: [auth.example.net, auth.example.com.lan, my-auth.example.com]}}}}",
   "findings": []
  },
  {

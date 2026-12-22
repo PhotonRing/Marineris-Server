@@ -455,7 +455,7 @@ func (m *Manager) autheliaInput(ctx context.Context, st store.Settings) (autheli
 	}
 	for _, u := range users {
 		in.Users = append(in.Users, authelia.User{
-			Username: u.Username, DisplayName: u.DisplayName, Email: st.EmailOf(u), PasswordHash: u.PasswordHash,
+			Username: u.Username, DisplayName: u.DisplayName, Email: u.AppEmail(), PasswordHash: u.PasswordHash,
 			// A Reset link blocks the User until it is used or revoked.
 			Groups: u.Groups, Disabled: u.Disabled || u.ResetPending,
 		})

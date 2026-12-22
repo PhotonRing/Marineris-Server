@@ -59,8 +59,8 @@ type Settings struct {
 	Email *ServerEmail `json:"email,omitempty"`
 }
 
-// EmailOf is the address u gets e-mail at: their own, or the server's when
-// they have none.
+// EmailOf is the address Marineris itself writes to u at: their own, or the
+// certificate address when they have none. Apps get User.AppEmail instead.
 func (s Settings) EmailOf(u *User) string {
 	if u.Email != "" {
 		return u.Email

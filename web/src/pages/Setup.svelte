@@ -105,7 +105,7 @@
         <div class="field">
           <label for="email">E-mail for Let's Encrypt</label>
           <input id="email" name="email" type="email" bind:value={email} required autocomplete="email" />
-          <div class="help">Used for certificate expiry notices.</div>
+          <div class="help">Used for certificate expiry notices, and as your own e-mail until you change it.</div>
         </div>
         <div class="field">
           <label for="host">Public hostname of this UI (optional)</label>
