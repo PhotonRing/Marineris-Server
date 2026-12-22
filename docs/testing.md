@@ -18,7 +18,7 @@ below runs in GitHub Actions (see [When the CI runs](#when-the-ci-runs)).
 | Dynamic scan | OWASP ZAP baseline on both listeners, failing on missing security headers, cookie flags, information leaks | `ci.yml`, `.zap/rules.tsv` | CI |
 
 Coverage gates (`scripts/coverage-gate.sh`) keep security-critical packages
-above their minimums (validators 90 %, setup 80 %, …).
+above their minimums (validators 90 %, setup and the listeners' guard 80 %, …).
 
 The tests of `internal/api` and `internal/configmgr` run in parallel (lint asks
 for `t.Parallel()`): each has its own server, database and folder.

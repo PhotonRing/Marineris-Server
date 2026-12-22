@@ -16,7 +16,7 @@ while read -r line; do
   min=0
   case "$pkg" in
     */internal/validate) min=90 ;;
-    */internal/setup) min=80 ;;
+    */internal/setup|*/internal/netguard) min=80 ;;
     */internal/dnsprofiles|*/internal/certs) min=80 ;;
     */internal/caddy|*/internal/authelia) min=70 ;;
     */internal/api|*/internal/secrets|*/internal/configmgr) min=65 ;;
