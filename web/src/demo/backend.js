@@ -85,6 +85,12 @@ const holds = (item, u) => ({
   groups: item.allow_list.groups.map((g) => g.name).filter((g) => u.groups.includes(g)),
 });
 
+// The OIDC clients a change concerns: like store.ClientRefs.
+const clientRefs = (concerned) => db.oidcClients
+  .filter(concerned)
+  .map((c) => ({ id: c.id, name: c.name }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+
 // The audit detail of a deleted User or Group.
 function allowListsLeft(routes, clients) {
   const of = [
@@ -680,7 +686,7 @@ const routes = [
     return ok({ ok: true, steps });
   }],
 
-  ['GET', '/api/domains', () => ok(db.domains)],
+  ['GET', '/api/domains', () => ok(db.domains.map((d) => ({ ...d, clients: clientRefs((c) => c.domain_id === d.id) })))],
   ['POST', '/api/domains', (p, b) => {
     if (!HOST.test(b.name || '')) return fail(400, 'invalid', 'name: is not a valid domain name', { field: 'name' });
     if (db.domains.some((d) => d.name === b.name)) return fail(409, 'conflict', `the domain ${b.name} already exists`);
@@ -1106,7 +1112,10 @@ function groupList() {
     .filter((r) => r.auth === 'restricted' && r.allow_list.groups.some((g) => g.name === name))
     .map((r) => ({ id: r.id, name: r.name, last: r.allow_list.groups.length + r.allow_list.users.length === 1 }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
-  const group = (name, builtin) => ({ id: groupId(name), name, builtin, members: member(name), routes: allowing(db.routes, name), clients: allowing(db.oidcClients, name) });
+  const group = (name, builtin) => ({
+    id: groupId(name), name, builtin, members: member(name), routes: allowing(db.routes, name), clients: allowing(db.oidcClients, name),
+    member_clients: clientRefs((c) => db.users.some((u) => u.groups.includes(name) && admits(c, u))),
+  });
   return [...BUILTIN_GROUPS.map((name) => group(name, true)), ...db.groupNames.map((name) => group(name, false))];
 }
 

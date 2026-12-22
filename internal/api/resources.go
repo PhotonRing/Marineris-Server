@@ -504,10 +504,29 @@ func (s *Server) handleDomainList(w http.ResponseWriter, r *http.Request, rc *re
 	if err != nil {
 		return err
 	}
-	if ds == nil {
-		ds = []*store.Domain{}
+	clients, err := s.Store.ListOIDCClients(r.Context())
+	if err != nil {
+		return err
 	}
-	return ok(w, ds)
+	out := []domainView{}
+	for _, d := range ds {
+		out = append(out, domainView{Domain: d, Clients: clientsOf(clients, d.ID)})
+	}
+	return ok(w, out)
+}
+
+// domainView is a domain with the OIDC clients that removing it leaves without
+// one.
+type domainView struct {
+	*store.Domain
+	Clients []store.ClientRef `json:"clients"`
+}
+
+// clientsOf names those of clients whose issuer is on the domain.
+func clientsOf(clients []*store.OIDCClient, domain int64) []store.ClientRef {
+	return store.ClientRefs(clients, func(c *store.OIDCClient) bool {
+		return c.DomainID != nil && *c.DomainID == domain
+	})
 }
 
 func (s *Server) domainDNS(ctx context.Context, d *store.Domain) (*caddy.DNS, error) {
@@ -629,10 +648,8 @@ func (s *Server) handleDomainDelete(w http.ResponseWriter, r *http.Request, rc *
 		return err
 	}
 	var had []int64 // the OIDC clients of the domain
-	for _, c := range clients {
-		if c.DomainID != nil && *c.DomainID == id {
-			had = append(had, c.ID)
-		}
+	for _, c := range clientsOf(clients, id) {
+		had = append(had, c.ID)
 	}
 	if err := s.Store.DeleteDomain(ctx, id); err != nil {
 		return err
@@ -755,20 +772,16 @@ func (s *Server) handleRouteList(w http.ResponseWriter, r *http.Request, rc *req
 	if err != nil {
 		return err
 	}
-	type linkedClient struct {
-		ID   int64  `json:"id"`
-		Name string `json:"name"`
-	}
 	type routeView struct {
 		*store.Route
-		Icon   string        `json:"icon"`   // resolved hub icon (own, linked or automatic)
-		Client *linkedClient `json:"client"` // the OIDC client linked to it, if any
+		Icon   string           `json:"icon"`   // resolved hub icon (own, linked or automatic)
+		Client *store.ClientRef `json:"client"` // the OIDC client linked to it, if any
 	}
 	out := make([]routeView, 0, len(rs))
 	for _, rt := range rs {
 		v := routeView{Route: rt, Icon: ir.url(rt)}
 		if c := clients[rt.ID]; c != nil {
-			v.Client = &linkedClient{c.ID, c.Name}
+			v.Client = &store.ClientRef{ID: c.ID, Name: c.Name}
 		}
 		out = append(out, v)
 	}
