@@ -88,7 +88,7 @@ func Build(in Input) ([]byte, error) {
 	return marshal(cfg)
 }
 
-func marshal(cfg obj) ([]byte, error) { return json.MarshalIndent(cfg, "", "  ") }
+func marshal(cfg any) ([]byte, error) { return json.MarshalIndent(cfg, "", "  ") }
 
 func render(in Input) (obj, error) {
 	if err := Validate(in); err != nil {
@@ -337,7 +337,7 @@ func servers(in Input) obj {
 		} else {
 			chain = append(chain, dropIdentity())
 		}
-		chain = append(chain, obj{"handler": "reverse_proxy", "upstreams": []obj{{"dial": in.Env.MarinerisUpstream}}})
+		chain = append(chain, plainProxy(in.Env.MarinerisUpstream))
 		routes = append(routes, anchored(AnchorUI, hostRoute([]string{h}, "", chain)))
 	}
 	// Authelia portal, one per domain.
@@ -349,7 +349,7 @@ func servers(in Input) obj {
 			p := shield(in, "authelia_portal", nil)
 			return append(p,
 				dropIdentity(),
-				obj{"handler": "reverse_proxy", "upstreams": []obj{{"dial": in.Env.MarinerisUpstream}}})
+				plainProxy(in.Env.MarinerisUpstream))
 		}
 		if UIServed(in) && in.Settings.UIProtectWithAuthelia {
 			routes = append(routes, hostRoute(portals, PortalPasskeyPath, page()))
@@ -364,7 +364,7 @@ func servers(in Input) obj {
 			routes = append(routes, hostRoute([]string{p}, PortalLinkPath, page()))
 		}
 		chain := shield(in, "authelia_portal", nil)
-		chain = append(chain, obj{"handler": "reverse_proxy", "upstreams": []obj{{"dial": in.Env.AutheliaUpstream}}})
+		chain = append(chain, plainProxy(in.Env.AutheliaUpstream))
 		routes = append(routes, anchored(AnchorPortal, hostRoute(portals, "", chain)))
 	}
 	for _, r := range servedRoutes(in) {
