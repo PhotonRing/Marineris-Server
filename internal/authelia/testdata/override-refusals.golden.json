@@ -37,7 +37,7 @@
  },
  {
   "text": "identity_providers: {oidc: {hmac_secret: x}}",
-  "error": "identity_providers.oidc.hmac_secret: secrets cannot be set in an Override"
+  "error": "identity_providers.oidc.hmac_secret: the signing key and the HMAC secret are made by Marineris, for the clients of the OIDC clients page"
  },
  {
   "text": "duo_api: {integration_key: x}",
@@ -56,36 +56,124 @@
   "error": "webauthn.disable: TOTP and WebAuthn cannot both be off: no second factor would be left"
  },
  {
-  "text": "identity_providers: {oidc: {clients: [{authorization_policy: one_factor}]}}",
-  "error": "identity_providers.oidc.clients.0.authorization_policy: must ask for two factors"
+  "text": "identity_providers: {oidc: {clients: [{client_id: a, public: true}]}}",
+  "error": "identity_providers.oidc.clients: clients are managed on the OIDC clients page"
  },
  {
-  "text": "identity_providers: {oidc: {authorization_policies: {a: {default_policy: One_Factor}}}}",
-  "error": "identity_providers.oidc.authorization_policies.a.default_policy: must ask for two factors"
+  "text": "identity_providers: {oidc: {clients: []}}",
+  "error": "identity_providers.oidc.clients: clients are managed on the OIDC clients page"
  },
  {
-  "text": "identity_providers: {oidc: {authorization_policies: {a: {rules: [{policy: bypass}]}}}}",
-  "error": "identity_providers.oidc.authorization_policies.a.rules.0.policy: must ask for two factors"
+  "text": "identity_providers: {oidc: {clients: ~}}",
+  "error": "identity_providers.oidc.clients: clients are managed on the OIDC clients page"
  },
  {
-  "text": "identity_providers: {oidc: {clients: [{client_secret: x}]}}",
-  "error": "identity_providers.oidc.clients.0.client_secret: secrets cannot be set in an Override"
+  "text": "identity_providers: {oidc: {authorization_policies: {a: {default_policy: two_factor}}}}",
+  "error": "identity_providers.oidc.authorization_policies: who may sign in to a client is set on the OIDC clients page"
  },
  {
-  "text": "identity_providers:\n  oidc:\n    authorization_policies:\n      a:\n        default_policy: one_factor",
-  "error": "identity_providers.oidc.authorization_policies.a.default_policy: must ask for two factors"
+  "text": "identity_providers: {oidc: {jwks: [{key: x}]}}",
+  "error": "identity_providers.oidc.jwks: the signing key and the HMAC secret are made by Marineris, for the clients of the OIDC clients page"
  },
  {
-  "text": "identity_providers:\n  oidc:\n    authorization_policies:\n      a:\n        default_policy: 'Bypass'",
-  "error": "identity_providers.oidc.authorization_policies.a.default_policy: must ask for two factors"
+  "text": "identity_providers: {oidc: {jwks: []}}",
+  "error": "identity_providers.oidc.jwks: the signing key and the HMAC secret are made by Marineris, for the clients of the OIDC clients page"
  },
  {
-  "text": "identity_providers:\n  oidc:\n    authorization_policies:\n      a:\n        default_policy:",
-  "error": "identity_providers.oidc.authorization_policies.a.default_policy: must ask for two factors"
+  "text": "identity_providers: {oidc: {issuer_private_key: x}}",
+  "error": "identity_providers.oidc.issuer_private_key: the signing key and the HMAC secret are made by Marineris, for the clients of the OIDC clients page"
+ },
+ {
+  "text": "identity_providers: {oidc: {issuer_certificate_chain: x}}",
+  "error": "identity_providers.oidc.issuer_certificate_chain: the signing key and the HMAC secret are made by Marineris, for the clients of the OIDC clients page"
+ },
+ {
+  "text": "identity_providers: {oidc: {enable_pkce_plain_challenge: true}}",
+  "error": "identity_providers.oidc.enable_pkce_plain_challenge: must be false: apps must prove themselves with S256"
+ },
+ {
+  "text": "identity_providers: {oidc: {enable_client_debug_messages: 1}}",
+  "error": "identity_providers.oidc.enable_client_debug_messages: must be false: apps would receive Authelia's internal errors"
+ },
+ {
+  "text": "totp: &c {clients: []}\nidentity_providers: {oidc: {<<: *c}}",
+  "error": "identity_providers.oidc.clients: clients are managed on the OIDC clients page"
+ },
+ {
+  "text": "identity_providers: {oidc.clients: []}",
+  "error": "identity_providers.oidc.clients: is not a valid key: only lowercase letters, digits, \"_\" and \"-\""
+ },
+ {
+  "text": "identity_providers: {oidc: {Clients: []}}",
+  "error": "identity_providers.oidc.Clients: is not a valid key: only lowercase letters, digits, \"_\" and \"-\""
+ },
+ {
+  "text": "identity_providers: [{oidc: {clients: []}}]",
+  "error": "identity_providers: must be a mapping (key: value)"
+ },
+ {
+  "text": "identity_providers: {oidc: [{clients: []}]}",
+  "error": "identity_providers.oidc: must be a mapping (key: value)"
+ },
+ {
+  "text": "identity_providers:\n  oidc:\n    clients:",
+  "error": "identity_providers.oidc.clients: clients are managed on the OIDC clients page"
+ },
+ {
+  "text": "identity_providers:\n  oidc:\n    clients: x",
+  "error": "identity_providers.oidc.clients: clients are managed on the OIDC clients page"
+ },
+ {
+  "text": "identity_providers:\n  oidc:\n    authorization_policies:\n      a:\n        default_policy: two_factor",
+  "error": "identity_providers.oidc.authorization_policies: who may sign in to a client is set on the OIDC clients page"
  },
  {
   "text": "identity_providers:\n  oidc:\n    hmac_secret: x",
-  "error": "identity_providers.oidc.hmac_secret: secrets cannot be set in an Override"
+  "error": "identity_providers.oidc.hmac_secret: the signing key and the HMAC secret are made by Marineris, for the clients of the OIDC clients page"
+ },
+ {
+  "text": "identity_providers:\n  oidc:\n    jwks:",
+  "error": "identity_providers.oidc.jwks: the signing key and the HMAC secret are made by Marineris, for the clients of the OIDC clients page"
+ },
+ {
+  "text": "identity_providers:\n  oidc:\n    issuer_private_key: x",
+  "error": "identity_providers.oidc.issuer_private_key: the signing key and the HMAC secret are made by Marineris, for the clients of the OIDC clients page"
+ },
+ {
+  "text": "identity_providers:\n  oidc:\n    issuer_certificate_chain: x",
+  "error": "identity_providers.oidc.issuer_certificate_chain: the signing key and the HMAC secret are made by Marineris, for the clients of the OIDC clients page"
+ },
+ {
+  "text": "identity_providers:\n  oidc:\n    enable_pkce_plain_challenge: true",
+  "error": "identity_providers.oidc.enable_pkce_plain_challenge: must be false: apps must prove themselves with S256"
+ },
+ {
+  "text": "identity_providers:\n  oidc:\n    enable_pkce_plain_challenge: 'false'",
+  "error": "identity_providers.oidc.enable_pkce_plain_challenge: must be false: apps must prove themselves with S256"
+ },
+ {
+  "text": "identity_providers:\n  oidc:\n    enable_client_debug_messages: true",
+  "error": "identity_providers.oidc.enable_client_debug_messages: must be false: apps would receive Authelia's internal errors"
+ },
+ {
+  "text": "identity_providers:\n  oidc:\n    enable_client_debug_messages:",
+  "error": "identity_providers.oidc.enable_client_debug_messages: must be false: apps would receive Authelia's internal errors"
+ },
+ {
+  "text": "identity_providers:\n  oidc:\n    lifespans:\n      access_token: 2h\n    clients: x",
+  "error": "identity_providers.oidc.clients: clients are managed on the OIDC clients page"
+ },
+ {
+  "text": "identity_providers:",
+  "error": "identity_providers: must be a mapping (key: value)"
+ },
+ {
+  "text": "identity_providers: x",
+  "error": "identity_providers: must be a mapping (key: value)"
+ },
+ {
+  "text": "identity_providers:\n  oidc: x",
+  "error": "identity_providers.oidc: must be a mapping (key: value)"
  },
  {
   "text": "definitions:\n  network:\n    password: x",

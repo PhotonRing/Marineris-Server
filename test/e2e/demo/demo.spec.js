@@ -501,7 +501,13 @@ test('Authelia Override: previewed, refused, applied and deleted; hidden from ot
 
   await text.fill('identity_providers:\n  oidc:\n    authorization_policies:\n      family:\n        default_policy: one_factor');
   await form.getByRole('button', { name: 'Preview' }).click();
-  await expect(form.getByRole('status')).toContainText('identity_providers.oidc.authorization_policies.family.default_policy: must ask for two factors');
+  await expect(form.getByRole('status')).toContainText('identity_providers.oidc.authorization_policies: who may sign in to a client is set on the OIDC clients page');
+
+  // Token lifetimes are accepted, and wait for a client.
+  await text.fill('identity_providers:\n  oidc:\n    lifespans:\n      access_token: 2h');
+  await form.getByRole('button', { name: 'Preview' }).click();
+  await expect(form.getByRole('status')).toContainText('Valid. It changes nothing.');
+  await expect(form.getByRole('status')).toContainText('identity_providers.oidc is left out while no OIDC client is enabled');
 
   await text.fill('totp:\n  issuer: Mars server');
   await form.getByRole('button', { name: 'Apply' }).click();

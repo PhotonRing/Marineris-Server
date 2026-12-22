@@ -601,3 +601,50 @@ func TestCaddyAnswersToThePortalHostsOnTheAppsNetwork(t *testing.T) {
 	subdomain("auth")
 	want("without a client", "")
 }
+
+// Token lifetimes set in the Override reach Authelia while a client is enabled.
+// Without one they are left out, the Override is not suspended, and they apply
+// again with the next client.
+func TestTokenLifetimesOutliveTheLastClient(t *testing.T) {
+	t.Parallel()
+	e, owner, domain := oidcEnv(t)
+	const override = "theme: light\nidentity_providers: {oidc: {lifespans: {access_token: 2h, refresh_token: 1w}}}"
+	check := func(when string, client bool) {
+		t.Helper()
+		doc := e.autheliaDoc()
+		providers, _ := doc["identity_providers"].(map[string]any)
+		oidc, _ := providers["oidc"].(map[string]any)
+		want := "<nil>"
+		if client {
+			want = "map[access_token:2h refresh_token:1w]"
+		}
+		if got := fmt.Sprint(oidc["lifespans"]); got != want || (providers != nil) != client || doc["theme"] != "light" {
+			t.Errorf("%s: lifespans %s, theme %v, identity_providers %v", when, got, doc["theme"], providers)
+		}
+		if (e.oidcSecrets() != "") != client {
+			t.Errorf("%s: the second file does not follow the clients", when)
+		}
+		if s := suspendedOf(t, owner); len(s) != 0 {
+			t.Errorf("%s: suspended: %v", when, s)
+		}
+		r := owner.do("POST", autheliaPreviewPath, map[string]any{"override": override})
+		note, _ := r.Body["note"].(string)
+		if r.Status != 200 || r.Body["valid"] != true || strings.Contains(note, "left out while no OIDC client is enabled") == client ||
+			strings.Contains(fmt.Sprint(r.Body["diff"]), "access_token: 2h") != client {
+			t.Errorf("%s: preview: %d %s", when, r.Status, r.Raw)
+		}
+	}
+	mustSave(t, owner, override)
+	check("without a client", false)
+	path, _ := mustCreateClient(t, owner, cloudClient(domain, nil))
+	check("with the first client", true)
+	if r := owner.do("DELETE", path, nil); r.Status != 200 {
+		t.Fatalf("delete: %d %s", r.Status, r.Raw)
+	}
+	check("after the last client", false)
+	mustCreateClient(t, owner, cloudClient(domain, nil))
+	check("with the next client", true)
+	if r := owner.do("GET", autheliaOverridePath, nil); r.Body["text"] != override {
+		t.Errorf("the Override changed: %s", r.Raw)
+	}
+}

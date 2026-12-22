@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { mergeCaddy, SAMPLE } from './override-caddy.js';
-import { mergeAuthelia } from './override.js';
+import { mergeAuthelia, noteAuthelia } from './override.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const refusals = (path) => JSON.parse(read(`../../../internal/${path}`));
@@ -73,6 +73,22 @@ test('ordinary Overrides are accepted', () => {
   ]) assert.equal(refusalOf(() => mergeCaddy(sample, text)), 'accepted', text);
   for (const text of ['totp:\n  issuer: Mars server\n  skew: 2', '# a note\ntheme: "light" # bright', 'webauthn:\n    selection_criteria:\n        user_verification: required\nlog:\n    level: warn', 'definitions:\n  user_attributes:\n    a:\n      expression: x']) {
     assert.equal(refusalOf(() => mergeAuthelia(configs.authelia, text)), 'accepted', text);
+  }
+});
+
+test('the oidc part of the Authelia Override applies only while a client is enabled', () => {
+  const without = 'theme: dark\n';
+  const withClient = 'identity_providers:\n    oidc:\n        clients:\n            - client_id: cloud\ntheme: dark\n';
+  const text = 'identity_providers:\n  oidc:\n    enable_pkce_plain_challenge: false\n    lifespans:\n      access_token: 2h';
+  assert.equal(mergeAuthelia(without, text), without);
+  assert.match(noteAuthelia(without, text), /left out while no OIDC client is enabled/);
+  const merged = mergeAuthelia(withClient, text);
+  assert.match(merged, /\n {8}lifespans:\n {12}access_token: 2h\n/);
+  assert.match(merged, /- client_id: cloud\n/);
+  assert.equal(noteAuthelia(withClient, text), '');
+  for (const generated of [without, withClient]) {
+    assert.equal(mergeAuthelia(generated, 'identity_providers:\n  oidc:'), generated);
+    assert.equal(noteAuthelia(generated, 'theme: light'), '');
   }
 });
 
