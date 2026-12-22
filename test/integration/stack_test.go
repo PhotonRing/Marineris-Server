@@ -456,6 +456,8 @@ networks:
 			t.Fatal("the CrowdSec handler is not in the Caddy configuration")
 		}
 		bansAreSeenAndLifted(t, a)
+		freshStepUp(t, a, secret)
+		trustedAddressesAreApplied(t, a)
 		bannedVisitorPage(t, a)
 		crowdSecIsTurnedOffAndOn(t, a)
 	}
@@ -500,6 +502,20 @@ networks:
 			t.Errorf("audit log misses %s", action)
 		}
 	}
+}
+
+// freshStepUp proves the Owner's identity again.
+func freshStepUp(t *testing.T, a *api, secret string) {
+	t.Helper()
+	waitFor(t, "a fresh step-up", 2*time.Minute, func() error {
+		// A code is accepted once, so another one may be needed.
+		code, _ := auth.TOTPCode(secret, auth.TOTPStep(time.Now()))
+		if c, _, raw := a.do("POST", "/api/auth/reauth", map[string]string{"password": password, "code": code}); c != 200 {
+			time.Sleep(30 * time.Second)
+			return fmt.Errorf("HTTP %d: %s", c, raw)
+		}
+		return nil
+	})
 }
 
 // sessionSurvivesRestarts signs in through the Authelia portal, then edits a
@@ -600,15 +616,7 @@ func portalStaysReachable(t *testing.T, a *api, secret string) {
 			domain = d["id"]
 		}
 	}
-	waitFor(t, "a fresh step-up", 2*time.Minute, func() error {
-		// A code is accepted once, so another one may be needed.
-		code, _ := auth.TOTPCode(secret, auth.TOTPStep(time.Now()))
-		if c, _, raw := a.do("POST", "/api/auth/reauth", map[string]string{"password": password, "code": code}); c != 200 {
-			time.Sleep(30 * time.Second)
-			return fmt.Errorf("HTTP %d: %s", c, raw)
-		}
-		return nil
-	})
+	freshStepUp(t, a, secret)
 	if contains(caddyNames(t), portal) {
 		t.Fatal("Caddy has the portal's name without an OIDC client")
 	}

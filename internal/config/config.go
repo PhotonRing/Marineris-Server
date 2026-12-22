@@ -132,6 +132,17 @@ func (c *Config) BouncerKeyPath() string {
 func (c *Config) CrowdSecPasswordPath() string {
 	return filepath.Join(c.SecretsDir(), "crowdsec-machine.password")
 }
+
+// CrowdSecDir is the only folder CrowdSec's container shares with Marineris,
+// which it reads at /run/marineris (compose.yml).
+func (c *Config) CrowdSecDir() string { return filepath.Join(c.DataDir, "crowdsec") }
+
+// TrustedAddressesPath is the file CrowdSec's container takes the Trusted
+// addresses from.
+func (c *Config) TrustedAddressesPath() string {
+	return filepath.Join(c.CrowdSecDir(), "trusted-addresses")
+}
+
 func (c *Config) AutheliaDir() string     { return filepath.Join(c.DataDir, "authelia") }
 func (c *Config) AutheliaSecrets() string { return filepath.Join(c.SecretsDir(), "authelia") }
 func (c *Config) AutheliaDataDir() string { return filepath.Join(c.DataDir, "authelia-data") }
