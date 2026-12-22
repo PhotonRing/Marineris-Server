@@ -357,6 +357,8 @@ test('a stack: services with status and icons, editing a service, actions', asyn
   await page.getByLabel('Mount 2 path in the container').fill('/var/run/docker.sock');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText(/security policy/)).toBeVisible();
+  // The server does not allow access to Docker: the line that would is given.
+  await expect(page.getByText(/MARINERIS_ALLOWED_BIND_ROOTS=\/srv,\/mnt,\/media,\/var\/run\/docker\.sock and run 'docker compose up -d' again/)).toBeVisible();
   // A refused change stays in the form, to be corrected.
   await expect(page.getByLabel('Mount 2 host folder')).toHaveValue('/var/run/docker.sock');
   expect(problems).toEqual([]);
@@ -1131,4 +1133,20 @@ test('restoring a version: its Override and Authelia settings come back and stay
   await nav('Audit log');
   await expect(page.getByRole('row', { name: /config\.rollback authelia version 4; inactivity: 30m → 1h; Override removed/ }).first()).toBeVisible();
   expect(problems).toEqual([]);
+});
+
+test('the page of a stack fits the width of a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const name of ['media', 'backup', 'home']) {
+    await page.goto('./#/stacks');
+    await page.goto(`./#/stacks/${name}`);
+    await expect(page.getByRole('navigation', { name: 'Services' })).toBeVisible();
+    const tabs = page.locator('.service-panel .tabs button');
+    for (let i = 0; i < await tabs.count(); i++) {
+      await tabs.nth(i).click();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name}, ${await tabs.nth(i).innerText()}`).toBeLessThanOrEqual(390);
+    }
+    await page.getByRole('button', { name: /compose\.yaml/ }).first().click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name}, compose.yaml`).toBeLessThanOrEqual(390);
+  }
 });

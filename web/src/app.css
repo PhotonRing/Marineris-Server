@@ -551,6 +551,7 @@ dialog::backdrop {
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.3rem;
   border-bottom: 1px solid var(--border);
   margin-bottom: 1rem;
@@ -954,7 +955,7 @@ pre.logs {
 }
 @media (max-width: 860px) {
   .stack-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

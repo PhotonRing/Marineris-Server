@@ -283,7 +283,9 @@ networks:
 }
 
 type recorded struct {
-	Compose  string      `json:"compose"`
+	Compose string `json:"compose"`
+	// Roots are the allowed bind roots when they are not the usual ones.
+	Roots    []string    `json:"roots,omitempty"`
 	Findings []Violation `json:"findings"`
 }
 
@@ -304,7 +306,7 @@ func TestStackPolicy(t *testing.T) {
 	check := func(compose, service string, want finding) {
 		t.Helper()
 		vs := checkCompose(t, compose)
-		all = append(all, recorded{compose, vs})
+		all = append(all, recorded{Compose: compose, Findings: vs})
 		if len(vs) != 1 {
 			t.Errorf("%s\nfindings %+v, want one", compose, vs)
 			return
@@ -334,10 +336,22 @@ func TestStackPolicy(t *testing.T) {
 	}
 	for _, compose := range ordinaryStacks {
 		vs := checkCompose(t, compose)
-		all = append(all, recorded{compose, vs})
+		all = append(all, recorded{Compose: compose, Findings: vs})
 		if len(vs) != 0 {
 			t.Errorf("%s\nfindings %+v, want none", compose, vs)
 		}
+	}
+	// Judged by the tests of docker_access_test.go.
+	record := func(roots []string, compose string) {
+		all = append(all, recorded{compose, roots, checkWithRoots(t, roots, compose)})
+	}
+	for _, c := range dockerAccess {
+		record(usualRoots, c.yaml)
+		record(dockerRoots, c.yaml)
+	}
+	for _, path := range otherSockets {
+		record(dockerRoots, "services: {a: {image: x, volumes: ['"+path+":/d']}}")
+		record(dockerRoots, volume("v: {driver_opts: {type: none, o: bind, device: "+path+"}}"))
 	}
 	var out bytes.Buffer
 	enc := json.NewEncoder(&out)

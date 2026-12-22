@@ -10,7 +10,9 @@ const LABEL = 'io.marineris.system';
 const UNKNOWN = 'Marineris does not know this setting';
 const NO_MODELS = "'models' cannot work here: it needs a program that is not in Marineris";
 const NO_BUILD = 'building images is not allowed; use a published image';
-const NO_SOCKET = 'mounting the Docker socket is never allowed';
+// The one path that leads a stack to Docker.
+const SOCKET = '/var/run/docker.sock';
+const CONTROLS_DOCKER = 'gives access to Docker: the container will control the whole server, Marineris included';
 const NO_EXEC = 'cannot work here: Marineris may not run commands in a container';
 const SHARED_MOUNT = 'what the container mounts there appears on the host';
 const HOST_NAMESPACE = 'shares a host namespace with the container';
@@ -51,7 +53,7 @@ function mountOf(v, dir) {
     const opts = options.split(',');
     m = { type: /^[/.~]/.test(source) ? 'bind' : 'volume', source, target, read_only: opts.includes('ro'), bind: { propagation: opts.find((o) => /^r?(shared|slave|private)$/.test(o)) } };
   }
-  const source = m.type === 'bind' ? (text(m.source).startsWith('/') ? clean(m.source) : clean(`${dir}/${m.source}`)) : text(m.source);
+  const source = m.type === 'bind' ? (text(m.source).startsWith('/') ? m.source : clean(`${dir}/${m.source}`)) : text(m.source);
   const propagation = m.bind?.propagation;
   return { ...m, source, propagation, value: `${source}:${text(m.target)}:${[m.read_only ? 'ro' : 'rw', propagation].filter(Boolean).join(',')}` };
 }
@@ -59,12 +61,22 @@ function mountOf(v, dir) {
 // A folder of Marineris, inside one, or holding one.
 const reachesData = (path) => path === '/' || within(path, DATA) || within(DATA, path);
 
+// The Owner can accept access to Docker once the server allows it.
+function judgeDockerAccess({ roots }) {
+  if (roots.includes(SOCKET)) return ['unsafe', CONTROLS_DOCKER];
+  const line = [...roots.filter((r) => r !== STACKS), SOCKET].join(',');
+  return ['refused', `access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=${line} and run 'docker compose up -d' again`];
+}
+
 // The level and message of a folder of the host, nothing when it is allowed.
 function judgeBind(path, ctx) {
   if (!path.startsWith('/')) return ['refused', `bind mount "${path}" is not an absolute path`];
   const source = clean(path);
   if (FORBIDDEN.includes(source)) return ['refused', `bind mount of ${source} is never allowed`];
-  if (source.endsWith('docker.sock') || source.includes('/docker.sock')) return ['refused', NO_SOCKET];
+  if (source.endsWith('docker.sock') || source.includes('/docker.sock')) {
+    if (path !== SOCKET) return ['refused', `the Docker socket is only accepted under its usual path: write ${SOCKET} instead of ${path}`];
+    return judgeDockerAccess(ctx);
+  }
   if (within(source, ctx.dir)) return undefined;
   if (within(source, STACKS)) return ['unsafe', `bind mount ${source} gives access to the folders of other stacks`];
   if (reachesData(source)) return ['refused', `bind mount ${source} reaches the data of Marineris itself`];
@@ -210,7 +222,7 @@ const CONTAINER = {
   },
   storage_opt: options('storage option that Marineris does not know', (k) => k === 'size'),
   sysctls: options('kernel setting that can change the whole host', (k) => /^(net\.|fs\.mqueue\.|kernel\.(msg|shm)|kernel\.(sem|domainname)$)/.test(k)),
-  use_api_socket: (v, add) => { if (v) add('refused', text(v), NO_SOCKET); },
+  use_api_socket: (v, add, ctx) => { if (v) { const [level, why] = judgeDockerAccess(ctx); add(level, text(v), why); } },
   userns_mode: namespace(),
   uts: namespace(),
   volumes: (v, add, ctx) => {
@@ -360,7 +372,12 @@ export function lockedVolumes({ name, compose, env = '', acceptances }) {
 
 // The findings of a stack. networks, containers and volumes are those of the
 // server, locked the volumes of the other stacks that are locked.
-export function checkStack({ name, compose, env = '', roots, networks, containers, volumes, locked = [] }) {
+export function checkStack(stack) {
+  // The dialog that accepts them warns about access to Docker.
+  return findingsOf(stack).map((f) => (f.message.endsWith(CONTROLS_DOCKER) ? { ...f, docker_access: true } : f));
+}
+
+function findingsOf({ name, compose, env = '', roots, networks, containers, volumes, locked = [] }) {
   const { doc, findings: unread } = load(compose, env);
   if (unread) return unread;
   const lockedVolume = (volume, add) => {

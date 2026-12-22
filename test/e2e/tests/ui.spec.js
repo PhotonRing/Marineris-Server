@@ -236,6 +236,31 @@ test('a stack the Owner accepted while someone else edits it becomes read-only',
   for (const name of ['Rename', 'Delete']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
 });
 
+test('accepting access to Docker has its own warning', async ({ page }) => {
+  const problems = watchConsole(page);
+  const service = { name: 'manager', image: 'x', restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'not_deployed', containers: [] };
+  const socket = { service: 'manager', setting: 'use_api_socket', value: 'true', message: 'gives access to Docker: the container will control the whole server, Marineris included', level: 'unsafe', docker_access: true };
+  const device = { service: 'manager', setting: 'devices', value: '/dev/a:/dev/a:rwm', message: 'direct access to host devices', level: 'unsafe' };
+  const stack = { name: 'manager', compose: 'services: {}', env: '', reserved: false, deployed_at: null, version: 'v1', policy: 'waiting', findings: [device] };
+  await page.route('**/api/stacks/manager/services', (r) =>
+    r.fulfill({ json: { main: 'manager', icon: '', state: 'not_deployed', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
+  );
+  await page.route(/\/api\/stacks\/manager$/, (r) => r.fulfill({ json: stack }));
+  await login(page, 1);
+  await page.goto('/stacks/manager');
+  const dialog = page.getByRole('dialog', { includeHidden: false });
+  const warning = dialog.getByRole('alert');
+  await page.getByRole('button', { name: 'Review and accept' }).click();
+  await expect(dialog.getByRole('cell', { name: '/dev/a:/dev/a:rwm' })).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  stack.findings = [device, socket];
+  await page.getByRole('button', { name: 'Review and accept' }).click();
+  await expect(warning).toContainText('full control of the whole server, Marineris included');
+  await expect(warning).toContainText('The containers of manager will');
+  expect(problems).toEqual([]);
+});
+
 test('session cookie is hardened', async ({ page, context }) => {
   await login(page, 1);
   const cookie = (await context.cookies()).find((c) => c.name === '__Host-marineris_session');
