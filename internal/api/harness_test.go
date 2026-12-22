@@ -159,6 +159,8 @@ type fakeStacks struct {
 	server stacks.Docker
 	// locked is the source of the locked stacks the server gave.
 	locked func(context.Context) ([]stacks.LockedStack, error)
+	// portalHosts is the source of the portal hosts the server gave.
+	portalHosts func(context.Context) (map[string]bool, error)
 }
 
 func (f *fakeStacks) record(call string) {
@@ -170,7 +172,11 @@ func (f *fakeStacks) record(call string) {
 func (f *fakeStacks) manager() *stacks.Manager {
 	m := stacks.NewManager("/srv/marineris-test/stacks", "", []string{"/srv"}, []string{"marineris"}, f.server, "marineris-apps")
 	m.SetLocked(f.locked)
+	m.SetPortalHosts(f.portalHosts)
 	return m
+}
+func (f *fakeStacks) SetPortalHosts(source func(context.Context) (map[string]bool, error)) {
+	f.portalHosts = source
 }
 func (f *fakeStacks) SetLocked(source func(context.Context) ([]stacks.LockedStack, error)) {
 	f.locked = source

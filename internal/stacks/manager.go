@@ -80,6 +80,8 @@ type Manager struct {
 
 	// locked is the source of the locked stacks (SetLocked).
 	locked func(context.Context) ([]LockedStack, error)
+	// portalHosts is the source of the portal hosts (SetPortalHosts).
+	portalHosts func(context.Context) (map[string]bool, error)
 }
 
 // NewManager returns a manager storing stacks under root (which must have
@@ -154,7 +156,10 @@ func (m *Manager) existingAround(ctx context.Context, cs []docker.Container) (Se
 	}
 	slices.Sort(s.OwnPaths)
 	s.OwnPaths = slices.Compact(s.OwnPaths) // its containers share most of them
-	s.LockedVolumes, err = m.lockedVolumes(ctx, vols)
+	if s.LockedVolumes, err = m.lockedVolumes(ctx, vols); err != nil {
+		return s, err
+	}
+	s.PortalHosts, err = m.currentPortalHosts(ctx)
 	return s, err
 }
 

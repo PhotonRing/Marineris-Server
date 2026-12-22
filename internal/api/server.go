@@ -89,6 +89,8 @@ type StacksAPI interface {
 	// LockedVolumes lists their volumes.
 	SetLocked(source func(context.Context) ([]stacks.LockedStack, error))
 	LockedVolumes(ctx context.Context) ([]stacks.LockedVolume, error)
+	// SetPortalHosts gives the source of the hosts no stack answers to.
+	SetPortalHosts(source func(context.Context) (map[string]bool, error))
 }
 
 // Applier applies generated configurations.
@@ -181,6 +183,7 @@ func New(d Deps) *Server {
 		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second}
 	if d.Stacks != nil {
 		d.Stacks.SetLocked(s.lockedStacks)
+		d.Stacks.SetPortalHosts(s.currentPortalHosts)
 	}
 	s.routes = s.table()
 	mustValidRoutes(s.routes)
