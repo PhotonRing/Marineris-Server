@@ -75,3 +75,17 @@ test('ordinary Overrides are accepted', () => {
     assert.equal(refusalOf(() => mergeAuthelia(configs.authelia, text)), 'accepted', text);
   }
 });
+
+test('a duration in the Caddy Override is read as the server reads it', () => {
+  const why = 'must be a duration such as "30s", "5m" or "24h"';
+  const answer = (d) => refusalOf(() => mergeCaddy(sample, JSON.stringify([{
+    action: 'add_handlers', anchor: 'site:nas.mars.example',
+    payload: [{ handler: 'reverse_proxy', upstreams: [{ dial: 'api:3000' }], stream_timeout: d }],
+  }])));
+  for (const d of ['30s', '5m', '24h', '1h30m', '1m1ms1s', '+5m', '1.5h', '1.h', '.5s', '1h.5m', '007s', '0h1s', '1ns', '1us', '1\u00b5s', '1\u03bcs', '1ms']) {
+    assert.equal(answer(d), 'accepted', d);
+  }
+  for (const d of ['', '+', '5', '0', '0s', '0h0m', 's', '.s', '1h.m', '-5m', '++5m', '1h+5m', '1h5', '1.2.3s', '1..5s', '1mss', '1hs', '1d', '1H', '1 h', ' 1h', '1h ', '1h\n', '1,5h', '1e3s', '00h'.repeat(5000) + '1']) {
+    assert.ok(answer(d).endsWith(why), JSON.stringify(d.slice(0, 20)));
+  }
+});
