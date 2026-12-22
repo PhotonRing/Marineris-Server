@@ -205,7 +205,7 @@ function hub() {
 }
 
 function stackCheck({ name, compose, env }, ack) {
-  const violations = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers });
+  const violations = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers, volumes: db.volumes });
   return { violations, blocking: violations.filter((x) => x.level !== 'unsafe' || !ack) };
 }
 

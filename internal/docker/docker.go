@@ -77,10 +77,15 @@ type Container struct {
 	System   bool     `json:"system"`
 	// Helper marks the short-lived containers of Run.
 	Helper bool `json:"-"`
+	// Mounts are the folders and files of the host bound into the container.
+	Mounts []Mount `json:"-"`
 	// Routable is true when Caddy can reach the container (it is attached
 	// to the apps network).
 	Routable bool `json:"routable"`
 }
+
+// Mount is a folder or file of the host bound into a container.
+type Mount struct{ Source, Destination string }
 
 // List returns every container, running or not.
 func (c *Client) List(ctx context.Context) ([]Container, error) {
@@ -106,6 +111,11 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 		}
 		if s.Health != nil {
 			ct.Health = string(s.Health.Status)
+		}
+		for _, m := range s.Mounts {
+			if m.Type == mount.TypeBind {
+				ct.Mounts = append(ct.Mounts, Mount{Source: m.Source, Destination: m.Destination})
+			}
 		}
 		ports := map[int]bool{}
 		for _, p := range s.Ports {
@@ -363,6 +373,8 @@ type Volume struct {
 	CreatedAt  string `json:"created_at"`
 	Stack      string `json:"stack,omitempty"`
 	System     bool   `json:"system"`
+	// Options are those of the driver; they may hold a password (CIFS).
+	Options map[string]string `json:"-"`
 }
 
 // Volumes lists volumes.
@@ -374,7 +386,7 @@ func (c *Client) Volumes(ctx context.Context) ([]Volume, error) {
 	out := []Volume{}
 	for _, v := range res.Items {
 		out = append(out, Volume{Name: v.Name, Driver: v.Driver, Mountpoint: v.Mountpoint, CreatedAt: v.CreatedAt,
-			Stack: v.Labels[ProjectLabel], System: v.Labels[SystemLabel] == "true"})
+			Stack: v.Labels[ProjectLabel], System: v.Labels[SystemLabel] == "true", Options: v.Options})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil

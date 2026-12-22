@@ -78,7 +78,7 @@ var settings = map[reflect.Type]fields{
 		"name":     allowed,
 		"services": rule{check: checkServices},
 		"networks": allowed,
-		"volumes":  allowed,
+		"volumes":  rule{check: checkVolumes},
 		"secrets":  allowed,
 		"configs":  allowed,
 		"jobs":     refused("Marineris does not run jobs"),

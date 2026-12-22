@@ -89,6 +89,11 @@ var containerCases = []struct {
 	{"volumes: ['/opt/other:/data']", finding{Refused, "volumes", "/opt/other:/data:rw"}},
 	{"volumes: ['./../../secrets:/s']", finding{Refused, "volumes", "/opt/marineris/data/secrets:/s:rw"}},
 	{"volumes: ['/opt/marineris/data:/d']", finding{Refused, "volumes", "/opt/marineris/data:/d:rw"}},
+	{"volumes: ['/opt/marineris/data/authelia:/d:ro']", finding{Refused, "volumes", "/opt/marineris/data/authelia:/d:ro"}},
+	{"volumes: ['/opt/marineris:/d']", finding{Refused, "volumes", "/opt/marineris:/d:rw"}},
+	{"volumes: ['../other:/d']", finding{Unsafe, "volumes", "/opt/marineris/data/stacks/other:/d:rw"}},
+	{"volumes: [{type: bind, source: ../other/config, target: /d, read_only: true}]", finding{Unsafe, "volumes", "/opt/marineris/data/stacks/other/config:/d:ro"}},
+	{"volumes: ['..:/d']", finding{Unsafe, "volumes", "/opt/marineris/data/stacks:/d:rw"}},
 	{"volumes: [{type: volume, target: /v, volume: {labels: {io.marineris.system: 'true'}}}]", finding{Refused, "volumes.volume.labels", "io.marineris.system=true"}},
 	{"labels: {io.marineris.system: 'true'}", finding{Refused, "labels", "io.marineris.system=true"}},
 	{"use_api_socket: true", finding{Refused, "use_api_socket", "true"}},
@@ -127,8 +132,36 @@ var fileCases = []struct {
 	{"services: {a: {image: x}}\nvolumes: {v: {name: /etc}}", finding{Refused, "volumes.v.name", "/etc"}},
 	{"services: {a: {image: x}}\nvolumes: {v: {driver: other}}", finding{Unsafe, "volumes.v.driver", "other"}},
 	{"services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: ext4, device: /dev/sda1}}}", finding{Unsafe, "volumes.v.driver_opts", "{device: /dev/sda1, type: ext4}"}},
-	{"services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /}}}", finding{Unsafe, "volumes.v.driver_opts", "{device: /, o: bind, type: none}"}},
-	{"services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: tmpfs, o: 'ro,bind', device: /}}}", finding{Unsafe, "volumes.v.driver_opts", `{device: /, o: "ro,bind", type: tmpfs}`}},
+	{"services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /}}}", finding{Refused, "volumes.v.driver_opts", "{device: /, o: bind, type: none}"}},
+	{"services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: tmpfs, o: 'ro,bind', device: /}}}", finding{Refused, "volumes.v.driver_opts", `{device: /, o: "ro,bind", type: tmpfs}`}},
+	{volume("v: {driver_opts: {type: none, o: rbind, device: /opt/marineris/data/authelia}}"), finding{Refused, "volumes.v.driver_opts", "{device: /opt/marineris/data/authelia, o: rbind, type: none}"}},
+	{volume("v: {driver: local, driver_opts: {type: none, o: bind, device: ../other}}"), finding{Unsafe, "volumes.v.driver_opts", "{device: /opt/marineris/data/stacks/other, o: bind, type: none}"}},
+	{volume("v: {driver_opts: {type: none, o: 'bind,rshared', device: /srv/media}}"), finding{Unsafe, "volumes.v.driver_opts", `{device: /srv/media, o: "bind,rshared", type: none}`}},
+	{volume("v: {driver_opts: {type: overlay, o: 'lowerdir=/srv/a:/srv/b', device: overlay}}"), finding{Unsafe, "volumes.v.driver_opts", "{device: overlay, o: lowerdir=/srv/a:/srv/b, type: overlay}"}},
+	{volume("v: {driver_opts: {type: overlay, o: 'lowerdir=/srv/a:/opt/marineris', device: overlay}}"), finding{Refused, "volumes.v.driver_opts", "{device: overlay, o: lowerdir=/srv/a:/opt/marineris, type: overlay}"}},
+	{volume("v: {driver_opts: {type: overlay, o: 'lowerdir=/', device: overlay}}"), finding{Refused, "volumes.v.driver_opts", "{device: overlay, o: lowerdir=/, type: overlay}"}},
+	{volume("v: {driver_opts: {type: nfs, o: 'addr=10.0.0.2', device: ':/m', other: x}}"), finding{Unsafe, "volumes.v.driver_opts", "{device: :/m, o: addr=10.0.0.2, other: x, type: nfs}"}},
+	// Volumes of Marineris, by their final name.
+	{volume("v: {external: true, name: marineris_caddy-admin}"), finding{Refused, "volumes.v.name", "marineris_caddy-admin"}},
+	{volume("marineris_caddy-data: {external: true}"), finding{Refused, "volumes.marineris_caddy-data.name", "marineris_caddy-data"}},
+	{volume("v: {name: marineris_crowdsec-db}"), finding{Refused, "volumes.v.name", "marineris_crowdsec-db"}},
+	{volume("v: {external: true, name: by-label}"), finding{Refused, "volumes.v.name", "by-label"}},
+	{"services: {a: {image: x, volumes: ['v:/v']}}\nvolumes: {v: {external: true, name: marineris_caddy-admin}}", finding{Refused, "volumes.v.name", "marineris_caddy-admin"}},
+	{"services: {a: {image: x, pre_start: [{command: [x], volumes: [{type: volume, source: v, target: /v, volume: {subpath: a}}]}]}}\nvolumes: {v: {external: true, name: marineris_caddy-admin}}", finding{Refused, "volumes.v.name", "marineris_caddy-admin"}},
+	// Volumes that exist are what Docker says they are.
+	{volume("disk: {}"), finding{Unsafe, "volumes.disk.driver_opts", "{device: /dev/sdb1, type: ext4}"}},
+	{volume("disk: {driver_opts: {type: ext4, device: /dev/sdb1}}"), finding{Unsafe, "volumes.disk.driver_opts", "{device: /dev/sdb1, type: ext4}"}},
+	{volume("disk: {driver_opts: {type: nfs, o: addr=10.0.0.2, device: ':/m'}}"), finding{Unsafe, "volumes.disk.driver_opts", "{device: /dev/sdb1, type: ext4}"}},
+	{volume("v: {external: true, name: s_disk}"), finding{Unsafe, "volumes.v.driver_opts", "{device: /dev/sdb1, type: ext4}"}},
+	{volume("etc: {}"), finding{Refused, "volumes.etc.driver_opts", "{device: /etc, o: bind, type: none}"}},
+	{volume("cloud: {external: true}"), finding{Unsafe, "volumes.cloud.driver", "rclone"}},
+	// Compose gives Docker the volumes of a hook as they are written when the
+	// file does not declare them.
+	{undeclared("'marineris_caddy-admin:/v'"), finding{Refused, "pre_start.volumes", "marineris_caddy-admin:/v:rw"}},
+	{undeclared("{type: volume, source: marineris_caddy-admin, target: /v, volume: {subpath: a}}"), finding{Refused, "pre_start.volumes", "marineris_caddy-admin:/v:rw"}},
+	{undeclared("{type: volume, source: /etc, target: /v}"), finding{Refused, "pre_start.volumes", "/etc:/v:rw"}},
+	{undeclared("'s_disk:/v'"), finding{Unsafe, "pre_start.volumes.s_disk.driver_opts", "{device: /dev/sdb1, type: ext4}"}},
+	{undeclared("'cloud:/v'"), finding{Unsafe, "pre_start.volumes.cloud.driver", "rclone"}},
 	{"services: {a: {image: x}}\nnetworks: {default: {labels: {io.marineris.system: 'true'}}}", finding{Refused, "networks.default.labels", "io.marineris.system=true"}},
 	{"services: {a: {image: x}}\nnetworks: {default: {driver: other}}", finding{Unsafe, "networks.default.driver", "other"}},
 	{"services: {a: {image: x}}\nnetworks: {default: {ipam: {driver: other}}}", finding{Unsafe, "networks.default.ipam.driver", "other"}},
@@ -136,6 +169,14 @@ var fileCases = []struct {
 	{"services: {a: {image: x}}\nnetworks: {default: {driver: macvlan, driver_opts: {parent: docker0}}}", finding{Unsafe, "networks.default.driver_opts", "parent=docker0"}},
 	{"services: {a: {image: x}}\nnetworks: {default: {driver_opts: {com.docker.network.bridge.name: br0}}}", finding{Unsafe, "networks.default.driver_opts", "com.docker.network.bridge.name=br0"}},
 	{"services: {a: {image: x}}\nnetworks: {default: {driver: macvlan, driver_opts: {parent: br-beefc0ffee00}}}", finding{Refused, "networks.default.driver_opts", "parent=br-beefc0ffee00"}},
+}
+
+func volume(declared string) string {
+	return "services: {a: {image: x}}\nvolumes: {" + declared + "}"
+}
+
+func undeclared(mount string) string {
+	return "services: {a: {image: x, pre_start: [{command: [x], volumes: [" + mount + "]}]}}"
 }
 
 // Names no service takes, compared as DNS does.
@@ -233,6 +274,9 @@ networks:
     driver_opts: {parent: eth0.20}
     ipam: {config: [{subnet: 192.168.1.0/24, gateway: 192.168.1.1}]}
 `,
+	volume("media: {}, nas: {}, new: {}, vpn_data: {external: true}, v: {driver_opts: {type: none, o: 'bind,ro', device: /srv/films}}"),
+	volume("own: {driver: local, driver_opts: {type: none, o: bind, device: ./data}}"),
+	undeclared("'vpn_data:/v', 's_nas:/n', 'new:/w', ./data:/d, /srv/media:/m, /v2"),
 	"services: {caddy: {image: x, container_name: caddy, hostname: caddy}, valkey: {image: x, container_name: valkey, networks: {default: {aliases: [valkey, cache]}}}}",
 	"services: {my-authelia: {image: x, container_name: marinerisk, hostname: app.marineris.example, networks: {default: {aliases: [crowdsec-ui, authelia2]}}}}",
 	"services: {a: {image: x, develop: {watch: [{path: /src, action: sync, target: /src}]}}}",

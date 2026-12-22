@@ -1446,7 +1446,7 @@
     "service": "a",
     "setting": "volumes",
     "value": "/opt/marineris/data/secrets:/s:rw",
-    "message": "bind mount /opt/marineris/data/secrets is outside the stack directory and the allowed roots (/srv, /mnt)",
+    "message": "bind mount /opt/marineris/data/secrets reaches the data of Marineris itself",
     "level": "refused"
    }
   ]
@@ -1458,7 +1458,7 @@
     "service": "a",
     "setting": "pre_start.volumes",
     "value": "/opt/marineris/data/secrets:/s:rw",
-    "message": "bind mount /opt/marineris/data/secrets is outside the stack directory and the allowed roots (/srv, /mnt)",
+    "message": "bind mount /opt/marineris/data/secrets reaches the data of Marineris itself",
     "level": "refused"
    }
   ]
@@ -1470,7 +1470,7 @@
     "service": "a",
     "setting": "volumes",
     "value": "/opt/marineris/data:/d:rw",
-    "message": "bind mount /opt/marineris/data is outside the stack directory and the allowed roots (/srv, /mnt)",
+    "message": "bind mount /opt/marineris/data reaches the data of Marineris itself",
     "level": "refused"
    }
   ]
@@ -1482,8 +1482,128 @@
     "service": "a",
     "setting": "pre_start.volumes",
     "value": "/opt/marineris/data:/d:rw",
-    "message": "bind mount /opt/marineris/data is outside the stack directory and the allowed roots (/srv, /mnt)",
+    "message": "bind mount /opt/marineris/data reaches the data of Marineris itself",
     "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/opt/marineris/data/authelia:/d:ro']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/opt/marineris/data/authelia:/d:ro",
+    "message": "bind mount /opt/marineris/data/authelia reaches the data of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['/opt/marineris/data/authelia:/d:ro']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/opt/marineris/data/authelia:/d:ro",
+    "message": "bind mount /opt/marineris/data/authelia reaches the data of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/opt/marineris:/d']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/opt/marineris:/d:rw",
+    "message": "bind mount /opt/marineris reaches the data of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['/opt/marineris:/d']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/opt/marineris:/d:rw",
+    "message": "bind mount /opt/marineris reaches the data of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['../other:/d']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/opt/marineris/data/stacks/other:/d:rw",
+    "message": "bind mount /opt/marineris/data/stacks/other gives access to the folders of other stacks",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['../other:/d']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/opt/marineris/data/stacks/other:/d:rw",
+    "message": "bind mount /opt/marineris/data/stacks/other gives access to the folders of other stacks",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: [{type: bind, source: ../other/config, target: /d, read_only: true}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/opt/marineris/data/stacks/other/config:/d:ro",
+    "message": "bind mount /opt/marineris/data/stacks/other/config gives access to the folders of other stacks",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: [{type: bind, source: ../other/config, target: /d, read_only: true}]}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/opt/marineris/data/stacks/other/config:/d:ro",
+    "message": "bind mount /opt/marineris/data/stacks/other/config gives access to the folders of other stacks",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['..:/d']}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/opt/marineris/data/stacks:/d:rw",
+    "message": "bind mount /opt/marineris/data/stacks gives access to the folders of other stacks",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['..:/d']}]}}\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/opt/marineris/data/stacks:/d:rw",
+    "message": "bind mount /opt/marineris/data/stacks gives access to the folders of other stacks",
+    "level": "unsafe"
    }
   ]
  },
@@ -1890,8 +2010,8 @@
    {
     "setting": "volumes.v.driver_opts",
     "value": "{device: /, o: bind, type: none}",
-    "message": "volume that can hold a disk or a folder of the host",
-    "level": "unsafe"
+    "message": "bind mount of / is never allowed",
+    "level": "refused"
    }
   ]
  },
@@ -1901,7 +2021,276 @@
    {
     "setting": "volumes.v.driver_opts",
     "value": "{device: /, o: \"ro,bind\", type: tmpfs}",
+    "message": "bind mount of / is never allowed",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: rbind, device: /opt/marineris/data/authelia}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /opt/marineris/data/authelia, o: rbind, type: none}",
+    "message": "bind mount /opt/marineris/data/authelia reaches the data of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver: local, driver_opts: {type: none, o: bind, device: ../other}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /opt/marineris/data/stacks/other, o: bind, type: none}",
+    "message": "bind mount /opt/marineris/data/stacks/other gives access to the folders of other stacks",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: 'bind,rshared', device: /srv/media}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /srv/media, o: \"bind,rshared\", type: none}",
+    "message": "what the container mounts there appears on the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: overlay, o: 'lowerdir=/srv/a:/srv/b', device: overlay}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: overlay, o: lowerdir=/srv/a:/srv/b, type: overlay}",
     "message": "volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: overlay, o: 'lowerdir=/srv/a:/opt/marineris', device: overlay}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: overlay, o: lowerdir=/srv/a:/opt/marineris, type: overlay}",
+    "message": "volume that reaches the data of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: overlay, o: 'lowerdir=/', device: overlay}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: overlay, o: lowerdir=/, type: overlay}",
+    "message": "volume that reaches the data of Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: nfs, o: 'addr=10.0.0.2', device: ':/m', other: x}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: :/m, o: addr=10.0.0.2, other: x, type: nfs}",
+    "message": "volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {external: true, name: marineris_caddy-admin}}",
+  "findings": [
+   {
+    "setting": "volumes.v.name",
+    "value": "marineris_caddy-admin",
+    "message": "the volume \"marineris_caddy-admin\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {marineris_caddy-data: {external: true}}",
+  "findings": [
+   {
+    "setting": "volumes.marineris_caddy-data.name",
+    "value": "marineris_caddy-data",
+    "message": "the volume \"marineris_caddy-data\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {name: marineris_crowdsec-db}}",
+  "findings": [
+   {
+    "setting": "volumes.v.name",
+    "value": "marineris_crowdsec-db",
+    "message": "the volume \"marineris_crowdsec-db\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {external: true, name: by-label}}",
+  "findings": [
+   {
+    "setting": "volumes.v.name",
+    "value": "by-label",
+    "message": "the volume \"by-label\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['v:/v']}}\nvolumes: {v: {external: true, name: marineris_caddy-admin}}",
+  "findings": [
+   {
+    "setting": "volumes.v.name",
+    "value": "marineris_caddy-admin",
+    "message": "the volume \"marineris_caddy-admin\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: [{type: volume, source: v, target: /v, volume: {subpath: a}}]}]}}\nvolumes: {v: {external: true, name: marineris_caddy-admin}}",
+  "findings": [
+   {
+    "setting": "volumes.v.name",
+    "value": "marineris_caddy-admin",
+    "message": "the volume \"marineris_caddy-admin\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {disk: {}}",
+  "findings": [
+   {
+    "setting": "volumes.disk.driver_opts",
+    "value": "{device: /dev/sdb1, type: ext4}",
+    "message": "the volume \"s_disk\" already exists: volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {disk: {driver_opts: {type: ext4, device: /dev/sdb1}}}",
+  "findings": [
+   {
+    "setting": "volumes.disk.driver_opts",
+    "value": "{device: /dev/sdb1, type: ext4}",
+    "message": "volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {disk: {driver_opts: {type: nfs, o: addr=10.0.0.2, device: ':/m'}}}",
+  "findings": [
+   {
+    "setting": "volumes.disk.driver_opts",
+    "value": "{device: /dev/sdb1, type: ext4}",
+    "message": "the volume \"s_disk\" already exists: volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {external: true, name: s_disk}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /dev/sdb1, type: ext4}",
+    "message": "the volume \"s_disk\" already exists: volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {etc: {}}",
+  "findings": [
+   {
+    "setting": "volumes.etc.driver_opts",
+    "value": "{device: /etc, o: bind, type: none}",
+    "message": "the volume \"s_etc\" already exists: bind mount of /etc is never allowed",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {cloud: {external: true}}",
+  "findings": [
+   {
+    "setting": "volumes.cloud.driver",
+    "value": "rclone",
+    "message": "the volume \"cloud\" already exists: volume driver that Marineris does not know",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['marineris_caddy-admin:/v']}]}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "marineris_caddy-admin:/v:rw",
+    "message": "the volume \"marineris_caddy-admin\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: [{type: volume, source: marineris_caddy-admin, target: /v, volume: {subpath: a}}]}]}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "marineris_caddy-admin:/v:rw",
+    "message": "the volume \"marineris_caddy-admin\" is reserved for Marineris itself",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: [{type: volume, source: /etc, target: /v}]}]}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/etc:/v:rw",
+    "message": "\"/etc\" is not a volume name",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['s_disk:/v']}]}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start.volumes.s_disk.driver_opts",
+    "value": "{device: /dev/sdb1, type: ext4}",
+    "message": "the volume \"s_disk\" already exists: volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['cloud:/v']}]}}",
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start.volumes.cloud.driver",
+    "value": "rclone",
+    "message": "the volume \"cloud\" already exists: volume driver that Marineris does not know",
     "level": "unsafe"
    }
   ]
@@ -2077,6 +2466,18 @@
  },
  {
   "compose": "services:\n  media:\n    image: x\n    volumes: [nas:/nas, share:/share, scratch:/scratch]\n    networks: {lan: {ipv4_address: 192.168.1.9, aliases: [media]}}\n    pre_start:\n      - command: [chown, \"-R\", \"1000\", /nas]\n        user: root\n        cap_add: [CHOWN]\n        volumes: [nas:/nas]\nvolumes:\n  nas: {driver_opts: {type: nfs, o: \"addr=192.168.1.2,rw\", device: \":/media\"}}\n  share: {driver: local, driver_opts: {type: cifs, o: \"username=a,password=b\", device: \"//192.168.1.2/media\"}}\n  scratch: {driver_opts: {type: tmpfs, device: tmpfs, o: size=100m}}\nnetworks:\n  lan:\n    driver: macvlan\n    driver_opts: {parent: eth0.20}\n    ipam: {config: [{subnet: 192.168.1.0/24, gateway: 192.168.1.1}]}\n",
+  "findings": []
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {media: {}, nas: {}, new: {}, vpn_data: {external: true}, v: {driver_opts: {type: none, o: 'bind,ro', device: /srv/films}}}",
+  "findings": []
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {own: {driver: local, driver_opts: {type: none, o: bind, device: ./data}}}",
+  "findings": []
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['vpn_data:/v', 's_nas:/n', 'new:/w', ./data:/d, /srv/media:/m, /v2]}]}}",
   "findings": []
  },
  {

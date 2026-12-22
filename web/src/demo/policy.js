@@ -4,13 +4,15 @@
 // The demo does not look for unknown settings inside nested objects.
 import { parseYaml } from './yaml.js';
 
-const STACKS = '/opt/marineris/data/stacks';
+const DATA = '/opt/marineris/data';
+const STACKS = `${DATA}/stacks`;
 const LABEL = 'io.marineris.system';
 const UNKNOWN = 'Marineris does not know this setting';
 const NO_MODELS = "'models' cannot work here: it needs a program that is not in Marineris";
 const NO_BUILD = 'building images is not allowed; use a published image';
 const NO_SOCKET = 'mounting the Docker socket is never allowed';
 const NO_EXEC = 'cannot work here: Marineris may not run commands in a container';
+const SHARED_MOUNT = 'what the container mounts there appears on the host';
 const HOST_NAMESPACE = 'shares a host namespace with the container';
 const OTHER_NAMESPACE = 'joins a namespace of another container';
 
@@ -54,11 +56,57 @@ function mountOf(v, dir) {
   return { ...m, source, propagation, value: `${source}:${text(m.target)}:${[m.read_only ? 'ro' : 'rw', propagation].filter(Boolean).join(',')}` };
 }
 
-function refusedBind(source, ctx) {
-  if (FORBIDDEN.includes(source)) return `bind mount of ${source} is never allowed`;
-  if (source.endsWith('docker.sock') || source.includes('/docker.sock')) return NO_SOCKET;
-  if ([ctx.dir, ...ctx.roots].some((root) => within(source, root))) return '';
-  return `bind mount ${source} is outside the stack directory and the allowed roots (${ctx.roots.join(', ')})`;
+// A folder of Marineris, inside one, or holding one.
+const reachesData = (path) => path === '/' || within(path, DATA) || within(DATA, path);
+
+// The level and message of a folder of the host, nothing when it is allowed.
+function judgeBind(path, ctx) {
+  if (!path.startsWith('/')) return ['refused', `bind mount "${path}" is not an absolute path`];
+  const source = clean(path);
+  if (FORBIDDEN.includes(source)) return ['refused', `bind mount of ${source} is never allowed`];
+  if (source.endsWith('docker.sock') || source.includes('/docker.sock')) return ['refused', NO_SOCKET];
+  if (within(source, ctx.dir)) return undefined;
+  if (within(source, STACKS)) return ['unsafe', `bind mount ${source} gives access to the folders of other stacks`];
+  if (reachesData(source)) return ['refused', `bind mount ${source} reaches the data of Marineris itself`];
+  if (ctx.roots.some((root) => within(source, root))) return undefined;
+  return ['refused', `bind mount ${source} is outside the stack directory and the allowed roots (${ctx.roots.join(', ')})`];
+}
+
+// Why no stack uses the volume of this name, if so.
+function refusedVolume(name, { volumes }) {
+  if (name && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name)) return `"${name}" is not a volume name`;
+  return volumes.some((v) => v.name === name && v.system) ? `the volume "${name}" is reserved for Marineris itself` : '';
+}
+
+function volumeDriver(v, add) {
+  if (v && v !== 'local') add('unsafe', text(v), 'volume driver that Marineris does not know');
+}
+
+function volumeOptions(v, add, ctx) {
+  if (!pairs(v).length) return;
+  const flags = text(v.o).split(',');
+  const trimmed = flags.map((f) => f.trim());
+  const bound = flags.some((f) => ['bind', 'rbind'].includes(f));
+  let found;
+  if (!(bound || ['nfs', 'nfs4', 'cifs', 'tmpfs'].includes(v.type))
+    || Object.keys(v).some((k) => !['type', 'o', 'device'].includes(k))
+    || trimmed.some((f, i) => ['move', 'remount'].includes(f) || (['bind', 'rbind'].includes(f) && f !== flags[i]))) {
+    found = ['unsafe', 'volume that can hold a disk or a folder of the host'];
+  } else if (trimmed.some((f) => ['shared', 'rshared'].includes(f))) found = ['unsafe', SHARED_MOUNT];
+  if (bound) found = judgeBind(text(v.device), ctx) || found;
+  else if (found && [...text(v.o).split(/[,=:]/), text(v.device)].some((p) => p.startsWith('/') && !within(clean(p), STACKS) && reachesData(clean(p)))) {
+    found = ['refused', 'volume that reaches the data of Marineris itself'];
+  }
+  if (found) add(found[0], canonical(v), found[1]);
+}
+
+// A volume that exists is what Docker says it is, whatever the file says.
+function existingVolume(name, add, ctx) {
+  const v = ctx.volumes.find((x) => x.name === name);
+  if (!v) return;
+  const at = (more) => (level, value, why) => add(level, value, `the volume "${name}" already exists: ${why}`, more);
+  volumeDriver(v.driver, at('.driver'));
+  volumeOptions(v.options, at('.driver_opts'), ctx);
 }
 
 const HARMLESS_CAPS = 'AUDIT_WRITE BLOCK_SUSPEND CHOWN FOWNER FSETID IPC_LOCK IPC_OWNER KILL LEASE LINUX_IMMUTABLE MKNOD NET_BIND_SERVICE NET_BROADCAST NET_RAW SETFCAP SETGID SETPCAP SETUID SYS_CHROOT SYS_NICE SYS_PACCT SYS_RESOURCE SYS_TTY_CONFIG WAKE_ALARM'.split(' ');
@@ -168,10 +216,17 @@ const CONTAINER = {
   volumes: (v, add, ctx) => {
     for (const m of list(v).map((x) => mountOf(x, ctx.dir))) {
       if (m.type === 'bind') {
-        const why = refusedBind(m.source, ctx);
-        if (why) add('refused', m.value, why);
-        else if (/shared$/.test(text(m.propagation))) add('unsafe', m.value, 'what the container mounts there appears on the host');
-      } else if (!['volume', 'tmpfs', 'image'].includes(m.type)) add('unsafe', `${m.type}:${m.value}`, 'type of mount that Marineris does not know');
+        const found = judgeBind(m.source, ctx);
+        if (found) add(found[0], m.value, found[1]);
+        else if (/shared$/.test(text(m.propagation))) add('unsafe', m.value, SHARED_MOUNT);
+      } else if (m.type === 'volume') {
+        // A hook may use a volume that the file does not declare.
+        if (m.source && !ctx.declares(m.source)) {
+          const why = refusedVolume(m.source, ctx);
+          if (why) add('refused', m.value, why);
+          else existingVolume(m.source, (level, value, message, more) => add(level, value, message, `.${m.source}${more}`), ctx);
+        }
+      } else if (!['tmpfs', 'image'].includes(m.type)) add('unsafe', `${m.type}:${m.value}`, 'type of mount that Marineris does not know');
       labels(m.volume?.labels, (level, value, why) => add(level, value, why, '.volume.labels'));
     }
   },
@@ -219,13 +274,9 @@ const NETWORK = {
 
 const VOLUME = {
   external: allowed,
-  name: (v, add) => { if (v && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(v)) add('refused', text(v), `"${v}" is not a volume name`); },
-  driver: (v, add) => { if (v && v !== 'local') add('unsafe', text(v), 'volume driver that Marineris does not know'); },
-  driver_opts: (v, add) => {
-    if (!pairs(v).length) return;
-    const bound = text(v.o).split(',').some((o) => ['bind', 'rbind', 'move', 'remount'].includes(o.trim()));
-    if (bound || !['nfs', 'nfs4', 'cifs', 'tmpfs'].includes(v.type)) add('unsafe', canonical(v), 'volume that can hold a disk or a folder of the host');
-  },
+  name: (v, add, ctx) => { const why = refusedVolume(text(v), ctx); if (why) add('refused', text(v), why); },
+  driver: volumeDriver,
+  driver_opts: volumeOptions,
   labels,
 };
 
@@ -278,8 +329,9 @@ function readEnv(env) {
   return Object.fromEntries(env.split('\n').map((l) => l.trim().match(/^(?:export\s+)?(\w+)\s*=\s*(.*)$/)).filter(Boolean).map(([, k, v]) => [k, v.replace(/^(["'])(.*)\1$/, '$2')]));
 }
 
-// The findings of a stack. networks and containers are those of the server.
-export function checkStack({ name, compose, env = '', roots, networks, containers }) {
+// The findings of a stack. networks, containers and volumes are those of the
+// server.
+export function checkStack({ name, compose, env = '', roots, networks, containers, volumes }) {
   let doc;
   try {
     doc = parseYaml(compose);
@@ -290,9 +342,11 @@ export function checkStack({ name, compose, env = '', roots, networks, container
   const early = preScan(doc);
   if (early.length) return early;
   doc = interpolate(doc, readEnv(env));
+  const finalName = (section, key) => text(doc[section]?.[key]?.name) || (doc[section]?.[key]?.external ? key : `${name}_${key}`);
   const ctx = {
-    dir: `${STACKS}/${name}`, roots, networks, containers,
-    networkName: (key) => text(doc.networks?.[key]?.name) || (doc.networks?.[key]?.external ? key : `${name}_${key}`),
+    dir: `${STACKS}/${name}`, roots, networks, containers, volumes,
+    networkName: (key) => finalName('networks', key),
+    declares: (volume) => Object.hasOwn(doc.volumes || {}, volume),
   };
   // Applies the rules of an object to each setting it holds.
   const apply = (rules, object, prefix, service) => {
@@ -317,7 +371,24 @@ export function checkStack({ name, compose, env = '', roots, networks, container
     if (!s?.networks && !s?.network_mode && doc.networks?.default) out.push(...apply(SERVICE, { networks: ['default'] }, '', service));
   }
   for (const [section, rules] of Object.entries(SECTIONS)) {
-    for (const [key, object] of entries(doc[section])) out.push(...apply(rules, object, `${section}.${key}.`));
+    for (const [key, declared] of entries(doc[section])) {
+      if (section !== 'volumes') {
+        out.push(...apply(rules, declared, `${section}.${key}.`));
+        continue;
+      }
+      // Every volume has a name, and Compose completes the path of a folder.
+      const volume = { ...declared, name: finalName('volumes', key) };
+      const o = volume.driver_opts;
+      if (volume.driver === 'local' && o?.o === 'bind' && o.device && !text(o.device).startsWith('/')) volume.driver_opts = { ...o, device: clean(`${ctx.dir}/${o.device}`) };
+      const found = apply(rules, volume, `volumes.${key}.`);
+      if (!refusedVolume(volume.name, ctx)) {
+        existingVolume(volume.name, (level, value, message, more) => {
+          const setting = `volumes.${key}${more}`;
+          if (!found.some((f) => f.setting === setting && f.value === value)) found.push({ setting, value, message, level });
+        }, ctx);
+      }
+      out.push(...found);
+    }
   }
   if (doc.models) out.push({ setting: 'models', value: canonical(doc.models), message: NO_MODELS, level: 'refused' });
   return out;

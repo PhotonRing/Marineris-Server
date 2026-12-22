@@ -217,6 +217,17 @@ func servedIssuer(host string) (string, error) {
 	return conn.ConnectionState().PeerCertificates[0].Issuer.CommonName, nil
 }
 
+// caddyAdminVolume returns the name Docker gives the volume of Caddy's
+// administration socket.
+func caddyAdminVolume(t *testing.T) string {
+	t.Helper()
+	name := strings.TrimSpace(docker(t, "inspect", "-f", `{{range .Mounts}}{{if eq .Destination "/run/caddy-admin"}}{{.Name}}{{end}}{{end}}`, "marineris-caddy"))
+	if name == "" {
+		t.Fatal("marineris-caddy has no volume on /run/caddy-admin")
+	}
+	return name
+}
+
 func TestStack(t *testing.T) {
 	a := &api{t: t}
 	waitFor(t, "marineris", 2*time.Minute, func() error {
@@ -284,6 +295,19 @@ func TestStack(t *testing.T) {
 		t.Fatalf("containers of the refused stack: %s", out)
 	}
 	a.must("DELETE", "/api/stacks/names", nil)
+	// Neither its volumes nor its data folder can be mounted; the volumes are
+	// compared with those Docker lists.
+	for setting, compose := range map[string]string{
+		"volumes.v.name": "services:\n  x:\n    image: alpine:3\n    volumes: ['v:/v']\nvolumes:\n  v: {external: true, name: " + caddyAdminVolume(t) + "}\n",
+		"volumes":        "services:\n  x:\n    image: alpine:3\n    volumes: ['../../secrets:/s:ro']\n",
+	} {
+		a.must("POST", "/api/stacks", map[string]any{"name": "mounts", "compose": compose})
+		c, _, raw := a.do("POST", "/api/stacks/mounts/deploy", nil)
+		if c == 200 || !strings.Contains(string(raw), `"setting":"`+setting+`"`) || !strings.Contains(string(raw), "Marineris itself") {
+			t.Fatalf("a stack mounting what belongs to Marineris (%s): %d %s", setting, c, raw)
+		}
+		a.must("DELETE", "/api/stacks/mounts", nil)
+	}
 
 	compose := `services:
   web:

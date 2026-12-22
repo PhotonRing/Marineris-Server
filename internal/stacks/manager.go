@@ -47,6 +47,7 @@ func (e *PolicyError) Error() string {
 type Docker interface {
 	List(ctx context.Context) ([]docker.Container, error)
 	Networks(ctx context.Context) ([]docker.Network, error)
+	Volumes(ctx context.Context) ([]docker.Volume, error)
 }
 
 // Manager loads, checks and deploys stacks.
@@ -65,7 +66,9 @@ type Manager struct {
 }
 
 // NewManager returns a manager storing stacks under root (which must have
-// the same absolute path on the host and in the Marineris container).
+// the same absolute path on the host and in the Marineris container). The
+// folder that holds root is Marineris's data folder: apart from the stacks,
+// everything in it is Marineris's own.
 // appsNetwork is the only network of Marineris that stacks may join.
 func NewManager(root, dockerHost string, bindRoots, reservedNames []string, dk Docker, appsNetwork string) *Manager {
 	return &Manager{root: root, dockerHost: dockerHost, bindRoots: bindRoots, reservedNames: reservedNames, docker: dk, appsNetwork: appsNetwork}
@@ -79,37 +82,69 @@ func (m *Manager) BindRoots() []string { return append([]string(nil), m.bindRoot
 func (m *Manager) Dir(name string) string { return filepath.Join(m.root, name) }
 
 func (m *Manager) policy(name string) Policy {
-	return Policy{StackDir: m.Dir(name), AllowedBindRoots: m.bindRoots, ReservedNames: m.reservedNames, AppsNetwork: m.appsNetwork}
+	return Policy{StacksDir: m.root, StackDir: m.Dir(name), AllowedBindRoots: m.bindRoots, ReservedNames: m.reservedNames, AppsNetwork: m.appsNetwork}
 }
 
-// existing lists the containers and networks of the server, telling which ones
-// are Marineris's own. Its networks are those created by the compose project of
-// its containers, whatever that project is called. The networks its containers
-// are attached to would be the wrong list: the Owner may have connected Caddy
-// to an application's network.
-func (m *Manager) existing(ctx context.Context) (containers, networks []Existing, err error) {
+// existing lists what the server has, telling what is Marineris's own. Its
+// networks and volumes are those created by the compose project of its
+// containers, whatever that project is called and whichever of them run. What
+// its containers are attached to would be the wrong list: the Owner may have
+// connected Caddy to an application's network.
+func (m *Manager) existing(ctx context.Context) (Server, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	cs, err := m.docker.List(ctx)
 	if err != nil {
-		return nil, nil, err
+		return Server{}, err
 	}
 	nets, err := m.docker.Networks(ctx)
 	if err != nil {
-		return nil, nil, err
+		return Server{}, err
 	}
+	vols, err := m.docker.Volumes(ctx)
+	if err != nil {
+		return Server{}, err
+	}
+	var s Server
 	projects := m.projectsOf(cs)
 	for _, c := range cs {
-		containers = append(containers, Existing{ID: c.ID, Name: c.Name, Own: c.System})
+		s.Containers = append(s.Containers, Existing{ID: c.ID, Name: c.Name, Own: c.System})
+		if c.System {
+			s.OwnPaths = append(s.OwnPaths, hostPaths(c.Mounts, filepath.Dir(m.root))...)
+		}
 	}
 	for _, n := range nets {
-		networks = append(networks, Existing{ID: n.ID, Name: n.Name, Own: projects[n.Stack] && n.Name != m.appsNetwork})
+		s.Networks = append(s.Networks, Existing{ID: n.ID, Name: n.Name, Own: projects[n.Stack] && n.Name != m.appsNetwork})
 	}
-	return containers, networks, nil
+	for _, v := range vols {
+		own := projects[v.Stack] || v.System
+		s.Volumes = append(s.Volumes, Volume{Name: v.Name, Own: own, Driver: v.Driver, Options: v.Options})
+		if own {
+			// Docker's folder may be inside an allowed root, and so may the
+			// folder of a volume the Owner has moved to another disk.
+			s.OwnPaths = append(s.OwnPaths, v.Mountpoint)
+			if isBound(v.Options) {
+				s.OwnPaths = append(s.OwnPaths, v.Options["device"])
+			}
+		}
+	}
+	return s, nil
+}
+
+// hostPaths returns where on the host a folder seen by a container is,
+// according to its mounts.
+func hostPaths(mounts []docker.Mount, folder string) []string {
+	var out []string
+	for _, mt := range mounts {
+		if rel, err := filepath.Rel(mt.Destination, folder); err == nil && within(folder, mt.Destination) {
+			out = append(out, filepath.Join(mt.Source, rel))
+		}
+	}
+	return out
 }
 
 // Load parses a compose document for stack name and checks it against the
-// policy. Docker is only asked for the existing containers and networks.
+// policy. Docker is only asked for the existing containers, networks and volumes.
 // Interpolation only sees the stack's own .env content: never the
 // environment of the Marineris process.
 func (m *Manager) Load(ctx context.Context, name string, composeYAML, env []byte) (*types.Project, []Violation, error) {
@@ -150,9 +185,9 @@ func (m *Manager) Load(ctx context.Context, name string, composeYAML, env []byte
 	}
 	pol := m.policy(name)
 	var derr error
-	if pol.Containers, pol.Networks, derr = m.existing(ctx); derr != nil {
+	if pol.Server, derr = m.existing(ctx); derr != nil {
 		// Refuse rather than deploy unchecked; the stack can still be saved.
-		return project, append(Check(project, pol), Violation{Setting: "networks", Level: Refused, Message: "Docker does not answer: the networks of this stack could not be checked"}), nil //nolint:nilerr // reported as a violation
+		return project, append(Check(project, pol), Violation{Setting: "networks", Level: Refused, Message: "Docker does not answer: the networks and volumes of this stack could not be checked"}), nil //nolint:nilerr // reported as a violation
 	}
 	return project, Check(project, pol), nil
 }

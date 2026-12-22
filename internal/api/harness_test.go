@@ -171,6 +171,10 @@ func (marinerisDocker) Networks(context.Context) ([]docker.Network, error) {
 	return []docker.Network{{ID: "a1", Name: "marineris_ui", Stack: "marineris"}, {ID: "a2", Name: "marineris-apps", Stack: "marineris"}}, nil
 }
 
+func (marinerisDocker) Volumes(context.Context) ([]docker.Volume, error) {
+	return []docker.Volume{{Name: "marineris_caddy-admin", Driver: "local", Stack: "marineris", System: true}}, nil
+}
+
 // Check runs the real loader and policy (no Docker involved).
 func (f *fakeStacks) Check(ctx context.Context, name string, c, e []byte) ([]stacks.Violation, error) {
 	return f.manager().Check(ctx, name, c, e)
