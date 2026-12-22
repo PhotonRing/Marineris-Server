@@ -35,8 +35,8 @@
 ## Data and source of truth
 
 Everything an administrator edits lives in SQLite (`data/marineris.db`, mode
-0600). Credentials (DNS API keys, TOTP secrets, stack `.env`, configuration
-history) are sealed with AES-256-GCM using the master key
+0600). Credentials (DNS API keys, TOTP secrets, the SMTP password, stack `.env`), the
+Overrides and the configuration history are sealed with AES-256-GCM using the master key
 `data/secrets/master.key` (0600). Each sealed value is bound to its row (the
 GCM additional data), so ciphertexts cannot be swapped between rows.
 
@@ -46,6 +46,7 @@ Generated files:
 |---|---|
 | Caddy JSON | pushed through the admin API (unix socket); Caddy persists it in its own volume |
 | `data/authelia/configuration.yml`, `users_database.yml` | Authelia (read-only mount) |
+| `data/authelia-unfinished` | Marineris itself: Authelia's last good files, sealed, while a change is being applied. Found at startup, it means that the change was interrupted: Authelia is restarted and checked again |
 | `data/secrets/authelia/*` | Authelia `*_FILE` variables; `redis` is also Valkey's password; `smtp` is the Server e-mail's password, empty without one |
 | `data/secrets/crowdsec-bouncer.key` (0640) | CrowdSec registers it; Caddy uses it |
 | `data/stacks/<name>/compose.yaml`, `.env` (0600) | Docker Compose SDK |
@@ -65,6 +66,12 @@ change ─▶ validate candidate (allow-list validators + full config build)
        ─▶ on failure: previous config restored, DB change reverted,
           attempt recorded as failed / rolled back
 ```
+
+What is saved on the Proxy & SSO page (Overrides, Authelia settings, Server
+e-mail) and what a restore brings back follow another order: the configuration
+made from them is applied first, and they are stored only once the component is
+healthy with it. If storing them fails, the component goes back to what is
+stored. Changes are applied one at a time, each one with its undo.
 
 Caddy is checked through its admin API and a plain-HTTP probe listener that
 only answers when the new HTTP app is running; Authelia through `/api/health`
