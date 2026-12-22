@@ -49,6 +49,7 @@ func RenderOverridden(in Input, text string) ([]byte, error) {
 	if err := checkOverride(nil, patch); err != nil {
 		return nil, err
 	}
+	fitOIDC(patch, in)
 	if err := merge(doc, patch, ""); err != nil {
 		return nil, err
 	}
@@ -56,6 +57,34 @@ func RenderOverridden(in Input, text string) ([]byte, error) {
 		return nil, &OverrideError{"webauthn.disable", "TOTP and WebAuthn cannot both be off: no second factor would be left"}
 	}
 	return marshalConfig(doc)
+}
+
+// OverrideNote says what of an accepted Override is left out for now; "" when
+// all of it applies.
+func OverrideNote(in Input, text string) string {
+	patch, err := parseOverride(text)
+	if err != nil || !fitOIDC(patch, in) {
+		return ""
+	}
+	return "identity_providers.oidc is left out while no OIDC client is enabled, because Authelia refuses it then. Authelia checks and applies it once a client is enabled"
+}
+
+// fitOIDC removes the oidc part of patch when it is empty, and while there is
+// no OIDC client: Authelia refuses the section without clients, and the
+// Override must outlive the last one. It reports whether settings were left out.
+func fitOIDC(patch m, in Input) (left bool) {
+	providers, ok := patch["identity_providers"].(m)
+	if !ok {
+		return false
+	}
+	oidc, _ := providers["oidc"].(m)
+	if len(oidc) == 0 || len(in.Clients) == 0 {
+		delete(providers, "oidc")
+	}
+	if len(providers) == 0 {
+		delete(patch, "identity_providers")
+	}
+	return len(oidc) > 0 && len(in.Clients) == 0
 }
 
 func parseOverride(text string) (m, error) {
@@ -121,6 +150,19 @@ var refusedKeys = map[string]string{
 	"telemetry": "would open an unprotected port to other containers",
 }
 
+const reasonKeys = "the signing key and the HMAC secret are made by Marineris, for the clients of the OIDC clients page"
+
+// refusedPaths are refused whatever their value, under every name Authelia
+// reads (its deprecated ones included).
+var refusedPaths = map[string]string{
+	"identity_providers.oidc.clients":                  "clients are managed on the OIDC clients page",
+	"identity_providers.oidc.authorization_policies":   "who may sign in to a client is set on the OIDC clients page",
+	"identity_providers.oidc.hmac_secret":              reasonKeys,
+	"identity_providers.oidc.jwks":                     reasonKeys,
+	"identity_providers.oidc.issuer_private_key":       reasonKeys,
+	"identity_providers.oidc.issuer_certificate_chain": reasonKeys,
+}
+
 var secretSuffixes = []string{"secret", "key", "password", "_file"}
 
 // valueRules check the value given to one path.
@@ -167,6 +209,16 @@ var valueRules = map[string]func(v any) string{
 		}
 		return ""
 	},
+	// Both are looked into by checkOverride only as mappings.
+	"identity_providers": mustBeMapping,
+	"identity_providers.oidc": func(v any) string {
+		if v == nil {
+			return ""
+		}
+		return mustBeMapping(v)
+	},
+	"identity_providers.oidc.enable_pkce_plain_challenge":  mustBeFalse("apps must prove themselves with S256"),
+	"identity_providers.oidc.enable_client_debug_messages": mustBeFalse("apps would receive Authelia's internal errors"),
 	// Could write into Authelia's own database file.
 	"log.file_path": func(any) string { return "Authelia logs to its container's log" },
 }
@@ -176,6 +228,25 @@ func mustBeBool(v any) string {
 		return "must be true or false"
 	}
 	return ""
+}
+
+func mustBeFalse(why string) func(any) string {
+	return func(v any) string {
+		if v != false {
+			return "must be false: " + why
+		}
+		return ""
+	}
+}
+
+const reasonMapping = "must be a mapping (key: value)"
+
+func mustBeMapping(v any) string {
+	switch v.(type) {
+	case m, map[any]any: // checkOverride refuses the second one
+		return ""
+	}
+	return reasonMapping
 }
 
 func intBetween(lo, hi int) func(any) string {
@@ -224,15 +295,12 @@ func checkKey(path []string, k string, v any) error {
 		}
 		return refuse("is not a key an Override may set")
 	}
+	if why, ok := refusedPaths[full]; ok {
+		return refuse(why)
+	}
 	for _, suffix := range secretSuffixes {
 		if strings.HasSuffix(k, suffix) {
 			return refuse("secrets cannot be set in an Override")
-		}
-	}
-	if k == "policy" || k == "default_policy" || k == "authorization_policy" {
-		s, ok := v.(string)
-		if !ok || strings.EqualFold(s, "one_factor") || strings.EqualFold(s, "bypass") {
-			return refuse("must ask for two factors")
 		}
 	}
 	if rule := valueRules[full]; rule != nil {
@@ -251,7 +319,7 @@ func merge(doc, patch m, path string) error {
 		next, isMap := v.(m)
 		switch {
 		case generated && !isMap:
-			return &OverrideError{path + k, "must be a mapping (key: value)"}
+			return &OverrideError{path + k, reasonMapping}
 		case generated:
 			if err := merge(cur, next, path+k+"."); err != nil {
 				return err

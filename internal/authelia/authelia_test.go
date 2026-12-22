@@ -270,16 +270,26 @@ ntp: {max_desync: 5s}
 privacy_policy: {enabled: true, policy_url: 'https://example.com/privacy'}
 definitions: {network: {home: [192.168.1.0/24]}}
 `
+	const oidcOverride = `identity_providers:
+  oidc:
+    lifespans: {access_token: 2h, refresh_token: 1w, custom: {long: {id_token: 3h}}}
+    enable_pkce_plain_challenge: false
+    minimum_parameter_entropy: 16
+    cors: {endpoints: [token, userinfo], allowed_origins_from_client_redirect_uris: true}
+`
 	for name, in := range map[string]Input{
 		"configured": input(), "overridden": input(), "tuned": tuned, "placeholder": {Settings: store.DefaultSettings()},
 		"email over TLS": withEmail(store.EmailTLS, 465), "email over STARTTLS": withEmail(store.EmailSTARTTLS, 587),
-		"OIDC client": withClient,
+		"OIDC client": withClient, "OIDC client, overridden": withClient, "OIDC part without a client": input(),
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			cfg, users, err := Render(in)
-			if name == "overridden" {
+			switch name {
+			case "overridden":
 				cfg, err = RenderOverridden(in, override)
+			case "OIDC client, overridden", "OIDC part without a client":
+				cfg, err = RenderOverridden(in, oidcOverride)
 			}
 			if err != nil {
 				t.Fatal(err)

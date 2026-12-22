@@ -288,6 +288,8 @@ type Preview struct {
 	// configuration to the merged one for an Override, from the present
 	// configuration to the next one for settings. Empty when nothing changes.
 	Diff string `json:"diff"`
+	// Note says what of an accepted Override is left out for now.
+	Note string `json:"note,omitempty"`
 }
 
 // Preview validates a change and shows its effect. It applies, stores and
@@ -356,6 +358,9 @@ func (m *Manager) previewAuthelia(ctx context.Context, from Inputs, c Candidate)
 	p, err := m.changes(ctx, before, after)
 	if err != nil {
 		return nil, err
+	}
+	if c.Override != nil {
+		p.Note = authelia.OverrideNote(in, *c.Override)
 	}
 	oidc, err := m.oidcFile(ctx, after)
 	if err != nil {
