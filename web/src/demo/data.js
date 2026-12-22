@@ -3,6 +3,7 @@
 // the moment the page loads.
 import providers from './providers.json';
 import configs from './configs.json';
+import oidcPresets from '../../../internal/api/oidc_presets.json';
 import { SAMPLE } from './override-caddy.js';
 
 // The newest released version (CHANGELOG.md), set by vite.config.js.
@@ -116,16 +117,17 @@ export function seed() {
       { id: 1, name: 'mars.example', dns_profile_id: 1, wildcard: true, created_at: ago(2995), updated_at: ago(2995) },
       { id: 2, name: 'valles.example', dns_profile_id: null, wildcard: false, created_at: ago(1600), updated_at: ago(1600) },
     ],
+    oidcPresets, // the server's own
     oidcClients: [
       {
         id: 1, client_id: 'immich', name: 'Immich', domain_id: 1, auth: 'restricted', allow_list: { ...allow('family'), users: [{ id: 1, username: 'admin', display_name: 'admin' }] }, enabled: true, created_at: ago(1200), updated_at: ago(1200),
         callback_addresses: ['https://photos.mars.example/auth/login', 'https://photos.mars.example/user-settings', 'app.immich:///oauth-callback'],
-        public: false, pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_basic',
+        public: false, preset: 'immich', pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_post',
       },
       {
         id: 2, client_id: 'grafana', name: 'Grafana', domain_id: 2, auth: 'authelia', allow_list: allow(), enabled: false, created_at: ago(700), updated_at: ago(650),
         callback_addresses: ['https://grafana.valles.example/login/generic_oauth'],
-        public: false, pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_basic',
+        public: false, preset: 'grafana', pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_basic',
       },
     ],
     routes,

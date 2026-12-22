@@ -13,6 +13,7 @@
   let routes = $state([]);
   let groups = $state([]);
   let users = $state([]);
+  let presets = $state([]);
   let staging = $state(false);
   let loaded = $state(false);
   let error = $state('');
@@ -24,8 +25,8 @@
   async function load() {
     try {
       let settings;
-      [clients, domains, settings, routes, groups, users] = await Promise.all(
-        ['oidc-clients', 'domains', 'settings', 'routes', 'groups', 'users'].map((what) => get(`/api/${what}`)),
+      [clients, domains, settings, routes, groups, users, presets] = await Promise.all(
+        ['oidc-clients', 'domains', 'settings', 'routes', 'groups', 'users', 'oidc-presets'].map((what) => get(`/api/${what}`)),
       );
       // Another certificate authority of one's own replaces the staging CA.
       staging = settings.acme_staging && !settings.acme_directory;
@@ -54,7 +55,9 @@
     forgetRoute();
   }
 
-  const mismatch = (c) => c.warnings.find((w) => w.code === 'address_mismatch')?.values;
+  const about = (c, code) => c.warnings.find((w) => w.code === code)?.values;
+  const mismatch = (c) => about(c, 'address_mismatch');
+  const withoutEmail = (c) => about(c, 'no_email');
 
   function created({ client_secret: secret, ...client }) {
     closeNew();
@@ -124,7 +127,7 @@
       <h2>No OIDC clients yet</h2>
       <p class="muted">
         Many self-hosted apps, such as Nextcloud, Immich or Grafana, can hand their sign-in to Marineris. Create a client for the
-        app, then paste the values you are given into the app's settings: its Users sign in with their Marineris password and
+        app, from its preset if it has one, then paste the values you are given into the app's settings: its Users sign in with their Marineris password and
         second factor.
       </p>
     </div>
@@ -139,6 +142,7 @@
                 <strong>{c.name}</strong>{#if c.public}{' '}<span class="badge" title="Without a secret">Public client</span>{/if}
                 {#if c.route}<div class="small muted">Route: {c.route.name}</div>{/if}
                 {#if mismatch(c)}<span class="badge warn" title="Not at the address of its route: {mismatch(c).join(', ')}">address mismatch</span>{/if}
+                {#if withoutEmail(c)}<span class="badge warn" title="The app needs an e-mail address, and gets none for: {withoutEmail(c).join(', ')}">e-mail missing</span>{/if}
               </td>
               <td class="mono small">{c.client_id}</td>
               <td class="mono small">{#if c.domain}{c.domain}{:else}<span class="badge warn" title="Its domain was removed: it has no issuer">no domain</span>{/if}</td>
@@ -163,9 +167,9 @@
   {/if}
 </div>
 
-{#if creating}<OidcClientForm {domains} {groups} {users} {routes} startFrom={creating.route} oncreated={created} onclose={closeNew} />{/if}
-{#if editing}<OidcClientForm {domains} {groups} {users} {routes} client={editing} onchanged={load} onclose={() => (editing = null)} />{/if}
-{#if shown}<OidcInstructions client={shown.client} secret={shown.secret} {busy} onreplace={() => replaceSecret(shown.client)} onclose={() => (shown = null)} />{/if}
+{#if creating}<OidcClientForm {domains} {groups} {users} {routes} {presets} startFrom={creating.route} oncreated={created} onclose={closeNew} />{/if}
+{#if editing}<OidcClientForm {domains} {groups} {users} {routes} {presets} client={editing} onchanged={load} onclose={() => (editing = null)} />{/if}
+{#if shown}<OidcInstructions client={shown.client} preset={presets.find((p) => p.id === shown.client.preset)} secret={shown.secret} {busy} onreplace={() => replaceSecret(shown.client)} onclose={() => (shown = null)} />{/if}
 
 <style>
   .intro {

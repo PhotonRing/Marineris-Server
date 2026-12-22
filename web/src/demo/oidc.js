@@ -1,3 +1,5 @@
+import { emailShared } from './emails.js';
+
 // The OIDC clients in the static demo: same fields and messages as
 // internal/api/oidc_clients.go and internal/validate/oidc.go.
 const CLIENT_ID = /^[a-z0-9][a-z0-9._-]{0,62}[a-z0-9]$/;
@@ -100,12 +102,19 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
   const refuse = (field, why) => fail(400, 'invalid', `${field}: ${why}`, { field });
   const domainOf = (c) => db.domains.find((d) => d.id === c.domain_id);
   const routeOf = (c) => db.routes.find((r) => r.id === c.route_id);
+  const presetOf = (id) => db.oidcPresets.find((p) => p.id === id);
+  // Like Admits in internal/store/access.go.
+  const admits = (c, u) => c.auth !== 'restricted' || c.allow_list.users.some((x) => x.id === u.id) || c.allow_list.groups.some((g) => u.groups.includes(g.name));
+  const withoutEmail = (c) => (presetOf(c.preset)?.needs_email
+    ? db.users.filter((u) => (!u.email || emailShared(db.users, u)) && admits(c, u)).map((u) => u.username).sort()
+    : []);
   const warnings = (c) => {
     const r = routeOf(c);
     const elsewhere = r ? c.callback_addresses.filter((a) => !atRoute(r, a)) : [];
     return [
       ...(elsewhere.length ? [{ code: 'address_mismatch', values: elsewhere }] : []),
       ...(r && r.auth !== 'none' ? [{ code: 'route_access', values: [] }] : []),
+      ...(withoutEmail(c).length ? [{ code: 'no_email', values: withoutEmail(c) }] : []),
     ];
   };
   const view = ({ route_id, ...c }) => {
@@ -211,6 +220,7 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
   const confirmed = (handler) => (p, b) => unconfirmed() || handler(p, b);
 
   const routes = [
+    ['GET', '/api/oidc-presets', () => ok(db.oidcPresets)],
     ['GET', '/api/oidc-clients', () => ok(db.oidcClients.map(view).sort((a, b) => a.name.localeCompare(b.name)))],
     ['GET', '/api/oidc-clients/{id}', (p) => find(p, (c) => ok(view(c)))],
     ['POST', '/api/oidc-clients', (p, b) => {
@@ -218,7 +228,13 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
       if (stepUp) return stepUp;
       const clientID = (b.client_id || '').trim();
       const now = new Date().toISOString();
-      const c = { id: 0, client_id: clientID, public: !!b.public, ...defaultOptions(b.public), enabled: true, created_at: now, updated_at: now };
+      // Like applyPreset in internal/api/oidc_presets.go.
+      const preset = presetOf(b.preset);
+      if (b.preset && !preset) return refuse('preset', 'no such preset');
+      if (preset && b.public) return refuse('preset', `${preset.name} keeps a secret, so it cannot be a Public client`);
+      const options = defaultOptions(b.public);
+      if (preset) for (const option of Object.keys(options)) options[option] = preset[option];
+      const c = { id: 0, client_id: clientID, public: !!b.public, preset: preset?.id ?? '', ...options, enabled: true, created_at: now, updated_at: now };
       const refusal = applyFields(c, b);
       if (refusal) return refusal;
       if (!CLIENT_ID.test(clientID)) return refuse('client_id', "must be 2-64 characters: lowercase letters, digits, '.', '_' or '-', starting and ending with a letter or digit");
@@ -229,7 +245,7 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
       change([...db.oidcClients, c], `OIDC client ${c.name} added`);
       const usual = optionValues(defaultOptions(c.public));
       audit('oidc_client.create', c.name, [
-        `client ID ${clientID}`, ...(c.public ? ['Public client'] : []), `domain ${domainOf(c).name}`, ...(routeOf(c) ? [`route ${routeOf(c).name}`] : []), `Callback addresses: ${c.callback_addresses.join(', ')}`, `access: ${accessText(c)}`,
+        `client ID ${clientID}`, ...(c.public ? ['Public client'] : []), ...(c.preset ? [`preset ${c.preset}`] : []), `domain ${domainOf(c).name}`, ...(routeOf(c) ? [`route ${routeOf(c).name}`] : []), `Callback addresses: ${c.callback_addresses.join(', ')}`, `access: ${accessText(c)}`,
         ...Object.entries(optionValues(c)).filter(([k, v]) => v !== usual[k]).map(([k, v]) => `${k}: ${v}`),
       ].join('; '));
       return ok(c.public ? view(c) : { ...view(c), client_secret: newSecret() });

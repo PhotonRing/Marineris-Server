@@ -347,6 +347,10 @@ ALTER TABLE oidc_clients ADD COLUMN secret_method TEXT NOT NULL DEFAULT 'client_
 ALTER TABLE oidc_clients ADD COLUMN route_id INTEGER REFERENCES routes(id) ON DELETE SET NULL;
 CREATE UNIQUE INDEX oidc_clients_route ON oidc_clients(route_id);
 `,
+	// 16: the preset an OIDC client was created from.
+	`
+ALTER TABLE oidc_clients ADD COLUMN preset TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // migrationSteps are the parts of migrations, by number, that SQL cannot

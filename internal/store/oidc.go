@@ -19,6 +19,9 @@ type OIDCClient struct {
 	// Public: the app cannot keep a secret, and has none (GLOSSARY: Public
 	// client). It never changes.
 	Public bool `json:"public"`
+	// Preset is the ID of the preset the client was created from; "" for none. It
+	// never changes, and the preset may be gone since.
+	Preset string `json:"preset"`
 	OIDCClientOptions
 	// SecretHash is the hash of the Client secret, which is not kept; "" for a
 	// Public client.
@@ -80,7 +83,7 @@ func (c *OIDCClient) routeID() *int64 {
 	return &c.Route.ID
 }
 
-const oidcCols = `id, client_id, name, public, pkce, id_token_claims, refresh_tokens, secret_method, secret_hash, callbacks, domain_id, auth, enabled, created_at, updated_at,
+const oidcCols = `id, client_id, name, public, preset, pkce, id_token_claims, refresh_tokens, secret_method, secret_hash, callbacks, domain_id, auth, enabled, created_at, updated_at,
 	route_id, COALESCE((SELECT r.name FROM routes r WHERE r.id = route_id), '')`
 
 func scanOIDCClient(row interface{ Scan(...any) error }) (*OIDCClient, error) {
@@ -88,7 +91,7 @@ func scanOIDCClient(row interface{ Scan(...any) error }) (*OIDCClient, error) {
 	var callbacks string
 	var domain, route sql.NullInt64
 	var routeName string
-	if err := row.Scan(&c.ID, &c.ClientID, &c.Name, &c.Public, &c.PKCE, &c.IDTokenClaims, &c.RefreshTokens, &c.SecretMethod, &c.SecretHash, &callbacks, &domain, &c.Auth, &c.Enabled, &c.CreatedAt, &c.UpdatedAt, &route, &routeName); err != nil {
+	if err := row.Scan(&c.ID, &c.ClientID, &c.Name, &c.Public, &c.Preset, &c.PKCE, &c.IDTokenClaims, &c.RefreshTokens, &c.SecretMethod, &c.SecretHash, &callbacks, &domain, &c.Auth, &c.Enabled, &c.CreatedAt, &c.UpdatedAt, &route, &routeName); err != nil {
 		return nil, notFound(err)
 	}
 	if domain.Valid {
@@ -111,8 +114,8 @@ func (s *Store) CreateOIDCClient(ctx context.Context, c *OIDCClient) error {
 	now := s.now()
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
-			`INSERT INTO oidc_clients(client_id, name, public, pkce, id_token_claims, refresh_tokens, secret_method, secret_hash, callbacks, domain_id, route_id, auth, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			c.ClientID, c.Name, c.Public, c.PKCE, c.IDTokenClaims, c.RefreshTokens, c.SecretMethod, c.SecretHash, string(callbacks), c.DomainID, c.routeID(), c.Auth, c.Enabled, now, now)
+			`INSERT INTO oidc_clients(client_id, name, public, preset, pkce, id_token_claims, refresh_tokens, secret_method, secret_hash, callbacks, domain_id, route_id, auth, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			c.ClientID, c.Name, c.Public, c.Preset, c.PKCE, c.IDTokenClaims, c.RefreshTokens, c.SecretMethod, c.SecretHash, string(callbacks), c.DomainID, c.routeID(), c.Auth, c.Enabled, now, now)
 		switch {
 		case isUnique(err):
 			return ErrConflict
@@ -134,7 +137,7 @@ func (s *Store) CreateOIDCClient(ctx context.Context, c *OIDCClient) error {
 }
 
 // UpdateOIDCClient stores everything that can change of a client: not its
-// client ID nor its type. ErrNotFound when the client, its domain, its route, or a User or
+// client ID, its type nor its preset. ErrNotFound when the client, its domain, its route, or a User or
 // Group it admits does not exist; ErrConflict when its route has another client.
 func (s *Store) UpdateOIDCClient(ctx context.Context, c *OIDCClient) error {
 	callbacks, err := json.Marshal(c.Callbacks)

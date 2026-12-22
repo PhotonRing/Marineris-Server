@@ -298,6 +298,9 @@ func oidcClientCreated(c *store.OIDCClient, domains []*store.Domain) string {
 	if c.Public {
 		parts = append(parts, "Public client")
 	}
+	if c.Preset != "" {
+		parts = append(parts, "preset "+c.Preset)
+	}
 	parts = append(parts, "domain "+domainName(domains, c.DomainID))
 	if c.Route != nil {
 		parts = append(parts, "route "+c.Route.Name)
@@ -317,6 +320,7 @@ func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, 
 		oidcClientFields
 		ClientID  string   `json:"client_id"`
 		Public    bool     `json:"public"`
+		Preset    string   `json:"preset"`
 		Callbacks []string `json:"callback_addresses"`
 	}
 	if err := decode(r, &req); err != nil {
@@ -328,6 +332,9 @@ func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, 
 		return err
 	}
 	c := &store.OIDCClient{ClientID: strings.TrimSpace(req.ClientID), Public: req.Public, OIDCClientOptions: defaultOptions(req.Public), Enabled: true}
+	if err := applyPreset(c, req.Preset); err != nil {
+		return err
+	}
 	if err := req.applyTo(ctx, s, c, domains); err != nil {
 		return err
 	}
@@ -446,7 +453,7 @@ func (s *Server) answerChanged(w http.ResponseWriter, r *http.Request, rc *reqCt
 }
 
 // handleOIDCClientUpdate is the general update. What it does not know, it
-// refuses: the client ID, the type, and the Callback addresses, which need a
+// refuses: the client ID, the type, the preset, and the Callback addresses, which need a
 // step-up.
 func (s *Server) handleOIDCClientUpdate(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	var req oidcClientFields

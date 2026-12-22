@@ -5,27 +5,29 @@
   import { untrack } from 'svelte';
   import { post, put } from '../lib/api.js';
   import { accessBody, accessForm } from '../lib/access.js';
-  import { fromRoute, relinked } from '../lib/clientroute.js';
+  import { proposed, reproposed } from '../lib/clientroute.js';
   import { formError } from '../lib/formerror.svelte.js';
   import { toast } from '../lib/state.svelte.js';
   import Modal from './Modal.svelte';
   import OidcAccessFields from './OidcAccessFields.svelte';
+  import OidcAddressField from './OidcAddressField.svelte';
   import OidcCallbackFields from './OidcCallbackFields.svelte';
+  import OidcEmailNote from './OidcEmailNote.svelte';
   import OidcIdentityFields from './OidcIdentityFields.svelte';
   import OidcOptionFields from './OidcOptionFields.svelte';
+  import OidcPresetField from './OidcPresetField.svelte';
   import OidcRouteField from './OidcRouteField.svelte';
 
   // client: the one to change; none creates one. oncreated receives the answer,
   // the only one with the Client secret; onchanged is called after each change.
   // startFrom: the route a new client starts from.
-  let { domains, groups, users, routes, client = null, startFrom = null, oncreated, onchanged, onclose } = $props();
+  let { domains, groups, users, routes, presets, client = null, startFrom = null, oncreated, onchanged, onclose } = $props();
 
   let open = $state(true);
   let busy = $state(false);
   const error = formError();
   const blank = () => ({
-    route_id: startFrom?.id ?? null, ...fromRoute(startFrom, domains),
-    public: false, pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_basic',
+    preset: '', route_id: startFrom?.id ?? null, public: false, ...proposed({ route: startFrom }, domains),
   });
   let form = $state(
     untrack(() => {
@@ -40,15 +42,25 @@
   // The server judged the saved addresses against the saved route.
   let elsewhere = $derived((form.route_id === client?.route?.id && client?.warnings.find((w) => w.code === 'address_mismatch')?.values) || []);
 
-  function choose(next) {
-    if (!client) Object.assign(form, relinked($state.snapshot(form), route, next, domains));
-    form.route_id = next?.id ?? null;
+  let preset = $derived(presets.find((p) => p.id === form.preset) ?? null);
+  let address = $state(''); // of an app without a route, typed for the preset
+  let withoutEmail = $derived(client?.warnings.find((w) => w.code === 'no_email')?.values);
+
+  // Another preset, route or address fills the form in again.
+  function choose(change) {
+    const from = { preset, route, address };
+    const to = { ...from, ...change };
+    if (!client) Object.assign(form, reproposed($state.snapshot(form), from, to, domains));
+    if (change.preset) form.public = false; // it has a secret
+    form.preset = to.preset?.id ?? '';
+    form.route_id = to.route?.id ?? null;
+    address = to.address;
   }
 
   const addresses = () => form.callback_addresses.map((a) => a.trim()).filter(Boolean);
 
   async function create() {
-    oncreated(await post('/api/oidc-clients', { ...general(), client_id: form.client_id, public: form.public, callback_addresses: addresses() }));
+    oncreated(await post('/api/oidc-clients', { ...general(), client_id: form.client_id, preset: form.preset, public: form.public, callback_addresses: addresses() }));
   }
 
   // What the creation and the general update both send.
@@ -92,10 +104,13 @@
   <!-- novalidate: the server says what is wrong, next to the field. -->
   <form id="oidc-client-form" onsubmit={save} novalidate>
     {#if error.general}<div class="alert error" role="alert">{error.general}</div>{/if}
-    <OidcRouteField routes={free} {route} {error} onchoose={choose} existing={!!client} />
+    {#if !client}<OidcPresetField {presets} {preset} {error} onchoose={(next) => choose({ preset: next })} />{/if}
+    <OidcRouteField routes={free} {route} {error} onchoose={(next) => choose({ route: next })} existing={!!client} />
+    {#if !client && preset && !route}<OidcAddressField {address} onchoose={(next) => choose({ address: next })} />{/if}
     <OidcIdentityFields {form} {domains} {error} existing={!!client} />
     <OidcCallbackFields {form} {error} {route} {elsewhere} />
     <OidcAccessFields {form} {groups} {users} {route} {error} />
+    {#if withoutEmail}<OidcEmailNote users={withoutEmail} />{/if}
     {#if client}
       <p class="small muted">
         Someone who loses access is refused at their next sign-in. The app itself may keep them signed in until its own

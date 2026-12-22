@@ -46,6 +46,7 @@ GET    /api/meta                                  public  anyone both
 GET    /api/networks                              authed  admin  both
 GET    /api/oidc-clients                          authed  admin  both
 GET    /api/oidc-clients/{id}                     authed  admin  both
+GET    /api/oidc-presets                          authed  admin  both
 GET    /api/overview                              authed  admin  both
 GET    /api/routes                                authed  admin  both
 GET    /api/settings                              authed  admin  both

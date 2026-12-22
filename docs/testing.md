@@ -86,6 +86,9 @@ and `web/src/demo/policy.test.js`. Callback addresses too, with
 `web/src/demo/oidc.test.js`, and so does telling whether they are at the address
 of the client's route, with `internal/api/testdata/callback_routes.json`.
 
+The presets of the OIDC clients have no copy: the demo's build reads the
+server's `internal/api/oidc_presets.json`.
+
 ## Operational checks (runbooks)
 
 The runbooks in `docs/runbooks/` describe how to verify the behaviour on your

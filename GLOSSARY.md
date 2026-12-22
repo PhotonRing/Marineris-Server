@@ -74,6 +74,10 @@ _Avoid_: privileged stack, dangerous stack, trusted stack
 An app that signs its users in through Marineris's single sign-on instead of keeping its own passwords (e.g. Nextcloud, Immich). Administrators manage them. Any User may sign in to it unless it is Restricted to an Allow-list, as a route can be; the app also receives the User's Groups to decide what each one may do. It may be linked to the route that serves the app (a route has at most one): a new client starts with the route's access, then each keeps its own, and while the client is on, the Hub shows that route only to Users both admit. Deleting the route leaves the client, without a route.
 _Avoid_: OAuth app, SSO app, integration
 
+**Preset**:
+What Marineris knows of an app that can be an OIDC client: its Callback addresses, the options it needs, whether it needs an e-mail, and the steps to follow in the app. A client is created from one, or from none; it keeps its own values afterwards.
+_Avoid_: template, app profile
+
 **Public client**:
 An OIDC client that cannot keep a secret, such as a mobile app or one running in the browser. Unrelated to a Public route, which anyone may reach.
 _Avoid_: public app

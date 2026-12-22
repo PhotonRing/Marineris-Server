@@ -15,3 +15,10 @@
   </div>
   {#if help}<div class="help" id="{id}-help">{help}</div>{/if}
 </div>
+
+<style>
+  /* The name of a variable may be longer than a phone is wide. */
+  label {
+    overflow-wrap: anywhere;
+  }
+</style>

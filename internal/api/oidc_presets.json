@@ -1,0 +1,681 @@
+[
+  {
+    "id": "nextcloud",
+    "name": "Nextcloud",
+    "about": "Needs the “OpenID Connect user backend” app, and a setting that lets Nextcloud reach the portal.",
+    "callback_addresses": [
+      "{app}/apps/user_oidc/code",
+      "{app}/index.php/apps/user_oidc/code"
+    ],
+    "pkce": true,
+    "id_token_claims": true,
+    "refresh_tokens": false,
+    "secret_method": "client_secret_post",
+    "needs_email": false,
+    "steps": [
+      {
+        "title": "Install the app",
+        "text": "In Nextcloud, as its administrator: Apps, then install “OpenID Connect user backend” (user_oidc). A container that is only on the marineris-apps network has no internet access: install it while the container is also on a network that has it, or unpack the app's release into custom_apps/user_oidc."
+      },
+      {
+        "title": "Let Nextcloud reach the portal",
+        "text": "The portal answers on a private address, which Nextcloud refuses by default. Run this in the container, as its web server's user (www-data). It allows private addresses for the whole of Nextcloud, not only for the portal.",
+        "fields": [
+          {
+            "label": "Command",
+            "value": "php occ config:system:set allow_local_remote_servers --value=true --type=boolean"
+          }
+        ]
+      },
+      {
+        "title": "Register the provider",
+        "text": "Administration settings, OpenID Connect, Register new provider.",
+        "fields": [
+          {
+            "label": "Identifier",
+            "value": "Marineris",
+            "help": "Shown on the sign-in button"
+          },
+          {
+            "label": "Client ID",
+            "value": "{client_id}"
+          },
+          {
+            "label": "Client secret",
+            "value": "{secret}"
+          },
+          {
+            "label": "Discovery endpoint",
+            "value": "{issuer}/.well-known/openid-configuration"
+          },
+          {
+            "label": "Scope",
+            "value": "openid email profile groups"
+          }
+        ]
+      },
+      {
+        "title": "Choose how accounts are named",
+        "text": "As it is, each User gets a new account with a generated name. To name accounts after the User, and so take over the ones that already have the same name, set this field and untick “Use unique user ID”. Check first that each existing account belongs to the User of that name. Choose before the first sign-in: a change makes new accounts.",
+        "fields": [
+          {
+            "label": "User ID mapping",
+            "value": "preferred_username"
+          }
+        ]
+      },
+      {
+        "title": "If the sign-in says the connection is not secure",
+        "text": "Nextcloud does not know that it is served over https. Run this in the container.",
+        "fields": [
+          {
+            "label": "Command for https",
+            "value": "php occ config:system:set overwriteprotocol --value=https"
+          }
+        ]
+      },
+      {
+        "title": "Optional: only this sign-in",
+        "text": "Nextcloud then goes straight to the portal. Its own sign-in stays at the address below.",
+        "fields": [
+          {
+            "label": "Command to hide the password form",
+            "value": "php occ config:app:set --type=string --value=0 user_oidc allow_multiple_user_backends"
+          },
+          {
+            "label": "Nextcloud's own sign-in",
+            "value": "{app}/login?direct=1"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "immich",
+    "name": "Immich",
+    "about": "Its mobile app is included. Immich recognises people by their e-mail address.",
+    "callback_addresses": [
+      "{app}/auth/login",
+      "{app}/user-settings",
+      "app.immich:///oauth-callback"
+    ],
+    "pkce": true,
+    "id_token_claims": false,
+    "refresh_tokens": false,
+    "secret_method": "client_secret_post",
+    "needs_email": true,
+    "steps": [
+      {
+        "title": "Turn on OAuth",
+        "text": "In Immich, as its administrator: Administration, Settings, Authentication Settings, OAuth. Turn on “Login with OAuth”, fill in these fields and save. Leave the others as they are.",
+        "fields": [
+          {
+            "label": "issuer_url",
+            "value": "{issuer}"
+          },
+          {
+            "label": "client_id",
+            "value": "{client_id}"
+          },
+          {
+            "label": "client_secret",
+            "value": "{secret}"
+          },
+          {
+            "label": "scope",
+            "value": "openid email profile"
+          },
+          {
+            "label": "token_endpoint_auth_method",
+            "value": "client_secret_post"
+          }
+        ]
+      },
+      {
+        "title": "Accounts",
+        "text": "Immich links an existing account to the User who has the same e-mail address, and creates one for the others while “Auto register” is on. It has no sign-up of its own. Once your own sign-in works, you can turn off the password login in the same settings."
+      }
+    ]
+  },
+  {
+    "id": "jellyfin",
+    "name": "Jellyfin",
+    "about": "Needs a community plugin, and Jellyfin 12 or later. Signs Users in on the web only: the TV and mobile apps use Quick Connect.",
+    "callback_addresses": [
+      "{app}/sso/OID/redirect/marineris"
+    ],
+    "pkce": true,
+    "id_token_claims": false,
+    "refresh_tokens": false,
+    "secret_method": "client_secret_post",
+    "needs_email": false,
+    "steps": [
+      {
+        "title": "Install the plugin",
+        "text": "In Jellyfin 12 or later, as its administrator: Dashboard, Plugins, manage the repositories and add this one, then install “SSO Authentication” and restart Jellyfin. This community plugin calls itself alpha software. A container that is only on the marineris-apps network has no internet access: install it while the container is also on a network that has it, or unpack the plugin's release into a folder of config/plugins.",
+        "fields": [
+          {
+            "label": "Repository URL",
+            "value": "https://raw.githubusercontent.com/k0lin/jellyfin-plugin-sso/manifest-release/manifest.json"
+          }
+        ]
+      },
+      {
+        "title": "Add the provider",
+        "text": "Dashboard, Plugins, SSO Authentication. Fill in these fields, tick “Enabled” and “Disable Pushed Authorization”, then save.",
+        "fields": [
+          {
+            "label": "Name of OpenID Provider",
+            "value": "marineris",
+            "help": "Keep this exact name: the Callback address contains it"
+          },
+          {
+            "label": "OpenID Endpoint",
+            "value": "{issuer}"
+          },
+          {
+            "label": "OpenID Client ID",
+            "value": "{client_id}"
+          },
+          {
+            "label": "OpenID client secret",
+            "value": "{secret}"
+          },
+          {
+            "label": "OIDC Scopes",
+            "value": "groups",
+            "help": "Asked in addition to the usual ones"
+          },
+          {
+            "label": "Role Claim",
+            "value": "groups"
+          },
+          {
+            "label": "Scheme Override",
+            "value": "https"
+          }
+        ]
+      },
+      {
+        "title": "Choose what Users may see",
+        "text": "With “Enable Authorization by Plugin” off, Jellyfin's own settings decide, and a new account sees no library until you give it some. With it on, the plugin sets the rights at each sign-in: tick “Enable All Folders”, and fill in the field below. It also replaces the rights of an existing account with the same name, which stops being an administrator unless its User is an Administrator of Marineris.",
+        "fields": [
+          {
+            "label": "Admin Roles",
+            "value": "admins"
+          }
+        ]
+      },
+      {
+        "title": "Add a sign-in button",
+        "text": "Dashboard, General, Branding: paste this into the login disclaimer.",
+        "fields": [
+          {
+            "label": "Login disclaimer",
+            "value": "<form action=\"{app}/sso/OID/start/marineris\"><button class=\"raised block emby-button button-submit\">Sign in with Marineris</button></form>"
+          }
+        ]
+      },
+      {
+        "title": "TV and mobile apps",
+        "text": "They cannot sign in this way: the User opens Jellyfin in a browser, signs in there, and approves the app with Quick Connect."
+      }
+    ]
+  },
+  {
+    "id": "paperless",
+    "name": "Paperless-ngx",
+    "about": "Set up with environment variables. A new account has no permissions until you give it some.",
+    "callback_addresses": [
+      "{app}/accounts/oidc/marineris/login/callback/"
+    ],
+    "pkce": true,
+    "id_token_claims": false,
+    "refresh_tokens": false,
+    "secret_method": "client_secret_basic",
+    "needs_email": false,
+    "steps": [
+      {
+        "title": "Create the administrator first",
+        "text": "On a new installation, the first account becomes the administrator. Create it in Paperless-ngx before anyone signs in with Marineris."
+      },
+      {
+        "title": "Set the variables",
+        "text": "Add these variables to the environment of the container, then create it again.",
+        "fields": [
+          {
+            "label": "PAPERLESS_URL",
+            "value": "{app}",
+            "help": "The public address of the app"
+          },
+          {
+            "label": "PAPERLESS_APPS",
+            "value": "allauth.socialaccount.providers.openid_connect"
+          },
+          {
+            "label": "PAPERLESS_SOCIALACCOUNT_PROVIDERS",
+            "value": "{\"openid_connect\":{\"SCOPE\":[\"openid\",\"profile\",\"email\",\"groups\"],\"OAUTH_PKCE_ENABLED\":true,\"APPS\":[{\"provider_id\":\"marineris\",\"name\":\"Marineris\",\"client_id\":\"{client_id}\",\"secret\":\"{secret}\",\"settings\":{\"server_url\":\"{issuer}\",\"token_auth_method\":\"client_secret_basic\"}}]}}",
+            "help": "One line. In a compose file, put it between single quotes"
+          },
+          {
+            "label": "PAPERLESS_SOCIAL_AUTO_SIGNUP",
+            "value": "true",
+            "help": "Creates the account at the first sign-in, without a form to confirm"
+          }
+        ]
+      },
+      {
+        "title": "Accounts",
+        "text": "A new account has no permissions: give it some in Paperless-ngx, under Users & Groups. Someone who already has an account signs in to it as before, then connects it to Marineris from My Profile. Paperless-ngx's own sign-up is off unless PAPERLESS_ACCOUNT_ALLOW_SIGNUPS is set."
+      }
+    ]
+  },
+  {
+    "id": "grafana",
+    "name": "Grafana",
+    "about": "Set up with environment variables.",
+    "callback_addresses": [
+      "{app}/login/generic_oauth"
+    ],
+    "pkce": true,
+    "id_token_claims": false,
+    "refresh_tokens": false,
+    "secret_method": "client_secret_basic",
+    "needs_email": true,
+    "steps": [
+      {
+        "title": "Set the variables",
+        "text": "Add these variables to the environment of the container, then create it again.",
+        "fields": [
+          {
+            "label": "GF_SERVER_ROOT_URL",
+            "value": "{app}/",
+            "help": "The public address of the app"
+          },
+          {
+            "label": "GF_AUTH_GENERIC_OAUTH_ENABLED",
+            "value": "true"
+          },
+          {
+            "label": "GF_AUTH_GENERIC_OAUTH_NAME",
+            "value": "Marineris",
+            "help": "Shown on the sign-in button"
+          },
+          {
+            "label": "GF_AUTH_GENERIC_OAUTH_CLIENT_ID",
+            "value": "{client_id}"
+          },
+          {
+            "label": "GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET",
+            "value": "{secret}"
+          },
+          {
+            "label": "GF_AUTH_GENERIC_OAUTH_SCOPES",
+            "value": "openid profile email groups"
+          },
+          {
+            "label": "GF_AUTH_GENERIC_OAUTH_AUTH_URL",
+            "value": "{issuer}/api/oidc/authorization"
+          },
+          {
+            "label": "GF_AUTH_GENERIC_OAUTH_TOKEN_URL",
+            "value": "{issuer}/api/oidc/token"
+          },
+          {
+            "label": "GF_AUTH_GENERIC_OAUTH_API_URL",
+            "value": "{issuer}/api/oidc/userinfo"
+          },
+          {
+            "label": "GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH",
+            "value": "preferred_username"
+          },
+          {
+            "label": "GF_AUTH_GENERIC_OAUTH_NAME_ATTRIBUTE_PATH",
+            "value": "name"
+          },
+          {
+            "label": "GF_AUTH_GENERIC_OAUTH_USE_PKCE",
+            "value": "true"
+          },
+          {
+            "label": "GF_AUTH_GENERIC_OAUTH_AUTH_STYLE",
+            "value": "InHeader"
+          }
+        ]
+      },
+      {
+        "title": "Optional: administrators from Marineris",
+        "text": "With this variable, the Administrators of Marineris are administrators of Grafana and everyone else is a Viewer, at each sign-in. Without it, new accounts are Viewers and you change their role in Grafana.",
+        "fields": [
+          {
+            "label": "GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH",
+            "value": "contains(groups[], 'admins') && 'Admin' || 'Viewer'"
+          }
+        ]
+      },
+      {
+        "title": "Accounts",
+        "text": "Grafana creates an account at the first sign-in. Its own sign-up is off unless GF_USERS_ALLOW_SIGN_UP is set."
+      }
+    ]
+  },
+  {
+    "id": "forgejo",
+    "name": "Forgejo",
+    "about": "Forgejo creates an account at the first sign-in. Someone who already has one is asked for its password once, to link the two.",
+    "callback_addresses": [
+      "{app}/user/oauth2/marineris/callback"
+    ],
+    "pkce": true,
+    "id_token_claims": false,
+    "refresh_tokens": false,
+    "secret_method": "client_secret_basic",
+    "needs_email": true,
+    "steps": [
+      {
+        "title": "Let Users in without a second account",
+        "text": "Add these variables to the environment of the container, then create it again. Forgejo then creates an account at the first sign-in, named after the User, and turns off its own sign-up.",
+        "fields": [
+          {
+            "label": "FORGEJO__server__ROOT_URL",
+            "value": "{app}/",
+            "help": "The public address of the app"
+          },
+          {
+            "label": "FORGEJO__oauth2_client__ENABLE_AUTO_REGISTRATION",
+            "value": "true"
+          },
+          {
+            "label": "FORGEJO__oauth2_client__USERNAME",
+            "value": "preferred_username"
+          },
+          {
+            "label": "FORGEJO__service__DISABLE_REGISTRATION",
+            "value": "false",
+            "help": "It would also stop the accounts created at the first sign-in"
+          },
+          {
+            "label": "FORGEJO__service__ALLOW_ONLY_EXTERNAL_REGISTRATION",
+            "value": "true"
+          },
+          {
+            "label": "FORGEJO__service__SHOW_REGISTRATION_BUTTON",
+            "value": "false"
+          }
+        ]
+      },
+      {
+        "title": "Add the authentication source",
+        "text": "In Forgejo, as its administrator: Site administration, Identity & access, Authentication sources, Add authentication source. Leave the fields that are not listed here as they are.",
+        "fields": [
+          {
+            "label": "Authentication type",
+            "value": "OAuth2"
+          },
+          {
+            "label": "Authentication name",
+            "value": "marineris",
+            "help": "Keep this exact name: the Callback address contains it"
+          },
+          {
+            "label": "OAuth2 provider",
+            "value": "OpenID Connect"
+          },
+          {
+            "label": "Client ID (Key)",
+            "value": "{client_id}"
+          },
+          {
+            "label": "Client Secret",
+            "value": "{secret}"
+          },
+          {
+            "label": "OpenID Connect Auto Discovery URL",
+            "value": "{issuer}/.well-known/openid-configuration"
+          },
+          {
+            "label": "Additional scopes",
+            "value": "email profile groups"
+          }
+        ]
+      },
+      {
+        "title": "Optional: administrators from Marineris",
+        "text": "In the same form, these two fields make the Administrators of Marineris administrators of Forgejo, and nobody else among the Users who sign in this way.",
+        "fields": [
+          {
+            "label": "Claim name providing group names for this source",
+            "value": "groups"
+          },
+          {
+            "label": "Group claim value for administrator users",
+            "value": "admins"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "gitea",
+    "name": "Gitea",
+    "about": "Gitea creates an account at the first sign-in. Someone who already has one is asked for its password once, to link the two.",
+    "callback_addresses": [
+      "{app}/user/oauth2/marineris/callback"
+    ],
+    "pkce": false,
+    "id_token_claims": false,
+    "refresh_tokens": false,
+    "secret_method": "client_secret_basic",
+    "needs_email": true,
+    "steps": [
+      {
+        "title": "Let Users in without a second account",
+        "text": "Add these variables to the environment of the container, then create it again. Gitea then creates an account at the first sign-in, named after the User, and turns off its own sign-up.",
+        "fields": [
+          {
+            "label": "GITEA__server__ROOT_URL",
+            "value": "{app}/",
+            "help": "The public address of the app"
+          },
+          {
+            "label": "GITEA__oauth2_client__ENABLE_AUTO_REGISTRATION",
+            "value": "true"
+          },
+          {
+            "label": "GITEA__oauth2_client__USERNAME",
+            "value": "preferred_username"
+          },
+          {
+            "label": "GITEA__service__DISABLE_REGISTRATION",
+            "value": "false",
+            "help": "It would also stop the accounts created at the first sign-in"
+          },
+          {
+            "label": "GITEA__service__ALLOW_ONLY_EXTERNAL_REGISTRATION",
+            "value": "true"
+          },
+          {
+            "label": "GITEA__service__SHOW_REGISTRATION_BUTTON",
+            "value": "false"
+          }
+        ]
+      },
+      {
+        "title": "Add the authentication source",
+        "text": "In Gitea, as its administrator: Site administration, Identity & Access, Authentication Sources, Add authentication source. Leave the fields that are not listed here as they are.",
+        "fields": [
+          {
+            "label": "Authentication type",
+            "value": "OAuth2"
+          },
+          {
+            "label": "Authentication name",
+            "value": "marineris",
+            "help": "Keep this exact name: the Callback address contains it"
+          },
+          {
+            "label": "OAuth2 provider",
+            "value": "OpenID Connect"
+          },
+          {
+            "label": "Client ID (Key)",
+            "value": "{client_id}"
+          },
+          {
+            "label": "Client Secret",
+            "value": "{secret}"
+          },
+          {
+            "label": "OpenID Connect Auto Discovery URL",
+            "value": "{issuer}/.well-known/openid-configuration"
+          },
+          {
+            "label": "Additional scopes",
+            "value": "email profile groups"
+          }
+        ]
+      },
+      {
+        "title": "Optional: administrators from Marineris",
+        "text": "In the same form, these two fields make the Administrators of Marineris administrators of Gitea, and nobody else among the Users who sign in this way.",
+        "fields": [
+          {
+            "label": "Claim name providing group names for this source",
+            "value": "groups"
+          },
+          {
+            "label": "Group claim value for administrator users",
+            "value": "admins"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "vaultwarden",
+    "name": "Vaultwarden",
+    "about": "Set up with environment variables. Each User still has a master password, which protects the vault.",
+    "callback_addresses": [
+      "{app}/identity/connect/oidc-signin"
+    ],
+    "pkce": true,
+    "id_token_claims": false,
+    "refresh_tokens": false,
+    "secret_method": "client_secret_basic",
+    "needs_email": true,
+    "steps": [
+      {
+        "title": "Set the variables",
+        "text": "Add these variables to the environment of the container, then create it again. Values saved in Vaultwarden's own /admin page win over these: change them there if you use it.",
+        "fields": [
+          {
+            "label": "DOMAIN",
+            "value": "{app}",
+            "help": "The public address of the app"
+          },
+          {
+            "label": "SSO_ENABLED",
+            "value": "true"
+          },
+          {
+            "label": "SSO_AUTHORITY",
+            "value": "{issuer}"
+          },
+          {
+            "label": "SSO_CLIENT_ID",
+            "value": "{client_id}"
+          },
+          {
+            "label": "SSO_CLIENT_SECRET",
+            "value": "{secret}"
+          },
+          {
+            "label": "SSO_AUTH_ONLY_NOT_SESSION",
+            "value": "true",
+            "help": "Vaultwarden keeps its own sessions, instead of ending them after an hour"
+          },
+          {
+            "label": "SIGNUPS_ALLOWED",
+            "value": "false",
+            "help": "Turns off its own sign-up; accounts are still created for the Users who sign in with Marineris"
+          }
+        ]
+      },
+      {
+        "title": "Sign in",
+        "text": "On the sign-in page, enter an e-mail address and choose “Use single sign-on”. Vaultwarden still asks for a master password, which protects the vault and which Marineris never sees: it cannot be recovered. An existing account is linked to the User who has the same e-mail address."
+      },
+      {
+        "title": "Optional: only this sign-in",
+        "text": "Once it works, this variable refuses sign-ins that do not go through Marineris.",
+        "fields": [
+          {
+            "label": "SSO_ONLY",
+            "value": "true"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "home-assistant",
+    "name": "Home Assistant",
+    "about": "Needs a community integration, installed with HACS or by hand.",
+    "callback_addresses": [
+      "{app}/auth/oidc/callback"
+    ],
+    "pkce": true,
+    "id_token_claims": false,
+    "refresh_tokens": false,
+    "secret_method": "client_secret_post",
+    "needs_email": false,
+    "steps": [
+      {
+        "title": "Install the integration",
+        "text": "In HACS, install “OpenID Connect” (hass-oidc-auth), then restart Home Assistant. A container that is only on the marineris-apps network has no internet access: install it while the container is also on a network that has it, or unpack its release (hass-oidc-auth.zip) into custom_components/auth_oidc, in the folder of the configuration."
+      },
+      {
+        "title": "Trust the proxy",
+        "text": "Settings, System, Network, HTTP server: turn on “Trust X-Forwarded-For” and add Marineris's proxy to “Trusted proxies”. Home Assistant writes the address to trust in its log when it refuses the proxy. Before Home Assistant 2026.8, set use_x_forwarded_for and trusted_proxies under http: in configuration.yaml."
+      },
+      {
+        "title": "Add the integration",
+        "text": "Settings, Devices & Services, Add Integration, “OpenID Connect/SSO Authentication”, then the provider “Authelia”. Restart Home Assistant at the end.",
+        "fields": [
+          {
+            "label": "Discovery URL",
+            "value": "{issuer}/.well-known/openid-configuration"
+          },
+          {
+            "label": "Client ID",
+            "value": "{client_id}"
+          },
+          {
+            "label": "Client Secret",
+            "value": "{secret}"
+          }
+        ]
+      },
+      {
+        "title": "Choose who is an administrator",
+        "text": "When it asks about groups, turn on the role assignment and give this name: the Administrators of Marineris are then administrators of Home Assistant. Leave the linking of existing accounts off, unless each one belongs to the User of the same name.",
+        "fields": [
+          {
+            "label": "Admin group name",
+            "value": "admins"
+          }
+        ]
+      },
+      {
+        "title": "Mobile apps",
+        "text": "The app shows a code, which the User enters in a browser at the address below. It reaches Home Assistant only if its route is Public.",
+        "fields": [
+          {
+            "label": "Address to enter the code at",
+            "value": "{app}/auth/oidc/device"
+          }
+        ]
+      }
+    ]
+  }
+]
