@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { get, put, describe } from '../lib/api.js';
   import { app, toast, loadMeta } from '../lib/state.svelte.js';
+  import { namesOf } from '../lib/access.js';
   import { titleError } from '../lib/titles.js';
   import BrandingCard from '../components/BrandingCard.svelte';
   import TitleField from '../components/TitleField.svelte';
@@ -24,19 +25,42 @@
   let error = $state('');
   let busy = $state(false);
   let wasStaging = $state(true);
+  let wasSubdomain = '';
 
   onMount(async () => {
     try {
       s = await get('/api/settings');
       resolvers = (s.dns_resolvers || []).join(', ');
       wasStaging = s.acme_staging;
+      wasSubdomain = s.auth_subdomain;
     } catch (err) {
       error = describe(err);
     }
   });
 
+  // Another portal subdomain changes the issuer of every OIDC client. The
+  // question to ask first, or '' without a client. A list that cannot be read
+  // does not block the change.
+  async function subdomainQuestion() {
+    if (s.auth_subdomain.trim().toLowerCase() === wasSubdomain) return '';
+    let concerned;
+    try {
+      const clients = await get('/api/oidc-clients');
+      if (!clients.length) return '';
+      concerned = `OIDC clients concerned: ${namesOf(clients)}.`;
+    } catch {
+      concerned = 'The OIDC clients could not be listed: see their page.';
+    }
+    return `Change the portal subdomain? The issuer of every OIDC client changes: nobody can sign in to their apps through Marineris until you give each app its new issuer (Instructions, on the OIDC clients page).\n\n${concerned}`;
+  }
+
   async function save(e) {
     e.preventDefault();
+    if (busy) return;
+    busy = true;
+    const question = await subdomainQuestion();
+    busy = false;
+    if (question && !confirm(question)) return;
     if (wasStaging && !s.acme_staging && !confirm('Switch to Let’s Encrypt production? Make sure your routes and DNS profiles work with staging first: production has strict rate limits.')) return;
     busy = true;
     error = '';
@@ -61,6 +85,7 @@
       };
       s = await put('/api/settings', body);
       wasStaging = s.acme_staging;
+      wasSubdomain = s.auth_subdomain;
       app.home = s.home_page;
       await loadMeta();
       toast('Settings saved and applied');

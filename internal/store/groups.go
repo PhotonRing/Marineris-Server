@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -41,6 +42,9 @@ type Group struct {
 	Routes []GroupAccess `json:"routes"`
 	// Clients: the same for the Restricted OIDC clients.
 	Clients []GroupAccess `json:"clients"`
+	// MemberClients: every OIDC client that admits at least one member, through
+	// this Group or not. Their apps receive the Group's name at each sign-in.
+	MemberClients []ClientRef `json:"member_clients"`
 }
 
 // GroupMember is a user as a group lists them.
@@ -101,7 +105,8 @@ func (s *Store) groups(ctx context.Context, name string) ([]*Group, error) {
 	return out, s.groupAccess(ctx, out)
 }
 
-// groupAccess fills in the Restricted routes and clients allowing each of gs.
+// groupAccess fills in the Restricted routes and clients allowing each of gs,
+// and the clients admitting their members.
 func (s *Store) groupAccess(ctx context.Context, gs []*Group) error {
 	routes, err := s.allowing(ctx, routeAllow)
 	if err != nil {
@@ -111,9 +116,27 @@ func (s *Store) groupAccess(ctx context.Context, gs []*Group) error {
 	if err != nil {
 		return err
 	}
+	all, err := s.ListOIDCClients(ctx)
+	if err != nil {
+		return err
+	}
+	users, err := s.ListUsers(ctx)
+	if err != nil {
+		return err
+	}
+	byID := map[int64]*User{}
+	for _, u := range users {
+		byID[u.ID] = u
+	}
 	for _, g := range gs {
 		g.Routes = append([]GroupAccess{}, routes[g.ID]...)
 		g.Clients = append([]GroupAccess{}, clients[g.ID]...)
+		g.MemberClients = ClientRefs(all, func(c *OIDCClient) bool {
+			return slices.ContainsFunc(g.Members, func(m GroupMember) bool {
+				u := byID[m.ID] // nil when deleted in between
+				return u != nil && c.Admits(u)
+			})
+		})
 	}
 	return nil
 }

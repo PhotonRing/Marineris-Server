@@ -29,6 +29,23 @@ type OIDCClient struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// ClientRef names an OIDC client that a change to something else concerns.
+type ClientRef struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// ClientRefs names those of clients that are concerned, in the same order.
+func ClientRefs(clients []*OIDCClient, concerned func(*OIDCClient) bool) []ClientRef {
+	out := []ClientRef{}
+	for _, c := range clients {
+		if concerned(c) {
+			out = append(out, ClientRef{ID: c.ID, Name: c.Name})
+		}
+	}
+	return out
+}
+
 const oidcCols = `id, client_id, name, secret_hash, callbacks, domain_id, auth, enabled, created_at, updated_at`
 
 func scanOIDCClient(row interface{ Scan(...any) error }) (*OIDCClient, error) {

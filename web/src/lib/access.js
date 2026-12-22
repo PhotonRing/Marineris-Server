@@ -7,6 +7,9 @@ export function allowText(list) {
   return names.length > 3 ? `${names.slice(0, 3).join(', ')} +${names.length - 3}` : names.join(', ');
 }
 
+// Every name of routes or clients, for a warning before a change.
+export const namesOf = (items) => items.map((x) => x.name).join(', ');
+
 // The same list as the forms edit it and the API takes it: Group names and User ids.
 export const allowChoice = (list) => ({
   groups: (list?.groups || []).map((g) => g.name),
