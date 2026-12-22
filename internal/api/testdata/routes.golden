@@ -40,6 +40,8 @@ GET    /api/crowdsec/bans/search                  authed  admin  both
 GET    /api/crowdsec/detections                   authed  admin  both
 GET    /api/crowdsec/status                       authed  admin  both
 GET    /api/crowdsec/trusted-addresses            authed  admin  both
+GET    /api/crowdsec/trusted-addresses/current    authed  admin  both
+GET    /api/crowdsec/trusted-addresses/effect     authed  admin  both
 GET    /api/dns/profiles                          authed  admin  both
 GET    /api/dns/providers                         authed  admin  both
 GET    /api/domains                               authed  admin  both
@@ -132,6 +134,8 @@ PUT    /api/branding/{asset}                      stepup  admin  both
 PUT    /api/config/authelia/settings              stepup  proxy  both
 PUT    /api/config/email                          stepup  proxy  both
 PUT    /api/config/overrides/{component}          stepup  proxy  both
+PUT    /api/crowdsec/trusted-addresses/{id}       authed  admin  both
+PUT    /api/crowdsec/trusted-addresses/{id}/extend stepup  admin  both
 PUT    /api/dns/profiles/{id}                     stepup  admin  both
 PUT    /api/domains/{id}                          authed  admin  both
 PUT    /api/groups/admins/members/{id}            stepup  owner  both
