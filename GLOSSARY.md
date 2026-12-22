@@ -11,7 +11,7 @@ A User who is a member of the `admins` Group. Administrators manage the server; 
 _Avoid_: admin role
 
 **Owner**:
-The one Administrator who holds the server: the User created at first-run setup, until they hand ownership to another Administrator. No one else can change, disable, delete or reset the Owner, and only the Owner makes Users Administrators or Proxy & SSO Administrators, or stops them being one.
+The one Administrator who holds the server: the User created at first-run setup, until they hand ownership to another Administrator. No one else can change, disable, delete or reset the Owner, and only the Owner makes Users Administrators or Proxy & SSO Administrators, or stops them being one. Only the Owner accepts an Unsafe stack.
 _Avoid_: super user, root, super admin
 
 **Proxy & SSO Administrator**:
@@ -57,6 +57,16 @@ _Avoid_: auth, protection, policy
 
 **Allow-list**:
 The Users and Groups a Restricted route admits, and nobody else: the Owner and Administrators get no implicit access (see `docs/adr/0002-allow-list-is-the-only-rule.md`). "Administrators only" is the Allow-list holding the `admins` Group.
+
+## Stacks
+
+**Stack**:
+A set of containers deployed together from one Compose file, which Administrators manage in Marineris.
+_Avoid_: project, app
+
+**Unsafe stack**:
+A Stack with at least one setting that can give its containers control of the server. It is deployed only once the Owner has accepted each of those settings; until then, or when one is added or changed, it waits for the Owner.
+_Avoid_: privileged stack, dangerous stack, trusted stack
 
 ## Single sign-on
 
