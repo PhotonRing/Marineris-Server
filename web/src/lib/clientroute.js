@@ -7,7 +7,7 @@ import { appAddress, presetCallbacks } from './oidcpreset.js';
 export const routeAddress = (r) => `https://${r.host}${r.path_prefix || ''}`;
 
 // The most precise of the domains a host is in.
-const domainOf = (host, domains) =>
+export const domainOfHost = (host, domains) =>
   domains.filter((d) => host === d.name || host.endsWith(`.${d.name}`)).sort((a, b) => b.name.length - a.name.length)[0];
 
 // The host of an address, or '' while it is not one.
@@ -20,7 +20,7 @@ const OPTIONS = { pkce: true, id_token_claims: false, refresh_tokens: false, sec
 // Public: a Public route gives "any User".
 export function proposed({ preset = null, route = null, address = '' }, domains) {
   const app = route ? routeAddress(route) : preset ? appAddress(address) : '';
-  const domain = domainOf(hostOf(app), domains) || domains[0];
+  const domain = domainOfHost(hostOf(app), domains) || domains[0];
   const name = preset?.name ?? route?.name ?? '';
   return {
     name,

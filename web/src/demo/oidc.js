@@ -1,3 +1,4 @@
+import { domainOfHost } from '../lib/clientroute.js';
 import { emailShared } from './emails.js';
 
 // The OIDC clients in the static demo: same fields and messages as
@@ -105,13 +106,16 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
   const presetOf = (id) => db.oidcPresets.find((p) => p.id === id);
   // Like Admits in internal/store/access.go.
   const admits = (c, u) => c.auth !== 'restricted' || c.allow_list.users.some((x) => x.id === u.id) || c.allow_list.groups.some((g) => u.groups.includes(g.name));
+  // A User who is disabled or blocked by a Reset link cannot sign in anyway.
   const withoutEmail = (c) => (presetOf(c.preset)?.needs_email
-    ? db.users.filter((u) => (!u.email || emailShared(db.users, u)) && admits(c, u)).map((u) => u.username).sort()
+    ? db.users.filter((u) => !u.disabled && !u.reset && (!u.email || emailShared(db.users, u)) && admits(c, u)).map((u) => u.username).sort()
     : []);
   const warnings = (c) => {
     const r = routeOf(c);
     const elsewhere = r ? c.callback_addresses.filter((a) => !atRoute(r, a)) : [];
     return [
+      ...(domainOf(c) ? [] : [{ code: 'no_domain', values: [] }]),
+      ...(c.auth === 'restricted' && !c.allow_list.groups.length && !c.allow_list.users.length ? [{ code: 'empty_allow_list', values: [] }] : []),
       ...(elsewhere.length ? [{ code: 'address_mismatch', values: elsewhere }] : []),
       ...(r && r.auth !== 'none' ? [{ code: 'route_access', values: [] }] : []),
       ...(withoutEmail(c).length ? [{ code: 'no_email', values: withoutEmail(c) }] : []),
@@ -141,7 +145,9 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
   const applyFields = (c, b) => {
     const name = (b.name || '').trim();
     if (!NAME.test(name)) return refuse('name', "must be 1-64 characters: letters, digits, spaces, '.', '_', '(', ')' or '-', starting with a letter or digit");
-    const domain_id = b.domain_id ?? null;
+    // A new client takes the domain of its route, unless one is chosen.
+    const route = !c.id && routeOf(b);
+    const domain_id = b.domain_id ?? (route ? domainOfHost(route.host, db.domains)?.id : null) ?? null;
     if ((domain_id !== null || c.domain_id !== null) && !domainOf({ domain_id })) return refuse('domain_id', 'choose one of your domains');
     if (!c.id || b.auth || b.allow_list) {
       if (!['authelia', 'restricted'].includes(b.auth)) return refuse('auth', 'must be authelia (any User) or restricted');

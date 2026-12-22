@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { atRoute, callbackError, withClients } from './oidc.js';
+import { atRoute, callbackError, oidcClients, withClients } from './oidc.js';
 
 // What the server accepts and refuses, and why (internal/validate/oidc_test.go).
 const cases = JSON.parse(readFileSync(new URL('../../../internal/validate/testdata/callback_addresses.json', import.meta.url), 'utf8'));
@@ -93,4 +93,53 @@ log:
   // Replaced, and gone with the last enabled client.
   assert.equal(withClients(one, [immich]), one);
   assert.equal(withClients(one, [{ ...immich, enabled: false }]), none);
+});
+
+// The demo's API of the OIDC clients on this data, after a step-up.
+function api(data) {
+  const db = { settings: { auth_subdomain: 'auth' }, domains: [], routes: [], users: [], oidcPresets: [], oidcClients: [], configs: { authelia: 'log:\n' }, ...data };
+  const fail = (status, code, error, details) => ({ ok: false, status, data: { code, error, details } });
+  const { routes } = oidcClients({
+    db, fail, ok: (answer) => ({ ok: true, data: answer }), notFound: () => fail(404), audit: () => {}, applied: () => {}, unconfirmed: () => null, newID: () => 9,
+    resolveAccess: () => ({ allow: { groups: [], users: [] } }),
+  });
+  return (method, path, body) => routes.find(([m, p]) => m === method && p === path)[2]({ id: 1 }, body);
+}
+const allow = (groups = [], usernames = []) => ({ groups: groups.map((name) => ({ name })), users: usernames.map(([id, username]) => ({ id, username })) });
+const saved = { id: 1, client_id: 'app', name: 'App', domain_id: 1, route_id: null, auth: 'authelia', allow_list: allow(), callback_addresses: ['https://app.mars.example/'], preset: '', enabled: true };
+const warningsOf = (data) => api(data)('GET', '/api/oidc-clients').data.map((c) => c.warnings);
+
+test('a client that admits nobody, or has no domain, is flagged', () => {
+  const domains = [{ id: 1, name: 'mars.example' }];
+  const flagged = (change) => warningsOf({ domains, oidcClients: [{ ...saved, ...change }] })[0];
+  assert.deepEqual(flagged({}), []);
+  assert.deepEqual(flagged({ auth: 'restricted', allow_list: allow(['family']) }), []);
+  assert.deepEqual(flagged({ auth: 'restricted', allow_list: allow([], [[2, 'lea']]) }), []);
+  assert.deepEqual(flagged({ auth: 'restricted' }), [{ code: 'empty_allow_list', values: [] }]);
+  assert.deepEqual(flagged({ domain_id: null }), [{ code: 'no_domain', values: [] }]);
+});
+
+test('a new client without a domain takes the one of its route', () => {
+  const domains = [{ id: 1, name: 'mars.example' }, { id: 2, name: 'lab.mars.example' }];
+  const routes = [{ id: 5, name: 'app', host: 'app.lab.mars.example', auth: 'none' }];
+  const create = (change) => api({ domains, routes })('POST', '/api/oidc-clients', { name: 'App', client_id: 'app', auth: 'authelia', callback_addresses: saved.callback_addresses, ...change });
+  assert.equal(create({ route_id: 5 }).data.domain, 'lab.mars.example');
+  assert.equal(create({ route_id: 5, domain_id: 1 }).data.domain, 'mars.example');
+  // Neither: it is asked for.
+  assert.equal(create({}).data.details.field, 'domain_id');
+  // A client whose domain was removed stays without one until it is chosen.
+  const without = api({ domains, routes, oidcClients: [{ ...saved, domain_id: null }] });
+  assert.equal(without('PUT', '/api/oidc-clients/{id}', { name: 'App', route_id: 5, secret_method: 'client_secret_basic' }).data.domain, '');
+});
+
+test('the Users flagged for want of an e-mail are those who could sign in', () => {
+  const user = (id, username, change) => ({ id, username, email: '', groups: [], ...change });
+  const users = [
+    user(1, 'zoe'), user(2, 'lea'), user(3, 'has-one', { email: 'one@mars.example' }),
+    user(4, 'off', { disabled: true }), user(5, 'blocked', { reset: { resets: 'password' } }),
+  ];
+  const immich = { ...saved, preset: 'immich' };
+  const data = { domains: [{ id: 1, name: 'mars.example' }], users, oidcPresets: [{ id: 'immich', needs_email: true }] };
+  assert.deepEqual(warningsOf({ ...data, oidcClients: [immich] }), [[{ code: 'no_email', values: ['lea', 'zoe'] }]]);
+  assert.deepEqual(warningsOf({ ...data, users: users.slice(2), oidcClients: [immich] }), [[]]);
 });

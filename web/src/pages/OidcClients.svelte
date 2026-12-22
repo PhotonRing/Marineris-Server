@@ -145,9 +145,9 @@
                 {#if withoutEmail(c)}<span class="badge warn" title="The app needs an e-mail address, and gets none for: {withoutEmail(c).join(', ')}">e-mail missing</span>{/if}
               </td>
               <td class="mono small">{c.client_id}</td>
-              <td class="mono small">{#if c.domain}{c.domain}{:else}<span class="badge warn" title="Its domain was removed: it has no issuer">no domain</span>{/if}</td>
+              <td class="mono small">{#if about(c, 'no_domain')}<span class="badge warn" title="Its domain was removed: it has no issuer">no domain</span>{:else}{c.domain}{/if}</td>
               <td>
-                {#if c.auth === 'restricted'}<RestrictedTo list={c.allow_list} />
+                {#if c.auth === 'restricted'}<RestrictedTo list={c.allow_list} empty={!!about(c, 'empty_allow_list')} />
                 {:else}<span class="badge ok" title="Any User, with two factors">Any User</span>{/if}
               </td>
               <td>{#if c.enabled}<span class="badge ok">On</span>{:else}<span class="badge" title="Nobody can sign in to the app through Marineris">Off</span>{/if}</td>
