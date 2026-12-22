@@ -25,6 +25,7 @@ func (s *Server) handleCrowdSecSwitch(on bool) func(http.ResponseWriter, *http.R
 			return ok(w, map[string]bool{"enabled": on})
 		}
 		if err := s.precheck(ctx, func(in *caddy.Input) { in.Settings.CrowdSecEnabled = on }); err != nil {
+			s.audit(r, rc, action, "", false, "not applied: "+still)
 			return err
 		}
 		if err := s.setCrowdSecEnabled(ctx, on); err != nil {

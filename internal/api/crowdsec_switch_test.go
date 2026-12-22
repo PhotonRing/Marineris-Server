@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/photonring/marineris-server/internal/auth"
+	"github.com/photonring/marineris-server/internal/store"
 )
 
 const crowdsecOnPath, crowdsecOffPath = "/api/crowdsec/enable", "/api/crowdsec/disable"
@@ -126,6 +127,24 @@ func TestASwitchThatFailsIsRolledBackAndSaysSo(t *testing.T) {
 			t.Errorf("audit: %q", got)
 		}
 		mustDo(t, bob, "POST", crowdsecOffPath, nil) // for the second case
+	}
+}
+
+// Refused before anything is saved: the whole configuration would be invalid.
+func TestASwitchThatIsRefusedIsAudited(t *testing.T) {
+	t.Parallel()
+	e, _, bob := switchEnv(t)
+	if _, err := e.store.UpdateSettings(context.Background(), func(s *store.Settings) error { s.ACMEDirectory = "http://ca.example.com"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if r := bob.do("POST", crowdsecOffPath, nil); r.Status != 400 || r.code() != "invalid_config" {
+		t.Errorf("%d %s", r.Status, r.Raw)
+	}
+	if got := e.enforcement(bob); got != "says on, enforced" {
+		t.Error(got)
+	}
+	if got, want := e.switchAudit(), []string{"bob crowdsec.off false not applied: CrowdSec stays on"}; !slices.Equal(got, want) {
+		t.Errorf("audit: %q", got)
 	}
 }
 
