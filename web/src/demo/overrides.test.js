@@ -47,6 +47,16 @@ test('the Caddy Override: every refusal of the server, in its words', () => {
   }
 });
 
+test('the page of a banned visitor is on every server while CrowdSec is on, and nowhere while it is off', () => {
+  const site = (listen) => ({ action: 'add_server', anchor: 'app:http', payload: { listen: [listen], routes: [{ match: [{ host: ['a.olympus.example'] }], handle: [{ handler: 'static_response' }] }] } });
+  const text = JSON.stringify([site(':8443')]);
+  const { edge, 'override-8443': added } = JSON.parse(mergeCaddy(sample, text)).apps.http.servers;
+  assert.match(JSON.stringify(edge.errors), /You are temporarily blocked/);
+  assert.deepEqual(added.errors, edge.errors);
+  const off = mergeCaddy({ ...sample, settings: { ...sample.settings, crowdsec_enabled: false } }, text);
+  assert.doesNotMatch(off, /crowdsec|"errors"/);
+});
+
 test('the Authelia Override: every refusal of the server, in its words when the demo reads the text', () => {
   const all = refusals('authelia/testdata/override-refusals.golden.json');
   let same = 0;

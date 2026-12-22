@@ -469,13 +469,13 @@ jobs:
         with:
           name: images
           path: ${{ runner.temp }}/images
-      - name: caddy validate + authelia validate-config on generated configs
+      - name: caddy validate and run + authelia validate-config on generated configs
         run: |
           docker load -i "$RUNNER_TEMP/images/marineris-caddy.tar"
           id=$(docker create marineris-caddy:dev)
           docker cp "$id:/usr/bin/caddy" ./caddy-bin
           docker rm "$id"
-          CADDY_BIN=$PWD/caddy-bin MARINERIS_TEST_DOCKER=1 go test -count=1 -v -run 'TestCaddyValidate|TestAutheliaValidateConfig' ./internal/caddy/ ./internal/authelia/
+          CADDY_BIN=$PWD/caddy-bin MARINERIS_TEST_DOCKER=1 go test -count=1 -v -run 'TestCaddyValidate|TestCaddyServes|TestAutheliaValidateConfig' ./internal/caddy/ ./internal/authelia/
 
   trivy:
     name: Image & configuration scan (Trivy)

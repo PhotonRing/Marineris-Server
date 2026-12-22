@@ -135,6 +135,7 @@ func checkUntouched(t *testing.T, in Input, merged map[string]any) {
 	same("apps", "crowdsec")
 	same("apps", "http", "servers", "probe")
 	same("apps", "http", "servers", "edge", "listen")
+	same("apps", "http", "servers", "edge", "errors")
 
 	routes := func(m map[string]any) []any { return at(m, "apps", "http", "servers", "edge", "routes").([]any) }
 	old, now := routes(generated), routes(merged)
@@ -167,6 +168,9 @@ func checkUntouched(t *testing.T, in Input, merged map[string]any) {
 	for name, s := range at(merged, "apps", "http", "servers").(map[string]any) {
 		if strings.HasPrefix(name, "override-") {
 			added = append(added, at(s, "routes").([]any)...)
+			if !reflect.DeepEqual(at(s, "errors"), at(generated, "apps", "http", "servers", "edge", "errors")) {
+				t.Fatalf("%s: the page of a banned visitor changed", name)
+			}
 		}
 	}
 	for _, r := range added {

@@ -177,11 +177,15 @@ function dialAddress(s) {
 
 const staticFolder = (s) => (s.startsWith('/srv/static/') && folder(s.slice('/srv/static/'.length)) ? '' : 'must be a static folder: /srv/static/<name>');
 
+// Fields Marineris sets itself, with the reason.
+export const RESERVED_FIELDS = { errors: 'error answers are set by Marineris only: the page of a banned visitor is one of them' };
+
 // --- Rules: each takes (db, at, value) and throws { at, why }
 
 const object = (fields, ...required) => (db, at, v) => {
   if (!isObject(v)) refuse(at, 'must be an object');
   for (const k of Object.keys(v).sort()) {
+    if (!Object.hasOwn(fields, k) && Object.hasOwn(RESERVED_FIELDS, k)) refuse(join(at, k), RESERVED_FIELDS[k]);
     if (!Object.hasOwn(fields, k)) refuse(join(at, k), `is not a field an Override may set (allowed: ${Object.keys(fields).sort().join(', ')})`);
     fields[k](db, join(at, k), v[k]);
   }

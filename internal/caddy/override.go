@@ -288,6 +288,10 @@ func (o *overlay) apply(op operation) error {
 	if site, ok := strings.CutPrefix(op.anchor, AnchorSite+":"); ok && op.action == actionAddHandlers {
 		return o.addHandlers(op.anchor, site, op.payload)
 	}
+	// Without its reason, the general answer would hide why.
+	if m, ok := op.payload.(obj); ok && op.anchor == serverAnchor("edge") && m["errors"] != nil {
+		return refuse("payload.errors", "%s", reservedFields["errors"])
+	}
 	return fmt.Errorf("not allowed: an Override may use %s on site:<address>, %s on server:edge, %s on app:http, and %s on app:tls or app:pki",
 		actionAddHandlers, actionAddRoute, actionAddServer, actionMerge)
 }
@@ -415,6 +419,7 @@ func (o *overlay) addServer(payload any) error {
 	if o.in.Env.AccessLog != "" {
 		srv["logs"] = accessLog()
 	}
+	answerBanned(o.in, srv)
 	o.servers()[name] = srv
 	return nil
 }

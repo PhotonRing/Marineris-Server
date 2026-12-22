@@ -28,6 +28,11 @@ func refuse(at, format string, args ...any) error {
 	return &refusal{at, fmt.Sprintf(format, args...)}
 }
 
+// reservedFields are fields Marineris sets itself, with the reason.
+var reservedFields = map[string]string{
+	"errors": "error answers are set by Marineris only: the page of a banned visitor is one of them",
+}
+
 // rule checks the value found at a place of a payload.
 type rule func(in Input, at string, v any) error
 
@@ -39,6 +44,9 @@ func object(fields map[string]rule, required ...string) rule {
 		}
 		for _, k := range slices.Sorted(maps.Keys(m)) {
 			check, ok := fields[k]
+			if why := reservedFields[k]; !ok && why != "" {
+				return refuse(join(at, k), "%s", why)
+			}
 			if !ok {
 				return refuse(join(at, k), "is not a field an Override may set (allowed: %s)", strings.Join(slices.Sorted(maps.Keys(fields)), ", "))
 			}

@@ -474,6 +474,10 @@ networks:
 		})
 	}
 
+	if crowdsec {
+		bannedVisitorPage(t, a)
+	}
+
 	// --- A configuration Caddy rejects is rolled back --------------------
 	settings = a.must("GET", "/api/settings", nil)
 	delete(settings, "setup_complete")
