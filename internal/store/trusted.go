@@ -23,8 +23,8 @@ type TrustedAddress struct {
 const trustedCols = `id, address, note, ends_at, created_by, created_at, updated_at`
 
 // trustedAddresses runs a query that gives trustedCols.
-func (s *Store) trustedAddresses(ctx context.Context, query string, args ...any) ([]*TrustedAddress, error) {
-	rows, err := s.db.QueryContext(ctx, query, args...)
+func trustedAddresses(ctx context.Context, q querier, query string, args ...any) ([]*TrustedAddress, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +44,7 @@ func (s *Store) trustedAddresses(ctx context.Context, query string, args ...any)
 
 // TrustedAddresses lists those in force, the latest first.
 func (s *Store) TrustedAddresses(ctx context.Context) ([]*TrustedAddress, error) {
-	return s.trustedAddresses(ctx, `SELECT `+trustedCols+` FROM trusted_addresses WHERE ends_at IS NULL OR ends_at > ? ORDER BY id DESC`, s.now())
+	return trustedAddresses(ctx, s.db, `SELECT `+trustedCols+` FROM trusted_addresses WHERE ends_at IS NULL OR ends_at > ? ORDER BY id DESC`, s.now())
 }
 
 // AddTrustedAddress stores a new one and fills in its ID and dates.
@@ -63,9 +63,30 @@ func (s *Store) AddTrustedAddress(ctx context.Context, a *TrustedAddress) error 
 	return err
 }
 
+// ChangeTrustedAddress saves the note and the end that change gives to one in
+// force, unless change returns an error. ErrNotFound when there is none.
+func (s *Store) ChangeTrustedAddress(ctx context.Context, id int64, change func(*TrustedAddress) error) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		now := s.now()
+		found, err := trustedAddresses(ctx, tx, `SELECT `+trustedCols+` FROM trusted_addresses WHERE id = ? AND (ends_at IS NULL OR ends_at > ?)`, id, now)
+		if err != nil {
+			return err
+		}
+		if len(found) == 0 {
+			return ErrNotFound
+		}
+		a := found[0]
+		if err := change(a); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE trusted_addresses SET note = ?, ends_at = ?, updated_at = ? WHERE id = ?`, a.Note, a.EndsAt, now, id)
+		return err
+	})
+}
+
 // RemoveTrustedAddress deletes one and returns it, or ErrNotFound.
 func (s *Store) RemoveTrustedAddress(ctx context.Context, id int64) (*TrustedAddress, error) {
-	gone, err := s.trustedAddresses(ctx, `DELETE FROM trusted_addresses WHERE id = ? RETURNING `+trustedCols, id)
+	gone, err := trustedAddresses(ctx, s.db, `DELETE FROM trusted_addresses WHERE id = ? RETURNING `+trustedCols, id)
 	if err != nil {
 		return nil, err
 	}
@@ -77,5 +98,5 @@ func (s *Store) RemoveTrustedAddress(ctx context.Context, id int64) (*TrustedAdd
 
 // EndTrustedAddresses deletes those whose end has come, and returns them.
 func (s *Store) EndTrustedAddresses(ctx context.Context) ([]*TrustedAddress, error) {
-	return s.trustedAddresses(ctx, `DELETE FROM trusted_addresses WHERE ends_at <= ? RETURNING `+trustedCols, s.now())
+	return trustedAddresses(ctx, s.db, `DELETE FROM trusted_addresses WHERE ends_at <= ? RETURNING `+trustedCols, s.now())
 }

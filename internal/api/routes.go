@@ -223,6 +223,10 @@ func (s *Server) table() []Route {
 		{P, "/api/crowdsec/bans/lift", Authed, Administrator, false, s.handleBanLift},
 		{G, "/api/crowdsec/trusted-addresses", Authed, Administrator, false, s.handleTrustedList},
 		{P, "/api/crowdsec/trusted-addresses", StepUp, Administrator, false, s.handleTrustedAdd},
+		{G, "/api/crowdsec/trusted-addresses/current", Authed, Administrator, false, s.handleTrustedCurrent},
+		{G, "/api/crowdsec/trusted-addresses/effect", Authed, Administrator, false, s.handleTrustedEffect},
+		{U, "/api/crowdsec/trusted-addresses/{id}", Authed, Administrator, false, s.handleTrustedChange},
+		{U, "/api/crowdsec/trusted-addresses/{id}/extend", StepUp, Administrator, false, s.handleTrustedExtend},
 		{D, "/api/crowdsec/trusted-addresses/{id}", Authed, Administrator, false, s.handleTrustedRemove},
 
 		// Containers

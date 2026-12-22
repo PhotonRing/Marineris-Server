@@ -975,7 +975,7 @@ const routes = [
   ['GET', '/api/config/authelia/settings', () => ok({ settings: db.authelia, limits: AUTHELIA_LIMITS })],
   ['PUT', '/api/config/authelia/settings', (p, b) => saveAuthelia(b)],
   ...emailRoutes({ db, ok, fail, notFound, audit, applied }),
-  ...crowdsecRoutes({ db, ok, fail, audit }),
+  ...crowdsecRoutes({ db, ok, fail, audit, unconfirmed }),
   ...oidc.routes,
   ...override.routes,
   ['GET', '/api/config/components/{component}/current', (p) => (db.configs[p.component] ? ok({ component: p.component, content: override.content(p.component) }) : notFound())],

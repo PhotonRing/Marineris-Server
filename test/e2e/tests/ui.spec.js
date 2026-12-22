@@ -317,6 +317,39 @@ test('the CrowdSec page: off, not answering, a lift that fails, and for Administ
   expect(problems).toEqual([]);
 });
 
+test('Trusted addresses while CrowdSec does not answer: nothing is guessed, and they are saved', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page, 1);
+  await page.goto('/crowdsec');
+  await page.getByRole('tab', { name: 'Trusted addresses' }).click();
+  await expect(page.getByText('No address is trusted')).toBeVisible();
+  await expect(page.getByText('Addresses managed outside Marineris cannot be shown')).toBeVisible();
+  await page.getByRole('button', { name: 'Trust an address' }).click();
+  const form = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Trust an address' }) });
+  const current = form.getByRole('button', { name: 'Use my current address' });
+  // The local listener sees no address of the internet.
+  await expect(form).toContainText(/Marineris sees you at (127\.0\.0\.1|::1), a private address/);
+  await expect(current).toBeDisabled();
+  await form.getByLabel('Address or range').fill('198.51.100.7');
+  await expect(form).toContainText('Marineris cannot tell which Bans this would lift: CrowdSec does not answer.');
+  await expect(form).not.toContainText('No Ban of this server');
+  await form.getByRole('button', { name: 'Trust this address' }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByRole('row', { name: /198\.51\.100\.7/ })).toContainText('waiting');
+  await expect(page.getByText('CrowdSec cannot be asked which addresses it has applied')).toBeVisible();
+
+  await page.route('**/trusted-addresses/current', (r) => r.fulfill({ json: { address: '2001:db8:1:2::7', proposed: '2001:db8:1:2::/64' } }));
+  await page.getByRole('button', { name: 'Trust an address' }).click();
+  await current.click();
+  await expect(form.getByLabel('Address or range')).toHaveValue('2001:db8:1:2::/64');
+  await expect(form).toContainText('You are at 2001:db8:1:2::7. Devices change address within their /64');
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Remove 198.51.100.7' }).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.getByText('No address is trusted')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('session cookie is hardened', async ({ page, context }) => {
   await login(page, 1);
   const cookie = (await context.cookies()).find((c) => c.name === '__Host-marineris_session');

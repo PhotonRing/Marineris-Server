@@ -100,35 +100,53 @@ func viewTrusted(a *store.TrustedAddress, applied map[validate.AddressRange]bool
 	return trustedView{TrustedAddress: a, IsRange: where.IsRange(), Applied: err == nil && applied[where]}
 }
 
-// appliedTrusted asks CrowdSec which Trusted addresses it has.
-func (s *Server) appliedTrusted(ctx context.Context) (map[validate.AddressRange]bool, error) {
-	lists, err := s.CrowdSec.Allowlists(ctx)
-	if err != nil {
-		return nil, s.failedCrowdSec(err)
-	}
-	applied := map[validate.AddressRange]bool{}
-	for _, l := range lists {
-		if l.Name != crowdsec.TrustedAllowlist {
-			continue
-		}
-		for _, item := range l.Items {
-			if where, err := validate.ParseAddressRange(item.Value); err == nil && item.Holds() {
-				applied[where] = true
-			}
-		}
-	}
-	return applied, nil
+// outsideAddress is an address or a range that CrowdSec never bans because of
+// an allowlist made with cscli: Marineris only shows it.
+type outsideAddress struct {
+	Address string     `json:"address"`
+	IsRange bool       `json:"is_range"`
+	List    string     `json:"list"`
+	EndsAt  *time.Time `json:"ends_at"`
 }
 
-// handleTrustedList lists the Trusted addresses. "problem" is the code of why
-// CrowdSec could not be asked: they all show as waiting then.
+// neverBanned asks CrowdSec which Trusted addresses it has, and what the
+// allowlists made with cscli hold.
+func (s *Server) neverBanned(ctx context.Context) (applied map[validate.AddressRange]bool, outside []outsideAddress, err error) {
+	applied, outside = map[validate.AddressRange]bool{}, []outsideAddress{}
+	lists, err := s.CrowdSec.Allowlists(ctx)
+	if err != nil {
+		return applied, outside, s.failedCrowdSec(err)
+	}
+	for _, l := range lists {
+		for _, item := range l.Items {
+			where, err := validate.ParseAddressRange(item.Value)
+			if err != nil || !item.Holds() {
+				continue
+			}
+			if l.Name == crowdsec.TrustedAllowlist {
+				applied[where] = true
+				continue
+			}
+			o := outsideAddress{Address: where.String(), IsRange: where.IsRange(), List: l.Name}
+			if !item.Expiration.IsZero() {
+				o.EndsAt = &item.Expiration
+			}
+			outside = append(outside, o)
+		}
+	}
+	return applied, outside, nil
+}
+
+// handleTrustedList lists the Trusted addresses, and those trusted outside
+// Marineris. "problem" is the code of why CrowdSec could not be asked: the
+// first all show as waiting then, and the others are unknown.
 func (s *Server) handleTrustedList(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
 	list, err := s.Store.TrustedAddresses(r.Context())
 	if err != nil {
 		return err
 	}
 	problem := ""
-	applied, err := s.appliedTrusted(r.Context())
+	applied, outside, err := s.neverBanned(r.Context())
 	var failed *Error
 	if errors.As(err, &failed) {
 		problem = failed.Code
@@ -137,7 +155,7 @@ func (s *Server) handleTrustedList(w http.ResponseWriter, r *http.Request, _ *re
 	for _, a := range list {
 		out = append(out, viewTrusted(a, applied))
 	}
-	return ok(w, map[string]any{"addresses": out, "problem": problem})
+	return ok(w, map[string]any{"addresses": out, "outside": outside, "problem": problem})
 }
 
 // handleTrustedAdd saves a Trusted address, whether CrowdSec answers or not:
@@ -178,18 +196,26 @@ func (s *Server) handleTrustedAdd(w http.ResponseWriter, r *http.Request, rc *re
 	}
 	err = s.Store.AddTrustedAddress(r.Context(), a)
 	if errors.Is(err, store.ErrConflict) {
-		return refuse(&Error{Status: http.StatusConflict, Code: "already_trusted", Message: a.Address + " is already a Trusted address"})
+		return refuse(alreadyTrusted(a.Address))
 	}
 	if err != nil {
 		return err
 	}
-	details := "no end"
-	if a.EndsAt != nil {
-		details = "until " + a.EndsAt.Format(time.RFC3339)
-	}
-	s.audit(r, rc, action, a.Address, true, details)
+	s.audit(r, rc, action, a.Address, true, trustedUntil(a.EndsAt))
 	s.syncTrusted(r.Context())
 	return ok(w, viewTrusted(a, nil))
+}
+
+func alreadyTrusted(address string) *Error {
+	return &Error{Status: http.StatusConflict, Code: "already_trusted", Message: address + " is already a Trusted address"}
+}
+
+// trustedUntil is an end date in the audit log.
+func trustedUntil(end *time.Time) string {
+	if end == nil {
+		return "no end"
+	}
+	return "until " + end.Format(time.RFC3339)
 }
 
 // trustedNote is a note as it is stored: plain, visible text.
@@ -219,6 +245,8 @@ func trustedEnd(asked *time.Time) (*time.Time, error) {
 	return &end, nil
 }
 
+var errTrustedGone = &Error{Status: http.StatusNotFound, Code: "not_found", Message: "this Trusted address is no longer there"}
+
 // handleTrustedRemove ends the trust in an address: CrowdSec may ban it again
 // once its container has taken it out.
 func (s *Server) handleTrustedRemove(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -229,7 +257,7 @@ func (s *Server) handleTrustedRemove(w http.ResponseWriter, r *http.Request, rc 
 	}
 	gone, err := s.Store.RemoveTrustedAddress(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
-		return s.auditRefusal(r, rc, action, fmt.Sprintf("#%d", id), "", &Error{Status: http.StatusNotFound, Code: "not_found", Message: "this Trusted address is no longer there"})
+		return s.auditRefusal(r, rc, action, fmt.Sprintf("#%d", id), "", errTrustedGone)
 	}
 	if err != nil {
 		return err

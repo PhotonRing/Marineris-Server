@@ -7,9 +7,13 @@
   import { link } from '../lib/router.js';
   import CrowdSecNotices from '../components/CrowdSecNotices.svelte';
   import CrowdSecBans from '../components/CrowdSecBans.svelte';
+  import CrowdSecTrusted from '../components/CrowdSecTrusted.svelte';
   import CrowdSecHelp from '../components/CrowdSecHelp.svelte';
 
-  const tabs = [{ id: 'bans', label: 'Bans', component: CrowdSecBans }];
+  const tabs = [
+    { id: 'bans', label: 'Bans', component: CrowdSecBans },
+    { id: 'trusted', label: 'Trusted addresses', component: CrowdSecTrusted },
+  ];
 
   let status = $state(null);
   let error = $state('');

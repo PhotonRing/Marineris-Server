@@ -7,7 +7,7 @@ test('the CrowdSec page lists the Bans of this server, says why, and lifts one',
   const problems = watch(page);
   await page.goto('./');
   await page.getByRole('link', { name: 'CrowdSec', exact: true }).click();
-  await expect(page.getByRole('tab')).toHaveText(['Bans']);
+  await expect(page.getByRole('tab')).toHaveText(['Bans', 'Trusted addresses']);
   await expect(page.getByRole('button', { name: /^Lift the Ban of/ })).toHaveCount(4);
   await expect(line(page, '198.51.100.23')).toContainText('crowdsecurity/http-probing after a Detection');
   await expect(line(page, '198.51.100.23')).toContainText('crowdsecurity/http-sensitive-files after a Detection');

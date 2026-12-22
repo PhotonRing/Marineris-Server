@@ -68,7 +68,7 @@ func trustedID(t *testing.T, c *client, address string) string {
 func TestTrustedAddressesReachCrowdSecThroughTheFile(t *testing.T) {
 	t.Parallel()
 	e, bob := crowdsecEnv(t)
-	if r := mustDo(t, bob, "GET", trustedPath, nil); strings.TrimSpace(string(r.Raw)) != `{"addresses":[],"problem":""}` {
+	if r := mustDo(t, bob, "GET", trustedPath, nil); strings.TrimSpace(string(r.Raw)) != `{"addresses":[],"outside":[],"problem":""}` {
 		t.Fatalf("without any: %s", r.Raw)
 	}
 	e.crowdsec.set(func(f *fakeCrowdSec) { f.allowlists = []fakeAllowlist{{"home", []string{"203.0.113.5"}}} })

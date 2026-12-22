@@ -1,5 +1,5 @@
 // The Bans decided on the demo's server.
-import { NOT_AN_ADDRESS, addressText, covers, isRange, parseAddress } from './addresses.js';
+import { NOT_AN_ADDRESS, addressText, covers, isRange, overlaps, parseAddress } from './addresses.js';
 
 const HOUR = 3600000;
 
@@ -52,8 +52,15 @@ export function demoBans({ ok, fail, audit, refused }) {
     return ok({ address, still_covered_by: covering });
   }
 
+  // What CrowdSec does by itself for a new Trusted address.
+  function liftOverlapping(where) {
+    decisions = decisions.filter((d) => !overlaps(d.where, where));
+  }
+
   return {
     current,
+    shown,
+    liftOverlapping,
     routes: [
       ['GET', '/api/crowdsec/bans', () => ok(current().map(shown))],
       ['POST', '/api/crowdsec/bans/lift', (p, b) => lift(b)],
