@@ -1,7 +1,6 @@
 package api
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -105,7 +104,7 @@ func callbackAddresses(in []string) ([]string, error) {
 
 // oidcClientFields are what the creation of a client and its general update
 // both set. An option left out stays as it is. A field added here is also added
-// to applyTo, which checks it, and to oidcClientValues, for the audit log.
+// to applyClientFields, which checks it, and to oidcClientValues, for the audit log.
 type oidcClientFields struct {
 	Name string `json:"name"`
 	// DomainID: a new client without one gets that of its route.
@@ -194,8 +193,8 @@ func (s *Server) linkableRoute(ctx context.Context, c *store.OIDCClient, id *int
 	return rt, nil
 }
 
-// applyTo sets the fields on c, once checked.
-func (f oidcClientFields) applyTo(ctx context.Context, s *Server, c *store.OIDCClient, domains []*store.Domain) error {
+// applyClientFields sets the fields of a request on c, once checked.
+func (s *Server) applyClientFields(ctx context.Context, c *store.OIDCClient, f oidcClientFields, domains []*store.Domain) error {
 	name := strings.TrimSpace(f.Name)
 	if err := validate.DisplayName(name); err != nil {
 		return fieldError("name", err.Error())
@@ -255,67 +254,6 @@ func domainOf(domains []*store.Domain, host string) *int64 {
 	return nil
 }
 
-// routeName is the name of the route c is linked to, for the audit log.
-func routeName(c *store.OIDCClient) string {
-	if c.Route == nil {
-		return "none"
-	}
-	return c.Route.Name
-}
-
-// oidcClientValues are the values of a client that can change, as the audit
-// log names them; never its secret nor the hash.
-func oidcClientValues(c *store.OIDCClient, domains []*store.Domain) [][2]string {
-	return append([][2]string{
-		{"name", c.Name},
-		{"domain", cmp.Or(domainName(domains, c.DomainID), "none")},
-		{"route", routeName(c)},
-		{"access", clientAccessText(c.Access)},
-		{"Callback addresses", strings.Join(c.Callbacks, ", ")},
-		{"state", onOff(c.Enabled)},
-	}, oidcOptionValues(c.OIDCClientOptions)...)
-}
-
-func onOff(on bool) string {
-	if on {
-		return "on"
-	}
-	return "off"
-}
-
-func oidcOptionValues(o store.OIDCClientOptions) [][2]string {
-	return [][2]string{
-		{"PKCE", onOff(o.PKCE)},
-		{"claims in the ID token", onOff(o.IDTokenClaims)},
-		{"refresh tokens", onOff(o.RefreshTokens)},
-		{"secret sent with", o.SecretMethod},
-	}
-}
-
-// oidcClientCreated is the audit entry of a creation. It names the options that
-// are not the default ones.
-func oidcClientCreated(c *store.OIDCClient, domains []*store.Domain) string {
-	parts := []string{"client ID " + c.ClientID}
-	if c.Public {
-		parts = append(parts, "Public client")
-	}
-	if c.Preset != "" {
-		parts = append(parts, "preset "+c.Preset)
-	}
-	parts = append(parts, "domain "+domainName(domains, c.DomainID))
-	if c.Route != nil {
-		parts = append(parts, "route "+c.Route.Name)
-	}
-	parts = append(parts, "Callback addresses: "+strings.Join(c.Callbacks, ", "), "access: "+clientAccessText(c.Access))
-	usual := oidcOptionValues(defaultOptions(c.Public))
-	for i, v := range oidcOptionValues(c.OIDCClientOptions) {
-		if v != usual[i] {
-			parts = append(parts, v[0]+": "+v[1])
-		}
-	}
-	return strings.Join(parts, "; ")
-}
-
 func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	var req struct {
 		oidcClientFields
@@ -336,7 +274,7 @@ func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, 
 	if err := applyPreset(c, req.Preset); err != nil {
 		return err
 	}
-	if err := req.applyTo(ctx, s, c, domains); err != nil {
+	if err := s.applyClientFields(ctx, c, req.oidcClientFields, domains); err != nil {
 		return err
 	}
 	if err := validate.ClientID(c.ClientID); err != nil {
@@ -456,7 +394,7 @@ func (s *Server) handleOIDCClientUpdate(w http.ResponseWriter, r *http.Request, 
 		return err
 	}
 	c, err := s.changeOIDCClient(r, rc, "update", "changed", func(c *store.OIDCClient, domains []*store.Domain) error {
-		return req.applyTo(r.Context(), s, c, domains)
+		return s.applyClientFields(r.Context(), c, req, domains)
 	})
 	return s.answerChanged(w, r, rc, c, err)
 }
