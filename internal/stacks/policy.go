@@ -52,7 +52,8 @@ type Policy struct {
 	// AllowedBindRoots are host directories bind mounts may come from, in
 	// addition to StackDir. Must match the socket proxy's allow-list.
 	AllowedBindRoots []string
-	// ReservedNames are container names used by the Marineris stack.
+	// ReservedNames are container names used by the Marineris stack, besides
+	// the names no container of a stack takes (ownNames).
 	ReservedNames []string
 	// Containers and Networks are the ones that exist on the server.
 	Containers, Networks []Existing

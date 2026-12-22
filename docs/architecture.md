@@ -104,4 +104,5 @@ All networks except `edge` (Caddy's internet side), `crowdsec` (hub updates)
 and `outbound` (Marineris → DNS provider APIs and test e-mails; Authelia → the
 SMTP server of the Server e-mail) are `internal: true`. Your
 applications join `marineris-apps`, shared only with Caddy; the stack policy refuses
-the other networks of Marineris to your stacks.
+your stacks the other networks of Marineris, and the names its containers
+answer to (`marineris`, `authelia`, `crowdsec`, `marineris-*`).

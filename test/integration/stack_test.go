@@ -276,6 +276,14 @@ func TestStack(t *testing.T) {
 	if c != 200 || len(body["blocking"].([]any)) == 0 {
 		t.Fatalf("docker.sock mount not flagged: %v", body)
 	}
+	a.must("POST", "/api/stacks", map[string]any{"name": "names", "compose": "services:\n  authelia:\n    image: alpine:3\n    command: [sleep, infinity]\n"})
+	if c, _, raw := a.do("POST", "/api/stacks/names/deploy", nil); c == 200 || !strings.Contains(string(raw), "reserved for Marineris itself") {
+		t.Fatalf("a service named authelia: HTTP %d: %s", c, raw)
+	}
+	if out := docker(t, "ps", "-aq", "--filter", "label=com.docker.compose.project=names"); strings.TrimSpace(out) != "" {
+		t.Fatalf("containers of the refused stack: %s", out)
+	}
+	a.must("DELETE", "/api/stacks/names", nil)
 
 	compose := `services:
   web:

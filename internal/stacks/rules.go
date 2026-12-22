@@ -40,10 +40,40 @@ func withoutInherited(found []Violation) []Violation {
 	})
 }
 
-func checkContainerName(c *checker, setting, name string) {
-	if slices.Contains(c.pol.ReservedNames, name) {
-		c.report(Refused, setting, name, fmt.Sprintf("container name %q is reserved for Marineris", name))
+// Names Marineris's own containers answer to. Docker gives a container every
+// name written for it (service, container, hostname, aliases) on each of its
+// networks, the apps network included.
+var (
+	ownNames      = []string{"marineris", "authelia", "crowdsec"}
+	ownNamePrefix = "marineris-"
+)
+
+// dnsName writes a name as DNS compares it.
+func dnsName(name string) string {
+	return strings.TrimRight(strings.ToLower(name), ".")
+}
+
+// checkName refuses the names of Marineris to the containers of a stack. The
+// first label decides: a server's search domain completes a short name.
+func checkName(c *checker, setting, name string) {
+	label, _, _ := strings.Cut(dnsName(name), ".")
+	if slices.Contains(ownNames, label) || strings.HasPrefix(label, ownNamePrefix) {
+		c.report(Refused, setting, name, fmt.Sprintf("the name %q is reserved for Marineris itself", name))
 	}
+}
+
+func checkAliases(c *checker, setting string, aliases []string) {
+	for _, name := range aliases {
+		checkName(c, setting, name)
+	}
+}
+
+func checkContainerName(c *checker, setting, name string) {
+	if slices.Contains(c.pol.ReservedNames, dnsName(name)) {
+		c.report(Refused, setting, name, fmt.Sprintf("the name %q is reserved for Marineris itself", name))
+		return
+	}
+	checkName(c, setting, name)
 }
 
 func checkExtends(c *checker, setting string, e *types.ExtendsConfig) {
@@ -70,10 +100,14 @@ func checkCapabilities(c *checker, setting string, caps []string) {
 }
 
 // checkNamespace judges a namespace of the container (pid, ipc...). Its own,
-// or that of another service of the stack, is allowed.
+// or that of another service of the stack, is allowed; that of a container of
+// Marineris is refused.
 func checkNamespace(own ...string) func(c *checker, setting, mode string) {
 	return func(c *checker, setting, mode string) {
+		marineris, isMarineris := c.ownContainer(mode)
 		switch {
+		case isMarineris:
+			c.report(Refused, setting, mode, "a namespace of the container "+marineris.Name+", reserved for Marineris itself")
 		case slices.Contains(own, mode), strings.HasPrefix(mode, types.ServicePrefix):
 		case mode == "host":
 			c.report(Unsafe, setting, mode, "shares a host namespace with the container")
@@ -83,6 +117,16 @@ func checkNamespace(own ...string) func(c *checker, setting, mode string) {
 			c.report(Unsafe, setting, mode, "namespace that Marineris does not know")
 		}
 	}
+}
+
+// ownContainer returns the container of Marineris that a mode such as
+// "container:<name or ID>" leads to.
+func (c *checker) ownContainer(mode string) (Existing, bool) {
+	ref, ok := strings.CutPrefix(mode, types.ContainerPrefix)
+	if !ok {
+		return Existing{}, false
+	}
+	return findOwn(c.pol.Containers, strings.TrimPrefix(ref, "/"))
 }
 
 // checkNetworks judges the networks a container joins, by their final name.
@@ -96,8 +140,8 @@ func checkNetworks(c *checker, setting string, joined map[string]*types.ServiceN
 // the name of a joined network and network_mode the same way.
 func (c *checker) checkNetwork(setting, ref string) {
 	const useApps = " is reserved for Marineris itself; to publish a service with a route, use the apps network (%s)"
-	if target, ok := strings.CutPrefix(ref, types.NetworkModeContainerPrefix); ok {
-		if own, found := findOwn(c.pol.Containers, strings.TrimPrefix(target, "/")); found {
+	if strings.HasPrefix(ref, types.ContainerPrefix) {
+		if own, found := c.ownContainer(ref); found {
 			c.report(Refused, setting, ref, "the network of the container "+own.Name+fmt.Sprintf(useApps, c.pol.AppsNetwork))
 		} else {
 			c.report(Unsafe, setting, ref, "joins a namespace of another container")

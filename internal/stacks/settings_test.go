@@ -64,7 +64,23 @@ var containerCases = []struct {
 	{"storage_opt: {other: x}", finding{Unsafe, "storage_opt", "other=x"}},
 	{"logging: {driver: syslog, options: {syslog-address: 'unix:///run/x'}}", finding{Unsafe, "logging", "{driver: syslog, options: {syslog-address: unix:///run/x}}"}},
 	{"logging: {options: {syslog-address: 'udp://10.0.0.1'}}", finding{Unsafe, "logging", "{options: {syslog-address: udp://10.0.0.1}}"}},
-	{"volumes_from: ['container:vpn']", finding{Unsafe, "volumes_from", "container:vpn"}},
+	{"volumes_from: ['container:vpn']", finding{Refused, "volumes_from", "container:vpn"}},
+	{"volumes_from: ['container:marineris:ro']", finding{Refused, "volumes_from", "container:marineris:ro"}},
+	{"network_mode: 'container:abad1'", finding{Refused, "network_mode", "container:abad1"}},
+	{"pid: 'container:marineris'", finding{Refused, "pid", "container:marineris"}},
+	{"pid: 'container:/marineris'", finding{Refused, "pid", "container:/marineris"}},
+	{"pid: 'container:abad1dea0000'", finding{Refused, "pid", "container:abad1dea0000"}},
+	{"pid: 'container:abad1'", finding{Refused, "pid", "container:abad1"}},
+	{"ipc: 'container:marineris'", finding{Refused, "ipc", "container:marineris"}},
+	{"ipc: 'container:/marineris'", finding{Refused, "ipc", "container:/marineris"}},
+	{"ipc: 'container:abad1dea0000'", finding{Refused, "ipc", "container:abad1dea0000"}},
+	{"ipc: 'container:abad1'", finding{Refused, "ipc", "container:abad1"}},
+	{"hostname: authelia", finding{Refused, "hostname", "authelia"}},
+	{"hostname: Marineris-Caddy.", finding{Refused, "hostname", "Marineris-Caddy."}},
+	{"hostname: crowdsec.lan", finding{Refused, "hostname", "crowdsec.lan"}},
+	{"networks: {default: {aliases: [web, authelia]}}", finding{Refused, "networks.default.aliases", "authelia"}},
+	{"networks: {default: {aliases: [CrowdSec]}}", finding{Refused, "networks.default.aliases", "CrowdSec"}},
+	{"networks: {shared: {aliases: [marineris-anything]}}", finding{Refused, "networks.shared.aliases", "marineris-anything"}},
 	{"volumes: ['/srv/media:/media:rshared']", finding{Unsafe, "volumes", "/srv/media:/media:rw,rshared"}},
 	{"volumes: [{type: cluster, source: v, target: /v}]", finding{Unsafe, "volumes", "cluster:v:/v:rw"}},
 	{"volumes: ['/var/run/docker.sock:/var/run/docker.sock']", finding{Refused, "volumes", "/var/run/docker.sock:/var/run/docker.sock:rw"}},
@@ -87,6 +103,9 @@ var fileCases = []struct {
 }{
 	{"services: {a: {build: .}}", finding{Refused, "build", "{context: /opt/marineris/data/stacks/s, dockerfile: Dockerfile}"}},
 	{"services: {a: {image: x, container_name: marineris}}", finding{Refused, "container_name", "marineris"}},
+	{"services: {a: {image: x, container_name: marineris-anything}}", finding{Refused, "container_name", "marineris-anything"}},
+	{"services: {a: {image: x, container_name: Authelia}}", finding{Refused, "container_name", "Authelia"}},
+	{"services: {a: {image: x, container_name: crowdsec}}", finding{Refused, "container_name", "crowdsec"}},
 	{"services: {a: {provider: {type: tool}}}", finding{Refused, "provider", "{type: tool}"}},
 	{"services: {a: {image: x, post_start: [{command: [x]}]}}", finding{Refused, "post_start", "{command: [x]}"}},
 	{"services: {a: {image: x, pre_stop: [{command: [x]}]}}", finding{Refused, "pre_stop", "{command: [x]}"}},
@@ -119,8 +138,11 @@ var fileCases = []struct {
 	{"services: {a: {image: x}}\nnetworks: {default: {driver: macvlan, driver_opts: {parent: br-beefc0ffee00}}}", finding{Refused, "networks.default.driver_opts", "parent=br-beefc0ffee00"}},
 }
 
+// Names no service takes, compared as DNS does.
+var reservedServices = []string{"marineris", "authelia", "crowdsec", "marineris-anything", "Authelia", "crowdsec.", "authelia.lan"}
+
 // Networks and models the container cases refer to.
-const declared = "\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}}"
+const declared = "\nnetworks: {ui: {external: true, name: marineris_ui}, host: {external: true, name: host}, shared: {external: true}}"
 
 // ordinaryStacks deploy without any finding.
 var ordinaryStacks = []string{
@@ -211,6 +233,8 @@ networks:
     driver_opts: {parent: eth0.20}
     ipam: {config: [{subnet: 192.168.1.0/24, gateway: 192.168.1.1}]}
 `,
+	"services: {caddy: {image: x, container_name: caddy, hostname: caddy}, valkey: {image: x, container_name: valkey, networks: {default: {aliases: [valkey, cache]}}}}",
+	"services: {my-authelia: {image: x, container_name: marinerisk, hostname: app.marineris.example, networks: {default: {aliases: [crowdsec-ui, authelia2]}}}}",
 	"services: {a: {image: x, develop: {watch: [{path: /src, action: sync, target: /src}]}}}",
 }
 
@@ -261,6 +285,9 @@ func TestStackPolicy(t *testing.T) {
 		}
 		check(c.yaml, service, c.want)
 	}
+	for _, name := range reservedServices {
+		check("services: {"+name+": {image: x}}", name, finding{Refused, "name", name})
+	}
 	for _, compose := range ordinaryStacks {
 		vs := checkCompose(t, compose)
 		all = append(all, recorded{compose, vs})
@@ -276,6 +303,31 @@ func TestStackPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden.Compare(t, "testdata/policy.golden.json", out.Bytes())
+}
+
+// The names a file writes are reserved, not those Compose makes from the name
+// of the stack.
+func TestAStackNamedAfterMarinerisDeploys(t *testing.T) {
+	for _, name := range []string{"marineris-something", "authelia", "crowdsec"} {
+		if got := refusals(t, manager(t), name, "services: {web: {image: x}}", ""); got != "" {
+			t.Errorf("stack %s refused: %s", name, got)
+		}
+	}
+}
+
+// Names are judged after interpolation, and a name inherited with extends too.
+func TestReservedNamesAreReadFromTheLoadedStack(t *testing.T) {
+	for _, y := range []string{
+		"services: {a: {image: x, hostname: '${N}'}}",
+		"services: {a: {image: x, container_name: '${N}'}}",
+		"services: {a: {image: x, networks: {default: {aliases: ['${N}']}}}}",
+		"services: {a: {image: x}, b: {extends: {service: a}, hostname: '${N}'}}",
+		"services: {a: {image: x}}\n---\nservices: {a: {hostname: '${N}'}}",
+	} {
+		if got := refusals(t, manager(t), "s", y, "N=authelia"); !strings.Contains(got, `"authelia"`) {
+			t.Errorf("%s\nrefusals %q", y, got)
+		}
+	}
 }
 
 func TestModelsAreRefusedWithTheReason(t *testing.T) {

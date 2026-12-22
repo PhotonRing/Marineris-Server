@@ -79,10 +79,25 @@ const always = (level, why) => (v, add) => { for (const x of list(v)) add(level,
 const refused = (why) => always('refused', why);
 const unsafe = (why) => always('unsafe', why);
 const options = (why, harmless) => (v, add) => { for (const [k, x] of pairs(v)) if (!harmless(k, x)) add('unsafe', `${k}=${x}`, why); };
-const namespace = (...own) => (v, add) => {
+// The container of Marineris that container:<name or ID> leads to.
+const ownContainer = (mode, containers) => {
+  if (!mode.startsWith('container:')) return undefined;
+  const ref = mode.slice(10).replace(/^\//, '');
+  const exact = containers.filter((c) => c.name === ref || c.id === ref);
+  return (exact.length ? exact : containers.filter((c) => ref && c.id.startsWith(ref))).find((c) => c.system);
+};
+const namespace = (...own) => (v, add, { containers }) => {
   const mode = text(v);
+  const marineris = ownContainer(mode, containers);
+  if (marineris) return add('refused', mode, `a namespace of the container ${marineris.name}, reserved for Marineris itself`);
   if (own.includes(mode) || mode.startsWith('service:')) return;
   add('unsafe', mode, mode === 'host' ? HOST_NAMESPACE : mode.startsWith('container:') ? OTHER_NAMESPACE : 'namespace that Marineris does not know');
+};
+// Names of Marineris's own containers, compared as DNS does, by the first label.
+const names = (v, add) => {
+  for (const name of list(v).map(text)) {
+    if (/^(marineris|authelia|crowdsec|marineris-[^.]*)(\.|$)/i.test(name)) add('refused', name, `the name "${name}" is reserved for Marineris itself`);
+  }
 };
 const labels = (v, add) => { for (const [k, x] of pairs(v)) if (k === LABEL) add('refused', `${k}=${x}`, `the ${LABEL} label is reserved for Marineris itself`); };
 const deviceRequest = (d) => (d === 'all' ? { count: 'all' } : Object.fromEntries(Object.entries(d).map(([k, v]) => [k, k === 'count' && v === '-1' ? 'all' : v])));
@@ -91,7 +106,7 @@ const devices = (why) => (v, add) => { for (const d of list(v)) add('unsafe', ca
 function network(ref, add, { networks, containers }) {
   const useApps = ' is reserved for Marineris itself; to publish a service with a route, use the apps network (marineris-apps)';
   if (ref.startsWith('container:')) {
-    const own = containers.find((c) => c.system && c.name === ref.slice(10).replace(/^\//, ''));
+    const own = ownContainer(ref, containers);
     if (own) add('refused', ref, `the network of the container ${own.name}${useApps}`);
     else add('unsafe', ref, OTHER_NAMESPACE);
   } else if (networks.some((n) => n.system && n.name === ref && ref !== 'marineris-apps')) add('refused', ref, `network "${ref}"${useApps}`);
@@ -102,7 +117,7 @@ const allowAll = (names) => Object.fromEntries(names.split(' ').map((n) => [n, a
 
 // The settings a service and its pre_start hooks share.
 const CONTAINER = {
-  ...allowAll('blkio_config cap_drop cpu_count cpu_percent cpu_period cpu_quota cpu_rt_period cpu_rt_runtime cpus cpuset cpu_shares command configs dns dns_opt dns_search domainname entrypoint environment env_file extra_hosts group_add hostname image init isolation label_file mem_limit mem_reservation memswap_limit mem_swappiness mac_address oom_kill_disable oom_score_adj pids_limit platform pull_policy pull_refresh_after read_only secrets shm_size stop_grace_period stop_signal tmpfs ulimits umask user working_dir'),
+  ...allowAll('blkio_config cap_drop cpu_count cpu_percent cpu_period cpu_quota cpu_rt_period cpu_rt_runtime cpus cpuset cpu_shares command configs dns dns_opt dns_search domainname entrypoint environment env_file extra_hosts group_add image init isolation label_file mem_limit mem_reservation memswap_limit mem_swappiness mac_address oom_kill_disable oom_score_adj pids_limit platform pull_policy pull_refresh_after read_only secrets shm_size stop_grace_period stop_signal tmpfs ulimits umask user working_dir'),
   annotations: options('annotation that can change how the container is run', (k) => k.startsWith('org.opencontainers.image.')),
   cap_add: (v, add) => {
     for (const c of list(v)) {
@@ -120,6 +135,7 @@ const CONTAINER = {
       add('unsafe', `${source}:${target || source}:${permissions || 'rwm'}`, 'direct access to host devices');
     }
   },
+  hostname: names,
   gpus: devices('gives access to the graphics cards of the host'),
   ipc: namespace('none', 'private', 'shareable'),
   labels,
@@ -132,6 +148,7 @@ const CONTAINER = {
     for (const key of isMap(v) ? Object.keys(v).sort() : list(v).map(text).sort()) {
       network(ctx.networkName(key), add, ctx);
       options('network option that Marineris does not know', (k) => /^com\.docker\.network\.endpoint\.(sysctls|ifname)$/.test(k))(v[key]?.driver_opts, (level, value, why) => add(level, value, why, `.${key}.driver_opts`));
+      names(v[key]?.aliases, (level, value, why) => add(level, value, why, `.${key}.aliases`));
     }
   },
   pid: namespace(),
@@ -158,13 +175,13 @@ const CONTAINER = {
       labels(m.volume?.labels, (level, value, why) => add(level, value, why, '.volume.labels'));
     }
   },
-  volumes_from: unsafe("volumes_from can expose other containers' data"),
+  volumes_from: refused('volumes_from gives the data of another container; mount the volumes by name instead'),
 };
 
 const SERVICE = {
   ...CONTAINER,
   ...allowAll('profiles develop restart scale attach extends external_links links pre_start depends_on expose healthcheck ports stdin_open tty'),
-  container_name: (v, add, { containers }) => { if (containers.some((c) => c.system && c.name === v)) add('refused', v, `container name "${v}" is reserved for Marineris`); },
+  container_name: names,
   deploy: (v, add) => {
     labels(v?.labels, (level, value, why) => add(level, value, why, '.labels'));
     for (const part of ['limits', 'reservations']) {
@@ -291,6 +308,7 @@ export function checkStack({ name, compose, env = '', roots, networks, container
   const out = [];
   for (const [service, s] of entries(doc.services)) {
     if (!s?.image && !s?.build && !s?.provider && !s?.extends) out.push({ service, setting: '', value: '', message: `service "${service}" has neither an image nor a build context specified: invalid compose project`, level: 'refused' });
+    names(service, (level, value, message) => out.push({ service, setting: 'name', value, message, level }));
     const own = apply(SERVICE, s, '', service);
     // A hook has the settings of its service: they are reported once.
     const hooks = list(s?.pre_start).flatMap((h) => apply(HOOK, h, 'pre_start.', service));
