@@ -45,7 +45,7 @@ function applied(reason, components = ['caddy'], hasInputs = true) {
 }
 
 const override = overrides({ db, ok, fail, notFound, audit, applied });
-const oidc = oidcClients({ db, ok, fail, notFound, audit, applied, unconfirmed, newID: () => nextId++, resolveAccess, admits });
+const oidc = oidcClients({ db, ok, fail, notFound, audit, applied, unconfirmed, newID: () => nextId++, resolveAccess, admits, accessText });
 
 const HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
 const inDomain = (host) => db.domains.some((d) => host === d.name || host.endsWith('.' + d.name));
@@ -107,7 +107,12 @@ function groupId(name) {
 
 // Like store.AllowList.Names: Group names, then usernames.
 const allowNames = (r) => [...r.allow_list.groups.map((g) => g.name), ...r.allow_list.users.map((u) => u.username)];
-const accessText = (r) => (r.auth === 'none' ? 'Public' : r.auth === 'authelia' ? 'Signed-in' : allowNames(r).length ? `Restricted to ${allowNames(r).join(', ')}` : 'Restricted to no one');
+// Like accessText in internal/api/access.go: a Group and a User may have the same name.
+function accessText(r) {
+  if (r.auth !== 'restricted') return r.auth === 'none' ? 'Public' : 'Signed-in';
+  const names = [...r.allow_list.groups.map((g) => `Group ${g.name}`), ...r.allow_list.users.map((u) => `User ${u.username}`)];
+  return `Restricted to ${names.join(', ') || 'no one'}`;
+}
 
 // The Hub texts as the server stores them, or why it refuses them.
 function hubTexts(b) {

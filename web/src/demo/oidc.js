@@ -98,8 +98,8 @@ export function atRoute(route, callback) {
 }
 
 // unconfirmed: the answer asking for a step-up, or null after a recent one.
-// resolveAccess, admits: those of the routes.
-export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirmed, newID, resolveAccess, admits }) {
+// resolveAccess, admits, accessText: those of the routes.
+export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirmed, newID, resolveAccess, admits, accessText }) {
   const refuse = (field, why) => fail(400, 'invalid', `${field}: ${why}`, { field });
   const domainOf = (c) => db.domains.find((d) => d.id === c.domain_id);
   const routeOf = (c) => db.routes.find((r) => r.id === c.route_id);
@@ -138,8 +138,8 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
   const allowListsChanged = () => (db.configs.authelia = withClients(db.configs.authelia, db.oidcClients));
   allowListsChanged();
 
-  // What the creation and the general update both set: like applyTo in
-  // internal/api/oidc_clients.go. The refusal, or null.
+  // What the creation and the general update both set: like applyClientFields
+  // in internal/api/oidc_clients.go. The refusal, or null.
   const applyFields = (c, b) => {
     const name = (b.name || '').trim();
     if (!NAME.test(name)) return refuse('name', "must be 1-64 characters: letters, digits, spaces, '.', '_', '(', ')' or '-', starting with a letter or digit");
@@ -178,11 +178,7 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
   const newSecret = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll('+', '-').replaceAll('/', '_').replace('=', '');
 
   // Like clientAccessText.
-  const accessText = (c) => {
-    if (c.auth !== 'restricted') return 'any User';
-    const names = [...c.allow_list.groups.map((g) => `Group ${g.name}`), ...c.allow_list.users.map((u) => `User ${u.username}`)];
-    return `Restricted to ${names.join(', ') || 'no one'}`;
-  };
+  const clientAccessText = (c) => (c.auth === 'authelia' ? 'any User' : accessText(c));
 
   const defaultOptions = (isPublic) => ({ pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: isPublic ? '' : SECRET_METHODS[0] });
   const onOff = (on) => (on ? 'on' : 'off');
@@ -197,7 +193,7 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
     name: c.name,
     domain: domainOf(c)?.name || 'none',
     route: routeOf(c)?.name || 'none',
-    access: accessText(c),
+    access: clientAccessText(c),
     'Callback addresses': c.callback_addresses.join(', '),
     state: onOff(c.enabled),
     ...optionValues(c),
@@ -249,7 +245,7 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
       change([...db.oidcClients, c], `OIDC client ${c.name} added`);
       const usual = optionValues(defaultOptions(c.public));
       audit('oidc_client.create', c.name, [
-        `client ID ${clientID}`, ...(c.public ? ['Public client'] : []), ...(c.preset ? [`preset ${c.preset}`] : []), `domain ${domainOf(c).name}`, ...(routeOf(c) ? [`route ${routeOf(c).name}`] : []), `Callback addresses: ${c.callback_addresses.join(', ')}`, `access: ${accessText(c)}`,
+        `client ID ${clientID}`, ...(c.public ? ['Public client'] : []), ...(c.preset ? [`preset ${c.preset}`] : []), `domain ${domainOf(c).name}`, ...(routeOf(c) ? [`route ${routeOf(c).name}`] : []), `Callback addresses: ${c.callback_addresses.join(', ')}`, `access: ${clientAccessText(c)}`,
         ...Object.entries(optionValues(c)).filter(([k, v]) => v !== usual[k]).map(([k, v]) => `${k}: ${v}`),
       ].join('; '));
       return ok(c.public ? view(c) : { ...view(c), client_secret: newSecret() });
