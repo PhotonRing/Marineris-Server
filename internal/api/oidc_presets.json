@@ -278,7 +278,7 @@
       "{app}/login/generic_oauth"
     ],
     "pkce": true,
-    "id_token_claims": false,
+    "id_token_claims": true,
     "refresh_tokens": false,
     "secret_method": "client_secret_basic",
     "needs_email": true,
