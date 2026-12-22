@@ -15,7 +15,7 @@ test('the demo refuses the Callback addresses the server refuses, in the same wo
 
 test('the Authelia configuration has the enabled clients, as the server writes them', () => {
   const none = 'authentication_backend:\n    file: {}\nlog:\n    level: info\n';
-  const immich = { client_id: 'immich', name: 'Immich', enabled: true, callback_addresses: ['https://photos.mars.example/auth/login', 'app.immich:///oauth-callback'] };
+  const immich = { client_id: 'immich', name: 'Immich', enabled: true, callback_addresses: ['https://photos.mars.example/auth/login', 'app.immich:///oauth-callback'], public: false, pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_basic' };
   const one = withClients(none, [immich, { ...immich, client_id: 'off', enabled: false }]);
   assert.equal(one, `authentication_backend:
     file: {}
@@ -48,6 +48,18 @@ log:
     level: info
 `);
   assert.match(withClients(none, [{ ...immich, client_id: '42', name: '42' }]), /client_id: "42"\n +client_name: "42"\n/);
+  // The options.
+  const app = withClients(none, [{ ...immich, public: true, secret_method: '', id_token_claims: true, refresh_tokens: true }]);
+  for (const part of [
+    '    oidc:\n        claims_policies:\n            marineris:\n                id_token:\n                    - name\n                    - preferred_username\n                    - email\n                    - email_verified\n                    - groups\n        clients:\n',
+    '              claims_policy: marineris\n              client_id: immich\n              client_name: Immich\n              consent_mode:',
+    '                - authorization_code\n                - refresh_token\n              pkce_challenge_method: S256\n',
+    '              public: true\n',
+    '                - groups\n                - offline_access\n              token_endpoint_auth_method: none\n',
+  ]) assert.ok(app.includes(part), part);
+  const old = withClients(none, [{ ...immich, pkce: false, secret_method: 'client_secret_post' }]);
+  assert.ok(!old.includes('pkce_challenge_method'));
+  assert.match(old, /require_pkce: false\n(.*\n)+ +token_endpoint_auth_method: client_secret_post\n/);
   // Replaced, and gone with the last enabled client.
   assert.equal(withClients(one, [immich]), one);
   assert.equal(withClients(one, [{ ...immich, enabled: false }]), none);

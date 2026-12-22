@@ -9,6 +9,7 @@
   import Modal from './Modal.svelte';
   import OidcCallbackFields from './OidcCallbackFields.svelte';
   import OidcIdentityFields from './OidcIdentityFields.svelte';
+  import OidcOptionFields from './OidcOptionFields.svelte';
 
   // client: the one to change; none creates one. oncreated receives the answer,
   // the only one with the Client secret; onchanged is called after each change.
@@ -17,7 +18,10 @@
   let open = $state(true);
   let busy = $state(false);
   const error = formError();
-  const blank = () => ({ name: '', client_id: '', domain_id: domains[0]?.id ?? null, callback_addresses: [''] });
+  const blank = () => ({
+    name: '', client_id: '', domain_id: domains[0]?.id ?? null, callback_addresses: [''],
+    public: false, pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_basic',
+  });
   let form = $state(
     untrack(() => {
       const from = client ? $state.snapshot(client) : blank();
@@ -42,9 +46,9 @@
       saved = changed.callback_addresses.join('\n');
       onchanged();
     }
-    const { client_id: _, callback_addresses: __, ...general } = form;
+    const { client_id: _, callback_addresses: __, public: ___, ...general } = form;
     const { name } = await put(path, general);
-    onchanged();
+    await onchanged(); // the page shows the new values before the form closes
     toast(`OIDC client ${name} saved`);
     open = false;
   }
@@ -69,6 +73,7 @@
     {#if error.general}<div class="alert error" role="alert">{error.general}</div>{/if}
     <OidcIdentityFields {form} {domains} {error} existing={!!client} />
     <OidcCallbackFields {form} {error} />
+    <OidcOptionFields {form} {error} existing={!!client} />
   </form>
   {#snippet actions()}
     <button type="button" onclick={() => (open = false)}>Cancel</button>

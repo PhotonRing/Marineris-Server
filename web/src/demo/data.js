@@ -120,8 +120,13 @@ export function seed() {
       {
         id: 1, client_id: 'immich', name: 'Immich', domain_id: 1, enabled: true, created_at: ago(1200), updated_at: ago(1200),
         callback_addresses: ['https://photos.mars.example/auth/login', 'https://photos.mars.example/user-settings', 'app.immich:///oauth-callback'],
+        public: false, pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_basic',
       },
-      { id: 2, client_id: 'grafana', name: 'Grafana', domain_id: 2, enabled: false, created_at: ago(700), updated_at: ago(650), callback_addresses: ['https://grafana.valles.example/login/generic_oauth'] },
+      {
+        id: 2, client_id: 'grafana', name: 'Grafana', domain_id: 2, enabled: false, created_at: ago(700), updated_at: ago(650),
+        callback_addresses: ['https://grafana.valles.example/login/generic_oauth'],
+        public: false, pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_basic',
+      },
     ],
     routes,
     sampleRoutes: routes.map(({ host, path_prefix }) => ({ host, path_prefix })), // those of configs.caddy

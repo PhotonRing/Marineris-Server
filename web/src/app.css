@@ -294,7 +294,8 @@ textarea {
   padding: 0.55rem 0.7rem;
   font: inherit;
 }
-input[type='checkbox'] {
+input[type='checkbox'],
+input[type='radio'] {
   width: auto;
   margin-right: 0.4rem;
   accent-color: var(--accent);

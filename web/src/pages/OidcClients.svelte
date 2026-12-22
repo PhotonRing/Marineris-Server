@@ -110,7 +110,7 @@
         <tbody>
           {#each clients as c (c.id)}
             <tr>
-              <td><strong>{c.name}</strong></td>
+              <td><strong>{c.name}</strong>{#if c.public}{' '}<span class="badge" title="Without a secret">Public client</span>{/if}</td>
               <td class="mono small">{c.client_id}</td>
               <td class="mono small">{#if c.domain}{c.domain}{:else}<span class="badge warn" title="Its domain was removed: it has no issuer">no domain</span>{/if}</td>
               <td><span class="badge ok" title="Any User, with two factors">Any User</span></td>

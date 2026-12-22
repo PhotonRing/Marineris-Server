@@ -5,14 +5,18 @@
 //
 //   GET /                who is signed in, as JSON
 //   GET /login           starts a sign-in; ?callback=/x asks to be sent back
-//                        to another address than the registered one
+//                        to another address than the registered one,
+//                        ?pkce=no leaves PKCE out
 //   GET /callback        ends it
+//   GET /refresh         uses the refresh token, then says who is signed in
+//
+// Without a CLIENT_SECRET it is a Public client. SCOPES are those it asks for.
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 
-const { ISSUER, BASE_URL, CLIENT_ID, CLIENT_SECRET } = process.env;
+const { ISSUER, BASE_URL, CLIENT_ID, CLIENT_SECRET, SCOPES } = process.env;
 const callback = `${BASE_URL}/callback`;
 
 // Docker's DNS is asked directly: the system resolver of some images answers
@@ -60,7 +64,7 @@ async function checkIDToken(token, provider, nonce) {
     throw new Error('the ID token is not signed by the portal');
   }
   const c = json(claims);
-  if (c.iss !== ISSUER || ![c.aud].flat().includes(CLIENT_ID) || c.nonce !== nonce || c.exp * 1000 < Date.now()) {
+  if (c.iss !== ISSUER || ![c.aud].flat().includes(CLIENT_ID) || (nonce && c.nonce !== nonce) || c.exp * 1000 < Date.now()) {
     throw new Error('the ID token is for something else');
   }
   return c;
@@ -79,35 +83,46 @@ async function login(url, res) {
   to.search = new URLSearchParams({
     response_type: 'code', client_id: CLIENT_ID, state, nonce,
     redirect_uri: url.searchParams.has('callback') ? BASE_URL + url.searchParams.get('callback') : callback,
-    scope: 'openid profile email groups',
-    code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
+    scope: SCOPES,
+    ...(url.searchParams.get('pkce') === 'no' ? {} : {
+      code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
+    }),
   });
   res.writeHead(302, { Location: to.href }).end();
+}
+
+// Asks the portal for tokens: { user, idToken, refreshToken } once checked.
+async function askTokens(params, nonce) {
+  const provider = await discover();
+  const tokens = await call(provider.token_endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      ...(CLIENT_SECRET ? { Authorization: 'Basic ' + Buffer.from(`${encodeURIComponent(CLIENT_ID)}:${encodeURIComponent(CLIENT_SECRET)}`).toString('base64') } : {}),
+    },
+    body: new URLSearchParams({ ...params, ...(CLIENT_SECRET ? {} : { client_id: CLIENT_ID }) }).toString(),
+  });
+  const idToken = await checkIDToken(tokens.id_token, provider, nonce);
+  const user = await call(provider.userinfo_endpoint, { headers: { Authorization: `Bearer ${tokens.access_token}` } });
+  if (user.sub !== idToken.sub) throw new Error('userinfo is about someone else');
+  return { user, idToken, refreshToken: tokens.refresh_token };
 }
 
 async function finish(url, res) {
   const started = pending.get(url.searchParams.get('state'));
   pending.delete(url.searchParams.get('state'));
   if (!started || !url.searchParams.has('code')) throw new Error(`refused: ${url.search}`);
-  const provider = await discover();
-  const tokens = await call(provider.token_endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      Authorization: 'Basic ' + Buffer.from(`${encodeURIComponent(CLIENT_ID)}:${encodeURIComponent(CLIENT_SECRET)}`).toString('base64'),
-    },
-    body: new URLSearchParams({
-      grant_type: 'authorization_code', code: url.searchParams.get('code'),
-      redirect_uri: callback, code_verifier: started.verifier,
-    }).toString(),
-  });
-  const idToken = await checkIDToken(tokens.id_token, provider, started.nonce);
-  const user = await call(provider.userinfo_endpoint, { headers: { Authorization: `Bearer ${tokens.access_token}` } });
-  if (user.sub !== idToken.sub) throw new Error('userinfo is about someone else');
+  const signedIn = await askTokens({
+    grant_type: 'authorization_code', code: url.searchParams.get('code'),
+    redirect_uri: callback, code_verifier: started.verifier,
+  }, started.nonce);
   const id = crypto.randomBytes(16).toString('hex');
-  sessions.set(id, { user, idToken });
+  sessions.set(id, signedIn);
   res.writeHead(302, { Location: '/', 'Set-Cookie': `app=${id}; HttpOnly; Secure; Path=/` }).end();
 }
+
+const show = (res, { user, idToken, refreshToken } = {}) =>
+  res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(user ? { user, idToken, refreshable: !!refreshToken } : null));
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, BASE_URL);
@@ -115,8 +130,13 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/login') await login(url, res);
     else if (url.pathname === '/callback') await finish(url, res);
     else {
-      const signedIn = sessions.get(/app=([0-9a-f]+)/.exec(req.headers.cookie ?? '')?.[1]) ?? null;
-      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(signedIn));
+      const id = /app=([0-9a-f]+)/.exec(req.headers.cookie ?? '')?.[1];
+      if (url.pathname === '/refresh') {
+        const refreshToken = sessions.get(id)?.refreshToken;
+        if (!refreshToken) throw new Error('no refresh token');
+        sessions.set(id, await askTokens({ grant_type: 'refresh_token', refresh_token: refreshToken }));
+      }
+      show(res, sessions.get(id));
     }
   } catch (err) {
     console.error(err);
