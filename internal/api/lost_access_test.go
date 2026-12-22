@@ -80,21 +80,11 @@ func (e *env) grants(db *sql.DB) string {
 	e.srv.Wait()
 	var first string
 	for i, table := range grantTables {
-		rows, err := db.Query(`SELECT client_id || '/' || COALESCE(replace(subject, 'subject-of-', ''), '') FROM ` + table)
-		if err != nil {
+		var got string
+		if err := db.QueryRow(`SELECT COALESCE(group_concat(found, ' '), '') FROM
+			(SELECT client_id || '/' || COALESCE(replace(subject, 'subject-of-', ''), '') AS found FROM ` + table + ` ORDER BY found)`).Scan(&got); err != nil {
 			e.t.Fatal(err)
 		}
-		found := []string{}
-		for rows.Next() {
-			var s string
-			if err := rows.Scan(&s); err != nil {
-				e.t.Fatal(err)
-			}
-			found = append(found, s)
-		}
-		rows.Close()
-		slices.Sort(found)
-		got := strings.Join(found, " ")
 		if i == 0 {
 			first = got
 		} else if got != first {
