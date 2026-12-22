@@ -16,7 +16,12 @@ type OIDCClient struct {
 	// ClientID is the ID the app sends. It never changes.
 	ClientID string `json:"client_id"`
 	Name     string `json:"name"`
-	// SecretHash is the hash of the Client secret, which is not kept.
+	// Public: the app cannot keep a secret, and has none (GLOSSARY: Public
+	// client). It never changes.
+	Public bool `json:"public"`
+	OIDCClientOptions
+	// SecretHash is the hash of the Client secret, which is not kept; "" for a
+	// Public client.
 	SecretHash string   `json:"-"`
 	Callbacks  []string `json:"callback_addresses"`
 	// DomainID is the domain whose portal the app signs in at; nil once that
@@ -35,6 +40,19 @@ type OIDCClient struct {
 type LinkedRoute struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
+}
+
+// OIDCClientOptions adapt a client to what its app can do.
+type OIDCClientOptions struct {
+	// PKCE is required from the app (S256); always for a Public client.
+	PKCE bool `json:"pkce"`
+	// IDTokenClaims puts the name, e-mail and Groups in the ID token too.
+	IDTokenClaims bool `json:"id_token_claims"`
+	// RefreshTokens lets the app keep its Users signed in (offline_access).
+	RefreshTokens bool `json:"refresh_tokens"`
+	// SecretMethod is how the app sends its secret: one of
+	// authelia.SecretMethods, "" for a Public client.
+	SecretMethod string `json:"secret_method"`
 }
 
 // ClientRef names an OIDC client where something else tells of it.
@@ -62,7 +80,7 @@ func (c *OIDCClient) routeID() *int64 {
 	return &c.Route.ID
 }
 
-const oidcCols = `id, client_id, name, secret_hash, callbacks, domain_id, auth, enabled, created_at, updated_at,
+const oidcCols = `id, client_id, name, public, pkce, id_token_claims, refresh_tokens, secret_method, secret_hash, callbacks, domain_id, auth, enabled, created_at, updated_at,
 	route_id, COALESCE((SELECT r.name FROM routes r WHERE r.id = route_id), '')`
 
 func scanOIDCClient(row interface{ Scan(...any) error }) (*OIDCClient, error) {
@@ -70,7 +88,7 @@ func scanOIDCClient(row interface{ Scan(...any) error }) (*OIDCClient, error) {
 	var callbacks string
 	var domain, route sql.NullInt64
 	var routeName string
-	if err := row.Scan(&c.ID, &c.ClientID, &c.Name, &c.SecretHash, &callbacks, &domain, &c.Auth, &c.Enabled, &c.CreatedAt, &c.UpdatedAt, &route, &routeName); err != nil {
+	if err := row.Scan(&c.ID, &c.ClientID, &c.Name, &c.Public, &c.PKCE, &c.IDTokenClaims, &c.RefreshTokens, &c.SecretMethod, &c.SecretHash, &callbacks, &domain, &c.Auth, &c.Enabled, &c.CreatedAt, &c.UpdatedAt, &route, &routeName); err != nil {
 		return nil, notFound(err)
 	}
 	if domain.Valid {
@@ -93,8 +111,8 @@ func (s *Store) CreateOIDCClient(ctx context.Context, c *OIDCClient) error {
 	now := s.now()
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
-			`INSERT INTO oidc_clients(client_id, name, secret_hash, callbacks, domain_id, route_id, auth, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			c.ClientID, c.Name, c.SecretHash, string(callbacks), c.DomainID, c.routeID(), c.Auth, c.Enabled, now, now)
+			`INSERT INTO oidc_clients(client_id, name, public, pkce, id_token_claims, refresh_tokens, secret_method, secret_hash, callbacks, domain_id, route_id, auth, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			c.ClientID, c.Name, c.Public, c.PKCE, c.IDTokenClaims, c.RefreshTokens, c.SecretMethod, c.SecretHash, string(callbacks), c.DomainID, c.routeID(), c.Auth, c.Enabled, now, now)
 		switch {
 		case isUnique(err):
 			return ErrConflict
@@ -116,7 +134,7 @@ func (s *Store) CreateOIDCClient(ctx context.Context, c *OIDCClient) error {
 }
 
 // UpdateOIDCClient stores everything that can change of a client: not its
-// client ID. ErrNotFound when the client, its domain, its route, or a User or
+// client ID nor its type. ErrNotFound when the client, its domain, its route, or a User or
 // Group it admits does not exist; ErrConflict when its route has another client.
 func (s *Store) UpdateOIDCClient(ctx context.Context, c *OIDCClient) error {
 	callbacks, err := json.Marshal(c.Callbacks)
@@ -125,8 +143,8 @@ func (s *Store) UpdateOIDCClient(ctx context.Context, c *OIDCClient) error {
 	}
 	now := s.now()
 	err = s.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE oidc_clients SET name = ?, secret_hash = ?, callbacks = ?, domain_id = ?, route_id = ?, auth = ?, enabled = ?, updated_at = ? WHERE id = ?`,
-			c.Name, c.SecretHash, string(callbacks), c.DomainID, c.routeID(), c.Auth, c.Enabled, now, c.ID)
+		res, err := tx.ExecContext(ctx, `UPDATE oidc_clients SET name = ?, pkce = ?, id_token_claims = ?, refresh_tokens = ?, secret_method = ?, secret_hash = ?, callbacks = ?, domain_id = ?, route_id = ?, auth = ?, enabled = ?, updated_at = ? WHERE id = ?`,
+			c.Name, c.PKCE, c.IDTokenClaims, c.RefreshTokens, c.SecretMethod, c.SecretHash, string(callbacks), c.DomainID, c.routeID(), c.Auth, c.Enabled, now, c.ID)
 		if isUnique(err) {
 			return ErrConflict
 		}

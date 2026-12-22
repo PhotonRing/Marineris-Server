@@ -50,6 +50,9 @@ func TestAnOIDCClientIsLinkedToARoute(t *testing.T) {
 	if got := linkedTo(owner.do("GET", path, nil)); got != linked {
 		t.Fatalf("linked to %q, want %q", got, linked)
 	}
+	if got := e.audited("oidc_client.create", "%[5]s")[0]; !strings.Contains(got, "; domain example.com; route cloud; Callback addresses: ") {
+		t.Errorf("audit: %s", got)
+	}
 	// Linking changes nothing of the route, which names its client.
 	for i, rt := range owner.do("GET", "/api/routes", nil).array() {
 		want := "<nil>"

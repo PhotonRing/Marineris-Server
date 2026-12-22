@@ -4,6 +4,7 @@ const CLIENT_ID = /^[a-z0-9][a-z0-9._-]{0,62}[a-z0-9]$/;
 const NAME = /^[\p{L}\p{N}]([\p{L}\p{N} ._()-]{0,62}[\p{L}\p{N}._()-])?$/u;
 const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const MAX_CALLBACKS = 20;
+const SECRET_METHODS = ['client_secret_basic', 'client_secret_post'];
 
 const REFUSED_SCHEMES = [
   'about', 'blob', 'chrome', 'chrome-extension', 'content', 'data', 'file', 'filesystem', 'ftp', 'intent',
@@ -42,6 +43,8 @@ export function callbackError(raw) {
 // What YAML would read as something else than text is quoted.
 const yaml = (v) => (/^([\d.+-][\d._:+-]*|true|false|yes|no|on|off|y|n|null)$/i.test(v) ? `"${v}"` : v);
 
+const items = (list) => list.map((v) => `                - ${v}\n`).join('');
+
 // The Authelia configuration with these clients instead of its own: like
 // oidcDoc in internal/authelia/oidc.go, without a section when none is enabled.
 export function withClients(config, clients) {
@@ -58,29 +61,25 @@ export function withClients(config, clients) {
 ${rule.map((l) => `                    ${l}\n`).join('')}`;
   };
   const one = (c) => `            - authorization_policy: ${restricted(c) ? `client_${c.client_id}` : 'two_factor'}
-              client_id: ${yaml(c.client_id)}
+${c.id_token_claims ? '              claims_policy: marineris\n' : ''}              client_id: ${yaml(c.client_id)}
               client_name: ${yaml(c.name)}
-              client_secret: ••••redacted••••
-              consent_mode: pre-configured
+${c.public ? '' : '              client_secret: ••••redacted••••\n'}              consent_mode: pre-configured
               grant_types:
-                - authorization_code
-              pkce_challenge_method: S256
-              pre_configured_consent_duration: 1y
-              public: false
+${items(['authorization_code', ...(c.refresh_tokens ? ['refresh_token'] : [])])}${c.pkce ? '              pkce_challenge_method: S256\n' : ''}              pre_configured_consent_duration: 1y
+              public: ${c.public}
               redirect_uris:
-${c.callback_addresses.map((a) => `                - ${a}\n`).join('')}              require_pkce: true
+${items(c.callback_addresses)}              require_pkce: ${c.pkce}
               response_types:
                 - code
               scopes:
-                - openid
-                - profile
-                - email
-                - groups
-              token_endpoint_auth_method: client_secret_basic
+${items(['openid', 'profile', 'email', 'groups', ...(c.refresh_tokens ? ['offline_access'] : [])])}              token_endpoint_auth_method: ${c.public ? 'none' : c.secret_method}
 `;
   const enabled = clients.filter((c) => c.enabled);
+  const claims = enabled.some((c) => c.id_token_claims)
+    ? `        claims_policies:\n            marineris:\n                id_token:\n${['name', 'preferred_username', 'email', 'email_verified', 'groups'].map((v) => `                    - ${v}\n`).join('')}`
+    : '';
   const policies = enabled.filter(restricted).map(policy).join('');
-  const section = enabled.length ? `identity_providers:\n    oidc:\n${policies && `        authorization_policies:\n${policies}`}        clients:\n${enabled.map(one).join('')}` : '';
+  const section = enabled.length ? `identity_providers:\n    oidc:\n${policies && `        authorization_policies:\n${policies}`}${claims}        clients:\n${enabled.map(one).join('')}` : '';
   return config.replace(/^identity_providers:\n(?: .*\n)+/m, '').replace(/^log:$/m, () => `${section}log:`);
 }
 
@@ -147,6 +146,10 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
       if (other) return refuse('route_id', `this route already has a client: ${other.name}`);
       c.route_id = b.route_id;
     }
+    // An option left out stays as it is; a Public client has no secret to send
+    // and always uses PKCE.
+    if (!c.public && !SECRET_METHODS.includes(b.secret_method ?? c.secret_method)) return refuse('secret_method', `must be ${SECRET_METHODS.join(' or ')}`);
+    for (const option of ['id_token_claims', 'refresh_tokens', ...(c.public ? [] : ['pkce', 'secret_method'])]) c[option] = b[option] ?? c[option];
     Object.assign(c, { name, domain_id });
     return null;
   };
@@ -168,6 +171,14 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
     return `Restricted to ${names.join(', ') || 'no one'}`;
   };
 
+  const defaultOptions = (isPublic) => ({ pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: isPublic ? '' : SECRET_METHODS[0] });
+  const onOff = (on) => (on ? 'on' : 'off');
+  const optionValues = (c) => ({
+    PKCE: onOff(c.pkce),
+    'claims in the ID token': onOff(c.id_token_claims),
+    'refresh tokens': onOff(c.refresh_tokens),
+    'secret sent with': c.secret_method,
+  });
   // The values of a client that can change, as the audit log names them.
   const values = (c) => ({
     name: c.name,
@@ -175,7 +186,8 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
     route: routeOf(c)?.name || 'none',
     access: accessText(c),
     'Callback addresses': c.callback_addresses.join(', '),
-    state: c.enabled ? 'on' : 'off',
+    state: onOff(c.enabled),
+    ...optionValues(c),
   });
   // Like changeOIDCClient: edit changes a copy, or returns a refusal.
   const edited = (action, done, edit, secret) => (p, b) => find(p, (old) => {
@@ -195,6 +207,7 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
     c.enabled = on;
     return null;
   };
+  const replaceSecret = edited('secret', 'has a new secret', () => null, true);
   const confirmed = (handler) => (p, b) => unconfirmed() || handler(p, b);
 
   const routes = [
@@ -205,7 +218,7 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
       if (stepUp) return stepUp;
       const clientID = (b.client_id || '').trim();
       const now = new Date().toISOString();
-      const c = { id: 0, client_id: clientID, enabled: true, created_at: now, updated_at: now };
+      const c = { id: 0, client_id: clientID, public: !!b.public, ...defaultOptions(b.public), enabled: true, created_at: now, updated_at: now };
       const refusal = applyFields(c, b);
       if (refusal) return refusal;
       if (!CLIENT_ID.test(clientID)) return refuse('client_id', "must be 2-64 characters: lowercase letters, digits, '.', '_' or '-', starting and ending with a letter or digit");
@@ -214,12 +227,16 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
       if (db.oidcClients.some((o) => o.client_id === clientID)) return refuse('client_id', 'another client already has this ID');
       c.id = newID();
       change([...db.oidcClients, c], `OIDC client ${c.name} added`);
-      audit('oidc_client.create', c.name, `client ID ${clientID}; domain ${domainOf(c).name}${routeOf(c) ? `; route ${routeOf(c).name}` : ''}; Callback addresses: ${c.callback_addresses.join(', ')}; access: ${accessText(c)}`);
-      return ok({ ...view(c), client_secret: newSecret() });
+      const usual = optionValues(defaultOptions(c.public));
+      audit('oidc_client.create', c.name, [
+        `client ID ${clientID}`, ...(c.public ? ['Public client'] : []), `domain ${domainOf(c).name}`, ...(routeOf(c) ? [`route ${routeOf(c).name}`] : []), `Callback addresses: ${c.callback_addresses.join(', ')}`, `access: ${accessText(c)}`,
+        ...Object.entries(optionValues(c)).filter(([k, v]) => v !== usual[k]).map(([k, v]) => `${k}: ${v}`),
+      ].join('; '));
+      return ok(c.public ? view(c) : { ...view(c), client_secret: newSecret() });
     }],
     ['PUT', '/api/oidc-clients/{id}', edited('update', 'changed', applyFields)],
     ['PUT', '/api/oidc-clients/{id}/callback-addresses', confirmed(edited('callbacks', 'has other Callback addresses', applyCallbacks))],
-    ['POST', '/api/oidc-clients/{id}/secret', confirmed(edited('secret', 'has a new secret', () => null, true))],
+    ['POST', '/api/oidc-clients/{id}/secret', confirmed((p, b) => find(p, (c) => (c.public ? fail(409, 'public_client', 'a Public client has no secret') : replaceSecret(p, b))))],
     ['POST', '/api/oidc-clients/{id}/enable', edited('enable', 'turned on', setEnabled(true))],
     ['POST', '/api/oidc-clients/{id}/disable', edited('disable', 'turned off', setEnabled(false))],
     ['DELETE', '/api/oidc-clients/{id}', (p) => unconfirmed() || find(p, (c) => {

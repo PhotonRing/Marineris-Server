@@ -39,6 +39,7 @@ func TestAutheliaOverrideRefusesWhatKeepsTheServerSecure(t *testing.T) {
 		{"identity_providers: {oidc: {clients: []}}", "identity_providers.oidc.clients"},
 		{"identity_providers: {oidc: {clients: ~}}", "identity_providers.oidc.clients"},
 		{"identity_providers: {oidc: {authorization_policies: {a: {default_policy: two_factor}}}}", "identity_providers.oidc.authorization_policies"},
+		{"identity_providers: {oidc: {claims_policies: {marineris: {id_token: [email]}}}}", "identity_providers.oidc.claims_policies.marineris"},
 		{"identity_providers: {oidc: {jwks: [{key: x}]}}", "identity_providers.oidc.jwks"},
 		{"identity_providers: {oidc: {jwks: []}}", "identity_providers.oidc.jwks"},
 		{"identity_providers: {oidc: {issuer_private_key: x}}", "identity_providers.oidc.issuer_private_key"},
@@ -55,6 +56,7 @@ func TestAutheliaOverrideRefusesWhatKeepsTheServerSecure(t *testing.T) {
 		{"identity_providers:\n  oidc:\n    clients:", "identity_providers.oidc.clients"},
 		{"identity_providers:\n  oidc:\n    clients: x", "identity_providers.oidc.clients"},
 		{"identity_providers:\n  oidc:\n    authorization_policies:\n      a:\n        default_policy: two_factor", "identity_providers.oidc.authorization_policies"},
+		{"identity_providers:\n  oidc:\n    claims_policies:\n      marineris:", "identity_providers.oidc.claims_policies.marineris"},
 		{"identity_providers:\n  oidc:\n    hmac_secret: x", "identity_providers.oidc.hmac_secret"},
 		{"identity_providers:\n  oidc:\n    jwks:", "identity_providers.oidc.jwks"},
 		{"identity_providers:\n  oidc:\n    issuer_private_key: x", "identity_providers.oidc.issuer_private_key"},
@@ -171,7 +173,7 @@ func FuzzOverrideLeavesProtectedSectionsAlone(f *testing.F) {
 		f.Add(seed)
 	}
 	withClient := input()
-	withClient.Clients = []Client{{ID: "cloud", Name: "Cloud", SecretHash: hashPrefix, Callbacks: []string{"https://cloud.example.com/cb"}}}
+	withClient.Clients = []Client{{ID: "cloud", Name: "Cloud", SecretHash: hashPrefix, SecretMethod: SecretMethods[0], PKCE: true, Callbacks: []string{"https://cloud.example.com/cb"}}}
 	parse := func(cfg []byte) map[string]any {
 		var doc map[string]any
 		if err := yaml.Unmarshal(cfg, &doc); err != nil {

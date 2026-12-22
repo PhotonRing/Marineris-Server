@@ -225,7 +225,8 @@ func TestAnInterruptedOIDCClientLeavesNothingBehind(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := &store.OIDCClient{ClientID: "cloud", Name: "Cloud", SecretHash: hash,
-		Callbacks: []string{"https://cloud.example.com/cb"}, Enabled: true}
+		OIDCClientOptions: store.OIDCClientOptions{PKCE: true, SecretMethod: authelia.SecretMethods[0]},
+		Callbacks:         []string{"https://cloud.example.com/cb"}, Enabled: true}
 	m.AutheliaHealth = func(context.Context) error { die(); return nil }
 	m = killed(t, m, func(m *Manager) {
 		_ = m.ChangeOIDCClients(ctx, "admin", "client", func([]*store.OIDCClient) ([]*store.OIDCClient, error) {

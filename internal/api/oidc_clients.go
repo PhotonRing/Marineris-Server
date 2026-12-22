@@ -105,8 +105,8 @@ func callbackAddresses(in []string) ([]string, error) {
 }
 
 // oidcClientFields are what the creation of a client and its general update
-// both set. A field added here is also added to applyTo, which checks it, and to
-// oidcClientValues, for the audit log.
+// both set. An option left out stays as it is. A field added here is also added
+// to applyTo, which checks it, and to oidcClientValues, for the audit log.
 type oidcClientFields struct {
 	Name     string `json:"name"`
 	DomainID *int64 `json:"domain_id"`
@@ -118,6 +118,45 @@ type oidcClientFields struct {
 	// the access.
 	Auth      string            `json:"auth"`
 	AllowList *allowListRequest `json:"allow_list"`
+	oidcOptionFields
+}
+
+type oidcOptionFields struct {
+	PKCE          *bool   `json:"pkce"`
+	IDTokenClaims *bool   `json:"id_token_claims"`
+	RefreshTokens *bool   `json:"refresh_tokens"`
+	SecretMethod  *string `json:"secret_method"`
+}
+
+// defaultOptions are those of a new client.
+func defaultOptions(public bool) store.OIDCClientOptions {
+	if public {
+		return store.OIDCClientOptions{PKCE: true}
+	}
+	return store.OIDCClientOptions{PKCE: true, SecretMethod: authelia.SecretMethods[0]}
+}
+
+// setIf sets *to when the request has a value.
+func setIf[T any](to, from *T) {
+	if from != nil {
+		*to = *from
+	}
+}
+
+// applyTo sets the options on c, once checked. A Public client has no secret
+// to send and always uses PKCE, whatever is asked.
+func (f oidcOptionFields) applyTo(c *store.OIDCClient) error {
+	setIf(&c.IDTokenClaims, f.IDTokenClaims)
+	setIf(&c.RefreshTokens, f.RefreshTokens)
+	if c.Public {
+		return nil
+	}
+	if f.SecretMethod != nil && !slices.Contains(authelia.SecretMethods, *f.SecretMethod) {
+		return fieldError("secret_method", "must be "+strings.Join(authelia.SecretMethods, " or "))
+	}
+	setIf(&c.PKCE, f.PKCE)
+	setIf(&c.SecretMethod, f.SecretMethod)
+	return nil
 }
 
 // optionalID tells an id that is null from one that is not given.
@@ -182,6 +221,9 @@ func (f oidcClientFields) applyTo(ctx context.Context, s *Server, c *store.OIDCC
 		}
 		c.Route = route
 	}
+	if err := f.oidcOptionFields.applyTo(c); err != nil {
+		return err
+	}
 	c.Name, c.DomainID, c.Access = name, f.DomainID, access
 	return nil
 }
@@ -223,24 +265,58 @@ func routeName(c *store.OIDCClient) string {
 // oidcClientValues are the values of a client that can change, as the audit
 // log names them; never its secret nor the hash.
 func oidcClientValues(c *store.OIDCClient, domains []*store.Domain) [][2]string {
-	state := "off"
-	if c.Enabled {
-		state = "on"
-	}
-	return [][2]string{
+	return append([][2]string{
 		{"name", c.Name},
 		{"domain", cmp.Or(domainName(domains, c.DomainID), "none")},
 		{"route", routeName(c)},
 		{"access", clientAccessText(c.Access)},
 		{"Callback addresses", strings.Join(c.Callbacks, ", ")},
-		{"state", state},
+		{"state", onOff(c.Enabled)},
+	}, oidcOptionValues(c.OIDCClientOptions)...)
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
 	}
+	return "off"
+}
+
+func oidcOptionValues(o store.OIDCClientOptions) [][2]string {
+	return [][2]string{
+		{"PKCE", onOff(o.PKCE)},
+		{"claims in the ID token", onOff(o.IDTokenClaims)},
+		{"refresh tokens", onOff(o.RefreshTokens)},
+		{"secret sent with", o.SecretMethod},
+	}
+}
+
+// oidcClientCreated is the audit entry of a creation. It names the options that
+// are not the default ones.
+func oidcClientCreated(c *store.OIDCClient, domains []*store.Domain) string {
+	parts := []string{"client ID " + c.ClientID}
+	if c.Public {
+		parts = append(parts, "Public client")
+	}
+	parts = append(parts, "domain "+domainName(domains, c.DomainID))
+	if c.Route != nil {
+		parts = append(parts, "route "+c.Route.Name)
+	}
+	parts = append(parts, "Callback addresses: "+strings.Join(c.Callbacks, ", "), "access: "+clientAccessText(c.Access))
+	usual := oidcOptionValues(defaultOptions(c.Public))
+	for i, v := range oidcOptionValues(c.OIDCClientOptions) {
+		if v != usual[i] {
+			parts = append(parts, v[0]+": "+v[1])
+		}
+	}
+	return strings.Join(parts, "; ")
 }
 
 func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	var req struct {
 		oidcClientFields
 		ClientID  string   `json:"client_id"`
+		Public    bool     `json:"public"`
 		Callbacks []string `json:"callback_addresses"`
 	}
 	if err := decode(r, &req); err != nil {
@@ -251,7 +327,7 @@ func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, 
 	if err != nil {
 		return err
 	}
-	c := &store.OIDCClient{ClientID: strings.TrimSpace(req.ClientID), Enabled: true}
+	c := &store.OIDCClient{ClientID: strings.TrimSpace(req.ClientID), Public: req.Public, OIDCClientOptions: defaultOptions(req.Public), Enabled: true}
 	if err := req.applyTo(ctx, s, c, domains); err != nil {
 		return err
 	}
@@ -261,11 +337,12 @@ func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, 
 	if c.Callbacks, err = callbackAddresses(req.Callbacks); err != nil {
 		return err
 	}
-	secret, hash, err := authelia.NewClientSecret()
-	if err != nil {
-		return err
+	secret := ""
+	if !c.Public {
+		if secret, c.SecretHash, err = authelia.NewClientSecret(); err != nil {
+			return err
+		}
 	}
-	c.SecretHash = hash
 
 	taken := fieldError("client_id", "another client already has this ID")
 	err = s.Configs.ChangeOIDCClients(ctx, rc.actor(), "OIDC client "+c.Name+" added", func(all []*store.OIDCClient) ([]*store.OIDCClient, error) {
@@ -274,12 +351,7 @@ func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, 
 		}
 		return append(slices.Clone(all), c), nil
 	}, func(ctx context.Context) error { return s.Store.CreateOIDCClient(ctx, c) })
-	route := ""
-	if c.Route != nil {
-		route = "; route " + c.Route.Name
-	}
-	s.audit(r, rc, "oidc_client.create", c.Name, err == nil,
-		"client ID "+c.ClientID+"; domain "+domainName(domains, c.DomainID)+route+"; Callback addresses: "+strings.Join(c.Callbacks, ", ")+"; access: "+clientAccessText(c.Access))
+	s.audit(r, rc, "oidc_client.create", c.Name, err == nil, oidcClientCreated(c, domains))
 	if err != nil {
 		return err
 	}
@@ -287,7 +359,7 @@ func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, 
 }
 
 // answerWithSecret describes a client with its new Client secret, shown this
-// once.
+// once; a Public client has none.
 func (s *Server) answerWithSecret(ctx context.Context, w http.ResponseWriter, rc *reqCtx, c *store.OIDCClient, secret string) error {
 	views, err := s.oidcClientViews(ctx, rc, c)
 	if err != nil {
@@ -295,9 +367,11 @@ func (s *Server) answerWithSecret(ctx context.Context, w http.ResponseWriter, rc
 	}
 	return ok(w, struct {
 		oidcClientView
-		ClientSecret string `json:"client_secret"`
+		ClientSecret string `json:"client_secret,omitempty"`
 	}{views[0], secret})
 }
+
+var errPublicClient = &Error{Status: http.StatusConflict, Code: "public_client", Message: "a Public client has no secret"}
 
 // errUnchanged stops a change that changes nothing.
 var errUnchanged = errors.New("nothing to change")
@@ -404,13 +478,16 @@ func (s *Server) handleOIDCClientCallbacks(w http.ResponseWriter, r *http.Reques
 }
 
 // handleOIDCClientSecret replaces the Client secret: the app cannot sign anyone
-// in until it is given the new one.
+// in until it is given the new one. A Public client has none to replace.
 func (s *Server) handleOIDCClientSecret(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	secret, hash, err := authelia.NewClientSecret()
 	if err != nil {
 		return err
 	}
 	c, err := s.changeOIDCClient(r, rc, "secret", "has a new secret", func(c *store.OIDCClient, _ []*store.Domain) error {
+		if c.Public {
+			return errPublicClient
+		}
 		c.SecretHash = hash
 		return nil
 	})

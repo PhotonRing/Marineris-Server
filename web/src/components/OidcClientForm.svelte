@@ -12,6 +12,7 @@
   import OidcAccessFields from './OidcAccessFields.svelte';
   import OidcCallbackFields from './OidcCallbackFields.svelte';
   import OidcIdentityFields from './OidcIdentityFields.svelte';
+  import OidcOptionFields from './OidcOptionFields.svelte';
   import OidcRouteField from './OidcRouteField.svelte';
 
   // client: the one to change; none creates one. oncreated receives the answer,
@@ -22,7 +23,10 @@
   let open = $state(true);
   let busy = $state(false);
   const error = formError();
-  const blank = () => ({ route_id: startFrom?.id ?? null, ...fromRoute(startFrom, domains) });
+  const blank = () => ({
+    route_id: startFrom?.id ?? null, ...fromRoute(startFrom, domains),
+    public: false, pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_basic',
+  });
   let form = $state(
     untrack(() => {
       const from = client ? { ...$state.snapshot(client), route_id: client.route?.id ?? null, ...accessForm(client) } : blank();
@@ -44,11 +48,14 @@
   const addresses = () => form.callback_addresses.map((a) => a.trim()).filter(Boolean);
 
   async function create() {
-    oncreated(await post('/api/oidc-clients', { ...general(), client_id: form.client_id, callback_addresses: addresses() }));
+    oncreated(await post('/api/oidc-clients', { ...general(), client_id: form.client_id, public: form.public, callback_addresses: addresses() }));
   }
 
   // What the creation and the general update both send.
-  const general = () => ({ name: form.name, domain_id: form.domain_id, route_id: form.route_id, ...accessBody(form) });
+  const general = () => {
+    const { name, domain_id, route_id, pkce, id_token_claims, refresh_tokens, secret_method } = form;
+    return { name, domain_id, route_id, ...accessBody(form), pkce, id_token_claims, refresh_tokens, ...(!form.public && { secret_method }) };
+  };
 
   // The Callback addresses need a step-up, and so have a request of their own,
   // sent only when they changed. It goes first: when it is refused or the
@@ -62,7 +69,7 @@
       onchanged();
     }
     const { name } = await put(path, general());
-    onchanged();
+    await onchanged(); // the page shows the new values before the form closes
     toast(`OIDC client ${name} saved`);
     open = false;
   }
@@ -95,6 +102,7 @@
         session ends.
       </p>
     {/if}
+    <OidcOptionFields {form} {error} existing={!!client} />
   </form>
   {#snippet actions()}
     <button type="button" onclick={() => (open = false)}>Cancel</button>

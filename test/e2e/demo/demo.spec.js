@@ -1516,6 +1516,80 @@ test('an OIDC client is changed, turned off and on, and given a new secret', asy
   expect(problems).toEqual([]);
 });
 
+test('an OIDC client has a type, chosen once, and options', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/oidc-clients');
+  await page.getByRole('button', { name: 'New client' }).click();
+  const form = page.getByRole('dialog').filter({ hasText: 'New OIDC client' });
+  const pkce = form.getByRole('checkbox', { name: 'Require PKCE' });
+  const claims = form.getByRole('checkbox', { name: 'Include name, e-mail and Groups in the ID token' });
+  const refresh = form.getByRole('checkbox', { name: 'Keep Users signed in' });
+  const method = form.getByLabel('How the app sends its secret');
+  // Folded, with what is chosen in a few words.
+  const unfold = (dialog) => dialog.getByText('Type and options').click();
+  await expect(form).toContainText('Type and options with a secret, PKCE');
+  await expect(pkce).toBeHidden();
+  await unfold(form);
+  await expect(form.getByRole('radio', { name: 'With a secret' })).toBeChecked();
+  await expect(pkce).toBeChecked();
+  await expect(claims).not.toBeChecked();
+  await expect(refresh).not.toBeChecked();
+  await expect(method).toHaveValue('client_secret_basic');
+  await expect(form).toContainText('asks Users for their Consent at each sign-in to the app');
+
+  // A Public client: PKCE cannot be turned off, and there is no secret.
+  await pkce.uncheck();
+  await form.getByRole('radio', { name: 'Public client' }).check();
+  await expect(pkce).toBeChecked();
+  await expect(pkce).toBeDisabled();
+  await expect(method).toHaveCount(0);
+  await refresh.check();
+  await form.getByLabel('Name', { exact: true }).fill('Phone app');
+  await form.getByLabel('Callback address 1').fill('app.phone:///callback');
+  await form.getByRole('button', { name: 'Create client' }).click();
+  await confirmIdentity(page);
+  const setup = page.getByRole('dialog').filter({ hasText: 'Set up Phone app' });
+  await expect(setup).toContainText('A Public client has no Client secret');
+  await expect(setup).toContainText('The app must use PKCE (S256).');
+  await expect(setup).toContainText('It cannot be remembered');
+  await expect(setup.getByLabel('Scopes', { exact: true })).toHaveValue('openid profile email groups offline_access');
+  await expect(setup.getByLabel('Client secret', { exact: true })).toHaveCount(0);
+  await expect(setup.getByRole('button', { name: 'Replace the secret' })).toHaveCount(0);
+  await setup.getByRole('button', { name: 'Done' }).click();
+  const phone = page.getByRole('row', { name: /Phone app/ });
+  await expect(phone).toContainText('Public client');
+  await phone.getByRole('button', { name: 'Edit' }).click();
+  const edit = page.getByRole('dialog').filter({ hasText: 'Edit Phone app' });
+  await expect(edit).toContainText('Type and options Public client, PKCE, Users kept signed in');
+  await unfold(edit);
+  await expect(edit).toContainText('Public client, without a secret. It cannot be changed.');
+  await expect(edit.getByRole('radio')).toHaveCount(0);
+  await expect(refresh).toHaveCount(0); // the other dialog is gone
+  await expect(edit.getByRole('checkbox', { name: 'Keep Users signed in' })).toBeChecked();
+  await edit.getByRole('button', { name: 'Cancel' }).click();
+
+  // The options of a client with a secret change without a step-up.
+  const immich = page.getByRole('row', { name: /Immich/ });
+  await immich.getByRole('button', { name: 'Edit' }).click();
+  const change = page.getByRole('dialog').filter({ hasText: 'Edit Immich' });
+  await unfold(change);
+  await change.getByRole('checkbox', { name: 'Require PKCE' }).uncheck();
+  await change.getByRole('checkbox', { name: 'Include name, e-mail and Groups in the ID token' }).check();
+  await change.getByLabel('How the app sends its secret').selectOption('client_secret_post');
+  await change.getByRole('button', { name: 'Save' }).click();
+  await expect(change).toHaveCount(0);
+  await immich.getByRole('button', { name: 'Instructions' }).click();
+  const values = page.getByRole('dialog').filter({ hasText: 'Set up Immich' });
+  await expect(values).toContainText('The app must send its secret with the client_secret_post method.');
+  await expect(values).toContainText('Groups in the ID token');
+  await expect(values).toContainText('unless they turn on “Remember Consent”');
+  await values.getByRole('button', { name: 'Done' }).click();
+  await page.goto('./#/audit');
+  await expect(page.getByText('client ID immich; PKCE: on → off; claims in the ID token: off → on; secret sent with: client_secret_basic → client_secret_post')).toBeVisible();
+  await expect(page.getByText('client ID phone-app; Public client; domain mars.example; Callback addresses: app.phone:///callback; access: any User; refresh tokens: on')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('deleting an OIDC client asks to confirm, then for a step-up', async ({ page }) => {
   await page.goto('./#/oidc-clients');
   const row = page.getByRole('row', { name: /Grafana/ });

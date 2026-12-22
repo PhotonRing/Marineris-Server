@@ -23,7 +23,9 @@
       <CopyField label="Issuer" value={client.issuer} help="Some apps call it the provider's address" />
     {/if}
     <CopyField label="Client ID" value={client.client_id} />
-    {#if secret}
+    {#if client.public}
+      <p class="small muted">A Public client has no Client secret: leave it empty in the app.</p>
+    {:else if secret}
       <CopyField label="Client secret" value={secret} />
     {:else}
       <div class="field">
@@ -34,10 +36,15 @@
     {#if client.issuer}
       <CopyField label="Discovery address" value="{client.issuer}/.well-known/openid-configuration" help="Only for apps that ask for it instead of the issuer" />
     {/if}
-    <CopyField label="Scopes" value="openid profile email groups" />
+    <CopyField label="Scopes" value="openid profile email groups{client.refresh_tokens ? ' offline_access' : ''}" />
   </div>
   <p class="small muted">
-    The app must use PKCE (S256) and send its secret with the <code>client_secret_basic</code> method.
+    {#if client.public}
+      The app must use PKCE (S256).
+    {:else}
+      The app must {client.pkce ? 'use PKCE (S256) and send' : 'send'} its secret with the <code>{client.secret_method}</code> method.
+    {/if}
+    {#if client.id_token_claims}It finds the User's name, e-mail and Groups in the ID token.{/if}
   </p>
   <h3>Callback addresses</h3>
   <ul class="mono small addresses">
@@ -45,8 +52,13 @@
   </ul>
   {#if client.warnings.some((w) => w.code === 'route_access')}<OidcPortalNote />{/if}
   <p class="small muted">
-    At each sign-in to the app, the portal asks its Users for their Consent to give it their name, e-mail and Groups, unless
-    they turn on “Remember Consent” on that page, which remembers it for a year.
+    {#if client.refresh_tokens}
+      At each sign-in to the app, the portal asks its Users for their Consent to give it their name, e-mail and Groups, and to
+      keep them signed in. It cannot be remembered, because of “Keep Users signed in”.
+    {:else}
+      At each sign-in to the app, the portal asks its Users for their Consent to give it their name, e-mail and Groups, unless
+      they turn on “Remember Consent” on that page, which remembers it for a year.
+    {/if}
   </p>
   {#snippet actions()}
     <button class="primary" type="button" onclick={() => (open = false)}>Done</button>

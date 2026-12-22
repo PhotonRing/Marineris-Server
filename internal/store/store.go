@@ -333,8 +333,14 @@ CREATE TABLE oidc_client_allow (
 CREATE INDEX oidc_client_allow_user ON oidc_client_allow(user_id);
 CREATE INDEX oidc_client_allow_group ON oidc_client_allow(group_id);
 `,
-	// 14: the options of an OIDC client.
-	``,
+	// 14: the type and options of an OIDC client.
+	`
+ALTER TABLE oidc_clients ADD COLUMN public INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE oidc_clients ADD COLUMN pkce INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE oidc_clients ADD COLUMN id_token_claims INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE oidc_clients ADD COLUMN refresh_tokens INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE oidc_clients ADD COLUMN secret_method TEXT NOT NULL DEFAULT 'client_secret_basic';
+`,
 	// 15: an OIDC client may be linked to the route that serves its app, and
 	// outlives it. A route has at most one client.
 	`

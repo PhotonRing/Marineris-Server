@@ -131,7 +131,7 @@
           {#each clients as c (c.id)}
             <tr>
               <td>
-                <strong>{c.name}</strong>
+                <strong>{c.name}</strong>{#if c.public}{' '}<span class="badge" title="Without a secret">Public client</span>{/if}
                 {#if c.route}<div class="small muted">Route: {c.route.name}</div>{/if}
                 {#if mismatch(c)}<span class="badge warn" title="Not at the address of its route: {mismatch(c).join(', ')}">address mismatch</span>{/if}
               </td>
