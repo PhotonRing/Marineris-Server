@@ -217,11 +217,14 @@ func (s *Server) table() []Route {
 		{D, "/api/oidc-clients/{id}", StepUp, Administrator, false, s.handleOIDCClientDelete},
 		{G, "/api/oidc-presets", Authed, Administrator, false, s.handleOIDCPresetList},
 
-		// CrowdSec: Bans of this server, Trusted addresses
+		// CrowdSec: its switch, Bans of this server, Trusted addresses
 		{G, "/api/crowdsec/status", Authed, Administrator, false, s.handleCrowdSecStatus},
+		{P, "/api/crowdsec/enable", Authed, Administrator, false, s.handleCrowdSecSwitch(true)},
+		{P, "/api/crowdsec/disable", StepUp, Administrator, false, s.handleCrowdSecSwitch(false)},
 		{P, "/api/crowdsec/sharing", Authed, Administrator, false, s.handleSharingSet},
 		{G, "/api/crowdsec/bans", Authed, Administrator, false, s.handleBanList},
 		{P, "/api/crowdsec/bans/lift", Authed, Administrator, false, s.handleBanLift},
+		{G, "/api/crowdsec/detections", Authed, Administrator, false, s.handleDetectionList},
 		{G, "/api/crowdsec/trusted-addresses", Authed, Administrator, false, s.handleTrustedList},
 		{P, "/api/crowdsec/trusted-addresses", StepUp, Administrator, false, s.handleTrustedAdd},
 		{D, "/api/crowdsec/trusted-addresses/{id}", Authed, Administrator, false, s.handleTrustedRemove},

@@ -287,7 +287,7 @@ func handlerRule(in Input, at string, v any) error {
 		return refuse(join(at, "handler"), "%q is not a handler an Override may use (allowed: %s)", name, strings.Join(slices.Sorted(maps.Keys(all)), ", "))
 	}
 	if name == "crowdsec" && !crowdsecOn(in) {
-		return refuse(at, "CrowdSec is off in the Settings")
+		return refuse(at, "CrowdSec is off: it is turned on from its own page")
 	}
 	h.fields["handler"] = plain
 	return object(h.fields, h.required...)(in, at, v)

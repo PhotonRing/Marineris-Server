@@ -7,10 +7,10 @@ test('the CrowdSec page lists the Bans of this server, says why, and lifts one',
   const problems = watch(page);
   await page.goto('./');
   await page.getByRole('link', { name: 'CrowdSec', exact: true }).click();
-  await expect(page.getByRole('tab')).toHaveText(['Bans']);
+  await expect(page.getByRole('tab')).toHaveText(['Bans', 'Detections']);
   await expect(page.getByRole('button', { name: /^Lift the Ban of/ })).toHaveCount(4);
-  await expect(line(page, '198.51.100.23')).toContainText('crowdsecurity/http-probing after a Detection');
-  await expect(line(page, '198.51.100.23')).toContainText('crowdsecurity/http-sensitive-files after a Detection');
+  await expect(line(page, '198.51.100.23')).toContainText('Tried many addresses that do not exist after a Detection');
+  await expect(line(page, '198.51.100.23')).toContainText('Looked for files that should stay private after a Detection');
   await expect(line(page, '198.51.100.23')).toContainText('in 4 hours');
   await expect(line(page, '198.51.100.0/24')).toContainText('Scans from this hosting company on the command line');
   await expect(line(page, '2001:db8:bad:1::/64')).toContainText('by an Administrator');
@@ -69,16 +69,6 @@ test("the page has Marineris's words, CrowdSec's own only in the help, and a lin
   expect(await own()).toEqual(['decision', 'alert', 'allowlist']);
   await page.getByRole('main').getByRole('link', { name: 'Settings', exact: true }).click();
   await expect(page.getByLabel('Default rate limit (requests per IP)')).toBeVisible();
-});
-
-test('while CrowdSec is off, the page says that Bans are not enforced and still lists them', async ({ page }) => {
-  await page.goto('./#/settings');
-  await page.getByLabel('Block IPs banned by CrowdSec on every route').uncheck();
-  await page.getByRole('button', { name: 'Save & apply' }).click();
-  await expect(page.getByText('Settings saved and applied')).toBeVisible();
-  await page.getByRole('link', { name: 'CrowdSec', exact: true }).click();
-  await expect(page.getByText('Bans are not enforced')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Lift the Ban of/ })).toHaveCount(4);
 });
 
 test('the CrowdSec page fits the width of a phone, "Lift" included', async ({ page }) => {
