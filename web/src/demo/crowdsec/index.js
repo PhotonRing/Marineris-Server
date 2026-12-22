@@ -2,6 +2,7 @@
 // sample data. One module per part of the page; each takes what it needs of
 // the others.
 import { demoBans } from './bans.js';
+import { demoDetections } from './detections.js';
 
 export function crowdsecRoutes({ db, ok, fail, audit }) {
   // A refusal, in the audit log too.
@@ -14,5 +15,6 @@ export function crowdsecRoutes({ db, ok, fail, audit }) {
   return [
     ['GET', '/api/crowdsec/status', () => ok({ enabled: db.settings.crowdsec_enabled, answering: true, problem: '' })],
     ...bans.routes,
+    ...demoDetections({ db, ok, fail }).routes,
   ];
 }

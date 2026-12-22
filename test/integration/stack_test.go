@@ -455,6 +455,7 @@ networks:
 		}
 		bansAreSeenAndLifted(t, a)
 		bannedVisitorPage(t, a)
+		scanIsDetected(t, a)
 	}
 
 	// --- A configuration Caddy rejects is rolled back --------------------

@@ -27,6 +27,50 @@ type Alert struct {
 	CreatedAt time.Time  `json:"created_at"`
 	Scenario  string     `json:"scenario"`
 	Decisions []Decision `json:"decisions"`
+	// Kind is KindDetection for what CrowdSec noticed itself, empty in an
+	// alert made by an older CrowdSec.
+	Kind   string `json:"kind"`
+	Source Source `json:"source"`
+	// Events are the first log lines that led to it, EventsCount says how many there were.
+	Events      []Event `json:"events"`
+	EventsCount int     `json:"events_count"`
+}
+
+// KindDetection is the kind of the alerts CrowdSec's scenarios raise.
+const KindDetection = "crowdsec"
+
+// Source is where the behaviour came from. Country (two letters) and Network
+// are empty when CrowdSec does not know them.
+type Source struct {
+	Scope   string `json:"scope"`
+	Value   string `json:"value"`
+	Country string `json:"cn"`
+	Network string `json:"as_name"`
+}
+
+// Event is a log line as CrowdSec read it. What it holds comes from the
+// request: whoever sent it chose it.
+type Event struct {
+	Meta []struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	} `json:"meta"`
+}
+
+// What CrowdSec notes of a request.
+const (
+	MetaHost = "target_fqdn"
+	MetaPath = "http_path" // with the query
+)
+
+// Get returns a value of the event, "" when it has none.
+func (e Event) Get(key string) string {
+	for _, m := range e.Meta {
+		if m.Key == key {
+			return m.Value
+		}
+	}
+	return ""
 }
 
 // Decision is a measure against an address, a range or something else (a
@@ -69,15 +113,24 @@ func (d Decision) Downloaded() bool { return d.Origin == OriginCommunity || d.Or
 type AlertFilter struct {
 	// Active keeps the alerts with a decision that still holds.
 	Active bool
+	// Limit keeps the newest ones only; 0 for all.
+	Limit int
+	// CreatedBefore keeps the alerts made until then, unless zero.
+	CreatedBefore time.Time
 }
 
-// Alerts lists the alerts of this server, newest first, all of them: CrowdSec
-// has no pages.
+// Alerts lists the alerts of this server, newest first (by date, then ID).
+// Each comes with its events, 10 kB an alert and more: 5,000 at once is more
+// than an answer may hold.
 func (c *Client) Alerts(ctx context.Context, f AlertFilter) ([]Alert, error) {
 	// Without a limit of 0, CrowdSec stops at 100.
-	q := url.Values{"include_capi": {"false"}, "limit": {"0"}}
+	q := url.Values{"include_capi": {"false"}, "limit": {strconv.Itoa(f.Limit)}}
 	if f.Active {
 		q.Set("has_active_decision", "true")
+	}
+	if !f.CreatedBefore.IsZero() {
+		// Counted by CrowdSec from the moment it reads this.
+		q.Set("created_before", max(time.Since(f.CreatedBefore), 0).String())
 	}
 	var out []Alert
 	if err := c.call(ctx, http.MethodGet, "/v1/alerts", q, &out); err != nil {

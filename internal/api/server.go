@@ -176,6 +176,9 @@ type Server struct {
 	// stackChanges orders the changes of each stack (changingStack).
 	stackChanges turns
 
+	// detections holds what CrowdSec noticed lately (detections.go).
+	detections *detectionCache
+
 	// bg tracks background applies (see applyAsync).
 	bg sync.WaitGroup
 }
@@ -190,6 +193,7 @@ func New(d Deps) *Server {
 	if s.CrowdSec == nil {
 		s.CrowdSec = noCrowdSec{}
 	}
+	s.detections = newDetectionCache()
 	if d.Stacks != nil {
 		d.Stacks.SetLocked(s.lockedStacks)
 		d.Stacks.SetPortalHosts(s.currentPortalHosts)
