@@ -25,6 +25,10 @@ type fakeDetection struct {
 	ban  bool
 	left time.Duration
 	kind string
+	// noted are the requests, with all that CrowdSec notes of each, instead of
+	// requests; of is how many there were.
+	noted []map[string]string
+	of    int
 }
 
 func (f *fakeCrowdSec) detect(ds ...fakeDetection) {
@@ -40,6 +44,14 @@ func (f *fakeCrowdSec) detect(ds ...fakeDetection) {
 			a.events = append(a.events, map[string]any{"timestamp": "2026-12-22 22:14:49 +0000 UTC", "meta": []any{
 				map[string]string{"key": "http_path", "value": path}, map[string]string{"key": "target_fqdn", "value": host}}})
 		}
+		for _, noted := range d.noted {
+			meta := []any{}
+			for key, value := range noted {
+				meta = append(meta, map[string]string{"key": key, "value": value})
+			}
+			a.events = append(a.events, map[string]any{"timestamp": "2026-12-22 22:14:49 +0000 UTC", "meta": meta})
+		}
+		a.count = max(a.count, d.of, len(d.noted))
 		if d.ban {
 			f.lastID++
 			a.decisions = []*fakeDecision{{id: f.lastID, origin: "crowdsec", kind: "ban", scope: "Ip", value: a.source["value"].(string),
@@ -258,7 +270,7 @@ func TestDetectionsFollowWhatCrowdSecForgets(t *testing.T) {
 	t.Parallel()
 	e, bob := crowdsecEnv(t)
 	e.asksAgain()
-	e.srv.detections.batch = 3
+	e.crowdsecClient.Batch = 3
 	cs := e.crowdsec
 	list := func() string {
 		t.Helper()

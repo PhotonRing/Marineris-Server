@@ -97,6 +97,7 @@ export function demoTrusted({ ok, fail, audit, refused, unconfirmed, bans, visit
   const PATH = '/api/crowdsec/trusted-addresses';
   return {
     current,
+    applied: () => current().filter((a) => a.appliedAt <= Date.now()),
     routes: [
       ['GET', PATH, () => ok({ addresses: current().map(view), outside, problem: '' })],
       ['POST', PATH, (p, b) => unconfirmed() ?? add(b)],

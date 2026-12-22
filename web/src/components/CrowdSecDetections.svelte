@@ -1,10 +1,12 @@
 <script>
-  // The Detections tab: what CrowdSec noticed, one page at a time. Hosts,
+  // The Detections tab: what CrowdSec noticed, one page at a time; opening one
+  // shows its requests under it. Hosts,
   // networks and names come from outside: the server has made them safe to
   // show, and they are shown as text only, never as a link.
   import { onMount } from 'svelte';
   import { get, describe } from '../lib/api.js';
   import { fromNow } from '../lib/fromnow.js';
+  import CrowdSecDetection from './CrowdSecDetection.svelte';
 
   let { recheck = () => {} } = $props();
 
@@ -15,6 +17,7 @@
   let typed = $state('');
   let address = $state(''); // the filters in use
   let route = $state('');
+  let opened = $state(0); // the ID of the one that is open
   let page = 1;
   let asked = 0;
 
@@ -44,6 +47,7 @@
   });
 
   function show(p) {
+    opened = 0;
     page = p;
     load();
   }
@@ -99,7 +103,7 @@
   {:else if !refused}
     <div class="table-wrap">
       <table class="stacked detections">
-        <thead><tr><th>When</th><th>Address</th><th>What it did</th><th>Route</th><th>Ban</th></tr></thead>
+        <thead><tr><th>When</th><th>Address</th><th>What it did</th><th>Route</th><th>Ban</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
         <tbody>
           {#each list?.detections ?? [] as d (d.id)}
             <tr>
@@ -124,10 +128,17 @@
                 {#if d.target_count > d.targets.length}<div class="small muted">and {d.target_count - d.targets.length} more</div>{/if}
               </td>
               <td>{#if d.ban_followed}<span class="badge warn">Ban followed</span>{:else}<span class="small muted">No Ban</span>{/if}</td>
+              <td class="right">
+                <button class="small" type="button" aria-expanded={opened === d.id} aria-label="{opened === d.id ? 'Close' : 'Open'} the Detection of {d.address}, {fromNow(d.at)}"
+                  onclick={() => (opened = opened === d.id ? 0 : d.id)}>{opened === d.id ? 'Close' : 'Open'}</button>
+              </td>
             </tr>
+            {#if opened === d.id}
+              <tr class="opened"><td colspan="6"><CrowdSecDetection id={d.id} /></td></tr>
+            {/if}
           {:else}
             <tr>
-              <td colspan="5" class="muted">
+              <td colspan="6" class="muted">
                 {#if !list}Loading…{:else if address || route}No Detection of the last 7 days matches.{:else}CrowdSec noticed nothing in the last 7 days.{/if}
               </td>
             </tr>
@@ -167,9 +178,5 @@
     unicode-bidi: isolate;
     direction: ltr;
     overflow-wrap: anywhere;
-  }
-  /* No button beside the first cell here. */
-  .detections td:first-child:not([colspan]) {
-    padding-right: 0.5rem;
   }
 </style>

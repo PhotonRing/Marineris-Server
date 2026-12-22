@@ -227,6 +227,7 @@ func (s *Server) table() []Route {
 		{P, "/api/crowdsec/bans", Authed, Administrator, false, s.handleBanAdd},
 		{P, "/api/crowdsec/bans/lift", Authed, Administrator, false, s.handleBanLift},
 		{G, "/api/crowdsec/detections", Authed, Administrator, false, s.handleDetectionList},
+		{G, "/api/crowdsec/detections/{id}", Authed, Administrator, false, s.handleDetection},
 		{G, "/api/crowdsec/trusted-addresses", Authed, Administrator, false, s.handleTrustedList},
 		{P, "/api/crowdsec/trusted-addresses", StepUp, Administrator, false, s.handleTrustedAdd},
 		{G, "/api/crowdsec/trusted-addresses/current", Authed, Administrator, false, s.handleTrustedCurrent},

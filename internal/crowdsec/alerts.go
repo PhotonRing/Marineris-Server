@@ -2,6 +2,7 @@ package crowdsec
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -31,7 +32,8 @@ type Alert struct {
 	// alert made by an older CrowdSec.
 	Kind   string `json:"kind"`
 	Source Source `json:"source"`
-	// Events are the first log lines that led to it, EventsCount says how many there were.
+	// Events are some of the log lines that led to it, oldest first:
+	// EventsCount says how many there were.
 	Events      []Event `json:"events"`
 	EventsCount int     `json:"events_count"`
 }
@@ -59,8 +61,12 @@ type Event struct {
 
 // What CrowdSec notes of a request.
 const (
-	MetaHost = "target_fqdn"
-	MetaPath = "http_path" // with the query
+	MetaHost      = "target_fqdn"
+	MetaPath      = "http_path" // with the query
+	MetaMethod    = "http_verb"
+	MetaStatus    = "http_status"
+	MetaUserAgent = "http_user_agent"
+	MetaTime      = "timestamp" // RFC 3339
 )
 
 // Get returns a value of the event, "" when it has none.
@@ -114,35 +120,88 @@ func (a Alert) ByMarineris(d Decision) bool {
 	return a.Machine == Account && d.Origin == OriginCommandLine
 }
 
-// AlertFilter narrows Alerts. Those of the downloaded lists are never
-// returned: a single one holds the whole list.
+// AlertFilter narrows Alerts.
 type AlertFilter struct {
 	// Active keeps the alerts with a decision that still holds.
 	Active bool
-	// Limit keeps the newest ones only; 0 for all.
-	Limit int
-	// CreatedBefore keeps the alerts made until then, unless zero.
-	CreatedBefore time.Time
 }
 
-// Alerts lists the alerts of this server, newest first (by date, then ID).
-// Each comes with its events, 10 kB an alert and more: 5,000 at once is more
-// than an answer may hold.
-func (c *Client) Alerts(ctx context.Context, f AlertFilter) ([]Alert, error) {
-	// Without a limit of 0, CrowdSec stops at 100.
-	q := url.Values{"include_capi": {"false"}, "limit": {strconv.Itoa(f.Limit)}}
+// batchSize is how many alerts are asked for at once.
+const batchSize = 200
+
+// Alerts reads the alerts of this server, newest first (by date, then ID), and
+// hands each one once to each, in batches: they come with their events, 10 kB an
+// alert and more, too much for one answer. end says that a batch is the last
+// one; each returns false to stop before. Those of the downloaded lists are left
+// out: a single one holds the whole list.
+//
+// Without an error, no alert made before the call is missing.
+func (c *Client) Alerts(ctx context.Context, f AlertFilter, each func(batch []Alert, end bool) (more bool)) error {
+	limit := c.Batch
+	tooMany := 0 // so many from this date do not fit in an answer; 0 when not known
+	var before time.Time
+	read := map[int64]bool{}
+	for {
+		batch, err := c.alertsBefore(ctx, f, limit, before)
+		if errors.Is(err, errTooLong) && limit > 1 {
+			tooMany = limit
+			limit /= 2
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		end := len(batch) < limit
+		added := make([]Alert, 0, len(batch))
+		for _, a := range batch {
+			if !read[a.ID] {
+				read[a.ID] = true
+				added = append(added, a)
+			}
+		}
+		if len(added) > 0 && !each(added, end) || end {
+			return nil
+		}
+		if len(added) > 0 {
+			tooMany = 0
+		} else {
+			// More alerts in the same second than a batch holds.
+			limit *= 2
+			if tooMany > 0 && limit >= tooMany {
+				return errTooLong
+			}
+		}
+		// CrowdSec gives dates without their fraction: the rest of this second
+		// may be missing, so some come twice.
+		before = batch[len(batch)-1].CreatedAt.Add(time.Second)
+	}
+}
+
+// alertsBefore asks for the newest alerts made until then, unless zero.
+func (c *Client) alertsBefore(ctx context.Context, f AlertFilter, limit int, before time.Time) ([]Alert, error) {
+	q := url.Values{"include_capi": {"false"}, "limit": {strconv.Itoa(limit)}}
 	if f.Active {
 		q.Set("has_active_decision", "true")
 	}
-	if !f.CreatedBefore.IsZero() {
+	if !before.IsZero() {
 		// Counted by CrowdSec from the moment it reads this.
-		q.Set("created_before", max(time.Since(f.CreatedBefore), 0).String())
+		q.Set("created_before", max(time.Since(before), 0).String())
 	}
 	var out []Alert
 	if err := c.call(ctx, http.MethodGet, "/v1/alerts", q, &out); err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// Alert reads one alert with its events; ErrNotFound when there is none with
+// this ID. It may be that of a downloaded list.
+func (c *Client) Alert(ctx context.Context, id int64) (*Alert, error) {
+	var out Alert
+	if err := c.call(ctx, http.MethodGet, "/v1/alerts/"+strconv.FormatInt(id, 10), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // DeleteDecision ends one decision; its alert stays. ErrNotFound when there

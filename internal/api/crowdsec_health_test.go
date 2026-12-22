@@ -167,6 +167,7 @@ func TestAnOldComposeFileIsNotAFailure(t *testing.T) {
 				{"list", why, bob.do("GET", bansPath, nil)},
 				{"search", why, bob.do("GET", bansPath+"/search?address=192.0.2.1", nil)},
 				{"detections", why, bob.do("GET", detectionsPath, nil)},
+				{"detection", why, bob.do("GET", detectionsPath+"/1", nil)},
 				{"lift", why, lift(bob, "198.51.100.7")},
 				{"effect", why, effectOf(bob, "192.0.2.1")},
 				{"ban again", "198.51.100.8 is not banned: " + why, ban()},

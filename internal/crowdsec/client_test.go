@@ -46,7 +46,7 @@ func TestOddAnswersAreToldApart(t *testing.T) {
 			_, _ = w.Write([]byte(tc.body))
 		}))
 		c := New(srv.URL+"/", func() (string, error) { return "p", nil })
-		if _, err := c.Alerts(context.Background(), AlertFilter{}); !errors.Is(err, tc.want) {
+		if err := c.Alerts(context.Background(), AlertFilter{}, func([]Alert, bool) bool { return true }); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v", tc.what, err)
 		}
 		srv.Close()

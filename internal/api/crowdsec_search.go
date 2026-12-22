@@ -94,9 +94,9 @@ func (s *Server) handleBanSearch(w http.ResponseWriter, r *http.Request, _ *reqC
 	if err != nil {
 		return s.failedCrowdSec(err)
 	}
-	alerts, err := s.CrowdSec.Alerts(r.Context(), crowdsec.AlertFilter{Active: true})
+	alerts, err := s.activeAlerts(r.Context())
 	if err != nil {
-		return s.failedCrowdSec(err)
+		return err
 	}
 	// What the list holds is known better there: its alert says who took it.
 	listed := map[int64]bool{}

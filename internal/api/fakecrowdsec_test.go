@@ -32,6 +32,8 @@ import (
 //     filter found it by, so the Community list comes in full;
 //   - values stay as they were written (host bits, IPv4 as IPv6);
 //   - without a limit, a list stops at 100 alerts;
+//   - one alert read by its ID comes with the same fields as in the list, and an
+//     unknown ID answers 404;
 //   - alerts come newest first, with all their events, the date of creation
 //     without its fraction; created_before is a duration, compared with the
 //     whole date;
@@ -89,6 +91,7 @@ func newFakeCrowdSec(t *testing.T) *fakeCrowdSec {
 	mux.HandleFunc("POST /v1/watchers/login", f.login)
 	mux.HandleFunc("GET /v1/heartbeat", f.machine(func(http.ResponseWriter, *http.Request) {}))
 	mux.HandleFunc("GET /v1/alerts", f.machine(f.listAlerts))
+	mux.HandleFunc("GET /v1/alerts/{id}", f.machine(f.readAlert))
 	mux.HandleFunc("POST /v1/alerts", f.machine(f.postAlerts))
 	mux.HandleFunc("GET /v1/allowlists", f.machine(f.listAllowlists))
 	mux.HandleFunc("DELETE /v1/decisions/{id}", f.machine(f.deleteByID))
@@ -267,6 +270,30 @@ func (d *fakeDecision) view() map[string]any {
 		"duration": time.Until(d.until).Round(time.Second).String(), "simulated": d.simulated}
 }
 
+func (a *fakeAlert) view() map[string]any {
+	decisions := []any{}
+	for _, d := range a.decisions {
+		decisions = append(decisions, d.view())
+	}
+	return map[string]any{"id": a.id, "machine_id": a.machine, "scenario": a.scenario, "created_at": a.created.UTC().Format(time.RFC3339),
+		"kind": a.kind, "source": a.source, "events": a.events, "events_count": a.count, "decisions": decisions}
+}
+
+func (f *fakeCrowdSec) readAlert(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		lapiMessage(w, http.StatusBadRequest, "alert_id must be valid integer")
+		return
+	}
+	for _, a := range f.alerts {
+		if a.id == id {
+			lapiAnswer(w, http.StatusOK, a.view())
+			return
+		}
+	}
+	lapiMessage(w, http.StatusNotFound, "object not found")
+}
+
 func (f *fakeCrowdSec) listAlerts(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit := 100
@@ -290,18 +317,15 @@ func (f *fakeCrowdSec) listAlerts(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		active, downloaded, at := false, false, q.Get("ip") == ""
-		decisions := []any{}
 		for _, d := range a.decisions {
 			active = active || d.until.After(time.Now())
 			downloaded = downloaded || d.origin == crowdsec.OriginCommunity || d.origin == crowdsec.OriginLists
 			at = at || fakePrefix(d.value).Overlaps(fakePrefix(q.Get("ip")))
-			decisions = append(decisions, d.view())
 		}
 		if q.Get("has_active_decision") == "true" && !active || q.Get("include_capi") == "false" && downloaded || !at {
 			continue
 		}
-		out = append(out, map[string]any{"id": a.id, "machine_id": a.machine, "scenario": a.scenario, "created_at": a.created.UTC().Format(time.RFC3339),
-			"kind": a.kind, "source": a.source, "events": a.events, "events_count": a.count, "decisions": decisions})
+		out = append(out, a.view())
 		if limit > 0 && len(out) == limit {
 			break
 		}
@@ -482,6 +506,12 @@ func TestTheFakeCrowdSecBehavesAsObserved(t *testing.T) {
 	f.add(0, fakeBan{value: "::ffff:203.0.113.0/120", origin: "cscli", left: time.Hour})
 	if _, got := call("GET", "/v1/decisions?ip=203.0.113.5", "X-Api-Key", "bouncer-key", ""); strings.TrimSpace(got) != "null" {
 		t.Errorf("an IPv4 range typed as IPv6: %s", got)
+	}
+	if code, got := machine("GET", "/v1/alerts/1", ""); code != 200 || !strings.Contains(got, `"id":1,`) || strings.HasPrefix(got, "[") {
+		t.Errorf("an alert: %d %s", code, got)
+	}
+	if code, _ := machine("GET", "/v1/alerts/9999", ""); code != 404 {
+		t.Errorf("an unknown alert: %d", code)
 	}
 	if code, _ := machine("DELETE", "/v1/decisions/9999", ""); code != 500 {
 		t.Errorf("an unknown decision: %d", code)
