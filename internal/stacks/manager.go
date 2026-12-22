@@ -108,6 +108,11 @@ func (m *Manager) existing(ctx context.Context) (Server, error) {
 	if err != nil {
 		return Server{}, err
 	}
+	return m.existingAround(ctx, cs)
+}
+
+// existingAround is existing for the containers Docker already listed.
+func (m *Manager) existingAround(ctx context.Context, cs []docker.Container) (Server, error) {
 	nets, err := m.docker.Networks(ctx)
 	if err != nil {
 		return Server{}, err
