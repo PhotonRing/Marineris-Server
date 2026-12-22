@@ -6,6 +6,7 @@ import { checkTarget } from './override-caddy-schema.js';
 import { seed } from './data.js';
 import { emailRoutes } from './email.js';
 import { emailError, emailShared } from './emails.js';
+import { crowdsecRoutes } from './crowdsec/index.js';
 import { oidcClients } from './oidc.js';
 import { overrides } from './override.js';
 import { parseServices, editService, topVolumes } from './compose.js';
@@ -974,6 +975,7 @@ const routes = [
   ['GET', '/api/config/authelia/settings', () => ok({ settings: db.authelia, limits: AUTHELIA_LIMITS })],
   ['PUT', '/api/config/authelia/settings', (p, b) => saveAuthelia(b)],
   ...emailRoutes({ db, ok, fail, notFound, audit, applied }),
+  ...crowdsecRoutes({ db, ok, fail, audit }),
   ...oidc.routes,
   ...override.routes,
   ['GET', '/api/config/components/{component}/current', (p) => (db.configs[p.component] ? ok({ component: p.component, content: override.content(p.component) }) : notFound())],
