@@ -1,24 +1,34 @@
 #!/bin/sh
 # Runs the integration suite against a real Marineris stack with a test ACME
-# CA. Needs Docker, Go and root (sudo) for the data directory.
+# CA. Needs Docker with its compose plugin, and Go; no sudo.
 #
 #   test/integration/run.sh            # build images, start, test, stop
 #   KEEP=1 test/integration/run.sh     # leave the stack running afterwards
 #
 # Images are expected as marineris:$IT_TAG, marineris-caddy:$IT_TAG and
 # marineris-it-pebble:dev (built here unless SKIP_BUILD=1).
+#
+# Ports 80 and 443 of 127.0.0.1 must be free. The stack takes the container
+# names and volumes of a real installation, and deletes them at the end: it
+# refuses to start next to one (or next to deploy/demo).
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 IT_TAG="${IT_TAG:-dev}"
-IT_BASE="${IT_BASE:-/opt/marineris-it}"
+# As in deploy/demo/demo.sh: the containers' user cannot enter /root.
+default_base="$HOME/.marineris-it"
+case "$HOME" in /root | /root/*) default_base=/opt/marineris-it ;; esac
+IT_BASE="${IT_BASE:-$default_base}"
 export IT_TAG IT_CERTS="$IT_BASE/certs"
 DATA="$IT_BASE/data"
 ENVFILE="$IT_BASE/it.env"
-SUDO=""
-[ "$(id -u)" -eq 0 ] || SUDO="sudo"
+
+if docker volume ls -q | grep -q '^marineris_' || docker ps -a --format '{{.Names}}' | grep -Eq '^marineris(-|$)'; then
+  echo "A Marineris stack exists on this computer: this suite would delete it. Remove it first (demo: deploy/demo/demo.sh down)." >&2
+  exit 1
+fi
 
 BUILD_ARGS="${BUILD_ARGS:-}"
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
@@ -34,6 +44,16 @@ compose() {
   docker compose -p marineris --env-file "$ENVFILE" -f deploy/compose.yml -f test/integration/compose.it.yml "$@"
 }
 
+# Files that belong to the containers' user are made and deleted from a
+# container: no sudo needed.
+as_root() {
+  docker run --rm --user 0 --entrypoint sh -v "$IT_BASE:/base" "marineris-caddy:$IT_TAG" -c "$1"
+}
+remove_base() {
+  [ -d "$IT_BASE" ] || return 0
+  as_root 'rm -rf /base/data /base/certs /base/it.env' && rmdir "$IT_BASE"
+}
+
 cleanup() {
   status=$?
   if [ $status -ne 0 ] || [ "${KEEP:-0}" != "1" ]; then
@@ -45,18 +65,21 @@ cleanup() {
   if [ "${KEEP:-0}" != "1" ]; then
     compose down -v --remove-orphans >/dev/null 2>&1 || true
     docker rm -f it-web >/dev/null 2>&1 || true
-    $SUDO rm -rf "$IT_BASE"
+    remove_base || true
   fi
   exit $status
 }
 trap cleanup EXIT
 
-$SUDO rm -rf "$IT_BASE"
-$SUDO mkdir -p "$IT_BASE"
-$SUDO chown "$(id -u):$(id -g)" "$IT_BASE"
+remove_base
+mkdir -p "$IT_BASE"
 go run ./test/integration/gencerts "$IT_CERTS"
-$SUDO install -d -o 65532 -g 65532 -m 0700 "$DATA" "$DATA/stacks" "$DATA/static" "$DATA/authelia" "$DATA/authelia-notify" "$DATA/authelia-data" "$DATA/authelia-sessions"
-$SUDO install -d -o 65532 -g 65532 -m 0700 "$DATA/secrets"
+# shellcheck disable=SC2016 # $d belongs to the container's shell
+as_root '
+  set -e
+  for d in "" stacks static authelia authelia-notify authelia-data authelia-sessions secrets; do
+    install -d -o 65532 -g 65532 -m 0700 "/base/data/$d"
+  done'
 
 cat > "$ENVFILE" <<EOF
 MARINERIS_DATA=$DATA
@@ -71,7 +94,8 @@ EOF
 # culprit when Docker answers "address already in use".
 ports() {
   echo "== ports 80 and 443 $1:"
-  $SUDO ss -Hanptu '( sport = :80 or sport = :443 )' || true
+  # Only root sees the names of other users' programs (CI: sudo asks nothing).
+  sudo -n ss -Hanptu '( sport = :80 or sport = :443 )' 2>/dev/null || ss -Hantu '( sport = :80 or sport = :443 )' || true
 }
 ports "before the stack starts"
 compose up -d || { ports "after the failed start"; docker ps -a --format '{{.Names}}: {{.Status}} {{.Ports}}'; exit 1; }

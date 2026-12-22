@@ -29,7 +29,7 @@ Only one of the workflows tests code:
 | Workflow | Runs | Does |
 |---|---|---|
 | `ci.yml` | each push to a pull request; weekly; from the release | every test and scan below |
-| `release.yml` | when `CHANGELOG.md` changes on `main` | if there is a new version: `ci.yml`, then signed multi-arch images, tag and GitHub release |
+| `release.yml` | when `CHANGELOG.md` changes on `main` | if there is a new version: `ci.yml` (skipped when the pull request passed every job on the same files within a day: `scripts/tested-tree.sh`), then signed multi-arch images, tag and GitHub release |
 | `housekeeping.yml` | when a pull request closes; monthly | deletes merged branches and runs older than 30 days |
 | `pr-title.yml` | on pull requests | checks that the title follows Conventional Commits |
 | `pages.yml` | from the release; by hand | publishes the online demo on GitHub Pages |
@@ -54,7 +54,8 @@ To keep the answer on a pull request quick:
 - Merges to `main` start nothing but the housekeeping (and the release when
   the changelog changes): what was merged was already tested on the pull
   request. Weekly, every job runs on `main` with 4 minutes of fuzzing per
-  target, which is also the code-scanning baseline.
+  target and the race tests of the busiest packages repeated five times. This is
+  also the code-scanning baseline.
 
 A high or critical CodeQL alert left open fails **CI result** (job
 *codeql-alerts*): fix it, or dismiss it on GitHub with the reason.

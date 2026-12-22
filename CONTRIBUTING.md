@@ -62,6 +62,17 @@ The release pull request:
   Roadmap table) and updates the README's status note;
 - leaves the demo alone: it reads its version from `CHANGELOG.md`.
 
+When a release fixes a vulnerability, its details stay private until the images
+are published, so that nobody learns of it before being able to upgrade:
+
+1. The branch, commits, pull request and `CHANGELOG.md` section stay neutral:
+   they say "security release, upgrade now", the new rules and the upgrade
+   steps, never what was possible before.
+2. The details go into a draft
+   [security advisory](https://github.com/PhotonRing/Marineris-Server/security/advisories):
+   affected versions, impact, fixed version.
+3. Publish the advisory once the GitHub release exists.
+
 When a release changes what the hub looks like, regenerate the README's
 picture from the demo: `npm run build:demo` in `web/`, then
 `npm run screenshots` in `test/e2e/` (it writes `docs/images/hub.webp`).

@@ -2,6 +2,9 @@ module github.com/photonring/marineris-server
 
 go 1.27.5
 
+// npm may be rewriting it while Go tools look for packages (scripts/check.sh).
+ignore ./web/node_modules
+
 require (
 	github.com/compose-spec/compose-go/v2 v2.17.0
 	github.com/docker/cli v29.10.1+incompatible
