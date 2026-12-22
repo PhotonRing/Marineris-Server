@@ -49,6 +49,7 @@ const KEYS = 'the signing key and the HMAC secret are made by Marineris, for the
 const PATHS = {
   'identity_providers.oidc.clients': 'clients are managed on the OIDC clients page',
   'identity_providers.oidc.authorization_policies': 'who may sign in to a client is set on the OIDC clients page',
+  'identity_providers.oidc.claims_policies.marineris': "this name is Marineris's own, for the clients of the OIDC clients page",
   'identity_providers.oidc.hmac_secret': KEYS,
   'identity_providers.oidc.jwks': KEYS,
   'identity_providers.oidc.issuer_private_key': KEYS,

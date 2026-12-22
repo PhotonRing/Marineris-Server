@@ -72,6 +72,10 @@
   "error": "identity_providers.oidc.authorization_policies: who may sign in to a client is set on the OIDC clients page"
  },
  {
+  "text": "identity_providers: {oidc: {claims_policies: {marineris: {id_token: [email]}}}}",
+  "error": "identity_providers.oidc.claims_policies.marineris: this name is Marineris's own, for the clients of the OIDC clients page"
+ },
+ {
   "text": "identity_providers: {oidc: {jwks: [{key: x}]}}",
   "error": "identity_providers.oidc.jwks: the signing key and the HMAC secret are made by Marineris, for the clients of the OIDC clients page"
  },
@@ -126,6 +130,10 @@
  {
   "text": "identity_providers:\n  oidc:\n    authorization_policies:\n      a:\n        default_policy: two_factor",
   "error": "identity_providers.oidc.authorization_policies: who may sign in to a client is set on the OIDC clients page"
+ },
+ {
+  "text": "identity_providers:\n  oidc:\n    claims_policies:\n      marineris:",
+  "error": "identity_providers.oidc.claims_policies.marineris: this name is Marineris's own, for the clients of the OIDC clients page"
  },
  {
   "text": "identity_providers:\n  oidc:\n    hmac_secret: x",

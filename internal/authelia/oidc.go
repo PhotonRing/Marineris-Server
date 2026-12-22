@@ -21,11 +21,29 @@ import (
 
 // Client is an enabled OIDC client, as it is rendered.
 type Client struct {
-	ID, Name string
-	// SecretHash is made by HashClientSecret.
-	SecretHash string
-	Callbacks  []string
+	ID, Name  string
+	Callbacks []string
+	// Public: without a secret, and always with PKCE.
+	Public bool
+	// SecretHash is made by HashClientSecret; SecretMethod, how the app sends
+	// the secret, is one of SecretMethods.
+	SecretHash, SecretMethod string
+	// PKCE is required from the app.
+	PKCE bool
+	// IDTokenClaims also puts the name, e-mail and Groups in the ID token.
+	IDTokenClaims bool
+	// RefreshTokens are given to the app; Authelia then asks for Consent at
+	// each sign-in.
+	RefreshTokens bool
 }
+
+// SecretMethods are the ways an app may send its Client secret, the default
+// first. Authelia accepts only the one its client is set to.
+var SecretMethods = []string{"client_secret_basic", "client_secret_post"}
+
+// claimsPolicy is the name of the only claims policy: that of the clients with
+// IDTokenClaims. An Override cannot use it.
+const claimsPolicy = "marineris"
 
 // consentDuration is how long a User's Consent is remembered.
 const consentDuration = "1y"
@@ -37,8 +55,15 @@ func validateClient(c Client) error {
 	if err := validate.DisplayName(c.Name); err != nil {
 		return fmt.Errorf("OIDC client %q: its name %w", c.ID, err)
 	}
-	if !strings.HasPrefix(c.SecretHash, hashPrefix) {
+	switch {
+	case c.Public && (c.SecretHash != "" || c.SecretMethod != ""):
+		return fmt.Errorf("OIDC client %q: a Public client has no Client secret", c.ID)
+	case c.Public && !c.PKCE:
+		return fmt.Errorf("OIDC client %q: a Public client must use PKCE", c.ID)
+	case !c.Public && !strings.HasPrefix(c.SecretHash, hashPrefix):
 		return fmt.Errorf("OIDC client %q: no Client secret", c.ID)
+	case !c.Public && !slices.Contains(SecretMethods, c.SecretMethod):
+		return fmt.Errorf("OIDC client %q: unknown way to send the secret %q", c.ID, c.SecretMethod)
 	}
 	if len(c.Callbacks) == 0 {
 		return fmt.Errorf("OIDC client %q: no Callback address", c.ID)
@@ -56,25 +81,40 @@ func validateClient(c Client) error {
 // (OIDCFile).
 func oidcDoc(clients []Client) m {
 	var list []m
+	doc := m{}
 	for _, c := range clients {
-		list = append(list, m{
+		client := m{
 			"client_id":                       c.ID,
 			"client_name":                     c.Name,
-			"client_secret":                   c.SecretHash,
-			"public":                          false,
+			"public":                          c.Public,
 			"authorization_policy":            "two_factor",
 			"consent_mode":                    "pre-configured",
 			"pre_configured_consent_duration": consentDuration,
-			"require_pkce":                    true,
-			"pkce_challenge_method":           "S256",
+			"require_pkce":                    c.PKCE,
 			"redirect_uris":                   slices.Clone(c.Callbacks),
 			"scopes":                          []string{"openid", "profile", "email", "groups"},
 			"response_types":                  []string{"code"},
 			"grant_types":                     []string{"authorization_code"},
-			"token_endpoint_auth_method":      "client_secret_basic",
-		})
+			"token_endpoint_auth_method":      "none",
+		}
+		if !c.Public {
+			client["client_secret"], client["token_endpoint_auth_method"] = c.SecretHash, c.SecretMethod
+		}
+		if c.PKCE { // Authelia requires PKCE as soon as a method is named
+			client["pkce_challenge_method"] = "S256"
+		}
+		if c.RefreshTokens {
+			client["scopes"] = append(client["scopes"].([]string), "offline_access")
+			client["grant_types"] = append(client["grant_types"].([]string), "refresh_token")
+		}
+		if c.IDTokenClaims {
+			client["claims_policy"] = claimsPolicy
+			doc["claims_policies"] = m{claimsPolicy: m{"id_token": []string{"name", "preferred_username", "email", "email_verified", "groups"}}}
+		}
+		list = append(list, client)
 	}
-	return m{"clients": list}
+	doc["clients"] = list
+	return doc
 }
 
 // UsesOIDC reports whether a rendered configuration has OIDC clients, and so

@@ -13,7 +13,7 @@ func oneClient(t *testing.T) Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Client{ID: "cloud", Name: "Cloud", SecretHash: hash, Callbacks: []string{"https://cloud.example.com/cb"}}
+	return Client{ID: "cloud", Name: "Cloud", SecretHash: hash, SecretMethod: SecretMethods[0], PKCE: true, Callbacks: []string{"https://cloud.example.com/cb"}}
 }
 
 // Nothing unchecked reaches the configuration, whoever calls Render.
@@ -22,6 +22,10 @@ func TestClientsAreCheckedAgain(t *testing.T) {
 		"ID":                     func(c *Client) { c.ID = "a b" },
 		"name":                   func(c *Client) { c.Name = "{{ env }}" },
 		"secret in clear":        func(c *Client) { c.SecretHash = "$plaintext$secret" },
+		"no secret":              func(c *Client) { c.SecretHash = "" },
+		"no way to send it":      func(c *Client) { c.SecretMethod = "none" },
+		"Public with a secret":   func(c *Client) { c.Public, c.SecretMethod = true, "" },
+		"Public without PKCE":    func(c *Client) { c.Public, c.PKCE, c.SecretHash, c.SecretMethod = true, false, "", "" },
 		"no Callback address":    func(c *Client) { c.Callbacks = nil },
 		"wrong Callback address": func(c *Client) { c.Callbacks = append(c.Callbacks, "https://*.example.com") },
 	} {

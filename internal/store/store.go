@@ -317,6 +317,14 @@ CREATE TABLE oidc_clients (
 );
 CREATE INDEX oidc_clients_domain ON oidc_clients(domain_id);
 `,
+	// 13: the type and options of an OIDC client.
+	`
+ALTER TABLE oidc_clients ADD COLUMN public INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE oidc_clients ADD COLUMN pkce INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE oidc_clients ADD COLUMN id_token_claims INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE oidc_clients ADD COLUMN refresh_tokens INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE oidc_clients ADD COLUMN secret_method TEXT NOT NULL DEFAULT 'client_secret_basic';
+`,
 }
 
 // migrationSteps are the parts of migrations, by number, that SQL cannot

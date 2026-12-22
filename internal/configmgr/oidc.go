@@ -29,7 +29,11 @@ func renderedClients(all []*store.OIDCClient) []authelia.Client {
 	var out []authelia.Client
 	for _, c := range all {
 		if c.Enabled {
-			out = append(out, authelia.Client{ID: c.ClientID, Name: c.Name, SecretHash: c.SecretHash, Callbacks: c.Callbacks})
+			out = append(out, authelia.Client{
+				ID: c.ClientID, Name: c.Name, Callbacks: c.Callbacks,
+				Public: c.Public, SecretHash: c.SecretHash, SecretMethod: c.SecretMethod,
+				PKCE: c.PKCE, IDTokenClaims: c.IDTokenClaims, RefreshTokens: c.RefreshTokens,
+			})
 		}
 	}
 	slices.SortFunc(out, func(a, b authelia.Client) int { return strings.Compare(a.ID, b.ID) })

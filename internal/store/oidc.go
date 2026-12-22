@@ -16,7 +16,12 @@ type OIDCClient struct {
 	// ClientID is the ID the app sends. It never changes.
 	ClientID string `json:"client_id"`
 	Name     string `json:"name"`
-	// SecretHash is the hash of the Client secret, which is not kept.
+	// Public: the app cannot keep a secret, and has none (GLOSSARY: Public
+	// client). It never changes.
+	Public bool `json:"public"`
+	OIDCClientOptions
+	// SecretHash is the hash of the Client secret, which is not kept; "" for a
+	// Public client.
 	SecretHash string   `json:"-"`
 	Callbacks  []string `json:"callback_addresses"`
 	// DomainID is the domain whose portal the app signs in at; nil once that
@@ -27,13 +32,26 @@ type OIDCClient struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-const oidcCols = `id, client_id, name, secret_hash, callbacks, domain_id, enabled, created_at, updated_at`
+// OIDCClientOptions adapt a client to what its app can do.
+type OIDCClientOptions struct {
+	// PKCE is required from the app (S256); always for a Public client.
+	PKCE bool `json:"pkce"`
+	// IDTokenClaims puts the name, e-mail and Groups in the ID token too.
+	IDTokenClaims bool `json:"id_token_claims"`
+	// RefreshTokens lets the app keep its Users signed in (offline_access).
+	RefreshTokens bool `json:"refresh_tokens"`
+	// SecretMethod is how the app sends its secret: one of
+	// authelia.SecretMethods, "" for a Public client.
+	SecretMethod string `json:"secret_method"`
+}
+
+const oidcCols = `id, client_id, name, public, pkce, id_token_claims, refresh_tokens, secret_method, secret_hash, callbacks, domain_id, enabled, created_at, updated_at`
 
 func scanOIDCClient(row interface{ Scan(...any) error }) (*OIDCClient, error) {
 	var c OIDCClient
 	var callbacks string
 	var domain sql.NullInt64
-	if err := row.Scan(&c.ID, &c.ClientID, &c.Name, &c.SecretHash, &callbacks, &domain, &c.Enabled, &c.CreatedAt, &c.UpdatedAt); err != nil {
+	if err := row.Scan(&c.ID, &c.ClientID, &c.Name, &c.Public, &c.PKCE, &c.IDTokenClaims, &c.RefreshTokens, &c.SecretMethod, &c.SecretHash, &callbacks, &domain, &c.Enabled, &c.CreatedAt, &c.UpdatedAt); err != nil {
 		return nil, notFound(err)
 	}
 	if domain.Valid {
@@ -51,8 +69,8 @@ func (s *Store) CreateOIDCClient(ctx context.Context, c *OIDCClient) error {
 	}
 	now := s.now()
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO oidc_clients(client_id, name, secret_hash, callbacks, domain_id, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		c.ClientID, c.Name, c.SecretHash, string(callbacks), c.DomainID, c.Enabled, now, now)
+		`INSERT INTO oidc_clients(client_id, name, public, pkce, id_token_claims, refresh_tokens, secret_method, secret_hash, callbacks, domain_id, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.ClientID, c.Name, c.Public, c.PKCE, c.IDTokenClaims, c.RefreshTokens, c.SecretMethod, c.SecretHash, string(callbacks), c.DomainID, c.Enabled, now, now)
 	switch {
 	case isUnique(err):
 		return ErrConflict
@@ -67,15 +85,15 @@ func (s *Store) CreateOIDCClient(ctx context.Context, c *OIDCClient) error {
 }
 
 // UpdateOIDCClient stores everything that can change of a client: not its
-// client ID. ErrNotFound when the client or its domain does not exist.
+// client ID nor its type. ErrNotFound when the client or its domain does not exist.
 func (s *Store) UpdateOIDCClient(ctx context.Context, c *OIDCClient) error {
 	callbacks, err := json.Marshal(c.Callbacks)
 	if err != nil {
 		return err
 	}
 	now := s.now()
-	err = s.execOne(ctx, `UPDATE oidc_clients SET name = ?, secret_hash = ?, callbacks = ?, domain_id = ?, enabled = ?, updated_at = ? WHERE id = ?`,
-		c.Name, c.SecretHash, string(callbacks), c.DomainID, c.Enabled, now, c.ID)
+	err = s.execOne(ctx, `UPDATE oidc_clients SET name = ?, pkce = ?, id_token_claims = ?, refresh_tokens = ?, secret_method = ?, secret_hash = ?, callbacks = ?, domain_id = ?, enabled = ?, updated_at = ? WHERE id = ?`,
+		c.Name, c.PKCE, c.IDTokenClaims, c.RefreshTokens, c.SecretMethod, c.SecretHash, string(callbacks), c.DomainID, c.Enabled, now, c.ID)
 	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
 		return ErrNotFound
 	}

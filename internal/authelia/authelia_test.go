@@ -258,8 +258,29 @@ func TestAutheliaValidateConfig(t *testing.T) {
 	if err != nil || secret == "" {
 		t.Fatal(err)
 	}
-	withClient.Clients = []Client{{ID: "nextcloud", Name: "Family cloud (home)", SecretHash: hash,
+	withClient.Clients = []Client{{ID: "nextcloud", Name: "Family cloud (home)", SecretHash: hash, SecretMethod: SecretMethods[0], PKCE: true,
 		Callbacks: []string{"https://cloud.example.com/apps/user_oidc/code?a=b%20c", "http://localhost:8080/", "app.cloud:///callback"}}}
+	// Each option, on its own and all of them.
+	base := withClient.Clients[0]
+	withOptions := input()
+	for id, change := range map[string]func(*Client){
+		"no-pkce": func(c *Client) { c.PKCE = false },
+		"claims":  func(c *Client) { c.IDTokenClaims = true },
+		"refresh": func(c *Client) { c.RefreshTokens = true },
+		"post":    func(c *Client) { c.SecretMethod = "client_secret_post" },
+		"public":  func(c *Client) { c.Public, c.SecretHash, c.SecretMethod = true, "", "" },
+		"all": func(c *Client) {
+			c.PKCE, c.IDTokenClaims, c.RefreshTokens, c.SecretMethod = false, true, true, "client_secret_post"
+		},
+		"all-open": func(c *Client) {
+			c.Public, c.SecretHash, c.SecretMethod, c.IDTokenClaims, c.RefreshTokens = true, "", "", true, true
+		},
+	} {
+		c := base
+		c.ID = id
+		change(&c)
+		withOptions.Clients = append(withOptions.Clients, c)
+	}
 	// What an Override may set.
 	const override = `theme: auto
 default_2fa_method: totp
@@ -280,7 +301,7 @@ definitions: {network: {home: [192.168.1.0/24]}}
 	for name, in := range map[string]Input{
 		"configured": input(), "overridden": input(), "tuned": tuned, "placeholder": {Settings: store.DefaultSettings()},
 		"email over TLS": withEmail(store.EmailTLS, 465), "email over STARTTLS": withEmail(store.EmailSTARTTLS, 587),
-		"OIDC client": withClient, "OIDC client, overridden": withClient, "OIDC part without a client": input(),
+		"OIDC client": withClient, "OIDC client, overridden": withClient, "OIDC clients with options": withOptions, "OIDC part without a client": input(),
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
