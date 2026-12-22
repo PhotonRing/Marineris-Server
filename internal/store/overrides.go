@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
 
@@ -73,4 +74,31 @@ func (s *Store) SuspendOverride(ctx context.Context, component, sealedReason str
 // ReinstateOverride ends the suspension of a component's Override.
 func (s *Store) ReinstateOverride(ctx context.Context, component string) error {
 	return s.execOne(ctx, `UPDATE overrides SET suspended = 0, suspended_reason = '' WHERE component = ?`, component)
+}
+
+// RestoreInputs puts back a component's Override as given (none when its Text
+// is empty) and, unless nil, the Authelia settings: both or neither.
+func (s *Store) RestoreInputs(ctx context.Context, o Override, settings *AutheliaSettings) error {
+	if o.UpdatedAt.IsZero() {
+		o.UpdatedAt = s.now()
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM overrides WHERE component = ?`, o.Component); err != nil {
+			return err
+		}
+		if o.Text != "" {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO overrides(`+overrideCols+`) VALUES (?, ?, ?, ?, ?, ?)`,
+				o.Component, o.Text, o.UpdatedBy, o.UpdatedAt, o.Suspended, o.SuspendedReason); err != nil {
+				return err
+			}
+		}
+		if settings == nil {
+			return nil
+		}
+		_, err := updateSettings(ctx, tx, func(st *Settings) error {
+			st.Authelia = *settings
+			return nil
+		})
+		return err
+	})
 }

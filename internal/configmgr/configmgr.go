@@ -338,28 +338,6 @@ func (m *Manager) redactedError(ctx context.Context, err error) error {
 	return err
 }
 
-// RollbackCaddy re-applies a previous Caddy configuration version.
-func (m *Manager) RollbackCaddy(ctx context.Context, actor string, versionID int64) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	v, err := m.store.GetConfigVersion(ctx, versionID)
-	if err != nil {
-		return err
-	}
-	if v.Component != Caddy {
-		return errors.New("not a Caddy configuration")
-	}
-	cfg, err := m.Content(v)
-	if err != nil {
-		return err
-	}
-	from, err := m.versionInputs(v)
-	if err != nil {
-		return err
-	}
-	return m.applyCaddyLocked(ctx, actor, fmt.Sprintf("rollback to version %d", versionID), cfg, from, applyMode{})
-}
-
 // waitHealthy polls check for HealthTimeout; it fails with an unhealthyError
 // unless its caller ran out of time first.
 func (m *Manager) waitHealthy(caller context.Context, check func(context.Context) error) error {
@@ -744,36 +722,6 @@ func (m *Manager) restoreAuthelia(ctx context.Context, cfg, users, smtpPassword 
 		return err
 	}
 	return m.restartAuthelia(ctx)
-}
-
-// RollbackAuthelia re-installs a previous Authelia configuration version.
-func (m *Manager) RollbackAuthelia(ctx context.Context, actor string, versionID int64) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	v, err := m.store.GetConfigVersion(ctx, versionID)
-	if err != nil {
-		return err
-	}
-	if v.Component != Authelia {
-		return errors.New("not an Authelia configuration")
-	}
-	raw, err := m.Content(v)
-	if err != nil {
-		return err
-	}
-	var b autheliaBundle
-	if err := json.Unmarshal(raw, &b); err != nil {
-		return err
-	}
-	st, err := m.store.GetSettings(ctx)
-	if err != nil {
-		return err
-	}
-	from, err := m.versionInputs(v)
-	if err != nil {
-		return err
-	}
-	return m.applyAutheliaLocked(ctx, actor, fmt.Sprintf("rollback to version %d", versionID), st.Email, b.Config, b.Users, from, applyMode{})
 }
 
 func (m *Manager) autheliaHealth(ctx context.Context) error {

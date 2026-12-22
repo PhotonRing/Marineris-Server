@@ -392,7 +392,7 @@ func TestOverrideTextNeverReachesOtherAdministrators(t *testing.T) {
 	e.configs.AutheliaHealth = health
 	check("not healthy")
 
-	// Deleted, then an old version restored: the file has it, the store not.
+	// Deleted, then brought back by restoring an old version.
 	var id any
 	for _, v := range owner.do("GET", "/api/config/components/authelia/history", nil).array() {
 		if v["reason"] == "Override saved" {

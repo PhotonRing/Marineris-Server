@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/mail"
 	"os"
@@ -1005,8 +1006,7 @@ func (s *Server) handleConfigCurrent(w http.ResponseWriter, r *http.Request, rc 
 		cfgB, _ := os.ReadFile(filepath.Join(s.Config.AutheliaDir(), "configuration.yml"))
 		usersB, _ := os.ReadFile(filepath.Join(s.Config.AutheliaDir(), "users_database.yml"))
 		if !seesOverrides {
-			// Rendered, never read: the file may hold an Override, even one
-			// no longer stored (after a rollback).
+			// Rendered, never read: the file may hold an Override.
 			in, err := s.Configs.AutheliaInput(ctx)
 			if err != nil {
 				return err
@@ -1072,16 +1072,32 @@ func (s *Server) handleConfigRollback(w http.ResponseWriter, r *http.Request, rc
 	if err != nil {
 		return err
 	}
-	if v.Component == configmgr.Caddy {
-		err = s.Configs.RollbackCaddy(ctx, rc.actor(), id)
-	} else {
-		err = s.Configs.RollbackAuthelia(ctx, rc.actor(), id)
+	done, err := s.Configs.Restore(ctx, rc.actor(), id)
+	details := fmt.Sprintf("version %d", id)
+	if err == nil {
+		details = restoredText(id, done)
 	}
-	s.audit(r, rc, "config.rollback", v.Component, err == nil, "")
+	s.audit(r, rc, "config.rollback", v.Component, err == nil, details)
 	if err != nil {
-		return detailed(err)
+		return saveError(err)
 	}
-	return ok(w, map[string]bool{"ok": true})
+	return ok(w, map[string]any{"ok": true, "override": done.Override, "settings_changed": done.Before != done.After})
+}
+
+// restoredText says what a restore brought back, for the audit log, which
+// every Administrator reads: nothing of what an Override says.
+func restoredText(id int64, d configmgr.Restored) string {
+	out := fmt.Sprintf("version %d", id)
+	if !d.Inputs {
+		return out + ", made before 0.2.3: settings and Override kept"
+	}
+	if diff := autheliaSettingsDiff(d.Before, d.After); diff != "" {
+		out += "; " + diff
+	}
+	if d.Override == configmgr.OverrideSuspended {
+		return out + "; Override restored, suspended as it was then"
+	}
+	return out + "; Override " + d.Override
 }
 
 func (s *Server) handleConfigApply(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {

@@ -8,6 +8,14 @@ import { SAMPLE } from './override-caddy.js';
 // The newest released version (CHANGELOG.md), set by vite.config.js.
 const VERSION = __MARINERIS_DEMO_VERSION__;
 
+const AUTHELIA = {
+  inactivity: 1800, expiration: 43200, remember_me: 0, ban_retries: 5, ban_window: 600, ban_time: 1800,
+  password_min_length: 12, password_min_score: 0,
+};
+const TOTP = 'totp:\n  issuer: Mars server\n  skew: 3\n';
+// What a version was made from: its component's Override and the Authelia settings.
+const inputs = (text = '', suspended = false, settings = {}) => ({ override: text ? { text, suspended } : null, authelia: { ...AUTHELIA, ...settings } });
+
 const now = Date.now();
 const ago = (minutes) => new Date(now - minutes * 60000).toISOString();
 const unix = (minutes) => Math.floor((now - minutes * 60000) / 1000);
@@ -80,15 +88,12 @@ export function seed() {
       rights: { administrator: true, proxy_admin: false, owner: true },
       password_policy: { min_length: 12, min_score: 0 },
     },
-    authelia: {
-      inactivity: 1800, expiration: 43200, remember_me: 0, ban_retries: 5, ban_window: 600, ban_time: 1800,
-      password_min_length: 12, password_min_score: 0,
-    },
+    authelia: { ...AUTHELIA },
     email: null, // no Server e-mail
     // By component: { text, updated_by, updated_at }, and suspended (why) for a Suspended Override.
     overrides: {
       caddy: { text: SAMPLE, updated_by: 'admin', updated_at: ago(1400) },
-      authelia: { text: 'totp:\n  issuer: Mars server\n  skew: 3\n', updated_by: 'admin', updated_at: ago(1300), suspended: 'totp.skew: must be a number between 0 and 2' },
+      authelia: { text: TOTP, updated_by: 'admin', updated_at: ago(1300), suspended: 'totp.skew: must be a number between 0 and 2' },
     },
     settings: {
       setup_complete: true, acme_email: 'admin@mars.example', acme_staging: false, acme_directory: '', acme_trusted_root_file: '',
@@ -149,9 +154,13 @@ export function seed() {
     ],
     configs: { caddy: configs.caddy, authelia: configs.authelia },
     history: [
-      { id: 6, component: 'caddy', created_at: ago(1500), actor: 'admin', reason: 'route docs added', status: 'applied', error: '' },
-      { id: 5, component: 'caddy', created_at: ago(1600), actor: 'admin', reason: 'domain valles.example added', status: 'superseded', error: '' },
-      { id: 4, component: 'authelia', created_at: ago(2000), actor: 'admin', reason: 'route nas added', status: 'applied', error: '' },
+      { id: 9, component: 'authelia', created_at: ago(60), actor: 'system', reason: 'startup', status: 'applied', error: '', inputs: inputs(TOTP, true) },
+      { id: 8, component: 'authelia', created_at: ago(1300), actor: 'admin', reason: 'Override saved', status: 'superseded', error: '', inputs: inputs(TOTP) },
+      { id: 7, component: 'caddy', created_at: ago(1400), actor: 'admin', reason: 'Override saved', status: 'applied', error: '', inputs: inputs(SAMPLE) },
+      { id: 6, component: 'caddy', created_at: ago(1500), actor: 'admin', reason: 'route docs added', status: 'superseded', error: '', inputs: inputs() },
+      { id: 5, component: 'caddy', created_at: ago(1600), actor: 'admin', reason: 'domain valles.example added', status: 'superseded', error: '', inputs: inputs() },
+      { id: 4, component: 'authelia', created_at: ago(2000), actor: 'admin', reason: 'route nas added', status: 'superseded', error: '', inputs: inputs('', false, { inactivity: 3600 }) },
+      // Made before versions recorded their inputs.
       { id: 3, component: 'caddy', created_at: ago(2000), actor: 'admin', reason: 'route nas added', status: 'superseded', error: '' },
       { id: 2, component: 'caddy', created_at: ago(2010), actor: 'admin', reason: 'route nas: upstream unreachable during health check', status: 'rolled_back', error: 'health check failed: probe listener did not answer' },
       { id: 1, component: 'caddy', created_at: ago(2900), actor: 'admin', reason: 'route jellyfin added', status: 'superseded', error: '' },

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -356,14 +357,26 @@ func TestAServerEmailThatDoesNotApplyIsNotKept(t *testing.T) {
 	}
 }
 
-// Authelia refuses to start with the filesystem notifier and a password.
-func TestRestoringAVersionWithoutServerEmailEmptiesThePasswordFile(t *testing.T) {
+func TestARestoreKeepsTheServerEmail(t *testing.T) {
 	e, owner := emailEnv(t)
-	history := owner.do("GET", "/api/config/components/authelia/history", nil).array()
+	old := e.lastVersion("authelia")
 	e.saveEmail(owner, nil)
-	if r := owner.do("POST", fmt.Sprintf("/api/config/versions/%v/rollback", history[0]["id"]), nil); r.Status != 200 {
-		t.Fatalf("restore: %d %s", r.Status, r.Raw)
+	mustRestore(t, owner, old)
+	if got, file := e.notifier(), e.smtpSecret(); !strings.Contains(got, "submissions://") || file != smtpPassword {
+		t.Errorf("after the restore: %s, file %q", got, file)
 	}
+}
+
+// Authelia refuses to start with the filesystem notifier and a password.
+func TestRestoringAVersionWithoutInputsEmptiesThePasswordFile(t *testing.T) {
+	e, owner := emailEnv(t)
+	bundle, err := json.Marshal(map[string][]byte{"config": []byte(e.autheliaFile()), "users": []byte("users: {}\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := e.oldVersion("authelia", string(bundle), nil, "")
+	e.saveEmail(owner, nil)
+	mustRestore(t, owner, old)
 	if got, file := e.notifier(), e.smtpSecret(); got != filesystemOnly || file != "" {
 		t.Errorf("after the restore: %s, file %q", got, file)
 	}

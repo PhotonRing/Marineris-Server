@@ -156,32 +156,35 @@ func (s *Store) GetSettings(ctx context.Context) (Settings, error) {
 func (s *Store) UpdateSettings(ctx context.Context, fn func(*Settings) error) (Settings, error) {
 	var out Settings
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		st := DefaultSettings()
-		var raw string
-		err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, settingsKey).Scan(&raw)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-		case err != nil:
-			return err
-		default:
-			if err := json.Unmarshal([]byte(raw), &st); err != nil {
-				return err
-			}
-		}
-		if err := fn(&st); err != nil {
-			return err
-		}
-		b, err := json.Marshal(st)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-			settingsKey, string(b)); err != nil {
-			return err
-		}
-		out = st
-		return nil
+		var err error
+		out, err = updateSettings(ctx, tx, fn)
+		return err
 	})
 	return out, err
+}
+
+func updateSettings(ctx context.Context, tx *sql.Tx, fn func(*Settings) error) (Settings, error) {
+	st := DefaultSettings()
+	var raw string
+	err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, settingsKey).Scan(&raw)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return Settings{}, err
+	default:
+		if err := json.Unmarshal([]byte(raw), &st); err != nil {
+			return Settings{}, err
+		}
+	}
+	if err := fn(&st); err != nil {
+		return Settings{}, err
+	}
+	b, err := json.Marshal(st)
+	if err != nil {
+		return Settings{}, err
+	}
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		settingsKey, string(b))
+	return st, err
 }

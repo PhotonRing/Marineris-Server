@@ -153,6 +153,25 @@ export function overrides({ db, ok, fail, notFound, audit, applied }) {
   const suspended = () => (mayEdit() ? { suspended_overrides: Object.entries(db.overrides).filter(([, o]) => o.suspended).map(([component, o]) => ({ component, reason: o.suspended })).sort((a, b) => a.component.localeCompare(b.component)) } : {});
   const cleared = (component, how) => db.overrides[component]?.suspended && audit('override.unsuspend', component, how);
 
+  // The Override a version was made with, as recorded in the history.
+  const recorded = (component) => {
+    const o = db.overrides[component];
+    return o ? { text: o.text, suspended: !!o.suspended } : null;
+  };
+  // Like overrideOf in configmgr/restore.go; throws what refuses it.
+  const restore = (component, was, id) => {
+    const cur = recorded(component);
+    if (was && !was.suspended) merged(component, was.text);
+    if (was?.text === cur?.text && was?.suspended === cur?.suspended) return was?.suspended ? 'suspended' : 'unchanged';
+    if (!!was?.suspended !== !!cur?.suspended) audit(was?.suspended ? 'override.suspend' : 'override.unsuspend', component, `version ${id} restored`);
+    if (!was) {
+      delete db.overrides[component];
+      return 'removed';
+    }
+    db.overrides[component] = { text: was.text, updated_by: db.session.user.username, updated_at: new Date().toISOString(), ...(was.suspended ? { suspended: `it was already suspended in version ${id}, which was restored` } : {}) };
+    return was.suspended ? 'suspended' : 'restored';
+  };
+
   const guarded = (handler) => (p, b) => {
     if (!mayEdit()) return fail(403, 'not_allowed', 'you are not allowed to do this');
     return db.configs[p.component] ? handler(p.component, b) : notFound();
@@ -187,5 +206,5 @@ export function overrides({ db, ok, fail, notFound, audit, applied }) {
       }
     })],
   ];
-  return { routes, content, check, suspended, states: () => ({ caddy: state('caddy'), authelia: state('authelia') }) };
+  return { routes, content, check, suspended, mayEdit, refusal, recorded, restore, states: () => ({ caddy: state('caddy'), authelia: state('authelia') }) };
 }

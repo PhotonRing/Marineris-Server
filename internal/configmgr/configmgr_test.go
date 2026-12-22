@@ -216,22 +216,6 @@ func TestInvalidStateIsRefusedBeforeCaddy(t *testing.T) {
 	}
 }
 
-func TestRollbackCaddy(t *testing.T) {
-	m, st, fc, _ := setup(t)
-	ctx := context.Background()
-	_ = m.ApplyCaddy(ctx, "admin", "v1")
-	v1 := fc.running
-	_, _ = st.UpdateSettings(ctx, func(s *store.Settings) error { s.ACMEStaging = false; return nil })
-	_ = m.ApplyCaddy(ctx, "admin", "v2")
-	vs, _ := st.ListConfigVersions(ctx, Caddy, 10)
-	if err := m.RollbackCaddy(ctx, "admin", vs[1].ID); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(fc.running, v1) {
-		t.Fatal("rollback did not restore v1")
-	}
-}
-
 func TestApplyAutheliaValidatesAndRestarts(t *testing.T) {
 	m, st, _, fd := setup(t)
 	ctx := context.Background()
