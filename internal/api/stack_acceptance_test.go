@@ -329,7 +329,7 @@ func TestUpgradeFrom023AsksTheOwnerAgain(t *testing.T) {
 			INSERT INTO settings(key, value) VALUES ('owner_user_id', '1')`, testUser, now, now); err != nil {
 			t.Fatal(err)
 		}
-		for name, compose := range map[string]string{"home": strings.Replace(usbCompose, "${DEVICE}", "/dev/ttyACM0", 1), "plain": namedCompose} {
+		for name, compose := range map[string]string{"home": strings.Replace(usbCompose, "${DEVICE}", "/dev/ttyACM0", 1), "plain": namedCompose, "refused": refusedCompose} {
 			if _, err := db.Exec(`INSERT INTO stacks(name, compose, env, unsafe_ack, created_at, updated_at, deployed_at) VALUES (?, ?, '', 1, ?, ?, ?)`, name, compose, now, now, now); err != nil {
 				t.Fatal(err)
 			}
@@ -348,6 +348,7 @@ func TestUpgradeFrom023AsksTheOwnerAgain(t *testing.T) {
 	if r := owner.do("GET", "/api/stacks", nil); r.Status != http.StatusOK || strings.Contains(string(r.Raw), "unsafe_ack") {
 		t.Errorf("list: %d %s", r.Status, r.Raw)
 	}
+	wantMarks(t, owner, map[string]string{"home": "waiting", "plain": "clear", "refused": "refused"})
 	if r := owner.do("POST", "/api/stacks/home/deploy", nil); r.Status != 422 || r.code() != "waits_for_owner" {
 		t.Errorf("deploy: %d %s", r.Status, r.Raw)
 	}

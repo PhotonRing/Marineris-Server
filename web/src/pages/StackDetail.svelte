@@ -230,6 +230,7 @@
 
   // What the stack buttons can do in its current state.
   let deployed = $derived(summary && summary.state !== 'not_deployed');
+  const stopNote = 'Stopping it removes its containers: it then needs a deployment to run again.';
   let anyRunning = $derived(!!summary?.services.some((s) => s.containers.some((c) => c.state === 'running')));
   let anyStopped = $derived(!!summary?.services.some((s) => s.containers.some((c) => c.state !== 'running')));
   const serviceAction = (action, done) => run(action, () => post(`${base}/services/${encodeURIComponent(selected)}/${action}`), done);
@@ -341,6 +342,7 @@
             <span class="muted">{summary.services.length} service{summary.services.length === 1 ? '' : 's'} · deployed {stack.deployed_at ? new Date(stack.deployed_at).toLocaleString() : 'never'}</span>
             {#if stack.reserved}<span class="badge warn">reserved name</span>{/if}
             {#if stack.policy === 'waiting'}<span class="badge warn" title="Its unsafe settings have to be accepted by the Owner before it is deployed">waits for the Owner</span>{/if}
+            {#if stack.policy === 'refused' && !stack.reserved}<span class="badge error" title="It cannot be deployed as it is: the reasons are below">refused</span>{/if}
             {#if stack.policy === 'accepted'}<span class="badge" title="The Owner accepted settings that can give its containers control of the server">unsafe, accepted</span>{/if}
             {#if summary.pending_changes}<span class="badge warn" title="compose.yaml was saved after the last deployment: press Apply changes">changes not applied</span>{/if}
           </div>
@@ -379,13 +381,19 @@
     {#if stack.policy === 'waiting'}
       <div class="alert warning spread">
         {#if isOwner}
-          <span>This stack waits for you: it has settings that can give its containers control of the server. It is deployed only once you accept them.</span>
+          <span>This stack waits for you: it has settings that can give its containers control of the server. It is deployed only once you accept them. {#if deployed}{stopNote}{/if}</span>
           <button onclick={() => askAccept()} title="See the unsafe settings of this stack and accept them">Review and accept</button>
         {:else}
-          <span>This stack waits for the Owner, who alone can accept the settings below. Until then it can be edited, not deployed.</span>
+          <span>This stack waits for the Owner, who alone can accept the settings below. Until then it can be edited, not deployed. {#if deployed}{stopNote}{/if}</span>
         {/if}
       </div>
       {#if !isOwner}<PolicyFindings check={stack} />{/if}
+    {:else if stack.policy === 'refused' && !stack.reserved}
+      <div class="alert error">
+        This stack cannot be deployed as it is, for the reasons below. It can still be edited, started, restarted, stopped and deleted.
+        {#if deployed}{stopNote}{/if}
+      </div>
+      <PolicyFindings check={stack} />
     {/if}
 
     <div class={{ 'stack-layout': !stack.reserved }}>

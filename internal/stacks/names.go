@@ -43,9 +43,15 @@ func (m *Manager) projectsOf(cs []docker.Container) map[string]bool {
 func (m *Manager) OwnProjects(ctx context.Context) (map[string]bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	var names map[string]bool
 	cs, err := m.docker.List(ctx)
-	if err == nil {
+	return m.ownProjectsAmong(cs, err == nil)
+}
+
+// ownProjectsAmong is OwnProjects for the containers Docker listed, if it
+// answered.
+func (m *Manager) ownProjectsAmong(cs []docker.Container, answered bool) (map[string]bool, error) {
+	var names map[string]bool
+	if answered {
 		names = m.projectsOf(cs)
 	} else {
 		m.mu.Lock()
