@@ -181,11 +181,20 @@ func (f *fakeStacks) CheckName(ctx context.Context, name string) error {
 func (f *fakeStacks) OwnProjects(ctx context.Context) (map[string]bool, error) {
 	return f.manager().OwnProjects(ctx)
 }
-func (f *fakeStacks) Deploy(_ context.Context, name string, _, _ []byte, _ bool) error {
+func (f *fakeStacks) WrittenInFile(ctx context.Context, name string, c []byte) []stacks.Setting {
+	return f.manager().WrittenInFile(ctx, name, c)
+}
+func (f *fakeStacks) Deploy(ctx context.Context, name string, c, e []byte, accepted []stacks.Acceptance) error {
+	if _, err := f.manager().Deployable(ctx, name, c, e, accepted); err != nil {
+		return err
+	}
 	f.record("deploy:" + name)
 	return nil
 }
-func (f *fakeStacks) Recreate(_ context.Context, name string, _, _ []byte, _ bool, _ []string, _ bool) error {
+func (f *fakeStacks) Recreate(ctx context.Context, name string, c, e []byte, accepted []stacks.Acceptance, _ []string, _ bool) error {
+	if _, err := f.manager().Deployable(ctx, name, c, e, accepted); err != nil {
+		return err
+	}
 	f.record("recreate:" + name)
 	return nil
 }

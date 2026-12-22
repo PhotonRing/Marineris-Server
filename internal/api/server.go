@@ -72,8 +72,10 @@ type DockerAPI interface {
 // StacksAPI is the subset of the stack manager used by the API.
 type StacksAPI interface {
 	Check(ctx context.Context, name string, composeYAML, env []byte) ([]stacks.Violation, error)
-	Deploy(ctx context.Context, name string, composeYAML, env []byte, unsafeAck bool) error
-	Recreate(ctx context.Context, name string, composeYAML, env []byte, unsafeAck bool, services []string, pull bool) error
+	// WrittenInFile lists the unsafe settings whose value is not from .env.
+	WrittenInFile(ctx context.Context, name string, composeYAML []byte) []stacks.Setting
+	Deploy(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance) error
+	Recreate(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance, services []string, pull bool) error
 	Down(ctx context.Context, name string, removeVolumes bool) error
 	Remove(name string) error
 	BindRoots() []string
@@ -495,12 +497,18 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, &Error{Status: http.StatusNotFound, Code: "not_found", Message: "not found"})
 	case errors.Is(err, store.ErrConflict):
 		writeError(w, &Error{Status: http.StatusConflict, Code: "conflict", Message: "an item with the same name already exists"})
+	case errors.Is(err, store.ErrChanged):
+		writeError(w, errStackChanged)
 	case errors.Is(err, store.ErrInUse):
 		writeError(w, &Error{Status: http.StatusConflict, Code: "in_use", Message: "still in use"})
 	case errors.As(err, &ve):
 		writeError(w, &Error{Status: http.StatusBadRequest, Code: "invalid_config", Message: "the change would produce an invalid configuration", Details: ve.Problems})
 	case errors.As(err, &pe):
-		writeError(w, &Error{Status: http.StatusUnprocessableEntity, Code: "policy", Message: "the stack violates the security policy", Details: pe.Violations})
+		code, msg := "policy", "the stack violates the security policy"
+		if pe.State() == stacks.StateWaiting {
+			code, msg = "waits_for_owner", "the stack waits for the Owner, who alone can accept its unsafe settings"
+		}
+		writeError(w, &Error{Status: http.StatusUnprocessableEntity, Code: code, Message: msg, Details: pe.Violations})
 	case errors.As(err, &apErr):
 		writeError(w, &Error{Status: http.StatusBadGateway, Code: "apply_failed", Message: apErr.Error()})
 	case errors.As(err, &fe):

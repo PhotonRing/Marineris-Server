@@ -411,21 +411,23 @@ func (s *Store) DeleteRouteIcon(ctx context.Context, routeID int64) error {
 
 // Stack is a docker-compose project managed by Marineris.
 type Stack struct {
-	Name       string     `json:"name"`
-	Compose    string     `json:"compose"`
-	Env        string     `json:"-"` // sealed .env contents
-	UnsafeAck  bool       `json:"unsafe_ack"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  time.Time  `json:"updated_at"`
-	DeployedAt *time.Time `json:"deployed_at"`
+	Name    string `json:"name"`
+	Compose string `json:"compose"`
+	Env     string `json:"-"` // sealed .env contents
+	// Acceptances are the unsafe settings the Owner accepted, sealed; "" when
+	// there are none.
+	Acceptances string     `json:"-"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+	DeployedAt  *time.Time `json:"deployed_at"`
 }
 
-const stackCols = `name, compose, env, unsafe_ack, created_at, updated_at, deployed_at`
+const stackCols = `name, compose, env, acceptances, created_at, updated_at, deployed_at`
 
 func scanStack(row interface{ Scan(...any) error }) (*Stack, error) {
 	var st Stack
 	var dep sql.NullTime
-	if err := row.Scan(&st.Name, &st.Compose, &st.Env, &st.UnsafeAck, &st.CreatedAt, &st.UpdatedAt, &dep); err != nil {
+	if err := row.Scan(&st.Name, &st.Compose, &st.Env, &st.Acceptances, &st.CreatedAt, &st.UpdatedAt, &dep); err != nil {
 		return nil, notFound(err)
 	}
 	st.DeployedAt = nullTime(dep)
@@ -436,8 +438,8 @@ func scanStack(row interface{ Scan(...any) error }) (*Stack, error) {
 func (s *Store) CreateStack(ctx context.Context, st *Stack) error {
 	now := s.now()
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO stacks(name, compose, env, unsafe_ack, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		st.Name, st.Compose, st.Env, st.UnsafeAck, now, now)
+		`INSERT INTO stacks(name, compose, env, acceptances, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		st.Name, st.Compose, st.Env, st.Acceptances, now, now)
 	if isUnique(err) {
 		return ErrConflict
 	}
@@ -445,11 +447,53 @@ func (s *Store) CreateStack(ctx context.Context, st *Stack) error {
 	return err
 }
 
-// UpdateStack replaces the compose file, env and unsafe flag of a stack.
-func (s *Store) UpdateStack(ctx context.Context, st *Stack) error {
+// asRead matches the stack only if it is still what the caller read: what was
+// decided about its file, .env and acceptances holds for these.
+const asRead = ` WHERE name = ? AND compose = ? AND env = ? AND acceptances = ?`
+
+// changedOrGone explains why asRead matched nothing.
+func changedOrGone(ctx context.Context, tx *sql.Tx, name string) error {
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM stacks WHERE name = ?`, name).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return ErrChanged
+}
+
+// UpdateStack replaces the compose file, env and acceptances of a stack, unless
+// it is no longer read (ErrChanged).
+func (s *Store) UpdateStack(ctx context.Context, read, st *Stack) error {
 	st.UpdatedAt = s.now()
-	return s.execOne(ctx, `UPDATE stacks SET compose = ?, env = ?, unsafe_ack = ?, updated_at = ? WHERE name = ?`,
-		st.Compose, st.Env, st.UnsafeAck, st.UpdatedAt, st.Name)
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE stacks SET compose = ?, env = ?, acceptances = ?, updated_at = ?`+asRead,
+			st.Compose, st.Env, st.Acceptances, st.UpdatedAt, read.Name, read.Compose, read.Env, read.Acceptances)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n > 0 {
+			return err
+		}
+		return changedOrGone(ctx, tx, read.Name)
+	})
+}
+
+// AcceptStack replaces the acceptances of a stack, unless it is no longer read
+// (ErrChanged). Its file did not change: neither does its date.
+func (s *Store) AcceptStack(ctx context.Context, read *Stack, acceptances string) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE stacks SET acceptances = ?`+asRead,
+			acceptances, read.Name, read.Compose, read.Env, read.Acceptances)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n > 0 {
+			return err
+		}
+		return changedOrGone(ctx, tx, read.Name)
+	})
 }
 
 // MarkStackDeployed records a successful deployment.
@@ -480,13 +524,15 @@ func (s *Store) ListStacks(ctx context.Context) ([]*Stack, error) {
 	return out, rows.Err()
 }
 
-// RenameStack renames a stack, with its new compose file and .env (sealed
-// for the new name), and moves its service icons.
-func (s *Store) RenameStack(ctx context.Context, oldName string, st *Stack) error {
+// RenameStack renames a stack, with its new compose file, .env and acceptances
+// (sealed for the new name), and moves its service icons. It fails with
+// ErrChanged when the stack is no longer read.
+func (s *Store) RenameStack(ctx context.Context, read, st *Stack) error {
+	oldName := read.Name
 	st.UpdatedAt = s.now()
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE stacks SET name = ?, compose = ?, env = ?, updated_at = ? WHERE name = ?`,
-			st.Name, st.Compose, st.Env, st.UpdatedAt, oldName)
+		res, err := tx.ExecContext(ctx, `UPDATE stacks SET name = ?, compose = ?, env = ?, acceptances = ?, updated_at = ?`+asRead,
+			st.Name, st.Compose, st.Env, st.Acceptances, st.UpdatedAt, oldName, read.Compose, read.Env, read.Acceptances)
 		if isUnique(err) {
 			return ErrConflict
 		}
@@ -494,7 +540,7 @@ func (s *Store) RenameStack(ctx context.Context, oldName string, st *Stack) erro
 			return err
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
-			return ErrNotFound
+			return changedOrGone(ctx, tx, oldName)
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE images SET key = ? || substr(key, ?) WHERE kind = ? AND substr(key, 1, ?) = ?`,
 			st.Name+"/", len(oldName)+2, ImageService, len(oldName)+1, oldName+"/")

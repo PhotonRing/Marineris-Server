@@ -139,7 +139,8 @@ func (s *Server) handleContainerRemove(w http.ResponseWriter, r *http.Request, r
 // and are needed to understand failures.
 func dockerErr(err error) error {
 	var ae *Error
-	if errors.As(err, &ae) || errors.Is(err, stacks.ErrOwnProject) || errors.Is(err, stacks.ErrOwnProjectUnknown) {
+	var pe *stacks.PolicyError
+	if errors.As(err, &ae) || errors.As(err, &pe) || errors.Is(err, stacks.ErrOwnProject) || errors.Is(err, stacks.ErrOwnProjectUnknown) {
 		return err
 	}
 	msg := err.Error()
@@ -160,6 +161,14 @@ type stackView struct {
 	// Reserved: the stack has the name of Marineris's own Compose project, so
 	// it can only be opened and deleted.
 	Reserved bool `json:"reserved"`
+	// Version identifies the file and the .env shown: accepting the stack
+	// sends it back.
+	Version string `json:"version"`
+	stacks.Review
+}
+
+func newStackView(st *store.Stack, env string, review stacks.Review) stackView {
+	return stackView{Stack: st, Env: env, Version: stackVersion(st.Compose, env), Review: review}
 }
 
 // storedStack returns the stack of the request, to read it.
@@ -234,7 +243,7 @@ func (s *Server) handleStackList(w http.ResponseWriter, r *http.Request, rc *req
 	for _, st := range list {
 		item := map[string]any{
 			"name": st.Name, "created_at": st.CreatedAt, "updated_at": st.UpdatedAt, "deployed_at": st.DeployedAt,
-			"unsafe_ack": st.UnsafeAck, "containers": total[st.Name], "running": running[st.Name],
+			"containers": total[st.Name], "running": running[st.Name],
 			"reserved": reserved[st.Name],
 		}
 		// A stack whose file cannot be read is still listed, without details.
@@ -253,23 +262,14 @@ func (s *Server) handleStackList(w http.ResponseWriter, r *http.Request, rc *req
 }
 
 type stackRequest struct {
-	Name      string `json:"name"`
-	Compose   string `json:"compose"`
-	Env       string `json:"env"`
-	UnsafeAck bool   `json:"unsafe_ack"`
+	Name    string `json:"name"`
+	Compose string `json:"compose"`
+	Env     string `json:"env"`
 }
 
 func (s *Server) requireStacks() error {
 	if s.Stacks == nil {
 		return &Error{Status: http.StatusServiceUnavailable, Code: "docker_unavailable", Message: "stack management is not available"}
-	}
-	return nil
-}
-
-// checkUnsafe requires a step-up before a stack may opt into unsafe settings.
-func (s *Server) checkUnsafe(rc *reqCtx, req *stackRequest, prev *store.Stack) error {
-	if req.UnsafeAck && (prev == nil || !prev.UnsafeAck) && !s.Sessions.RecentlyAuthenticated(rc.session, StepUpWindow) {
-		return &Error{Status: http.StatusForbidden, Code: "reauth_required", Message: "confirm your identity to allow unsafe settings"}
 	}
 	return nil
 }
@@ -285,21 +285,20 @@ func (s *Server) handleStackCheck(w http.ResponseWriter, r *http.Request, rc *re
 	if req.Name == "" {
 		req.Name = "check"
 	}
-	vs, err := s.Stacks.Check(r.Context(), req.Name, []byte(req.Compose), []byte(req.Env))
+	// The editor of a stored stack shows what is already accepted.
+	var accepted []stacks.Acceptance
+	st, err := s.Store.GetStack(r.Context(), req.Name)
+	if err == nil {
+		accepted, err = s.acceptances(st)
+	}
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	review, err := s.reviewStack(r.Context(), req.Name, req.Compose, req.Env, accepted)
 	if err != nil {
 		return badRequest(err.Error())
 	}
-	if err := s.Stacks.CheckName(r.Context(), req.Name); errors.Is(err, stacks.ErrOwnProject) {
-		vs = append(vs, stacks.Violation{Setting: "name", Value: req.Name, Message: err.Error(), Level: stacks.Refused})
-	}
-	return ok(w, map[string]any{"violations": vs, "blocking": nonNilV(stacks.Blocking(vs, req.UnsafeAck))})
-}
-
-func nonNilV(v []stacks.Violation) []stacks.Violation {
-	if v == nil {
-		return []stacks.Violation{}
-	}
-	return v
+	return ok(w, review)
 }
 
 func (s *Server) handleStackCreate(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -318,22 +317,20 @@ func (s *Server) handleStackCreate(w http.ResponseWriter, r *http.Request, rc *r
 	if err := s.Stacks.CheckName(ctx, req.Name); errors.Is(err, stacks.ErrOwnProject) {
 		return fieldError("name", err.Error())
 	}
-	if err := s.checkUnsafe(rc, &req, nil); err != nil {
-		return err
-	}
-	if _, err := s.Stacks.Check(ctx, req.Name, []byte(req.Compose), []byte(req.Env)); err != nil {
+	review, err := s.reviewStack(ctx, req.Name, req.Compose, req.Env, nil)
+	if err != nil {
 		return badRequest(err.Error())
 	}
 	env, err := s.sealEnv(req.Name, req.Env)
 	if err != nil {
 		return err
 	}
-	st := &store.Stack{Name: req.Name, Compose: req.Compose, Env: env, UnsafeAck: req.UnsafeAck}
+	st := &store.Stack{Name: req.Name, Compose: req.Compose, Env: env}
 	if err := s.Store.CreateStack(ctx, st); err != nil {
 		return err
 	}
 	s.audit(r, rc, "stack.create", st.Name, true, "")
-	return ok(w, stackView{Stack: st, Env: req.Env})
+	return ok(w, newStackView(st, req.Env, review))
 }
 
 func (s *Server) handleStackGet(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -345,8 +342,19 @@ func (s *Server) handleStackGet(w http.ResponseWriter, r *http.Request, rc *reqC
 	if err != nil {
 		return err
 	}
-	reserved := s.Stacks != nil && errors.Is(s.Stacks.CheckName(r.Context(), st.Name), stacks.ErrOwnProject)
-	return ok(w, stackView{Stack: st, Env: env, Reserved: reserved})
+	accepted, err := s.acceptances(st)
+	if err != nil {
+		return err
+	}
+	view := newStackView(st, env, stacks.NewReview(nil, nil))
+	if s.Stacks != nil {
+		view.Reserved = errors.Is(s.Stacks.CheckName(r.Context(), st.Name), stacks.ErrOwnProject)
+		if view.Review, err = s.reviewStack(r.Context(), st.Name, st.Compose, env, accepted); err != nil {
+			// The stack is opened all the same, to be corrected.
+			view.Review = stacks.NewReview([]stacks.Violation{{Message: err.Error(), Level: stacks.Refused}}, nil)
+		}
+	}
+	return ok(w, view)
 }
 
 func (s *Server) handleStackUpdate(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -362,22 +370,23 @@ func (s *Server) handleStackUpdate(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return err
 	}
-	if err := s.checkUnsafe(rc, &req, st); err != nil {
+	accepted, err := s.acceptances(st)
+	if err != nil {
 		return err
 	}
-	if _, err := s.Stacks.Check(ctx, st.Name, []byte(req.Compose), []byte(req.Env)); err != nil {
+	review, err := s.reviewStack(ctx, st.Name, req.Compose, req.Env, accepted)
+	if err != nil {
 		return badRequest(err.Error())
 	}
 	env, err := s.sealEnv(st.Name, req.Env)
 	if err != nil {
 		return err
 	}
-	st.Compose, st.Env, st.UnsafeAck = req.Compose, env, req.UnsafeAck
-	if err := s.Store.UpdateStack(ctx, st); err != nil {
+	if st, err = s.saveStack(ctx, st, req.Compose, env, review); err != nil {
 		return err
 	}
 	s.audit(r, rc, "stack.update", st.Name, true, "")
-	return ok(w, stackView{Stack: st, Env: req.Env})
+	return ok(w, newStackView(st, req.Env, review))
 }
 
 func (s *Server) handleStackDeploy(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -393,13 +402,13 @@ func (s *Server) handleStackDeploy(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return err
 	}
-	err = s.Stacks.Deploy(ctx, st.Name, []byte(st.Compose), []byte(env), st.UnsafeAck)
+	accepted, err := s.acceptances(st)
+	if err != nil {
+		return err
+	}
+	err = s.Stacks.Deploy(ctx, st.Name, []byte(st.Compose), []byte(env), accepted)
 	s.audit(r, rc, "stack.deploy", st.Name, err == nil, errString(err))
 	if err != nil {
-		var pe *stacks.PolicyError
-		if errors.As(err, &pe) {
-			return err
-		}
 		return dockerErr(err)
 	}
 	if err := s.Store.MarkStackDeployed(ctx, st.Name); err != nil {

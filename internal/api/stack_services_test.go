@@ -284,7 +284,7 @@ func TestAStackOnAMarinerisNetworkCanLeaveIt(t *testing.T) {
 	const compose = "services:\n  app:\n    image: x\n    networks: [ui]\nnetworks:\n  ui: {external: true, name: marineris_ui}\n"
 	deployed := func(name string) {
 		t.Helper()
-		if err := e.store.CreateStack(t.Context(), &store.Stack{Name: name, Compose: compose, UnsafeAck: true}); err != nil {
+		if err := e.store.CreateStack(t.Context(), &store.Stack{Name: name, Compose: compose}); err != nil {
 			t.Fatal(err)
 		}
 	}

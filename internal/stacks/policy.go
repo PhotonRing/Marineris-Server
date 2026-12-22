@@ -24,8 +24,8 @@ const (
 	// Refused settings are never deployed: they cannot work here, would hand
 	// the host to the stack, or would reach Marineris itself.
 	Refused Level = "refused"
-	// Unsafe settings give a container more control of the server, and have to
-	// be accepted explicitly.
+	// Unsafe settings give a container more control of the server: the Owner
+	// has to accept them.
 	Unsafe Level = "unsafe"
 )
 
@@ -43,6 +43,8 @@ type Violation struct {
 	Value   string `json:"value"`
 	Message string `json:"message"`
 	Level   Level  `json:"level"`
+	// Accepted: the Owner accepted this unsafe setting (NewReview).
+	Accepted bool `json:"accepted,omitempty"`
 }
 
 // Policy configures the checks.
@@ -86,19 +88,9 @@ func PreScan(raw []byte) []Violation {
 	invalid := func(msg string) []Violation {
 		return []Violation{{Message: msg, Level: Refused}}
 	}
-	var docs []map[string]any
-	for dec := yaml.NewDecoder(bytes.NewReader(raw)); ; {
-		var doc map[string]any
-		err := dec.Decode(&doc)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return invalid("invalid YAML: " + err.Error())
-		}
-		if doc != nil {
-			docs = append(docs, doc)
-		}
+	docs, err := documents(raw)
+	if err != nil {
+		return invalid("invalid YAML: " + err.Error())
 	}
 	if len(docs) == 0 {
 		return invalid("the compose file is empty")
@@ -114,6 +106,25 @@ func PreScan(raw []byte) []Violation {
 		out = append(out, invalid("the compose file defines no services")...)
 	}
 	return out
+}
+
+// documents decodes the YAML documents of a compose file, without the empty
+// ones.
+func documents(raw []byte) ([]map[string]any, error) {
+	var docs []map[string]any
+	for dec := yaml.NewDecoder(bytes.NewReader(raw)); ; {
+		var doc map[string]any
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			return docs, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if doc != nil {
+			docs = append(docs, doc)
+		}
+	}
 }
 
 func preScanDocument(doc map[string]any) []Violation {
@@ -272,16 +283,4 @@ func within(p, root string) bool {
 	}
 	p, root = filepath.Clean(p), filepath.Clean(root)
 	return p == root || strings.HasPrefix(p, root+string(filepath.Separator))
-}
-
-// Blocking returns the violations that prevent deployment given whether the
-// admin acknowledged the unsafe ones.
-func Blocking(vs []Violation, unsafeAck bool) []Violation {
-	var out []Violation
-	for _, v := range vs {
-		if v.Level != Unsafe || !unsafeAck {
-			out = append(out, v)
-		}
-	}
-	return out
 }

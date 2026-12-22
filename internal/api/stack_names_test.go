@@ -34,6 +34,7 @@ var stackChanges = []struct {
 }{
 	{"PUT", "", map[string]any{"name": "x", "compose": namedCompose, "env": ""}},
 	{"POST", "/rename", map[string]any{"name": "other"}},
+	{"POST", "/accept", map[string]any{"version": "x", "settings": []any{}}},
 	{"POST", "/deploy", nil},
 	{"POST", "/down", nil},
 	{"POST", "/start", nil},
@@ -96,8 +97,8 @@ func TestNoStackTakesTheNameOfMarinerisProject(t *testing.T) {
 		if _, err := e.store.GetStack(t.Context(), name); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("%s is stored: %v", name, err)
 		}
-		r := owner.do("POST", "/api/stacks/check", map[string]any{"name": name, "compose": namedCompose, "unsafe_ack": true})
-		if r.Status != http.StatusOK || len(r.Body["blocking"].([]any)) != 1 || !strings.Contains(string(r.Raw), "Compose project") {
+		r := owner.do("POST", "/api/stacks/check", map[string]any{"name": name, "compose": namedCompose})
+		if r.Status != http.StatusOK || r.Body["policy"] != "refused" || len(r.Body["findings"].([]any)) != 1 || !strings.Contains(string(r.Raw), "Compose project") {
 			t.Errorf("check of %s: %d %s", name, r.Status, r.Raw)
 		}
 		if want := `"setting":"name","value":"` + name + `"`; !strings.Contains(string(r.Raw), want) {

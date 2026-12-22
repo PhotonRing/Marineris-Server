@@ -26,21 +26,32 @@ import (
 // MaxComposeSize bounds compose and .env documents.
 const MaxComposeSize = 256 << 10
 
-// PolicyError reports blocking policy violations.
+// PolicyError reports the findings that prevent a deployment.
 type PolicyError struct{ Violations []Violation }
 
+// State tells whether the Owner can accept what blocks the stack
+// (StateWaiting) or nobody can (StateRefused).
+func (e *PolicyError) State() State { return NewReview(e.Violations, nil).Policy }
+
+// Error names the settings only: it goes to the audit log, and values and
+// messages can quote the stack's .env.
 func (e *PolicyError) Error() string {
-	msgs := make([]string, 0, len(e.Violations))
+	names := make([]string, 0, len(e.Violations))
 	for _, v := range e.Violations {
-		var parts []string
-		for _, p := range []string{v.Service, v.Setting, v.Message} {
-			if p != "" {
-				parts = append(parts, p)
-			}
+		switch {
+		case v.Setting == "":
+			names = append(names, "invalid compose file")
+		case v.Service == "":
+			names = append(names, v.Setting)
+		default:
+			names = append(names, v.Service+": "+v.Setting)
 		}
-		msgs = append(msgs, strings.Join(parts, ": "))
 	}
-	return "stack refused by policy: " + strings.Join(msgs, "; ")
+	why := "refused by the policy: "
+	if e.State() == StateWaiting {
+		why = "waits for the Owner: "
+	}
+	return why + strings.Join(names, "; ")
 }
 
 // Docker lists what already exists on the server (docker.Client).
@@ -201,18 +212,28 @@ func (m *Manager) compose() (api.Compose, error) {
 	return svc, nil
 }
 
-// Deploy loads, checks and starts (or updates) a stack. unsafeAck accepts
-// the unsafe settings.
-func (m *Manager) Deploy(ctx context.Context, name string, composeYAML, env []byte, unsafeAck bool) error {
+// Deployable loads a stack and returns it only if it may be deployed: its name
+// is free, nothing in it is refused, and the Owner accepted what is unsafe.
+// What is deployed is the project returned, not the files read again.
+func (m *Manager) Deployable(ctx context.Context, name string, composeYAML, env []byte, accepted []Acceptance) (*types.Project, error) {
 	if err := m.CheckName(ctx, name); err != nil {
-		return err
+		return nil, err
 	}
 	project, vs, err := m.Load(ctx, name, composeYAML, env)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if blocking := Blocking(vs, unsafeAck); len(blocking) > 0 {
-		return &PolicyError{Violations: blocking}
+	if err := NewReview(vs, accepted).Err(); err != nil {
+		return nil, err
+	}
+	return project, nil
+}
+
+// Deploy checks (Deployable) and starts, or updates, a stack.
+func (m *Manager) Deploy(ctx context.Context, name string, composeYAML, env []byte, accepted []Acceptance) error {
+	project, err := m.Deployable(ctx, name, composeYAML, env, accepted)
+	if err != nil {
+		return err
 	}
 	if err := m.Write(name, composeYAML, env); err != nil {
 		return err
@@ -235,16 +256,10 @@ func (m *Manager) Deploy(ctx context.Context, name string, composeYAML, env []by
 // Recreate recreates services of a deployed stack (every service when none
 // is given) from its current definition, pulling their images first when
 // pull is set ("update"). Other services are left as they are.
-func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []byte, unsafeAck bool, services []string, pull bool) error {
-	if err := m.CheckName(ctx, name); err != nil {
-		return err
-	}
-	project, vs, err := m.Load(ctx, name, composeYAML, env)
+func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []byte, accepted []Acceptance, services []string, pull bool) error {
+	project, err := m.Deployable(ctx, name, composeYAML, env, accepted)
 	if err != nil {
 		return err
-	}
-	if blocking := Blocking(vs, unsafeAck); len(blocking) > 0 {
-		return &PolicyError{Violations: blocking}
 	}
 	for _, s := range services {
 		if _, ok := project.Services[s]; !ok {

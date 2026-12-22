@@ -37,8 +37,8 @@ func TestTheManagerRefusesToActOnMarinerisProject(t *testing.T) {
 	compose := []byte("services: {app: {image: x}}\n")
 	for _, name := range []string{"marineris", "homelab"} {
 		for action, err := range map[string]error{
-			"deploy":   m.Deploy(t.Context(), name, compose, nil, true),
-			"recreate": m.Recreate(t.Context(), name, compose, nil, true, nil, true),
+			"deploy":   m.Deploy(t.Context(), name, compose, nil, nil),
+			"recreate": m.Recreate(t.Context(), name, compose, nil, nil, nil, true),
 			"down":     m.Down(t.Context(), name, true),
 		} {
 			if !errors.Is(err, ErrOwnProject) {

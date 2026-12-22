@@ -88,8 +88,10 @@ func refusals(t *testing.T, m *Manager, stack, compose, env string) string {
 		t.Fatal(err)
 	}
 	var out []string
-	for _, v := range Blocking(vs, true) {
-		out = append(out, v.Message)
+	for _, v := range vs {
+		if v.Level != Unsafe {
+			out = append(out, v.Message)
+		}
 	}
 	return strings.Join(out, "\n")
 }
@@ -250,13 +252,6 @@ func TestPreScanBlocksFileReadsOutsideStack(t *testing.T) {
 		if err == nil && len(vs) == 0 {
 			t.Errorf("%s: accepted", name)
 		}
-	}
-}
-
-func TestBlocking(t *testing.T) {
-	vs := []Violation{{Setting: "privileged", Level: Unsafe}, {Setting: "volumes", Level: Refused}}
-	if len(Blocking(vs, false)) != 2 || len(Blocking(vs, true)) != 1 {
-		t.Fatal("unsafe ack must only lift unsafe findings")
 	}
 }
 

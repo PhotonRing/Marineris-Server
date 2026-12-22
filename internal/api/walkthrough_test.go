@@ -222,7 +222,7 @@ func TestWalkthrough(t *testing.T) {
 		t.Fatal("stack .env stored in clear text")
 	}
 	must("PUT", "/api/stacks/demo", map[string]any{"compose": compose, "env": "TZ=Europe/Paris"})
-	if r := must("POST", "/api/stacks/check", map[string]any{"compose": "include: [/etc/x]\nservices: {a: {image: x}}"}); len(r.Body["blocking"].([]any)) == 0 {
+	if r := must("POST", "/api/stacks/check", map[string]any{"compose": "include: [/etc/x]\nservices: {a: {image: x}}"}); r.Body["policy"] != "refused" {
 		t.Fatal("check did not block include")
 	}
 	must("POST", "/api/stacks/demo/deploy", nil)
