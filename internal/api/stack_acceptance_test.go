@@ -2,6 +2,7 @@ package api
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -261,7 +262,7 @@ func TestAcceptancesAreAudited(t *testing.T) {
 	owner.do("POST", "/api/stacks/home/deploy", nil)
 	mustAccept(t, owner, "home")
 	got := e.audited("stack.accept", "%[1]s %[2]s %[3]s %[4]v: %[5]s")
-	want := testUser + " stack.accept home true: app: devices = (value from .env); app: privileged = true"
+	want := testUser + " stack.accept home true: app: devices = (value not in the file); app: privileged = true"
 	if !slices.Equal(got, []string{want}) {
 		t.Errorf("audit log: %q", got)
 	}
@@ -291,17 +292,17 @@ func TestStackChangesDoNotCross(t *testing.T) {
 	mustAccept(t, owner, "home")
 	next := *read
 	next.Compose = namedCompose
-	if err := e.store.UpdateStack(t.Context(), read, &next); err != store.ErrChanged {
+	if err := e.store.UpdateStack(t.Context(), read, &next); !errors.Is(err, store.ErrChanged) {
 		t.Errorf("written over an acceptance: %v", err)
 	}
 	read, _ = e.store.GetStack(t.Context(), "home")
 	mustSaveStack(t, bob, usbCompose, "DEVICE=/dev/sda")
 	next = *read
-	if err := e.store.UpdateStack(t.Context(), read, &next); err != store.ErrChanged {
+	if err := e.store.UpdateStack(t.Context(), read, &next); !errors.Is(err, store.ErrChanged) {
 		t.Errorf("written over an edit: %v", err)
 	}
 	next.Name = "house"
-	if err := e.store.RenameStack(t.Context(), read, &next); err != store.ErrChanged {
+	if err := e.store.RenameStack(t.Context(), read, &next); !errors.Is(err, store.ErrChanged) {
 		t.Errorf("renamed over an edit: %v", err)
 	}
 }

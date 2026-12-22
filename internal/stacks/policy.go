@@ -49,17 +49,36 @@ type Violation struct {
 
 // Policy configures the checks.
 type Policy struct {
-	// StackDir is the stack's own directory on the host.
-	StackDir string
+	// StackDir is the stack's own directory on the host, and StacksDir the one
+	// that holds those of all stacks, in Marineris's data folder.
+	StackDir, StacksDir string
 	// AllowedBindRoots are host directories bind mounts may come from, in
 	// addition to StackDir. Must match the socket proxy's allow-list.
 	AllowedBindRoots []string
-	// ReservedNames are container names used by the Marineris stack.
+	// ReservedNames are container names used by the Marineris stack, besides
+	// the names no container of a stack takes (ownNames).
 	ReservedNames []string
-	// Containers and Networks are the ones that exist on the server.
-	Containers, Networks []Existing
 	// AppsNetwork is the network stacks join to be published.
 	AppsNetwork string
+	Server
+}
+
+// Server is what exists on the server when a stack is checked.
+type Server struct {
+	Containers, Networks []Existing
+	Volumes              []Volume
+	// OwnPaths are the folders of the host that Docker says Marineris uses:
+	// its data folder and those behind its volumes.
+	OwnPaths []string
+}
+
+// Volume is a volume that exists on the server.
+type Volume struct {
+	Name string
+	// Own is set for Marineris's own, which stacks may not use.
+	Own     bool
+	Driver  string
+	Options map[string]string
 }
 
 // Existing is a container or network that exists on the server.
@@ -252,28 +271,51 @@ func find(list []Existing, ref string, wanted func(Existing) bool) (Existing, bo
 	return Existing{}, false
 }
 
-func checkBind(src string, pol Policy) string {
+// checkBind judges a folder or file of the host that a stack mounts. An
+// empty message means that it is allowed. The path is compared as written:
+// symlinks are not followed.
+func checkBind(src string, pol Policy) (Level, string) {
 	if !filepath.IsAbs(src) {
-		return fmt.Sprintf("bind mount %q is not an absolute path", src)
+		return Refused, fmt.Sprintf("bind mount %q is not an absolute path", src)
 	}
 	clean := filepath.Clean(src)
 	for _, f := range forbiddenPaths {
 		if clean == f {
-			return fmt.Sprintf("bind mount of %s is never allowed", clean)
+			return Refused, fmt.Sprintf("bind mount of %s is never allowed", clean)
 		}
 	}
 	if strings.HasSuffix(clean, "docker.sock") || strings.Contains(clean, "/docker.sock") {
-		return noDockerSocket
+		return Refused, noDockerSocket
 	}
 	if within(clean, pol.StackDir) {
-		return ""
+		return "", ""
+	}
+	if within(clean, pol.StacksDir) {
+		return Unsafe, fmt.Sprintf("bind mount %s gives access to the folders of other stacks", clean)
+	}
+	if reachesOwnPath(clean, pol) {
+		return Refused, fmt.Sprintf("bind mount %s reaches the data of Marineris itself", clean)
 	}
 	for _, root := range pol.AllowedBindRoots {
 		if within(clean, root) {
-			return ""
+			return "", ""
 		}
 	}
-	return fmt.Sprintf("bind mount %s is outside the stack directory and the allowed roots (%s)", clean, strings.Join(pol.AllowedBindRoots, ", "))
+	return Refused, fmt.Sprintf("bind mount %s is outside the stack directory and the allowed roots (%s)", clean, strings.Join(pol.AllowedBindRoots, ", "))
+}
+
+// reachesOwnPath tells whether a folder is one of Marineris's, is inside one,
+// or holds one. Its data folder is known without Docker: it holds the stacks.
+func reachesOwnPath(path string, pol Policy) bool {
+	if filepath.Clean(path) == "/" {
+		return true
+	}
+	for _, own := range append([]string{filepath.Dir(pol.StacksDir)}, pol.OwnPaths...) {
+		if within(path, own) || within(own, path) {
+			return true
+		}
+	}
+	return false
 }
 
 // within reports whether p is root or inside root (lexically, after Clean).

@@ -1,6 +1,7 @@
 package stacks
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -24,11 +25,16 @@ const uiNetworkID = "beefc0ffee00112233445566778899aabbccddeeff00112233445566778
 type fakeDocker struct {
 	containers []docker.Container
 	networks   []docker.Network
+	volumes    []docker.Volume
 	err        error
+	volumesErr error
 }
 
 func (f fakeDocker) List(context.Context) ([]docker.Container, error)   { return f.containers, f.err }
 func (f fakeDocker) Networks(context.Context) ([]docker.Network, error) { return f.networks, f.err }
+func (f fakeDocker) Volumes(context.Context) ([]docker.Volume, error) {
+	return f.volumes, cmp.Or(f.err, f.volumesErr)
+}
 
 // installation is a server running deploy/compose.yml under a compose project,
 // next to another stack.
@@ -46,6 +52,18 @@ func installation(t *testing.T, project, apps string) fakeDocker {
 			{ID: "3333", Name: "vpn_default", Stack: "vpn"},
 			{ID: "4444", Name: "beef"},
 		},
+		volumes: []docker.Volume{
+			{Name: "vpn_data", Driver: "local", Stack: "vpn"},
+			{Name: "by-label", Driver: "local", System: true},
+			{Name: "cloud", Driver: "rclone"},
+			{Name: "s_disk", Driver: "local", Stack: "s", Options: map[string]string{"type": "ext4", "device": "/dev/sdb1"}},
+			{Name: "s_etc", Driver: "local", Stack: "s", Options: map[string]string{"type": "none", "o": "bind", "device": "/etc"}},
+			{Name: "s_media", Driver: "local", Stack: "s", Options: map[string]string{"type": "none", "o": "bind", "device": "/srv/media"}},
+			{Name: "s_nas", Driver: "local", Stack: "s", Options: map[string]string{"type": "nfs", "o": "addr=192.168.1.2,rw", "device": ":/media"}},
+		},
+	}
+	for _, key := range ownKeys(t, "volumes", "caddy-admin", "crowdsec-db") {
+		f.volumes = append(f.volumes, docker.Volume{Name: project + "_" + key, Driver: "local", Stack: project, Mountpoint: "/var/lib/docker/volumes/" + project + "_" + key + "/_data"})
 	}
 	for _, key := range ownNetworkKeys(t) {
 		n := docker.Network{ID: "id-of-" + key, Name: project + "_" + key, Stack: project}
@@ -63,19 +81,26 @@ func installation(t *testing.T, project, apps string) fakeDocker {
 // ownNetworkKeys reads the networks of deploy/compose.yml.
 func ownNetworkKeys(t *testing.T) []string {
 	t.Helper()
+	return ownKeys(t, "networks", "ui", "apps")
+}
+
+// ownKeys reads what a section of deploy/compose.yml declares.
+func ownKeys(t *testing.T, section string, expected ...string) []string {
+	t.Helper()
 	raw, err := os.ReadFile("../../deploy/compose.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var doc struct {
-		Networks map[string]any `yaml:"networks"`
-	}
+	var doc map[string]any
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	keys := slices.Sorted(maps.Keys(doc.Networks))
-	if !slices.Contains(keys, "ui") || !slices.Contains(keys, "apps") {
-		t.Fatalf("unexpected networks in deploy/compose.yml: %v", keys)
+	declared, _ := doc[section].(map[string]any)
+	keys := slices.Sorted(maps.Keys(declared))
+	for _, key := range expected {
+		if !slices.Contains(keys, key) {
+			t.Fatalf("unexpected %s in deploy/compose.yml: %v", section, keys)
+		}
 	}
 	return keys
 }
@@ -180,10 +205,13 @@ func TestStacksJoinTheAppsAndOtherNetworks(t *testing.T) {
 	}
 }
 
-func TestStacksAreRefusedWhenDockerCannotListNetworks(t *testing.T) {
-	m := NewManager("/stacks", "", nil, nil, fakeDocker{err: errors.New("connection refused")}, "marineris-apps")
-	if got := refusals(t, m, "s", "services: {a: {image: x}}", ""); !strings.Contains(got, "Docker does not answer") {
-		t.Fatalf("refusals %q", got)
+func TestStacksAreRefusedWhenDockerDoesNotAnswer(t *testing.T) {
+	down := errors.New("connection refused")
+	for _, d := range []fakeDocker{{err: down}, {volumesErr: down}} {
+		m := NewManager("/stacks", "", nil, nil, d, "marineris-apps")
+		if got := refusals(t, m, "s", "services: {a: {image: x}}", ""); !strings.Contains(got, "Docker does not answer") {
+			t.Fatalf("refusals %q", got)
+		}
 	}
 }
 

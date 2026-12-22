@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/photonring/marineris-server/internal/docker"
 )
 
 const unsafeCompose = `services:
@@ -115,9 +117,25 @@ func TestSettingsWrittenInTheFile(t *testing.T) {
     ports: ["${PORT}:80"]
     privileged: true
 `
-	got := manager(t).WrittenInFile(t.Context(), "media", []byte(compose))
+	m := manager(t)
+	got := m.WrittenInFile(t.Context(), "media", []byte(compose))
 	want := []Setting{{"app", "cap_add", "SYS_ADMIN"}, {"app", "privileged", "true"}}
 	if !SameSettings(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+
+	// Docker still knows the options .env gave to a volume that exists.
+	d := installation(t, "marineris", "marineris-apps")
+	d.volumes = append(d.volumes, docker.Volume{Name: "media_disk", Driver: "local", Options: map[string]string{"type": "ext4", "device": "/dev/hunter2"}})
+	m.docker = d
+	const disk = "services:\n  app:\n    image: x\n    volumes: ['disk:/d']\nvolumes:\n  disk:\n    driver_opts: {type: ext4, device: '${DISK}'}\n"
+	vs, err := m.Check(t.Context(), "media", []byte(disk), []byte("DISK=/dev/hunter2"))
+	if err != nil || len(UnsafeSettings(vs)) != 1 || !strings.Contains(UnsafeSettings(vs)[0].Value, "hunter2") {
+		t.Fatalf("findings: %v %v", vs, err)
+	}
+	for _, s := range m.WrittenInFile(t.Context(), "media", []byte(disk)) {
+		if strings.Contains(s.Value, "hunter2") {
+			t.Errorf("told as written in the file: %v", s)
+		}
 	}
 }

@@ -78,7 +78,7 @@ var settings = map[reflect.Type]fields{
 		"name":     allowed,
 		"services": rule{check: checkServices},
 		"networks": allowed,
-		"volumes":  allowed,
+		"volumes":  rule{check: checkVolumes},
 		"secrets":  allowed,
 		"configs":  allowed,
 		"jobs":     refused("Marineris does not run jobs"),
@@ -86,7 +86,7 @@ var settings = map[reflect.Type]fields{
 	},
 
 	reflect.TypeFor[types.ServiceConfig](): {
-		"name":           allowed,
+		"name":           judged(checkName),
 		"profiles":       allowed,
 		"deploy":         allowed,
 		"develop":        ignored, // Marineris never watches source files.
@@ -136,7 +136,7 @@ var settings = map[reflect.Type]fields{
 		"extra_hosts":         allowed,
 		"group_add":           allowed,
 		"gpus":                unsafe("gives access to the graphics cards of the host"),
-		"hostname":            allowed,
+		"hostname":            judged(checkName),
 		"image":               allowed,
 		"init":                allowed,
 		"ipc":                 judged(checkNamespace("none", "private", "shareable")),
@@ -180,7 +180,7 @@ var settings = map[reflect.Type]fields{
 		"uts":                 judged(checkNamespace()),
 		"volume_driver":       refused("'volume_driver' is obsolete: declare the volume with its driver"),
 		"volumes":             judged(checkMounts).andInside(),
-		"volumes_from":        unsafe("volumes_from can expose other containers' data"),
+		"volumes_from":        refused("volumes_from gives the data of another container; mount the volumes by name instead"),
 		"working_dir":         allowed,
 	},
 	reflect.TypeFor[types.WorkloadSpec](): {
@@ -214,7 +214,7 @@ var settings = map[reflect.Type]fields{
 		"protocol": allowed, "app_protocol": allowed,
 	},
 	reflect.TypeFor[types.ServiceNetworkConfig](): {
-		"aliases":                allowed,
+		"aliases":                judged(checkAliases),
 		"driver_opts":            judged(checkEndpointOptions),
 		"gw_priority":            allowed,
 		"interface_name":         allowed,

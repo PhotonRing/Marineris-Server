@@ -207,7 +207,7 @@ function hub() {
 }
 
 const stackFindings = ({ name, compose, env }) => {
-  const found = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers });
+  const found = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers, volumes: db.volumes });
   return name === OWN_PROJECT ? [...found, { setting: 'name', value: name, message: ownProject, level: 'refused' }] : found;
 };
 // The findings of a stack and its state, given what the Owner accepted.
@@ -768,9 +768,9 @@ const routes = [
     if (findings.some((f) => f.level !== 'unsafe')) return stackBlocked(findings);
     if (!current.length) return fail(400, 'bad_request', 'the stack has no unsafe setting to accept');
     s.acceptances = current;
-    // The values .env gives are left out, as on the server.
+    // Only values the file holds by itself are logged, as on the server.
     const literal = unsafeSettings(stackFindings({ ...s, env: '' })).map(settingKey);
-    audit('stack.accept', s.name, current.map((f) => `${f.service ? `${f.service}: ` : ''}${f.setting} = ${literal.includes(settingKey(f)) ? f.value : '(value from .env)'}`).join('; '));
+    audit('stack.accept', s.name, current.map((f) => `${f.service ? `${f.service}: ` : ''}${f.setting} = ${literal.includes(settingKey(f)) ? f.value : '(value not in the file)'}`).join('; '));
     return ok(stackDetail(s));
   }],
   ['POST', '/api/stacks/{name}/rename', (p, b) => {

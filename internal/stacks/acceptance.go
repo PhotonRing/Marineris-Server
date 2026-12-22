@@ -140,7 +140,7 @@ func KeepAccepted(vs []Violation, accepted []Acceptance) []Acceptance {
 }
 
 // WrittenInFile lists the unsafe settings whose value the compose file holds by
-// itself. The value of the others comes from .env, and must stay where .env
+// itself. The value of the others can come from .env, and must stay where .env
 // can be read. When it cannot tell, a setting is left out.
 func (m *Manager) WrittenInFile(ctx context.Context, name string, composeYAML []byte) []Setting {
 	docs, err := documents(composeYAML)
@@ -157,11 +157,13 @@ func (m *Manager) WrittenInFile(ctx context.Context, name string, composeYAML []
 	if err := enc.Close(); err != nil {
 		return nil
 	}
-	vs, err := m.Check(ctx, name, literal.Bytes(), nil)
-	if err != nil {
+	project, _, err := m.parse(ctx, name, literal.Bytes(), nil)
+	if err != nil || project == nil {
 		return nil
 	}
-	return UnsafeSettings(vs)
+	// What the server has is left out: Docker reports the options a volume was
+	// created with, which .env may have given.
+	return UnsafeSettings(Check(project, m.policy(name)))
 }
 
 // withoutVariables drops the values that use a variable. An image, which a

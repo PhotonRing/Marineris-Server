@@ -40,10 +40,40 @@ func withoutInherited(found []Violation) []Violation {
 	})
 }
 
-func checkContainerName(c *checker, setting, name string) {
-	if slices.Contains(c.pol.ReservedNames, name) {
-		c.report(Refused, setting, name, fmt.Sprintf("container name %q is reserved for Marineris", name))
+// Names Marineris's own containers answer to. Docker gives a container every
+// name written for it (service, container, hostname, aliases) on each of its
+// networks, the apps network included.
+var (
+	ownNames      = []string{"marineris", "authelia", "crowdsec"}
+	ownNamePrefix = "marineris-"
+)
+
+// dnsName writes a name as DNS compares it.
+func dnsName(name string) string {
+	return strings.TrimRight(strings.ToLower(name), ".")
+}
+
+// checkName refuses the names of Marineris to the containers of a stack. The
+// first label decides: a server's search domain completes a short name.
+func checkName(c *checker, setting, name string) {
+	label, _, _ := strings.Cut(dnsName(name), ".")
+	if slices.Contains(ownNames, label) || strings.HasPrefix(label, ownNamePrefix) {
+		c.report(Refused, setting, name, fmt.Sprintf("the name %q is reserved for Marineris itself", name))
 	}
+}
+
+func checkAliases(c *checker, setting string, aliases []string) {
+	for _, name := range aliases {
+		checkName(c, setting, name)
+	}
+}
+
+func checkContainerName(c *checker, setting, name string) {
+	if slices.Contains(c.pol.ReservedNames, dnsName(name)) {
+		c.report(Refused, setting, name, fmt.Sprintf("the name %q is reserved for Marineris itself", name))
+		return
+	}
+	checkName(c, setting, name)
 }
 
 func checkExtends(c *checker, setting string, e *types.ExtendsConfig) {
@@ -70,10 +100,14 @@ func checkCapabilities(c *checker, setting string, caps []string) {
 }
 
 // checkNamespace judges a namespace of the container (pid, ipc...). Its own,
-// or that of another service of the stack, is allowed.
+// or that of another service of the stack, is allowed; that of a container of
+// Marineris is refused.
 func checkNamespace(own ...string) func(c *checker, setting, mode string) {
 	return func(c *checker, setting, mode string) {
+		marineris, isMarineris := c.ownContainer(mode)
 		switch {
+		case isMarineris:
+			c.report(Refused, setting, mode, "a namespace of the container "+marineris.Name+", reserved for Marineris itself")
 		case slices.Contains(own, mode), strings.HasPrefix(mode, types.ServicePrefix):
 		case mode == "host":
 			c.report(Unsafe, setting, mode, "shares a host namespace with the container")
@@ -83,6 +117,16 @@ func checkNamespace(own ...string) func(c *checker, setting, mode string) {
 			c.report(Unsafe, setting, mode, "namespace that Marineris does not know")
 		}
 	}
+}
+
+// ownContainer returns the container of Marineris that a mode such as
+// "container:<name or ID>" leads to.
+func (c *checker) ownContainer(mode string) (Existing, bool) {
+	ref, ok := strings.CutPrefix(mode, types.ContainerPrefix)
+	if !ok {
+		return Existing{}, false
+	}
+	return findOwn(c.pol.Containers, strings.TrimPrefix(ref, "/"))
 }
 
 // checkNetworks judges the networks a container joins, by their final name.
@@ -96,8 +140,8 @@ func checkNetworks(c *checker, setting string, joined map[string]*types.ServiceN
 // the name of a joined network and network_mode the same way.
 func (c *checker) checkNetwork(setting, ref string) {
 	const useApps = " is reserved for Marineris itself; to publish a service with a route, use the apps network (%s)"
-	if target, ok := strings.CutPrefix(ref, types.NetworkModeContainerPrefix); ok {
-		if own, found := findOwn(c.pol.Containers, strings.TrimPrefix(target, "/")); found {
+	if strings.HasPrefix(ref, types.ContainerPrefix) {
+		if own, found := c.ownContainer(ref); found {
 			c.report(Refused, setting, ref, "the network of the container "+own.Name+fmt.Sprintf(useApps, c.pol.AppsNetwork))
 		} else {
 			c.report(Unsafe, setting, ref, "joins a namespace of another container")
@@ -215,30 +259,101 @@ func checkFile(c *checker, setting, path string) {
 	}
 }
 
-// checkMounts judges what a container mounts. The volumes it names are judged
-// where they are declared.
+// checkMounts judges what a container mounts. The volumes the file declares
+// are judged there (checkVolumes).
 func checkMounts(c *checker, setting string, mounts []types.ServiceVolumeConfig) {
 	for _, m := range mounts {
 		switch m.Type {
 		case types.VolumeTypeBind:
-			if why := checkBind(m.Source, c.pol); why != "" {
-				c.report(Refused, setting, m.String(), why)
+			if level, why := checkBind(m.Source, c.pol); why != "" {
+				c.report(level, setting, m.String(), why)
 			} else if m.Bind != nil && strings.HasSuffix(m.Bind.Propagation, types.PropagationShared) {
-				c.report(Unsafe, setting, m.String(), "what the container mounts there appears on the host")
+				c.report(Unsafe, setting, m.String(), sharedMount)
 			}
-		case types.VolumeTypeVolume, types.VolumeTypeTmpfs, types.VolumeTypeImage:
+		case types.VolumeTypeVolume:
+			// Compose lets a pre_start hook use a volume the file does not
+			// declare, and gives Docker the name as it is written.
+			if _, declared := c.project.Volumes[m.Source]; m.Source == "" || declared {
+				continue
+			}
+			if why := c.refusedVolume(m.Source); why != "" {
+				c.report(Refused, setting, m.String(), why)
+			} else {
+				c.checkExistingVolume(setting+"."+m.Source, m.Source)
+			}
+		case types.VolumeTypeTmpfs, types.VolumeTypeImage:
 		default:
 			c.report(Unsafe, setting, m.Type+":"+m.String(), "type of mount that Marineris does not know")
 		}
 	}
 }
 
+const sharedMount = "what the container mounts there appears on the host"
+
+// checkVolumes judges the volumes a file declares, used or not: by what the
+// file says, and by what Docker says of those that exist, because Compose uses
+// them as they are.
+func checkVolumes(c *checker, setting string, v reflect.Value) {
+	volumes := v.Interface().(types.Volumes)
+	for _, key := range slices.Sorted(maps.Keys(volumes)) {
+		at := setting + "." + key
+		start := len(c.out)
+		c.enter(at, reflect.ValueOf(volumes[key]))
+		declared := slices.Clone(c.out[start:])
+		if c.refusedVolume(volumes[key].Name) != "" {
+			continue // reported with its name
+		}
+		existing := len(c.out)
+		c.checkExistingVolume(at, volumes[key].Name)
+		c.out = append(c.out[:existing], slices.DeleteFunc(slices.Clone(c.out[existing:]), func(v Violation) bool {
+			return slices.ContainsFunc(declared, func(d Violation) bool { return d.Setting == v.Setting && d.Value == v.Value })
+		})...)
+	}
+}
+
 var volumeName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 
-// checkVolumeName refuses what Docker would read as a path of the host.
 func checkVolumeName(c *checker, setting, name string) {
-	if !volumeName.MatchString(name) {
-		c.report(Refused, setting, name, fmt.Sprintf("%q is not a volume name", name))
+	if why := c.refusedVolume(name); why != "" {
+		c.report(Refused, setting, name, why)
+	}
+}
+
+// refusedVolume tells why no stack uses the volume of this final name: it is
+// Marineris's, or Docker would read the name as a path of the host.
+func (c *checker) refusedVolume(name string) string {
+	if name != "" && !volumeName.MatchString(name) {
+		return fmt.Sprintf("%q is not a volume name", name)
+	}
+	if v, found := c.existingVolume(name); found && v.Own {
+		return fmt.Sprintf("the volume %q is reserved for Marineris itself", name)
+	}
+	return ""
+}
+
+func (c *checker) existingVolume(name string) (Volume, bool) {
+	i := slices.IndexFunc(c.pol.Volumes, func(v Volume) bool { return v.Name == name })
+	if i < 0 {
+		return Volume{}, false
+	}
+	return c.pol.Volumes[i], true
+}
+
+// checkExistingVolume judges a volume that exists by its real driver and
+// options, whatever the file says of it.
+func (c *checker) checkExistingVolume(setting, name string) {
+	v, found := c.existingVolume(name)
+	if !found {
+		return
+	}
+	start := len(c.out)
+	checkVolumeDriver(c, setting+".driver", v.Driver)
+	if len(v.Options) > 0 {
+		checkVolumeOptions(c, setting+".driver_opts", v.Options)
+	}
+	for i := range c.out[start:] {
+		f := &c.out[start+i]
+		f.Message = fmt.Sprintf("the volume %q already exists: %s", name, f.Message)
 	}
 }
 
@@ -248,19 +363,53 @@ func checkVolumeDriver(c *checker, setting, driver string) {
 	}
 }
 
-// checkVolumeOptions allows network shares and memory. The mount options can
-// turn any type into a mount of a folder of the host.
+// isBound tells whether a volume is a folder of the host: Docker then ignores
+// its type.
+func isBound(options map[string]string) bool {
+	flags := strings.Split(options["o"], ",")
+	return slices.Contains(flags, "bind") || slices.Contains(flags, "rbind")
+}
+
+// checkVolumeOptions allows network shares, memory, and the folders of the
+// host that a bind mount may use.
 func checkVolumeOptions(c *checker, setting string, options types.Options) {
-	harmless := slices.Contains([]string{"nfs", "nfs4", "cifs", "tmpfs"}, options["type"])
-	for o := range strings.SplitSeq(options["o"], ",") {
-		switch strings.TrimSpace(o) {
-		case "bind", "rbind", "move", "remount":
+	level, why := Unsafe, "volume that can hold a disk or a folder of the host"
+	bound := isBound(options)
+	harmless := bound || slices.Contains([]string{"nfs", "nfs4", "cifs", "tmpfs"}, options["type"])
+	for key := range options {
+		harmless = harmless && slices.Contains([]string{"type", "o", "device"}, key)
+	}
+	for flag := range strings.SplitSeq(options["o"], ",") {
+		switch trimmed := strings.TrimSpace(flag); trimmed {
+		case "bind", "rbind":
+			harmless = harmless && flag == trimmed // Docker does not trim it.
+		case "move", "remount":
 			harmless = false
+		case "shared", "rshared":
+			if harmless {
+				harmless, why = false, sharedMount
+			}
 		}
 	}
-	if !harmless {
-		c.report(Unsafe, setting, canonical(reflect.ValueOf(options)), "volume that can hold a disk or a folder of the host")
+	if bound {
+		if l, w := checkBind(options["device"], c.pol); w != "" {
+			harmless, level, why = false, l, w
+		}
+	} else if !harmless && c.namesOwnPath(options) {
+		level, why = Refused, "volume that reaches the data of Marineris itself"
 	}
+	if !harmless {
+		c.report(level, setting, canonical(reflect.ValueOf(options)), why)
+	}
+}
+
+// namesOwnPath tells whether the options of a volume (the layers of an
+// overlay...) name a folder that holds Marineris's data.
+func (c *checker) namesOwnPath(options map[string]string) bool {
+	paths := strings.FieldsFunc(options["o"], func(r rune) bool { return strings.ContainsRune(",=:", r) })
+	return slices.ContainsFunc(append(paths, options["device"]), func(p string) bool {
+		return !within(p, c.pol.StacksDir) && reachesOwnPath(p, c.pol)
+	})
 }
 
 func checkNetworkDriver(c *checker, setting, driver string) {

@@ -145,7 +145,7 @@ func (s *Server) handleStackAccept(w http.ResponseWriter, r *http.Request, rc *r
 }
 
 // acceptedText lists settings for the audit log, which is neither encrypted nor
-// deleted with the stack: the values .env gives are left out.
+// deleted with the stack: only the values the file holds by itself are given.
 func acceptedText(settings, writtenInFile []stacks.Setting) string {
 	left := map[stacks.Setting]int{}
 	for _, s := range writtenInFile {
@@ -153,7 +153,7 @@ func acceptedText(settings, writtenInFile []stacks.Setting) string {
 	}
 	lines := make([]string, 0, len(settings))
 	for _, s := range settings {
-		value := "(value from .env)"
+		value := "(value not in the file)"
 		if left[s] > 0 {
 			left[s]--
 			value = s.Value

@@ -790,7 +790,7 @@ test('the Owner accepts an Unsafe stack, then deploys it', async ({ page }) => {
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByText('waits for the Owner', { exact: true })).toBeVisible();
   await page.goto('./#/audit');
-  await expect(page.getByText('home-assistant: cap_add = NET_ADMIN; home-assistant: devices = (value from .env)')).toBeVisible();
+  await expect(page.getByText('home-assistant: cap_add = NET_ADMIN; home-assistant: devices = (value not in the file)')).toBeVisible();
   expect(problems).toEqual([]);
 });
 
