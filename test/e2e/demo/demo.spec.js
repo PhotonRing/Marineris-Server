@@ -769,7 +769,7 @@ test('the Owner accepts an Unsafe stack, then deploys it', async ({ page }) => {
   await row.getByRole('button', { name: 'Deploy' }).click();
   const list = page.getByRole('table', { name: 'Unsafe settings' });
   await expect(list.getByRole('row')).toHaveCount(3);
-  await expect(page.getByRole('table', { name: 'Images' }).getByRole('row').nth(1)).toHaveText(/home-assistant\s*ghcr.io\/home-assistant\/home-assistant:2026.12/);
+  await expect(page.getByRole('table', { name: 'Images' }).getByRole('cell')).toHaveText(['home-assistant', 'ghcr.io/home-assistant/home-assistant:2026.12']);
   await expect(list.getByRole('row').nth(2)).toContainText(/home-assistant\s*devices\s*\/dev\/ttyACM0:\/dev\/ttyUSB0:rwm\s*direct access to host devices/);
   // Nothing happens without accepting.
   await page.getByRole('button', { name: 'Cancel' }).click();
