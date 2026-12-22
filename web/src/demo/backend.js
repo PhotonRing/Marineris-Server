@@ -5,6 +5,7 @@
 import { checkTarget } from './override-caddy-schema.js';
 import { seed } from './data.js';
 import { emailRoutes } from './email.js';
+import { emailError, emailShared } from './emails.js';
 import { overrides } from './override.js';
 import { parseServices, editService, topVolumes } from './compose.js';
 import { checkStack, imagesOf, isReadable, lockedVolumes } from './policy.js';
@@ -937,7 +938,8 @@ const routes = [
     const name = (b.display_name || '').trim();
     if (!/^[\p{L}\p{N}]([\p{L}\p{N} ._()'’-]{0,62}[\p{L}\p{N}._()'’-])?$/u.test(name)) return fail(400, 'invalid', "display_name: must be 1-64 characters: letters, digits, spaces, apostrophes, '.', '_', '(', ')' or '-', starting with a letter or digit", { field: 'display_name' });
     const email = (b.email || '').trim();
-    if (email && !/^[A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)*@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(email)) return fail(400, 'invalid', 'email: must be an e-mail address like name@example.com', { field: 'email' });
+    const why = emailError(email, { users: db.users, invites: db.links || [], current: u.email });
+    if (why) return fail(400, 'invalid', `email: ${why}`, { field: 'email' });
     Object.assign(u, { display_name: name, email, updated_at: iso() });
     audit('user.update', u.username);
     applied(`user ${u.username} updated`, ['authelia']);
@@ -971,12 +973,15 @@ const routes = [
     const links = (db.links ||= []);
     if (db.users.some((u) => u.username.toLowerCase() === username)) return fail(400, 'invalid', 'username: is already taken', { field: 'username' });
     if (links.some((l) => l.username === username)) return fail(400, 'invalid', 'username: is reserved by a pending Invite', { field: 'username' });
+    const email = (b.email || '').trim();
+    const why = emailError(email, { users: db.users, invites: links });
+    if (why) return fail(400, 'invalid', `email: ${why}`, { field: 'email' });
     const groups = (b.groups || []).map((g) => g.trim().toLowerCase());
     if (groups.some((g) => BUILTIN_GROUPS.includes(g))) return fail(403, 'builtin_group', 'admins and proxy-admins are managed by the Owner');
     if (groups.some((g) => !db.groupNames.includes(g))) return fail(400, 'invalid', 'groups: no such Group', { field: 'groups' });
     const link = {
       id: (links.reduce((m, l) => Math.max(m, l.id), 0) || 0) + 1, kind: 'invite', username,
-      display_name: (b.display_name || '').trim() || username, email: (b.email || '').trim(), groups: groups.sort(),
+      display_name: (b.display_name || '').trim() || username, email, groups: groups.sort(),
       created_by: 'admin', created_at: iso(), expires_at: new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
     };
     links.push(link);
@@ -1105,7 +1110,7 @@ function ownerID() {
 }
 
 function userView(u) {
-  return { ...u, state: u.disabled ? 'disabled' : 'active', owner: u.id === ownerID() };
+  return { ...u, state: u.disabled ? 'disabled' : 'active', owner: u.id === ownerID(), email_shared: emailShared(db.users, u) };
 }
 
 // A User's own page: userView plus the Restricted routes admitting them

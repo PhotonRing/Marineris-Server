@@ -1271,3 +1271,33 @@ test('the page of a stack fits the width of a phone', async ({ page }) => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name}, compose.yaml`).toBeLessThanOrEqual(390);
   }
 });
+
+test("e-mail addresses: a shared one is flagged until it is fixed, one in use is refused", async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/users');
+  const shared = page.locator('.alert', { hasText: 'Shared e-mail addresses' });
+  await expect(shared).toContainText('Léa, Marc');
+  await expect(page.locator('.badge', { hasText: 'shared' })).toHaveCount(2);
+  // An Invite cannot take an address in use, whatever its case.
+  await page.getByRole('button', { name: 'Invite someone' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Username').fill('zoe');
+  await dialog.getByLabel('E-mail').fill('ADMIN@mars.example');
+  await dialog.getByRole('button', { name: 'Create the Invite' }).click();
+  await expect(dialog.getByText('email: is already used by another User')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  // Marc's name can be changed as he is; another address clears both flags.
+  await shared.getByRole('link', { name: 'Marc' }).click();
+  await expect(page.getByText('Another User has the same address')).toBeVisible();
+  await page.getByLabel('Display name').fill('Marc B.');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Marc B.' })).toBeVisible();
+  await page.getByLabel('E-mail').fill('marc@mars.example');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Another User has the same address')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Users', exact: true }).first().click();
+  await expect(page.getByText('marc@mars.example')).toBeVisible();
+  await expect(shared).toHaveCount(0);
+  await expect(page.locator('.badge', { hasText: 'shared' })).toHaveCount(0);
+  expect(problems).toEqual([]);
+});

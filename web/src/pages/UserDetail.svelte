@@ -217,6 +217,10 @@
         <div class="field">
           <label for="em">E-mail</label>
           <input id="em" type="email" bind:value={form.email} placeholder="optional" disabled={!mayAct} />
+          <div class="help">Apps may recognise them by it: no two Users may have the same one.</div>
+          {#if user.email_shared}
+            <div class="alert warning">Another User has the same address, so apps get no e-mail for {user.username} until it is changed.</div>
+          {/if}
         </div>
         {#if mayAct}
           <div class="row end"><button class="primary" type="submit" disabled={busy === 'profile'}>Save</button></div>

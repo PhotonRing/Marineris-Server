@@ -265,6 +265,10 @@ func (s *Server) finishInvite(w http.ResponseWriter, r *http.Request, rc *reqCtx
 		s.audit(r, rc, "invite.accept", l.Username, false, "username taken")
 		return &Error{Status: http.StatusConflict, Code: "username_taken",
 			Message: "a User with this Username was created meanwhile; ask for a new Invite"}
+	case errors.Is(err, store.ErrEmailTaken):
+		s.audit(r, rc, "invite.accept", l.Username, false, "e-mail taken")
+		return &Error{Status: http.StatusConflict, Code: "email_taken",
+			Message: "another User has this Invite's e-mail address; ask for a new Invite"}
 	case err != nil:
 		return err
 	}

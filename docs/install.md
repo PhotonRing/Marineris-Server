@@ -59,8 +59,9 @@ ssh -L 8081:127.0.0.1:8081 you@your-server
 
 Open **http://localhost:8081** (write `localhost`: passkeys do not work on an
 IP address) and follow the wizard: token → administrator name → authenticator
-app (scan the QR code) → password, Let's Encrypt e-mail, optional public UI
-host → **store the recovery codes**.
+app (scan the QR code) → password, Let's Encrypt e-mail (also your own until
+you change it in **Users**), optional public UI host → **store the recovery
+codes**.
 
 ## 4. First configuration
 

@@ -215,8 +215,14 @@ func (s *Service) Finish(ctx context.Context, req Request) (*Result, error) {
 		return nil, err
 	}
 	codes, hashes := auth.NewRecoveryCodes()
+	// Apps know the Owner by the certificate address until they change it.
+	own := email
+	if validate.Email(own) != nil {
+		own = ""
+	}
 	u := &store.User{
 		Username:      username,
+		Email:         own,
 		PasswordHash:  hash,
 		TOTPSecret:    sealed,
 		TOTPLastStep:  step,
