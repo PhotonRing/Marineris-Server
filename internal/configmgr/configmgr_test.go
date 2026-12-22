@@ -81,7 +81,7 @@ func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string,
 }
 
 func (f *fakeDocker) Inspect(context.Context, string) (*docker.Detail, error) {
-	return &docker.Detail{}, nil
+	return &docker.Detail{Command: []string{"/bin/sh", "-c", "X_AUTHELIA_CONFIG=/config/configuration.yml,/secrets/oidc.yml"}}, nil
 }
 
 func (f *fakeDocker) AppsEndpoint(context.Context, string) (docker.AppsEndpoint, error) {

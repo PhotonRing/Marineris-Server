@@ -95,6 +95,8 @@ type fakeDocker struct {
 	endpointErr error
 	// autheliaCommand is what Authelia's container runs.
 	autheliaCommand []string
+	// inspectErr fails the inspection of a container.
+	inspectErr error
 }
 
 func (f *fakeDocker) AppsEndpoint(_ context.Context, ref string) (docker.AppsEndpoint, error) {
@@ -203,6 +205,9 @@ func (f *fakeDocker) List(context.Context) ([]docker.Container, error) {
 	}, f.system...), nil
 }
 func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, error) {
+	if f.inspectErr != nil {
+		return nil, f.inspectErr
+	}
 	for _, c := range f.system {
 		if ref == c.Name || strings.HasPrefix(c.ID, ref) {
 			return &docker.Detail{Container: c}, nil

@@ -486,15 +486,50 @@ func TestDeletingTheDomainOfAnOIDCClient(t *testing.T) {
 	}
 }
 
-// A compose.yml older than 0.2.5 does not give Authelia the second file.
+// A compose.yml older than 0.2.5 does not give Authelia the second file: a
+// client is refused before anything is installed, with an Override or not, and
+// sign-in goes on.
 func TestAnOldComposeFileIsNamed(t *testing.T) {
 	t.Parallel()
+	for _, override := range []string{"", "theme: light"} {
+		t.Run("Override "+override, func(t *testing.T) {
+			t.Parallel()
+			e, owner, domain := oidcEnv(t)
+			if override != "" {
+				mustSave(t, owner, override)
+			}
+			e.docker.autheliaCommand = []string{"/bin/sh", "-c", "exec /app/entrypoint.sh"}
+			e.unhealthyWhen(hasNextcloud)
+			config, restarts := e.autheliaFile(), e.restarts()
+			// Every Administrator reads why: it quotes no Override.
+			bob := e.signedIn("bob")
+			r := bob.do("POST", clientsPath, cloudClient(domain, nil))
+			if r.Status != 502 || !strings.Contains(string(r.Raw), "update compose.yml") {
+				t.Errorf("%d %s", r.Status, r.Raw)
+			}
+			if n := len(owner.do("GET", clientsPath, nil).array()); n != 0 || e.autheliaFile() != config || e.oidcSecrets() != "" || e.restarts() != restarts {
+				t.Errorf("%d clients, %d restarts, second file %q", n, e.restarts()-restarts, e.oidcSecrets())
+			}
+			if s := suspendedOf(t, owner); len(s) != 0 {
+				t.Errorf("suspended: %v", s)
+			}
+			// What needs no second file still goes through.
+			setPortalSubdomain(t, owner, "login")
+			if !strings.Contains(e.autheliaFile(), "login.example.com") {
+				t.Error("a change without a client did not reach Authelia")
+			}
+		})
+	}
+}
+
+// Docker not describing Authelia's container is no reason to refuse a client.
+func TestAnOIDCClientDoesNotNeedTheInspection(t *testing.T) {
+	t.Parallel()
 	e, owner, domain := oidcEnv(t)
-	e.docker.autheliaCommand = []string{"/bin/sh", "-c", "exec /app/entrypoint.sh"}
-	e.unhealthyWhen(hasNextcloud)
-	r := owner.do("POST", clientsPath, cloudClient(domain, nil))
-	if r.Status != 502 || !strings.Contains(string(r.Raw), "update compose.yml") {
-		t.Errorf("%d %s", r.Status, r.Raw)
+	e.docker.inspectErr = errors.New("the daemon does not answer")
+	mustCreateClient(t, owner, cloudClient(domain, nil))
+	if !hasNextcloud(e.autheliaFile()) {
+		t.Error("the client did not reach Authelia")
 	}
 }
 
