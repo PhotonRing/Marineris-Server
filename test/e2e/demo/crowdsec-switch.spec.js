@@ -1,15 +1,8 @@
 import { test, expect } from '@playwright/test';
-import { watch } from './helpers.js';
+import { confirmIdentity, watch } from './helpers.js';
 
 const bans = (page) => page.getByRole('button', { name: /^Lift the Ban of/ });
 const banner = (page) => page.getByRole('status').filter({ hasText: 'Bans are not enforced' });
-
-async function confirmIdentity(page) {
-  const dialog = page.getByRole('dialog').filter({ hasText: "Confirm it's you" });
-  await dialog.getByLabel('Password').fill('any');
-  await dialog.getByLabel(/code/i).fill('123456');
-  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
-}
 
 test('CrowdSec is turned off from its page, after confirming, and on again in one click', async ({ page }) => {
   const problems = watch(page);
