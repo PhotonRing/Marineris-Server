@@ -83,13 +83,13 @@ type StacksAPI interface {
 type Applier interface {
 	ApplyCaddy(ctx context.Context, actor, reason string) error
 	ApplyAuthelia(ctx context.Context, actor, reason string) error
+	Change(ctx context.Context, actor, reason string, authelia, caddy bool, undo func(context.Context) error) error
 	SaveAutheliaSettings(ctx context.Context, actor, reason string, next store.AutheliaSettings) error
 	SaveServerEmail(ctx context.Context, actor, reason string, next *store.ServerEmail) error
 	Override(ctx context.Context, component string) (*store.Override, string, error)
 	SaveOverride(ctx context.Context, actor, component, text string) error
 	DeleteOverride(ctx context.Context, actor, component string) error
 	SuspendedOverrides(ctx context.Context) (map[string]string, error)
-	ReinstateOverrides(ctx context.Context, actor string, before map[string]string) error
 	Preview(ctx context.Context, component string, c configmgr.Candidate) (*configmgr.Preview, error)
 	Restore(ctx context.Context, actor string, versionID int64) (configmgr.Restored, error)
 	CaddyInput(ctx context.Context) (caddy.Input, error)

@@ -71,11 +71,19 @@ type fakeDocker struct {
 	invalid string
 	// refuses limits invalid to the configurations containing all of it.
 	refuses []string
+	// onRun, when set, is called at the start of every validation.
+	onRun func()
 	// lastRun is the last helper container started.
 	lastRun docker.RunSpec
 }
 
 func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string, error) {
+	f.mu.Lock()
+	onRun := f.onRun
+	f.mu.Unlock()
+	if onRun != nil {
+		onRun()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lastRun = spec
@@ -387,6 +395,35 @@ func (e *env) freshCode(secret string) string {
 	return e.unusedCode(testUser, secret)
 }
 
+// openDB is a second connection to the server's database.
+func (e *env) openDB() *sql.DB {
+	e.t.Helper()
+	db, err := sql.Open("sqlite", "file:"+e.srv.Config.DBPath()+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { db.Close() })
+	return db
+}
+
+// lastApplied is the id of the applied version of a component.
+func (e *env) lastApplied(component string) int64 {
+	e.t.Helper()
+	v, err := e.store.LastAppliedConfig(context.Background(), component)
+	if err != nil {
+		e.t.Fatalf("no applied %s version: %v", component, err)
+	}
+	return v.ID
+}
+
+// forgetInputs makes a version look like one made before 0.2.3.
+func (e *env) forgetInputs(id int64) {
+	e.t.Helper()
+	if _, err := e.openDB().Exec("UPDATE config_history SET inputs = '', overridden = 0 WHERE id = ?", id); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 // unusedCode returns a TOTP code that user's replay protection accepts.
 func (e *env) unusedCode(user, secret string) string {
 	e.t.Helper()
@@ -399,12 +436,7 @@ func (e *env) unusedCode(user, secret string) string {
 	if step <= u.TOTPLastStep {
 		// Pretend the last code was used long ago, so tests do not have
 		// to wait 30 s for the next window.
-		db, err := sql.Open("sqlite", "file:"+e.srv.Config.DBPath()+"?_pragma=busy_timeout(5000)")
-		if err != nil {
-			e.t.Fatal(err)
-		}
-		defer db.Close()
-		if _, err := db.ExecContext(ctx, "UPDATE users SET totp_last_step = ? WHERE id = ?", step-2, u.ID); err != nil {
+		if _, err := e.openDB().ExecContext(ctx, "UPDATE users SET totp_last_step = ? WHERE id = ?", step-2, u.ID); err != nil {
 			e.t.Fatal(err)
 		}
 	}

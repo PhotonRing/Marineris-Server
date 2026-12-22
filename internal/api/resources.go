@@ -52,41 +52,12 @@ func (s *Server) precheck(ctx context.Context, mutate func(*caddy.Input)) error 
 // commit applies the configurations affected by a saved change. When
 // applying fails, undo restores the previous database state and the
 // previous configuration is re-applied, so the database never drifts from
-// what is actually running. An Override suspended by the change is reinstated
-// with it.
+// what is actually running.
 func (s *Server) commit(ctx context.Context, rc *reqCtx, reason string, a affects, undo func(context.Context) error) error {
 	if s.Configs == nil {
 		return nil
 	}
-	ctx = context.WithoutCancel(ctx)
-	suspended, err := s.Configs.SuspendedOverrides(ctx)
-	if err == nil && a.authelia {
-		err = s.Configs.ApplyAuthelia(ctx, rc.actor(), reason)
-	}
-	if err == nil && a.caddy {
-		err = s.Configs.ApplyCaddy(ctx, rc.actor(), reason)
-	}
-	if err == nil {
-		return nil
-	}
-	if undo != nil {
-		if uerr := undo(ctx); uerr != nil {
-			s.Log.Error("undo after failed apply", "reason", reason, "err", uerr)
-			return err
-		}
-		if suspended != nil {
-			if rerr := s.Configs.ReinstateOverrides(ctx, rc.actor(), suspended); rerr != nil {
-				s.Log.Error("undo of a suspension", "reason", reason, "err", rerr)
-			}
-		}
-		if a.authelia {
-			_ = s.Configs.ApplyAuthelia(ctx, rc.actor(), "revert: "+reason)
-		}
-		if a.caddy {
-			_ = s.Configs.ApplyCaddy(ctx, rc.actor(), "revert: "+reason)
-		}
-	}
-	return err
+	return s.Configs.Change(context.WithoutCancel(ctx), rc.actor(), reason, a.authelia, a.caddy, undo)
 }
 
 // --- Overview, settings, audit ---------------------------------------------

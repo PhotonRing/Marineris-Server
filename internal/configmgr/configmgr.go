@@ -139,30 +139,63 @@ func (e *ApplyError) Unwrap() error { return e.Err }
 
 func sealCtx(component string) string { return "config-history:" + component }
 
-func (m *Manager) record(ctx context.Context, component, actor, reason string, content []byte, from Inputs, status, errMsg string) (*store.ConfigVersion, error) {
-	sealed, err := m.box.Seal(content, sealCtx(component))
-	if err != nil {
-		return nil, err
+// attempt is one apply of a component's configuration.
+type attempt struct {
+	component, actor, reason string
+	content                  []byte
+	from                     Inputs
+	mode                     applyMode
+}
+
+func (a attempt) overridden() bool { return a.from.Overrides[a.component] != "" }
+
+// recordApplied records the version its component now runs. When that fails,
+// the error is an unrecordedError.
+func (m *Manager) recordApplied(ctx context.Context, a attempt) error {
+	if err := m.record(ctx, a, store.ConfigApplied, ""); err != nil {
+		return &unrecordedError{a.component, err}
 	}
-	inputs, err := m.sealInputs(component, from)
-	if err != nil {
-		return nil, err
-	}
-	v := &store.ConfigVersion{Component: component, Actor: actor, Reason: reason, Content: sealed, Status: status, Error: errMsg,
-		Inputs: inputs, Overridden: from.Overrides[component] != ""}
-	if err := m.store.AddConfigVersion(ctx, v); err != nil {
-		return nil, err
-	}
-	_ = m.store.PruneConfigHistory(ctx, component, HistoryKeep)
-	return v, nil
+	return nil
 }
 
 // recordFailure records a version that is not running, and why.
-func (m *Manager) recordFailure(ctx context.Context, component, actor, reason string, content []byte, from Inputs, status string, why error, mode applyMode) {
-	if !mode.retrying {
-		_, _ = m.record(ctx, component, actor, reason, content, from, status, why.Error())
+func (m *Manager) recordFailure(ctx context.Context, a attempt, status string, why error) {
+	if !a.mode.retrying {
+		_ = m.record(ctx, a, status, why.Error())
 	}
 }
+
+func (m *Manager) record(ctx context.Context, a attempt, status, errMsg string) error {
+	// What happened is recorded even when the caller has run out of time.
+	ctx = context.WithoutCancel(ctx)
+	sealed, err := m.box.Seal(a.content, sealCtx(a.component))
+	if err != nil {
+		return err
+	}
+	inputs, err := m.sealInputs(a.component, a.from)
+	if err != nil {
+		return err
+	}
+	v := &store.ConfigVersion{Component: a.component, Actor: a.actor, Reason: a.reason, Content: sealed, Status: status, Error: errMsg,
+		Inputs: inputs, Overridden: a.overridden()}
+	if err := m.store.AddConfigVersion(ctx, v); err != nil {
+		return err
+	}
+	_ = m.store.PruneConfigHistory(ctx, a.component, HistoryKeep)
+	return nil
+}
+
+// unrecordedError: a component runs a new configuration, which could not be
+// recorded as a version.
+type unrecordedError struct {
+	component string
+	err       error
+}
+
+func (e *unrecordedError) Error() string {
+	return e.component + ": applied, but not recorded: " + e.err.Error()
+}
+func (e *unrecordedError) Unwrap() error { return e.err }
 
 // Content returns the decrypted content of a history version.
 func (m *Manager) Content(v *store.ConfigVersion) ([]byte, error) {
@@ -254,11 +287,18 @@ func (m *Manager) RenderCaddy(ctx context.Context, withOverride bool) ([]byte, e
 func (m *Manager) ApplyCaddy(ctx context.Context, actor, reason string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	_, err := m.applyStoredCaddyLocked(ctx, actor, reason, applyMode{})
+	return err
+}
+
+// applyStoredCaddyLocked is ApplyCaddy, telling whether it suspended the
+// Override.
+func (m *Manager) applyStoredCaddyLocked(ctx context.Context, actor, reason string, mode applyMode) (suspended bool, err error) {
 	from, err := m.storedInputs(ctx)
 	if err != nil {
-		return &ApplyError{Component: Caddy, Stage: "render", Err: err}
+		return false, &ApplyError{Component: Caddy, Stage: "render", Err: err}
 	}
-	return m.regenerate(ctx, Caddy, actor, reason, from, applyMode{}, func(from Inputs, mode applyMode) error {
+	return m.regenerate(ctx, Caddy, actor, reason, from, mode, func(from Inputs, mode applyMode) error {
 		return m.applyCaddyInputsLocked(ctx, actor, reason, from, mode)
 	})
 }
@@ -275,32 +315,35 @@ func (m *Manager) applyCaddyInputsLocked(ctx context.Context, actor, reason stri
 		var oe *caddy.OverrideError
 		return &ApplyError{Component: Caddy, Stage: "validate", Err: err, Overridden: errors.As(err, &oe)}
 	}
-	return m.applyCaddyLocked(ctx, actor, reason, cfg, from, mode)
+	return m.applyCaddyLocked(ctx, attempt{Caddy, actor, reason, cfg, from, mode})
 }
 
-func (m *Manager) applyCaddyLocked(ctx context.Context, actor, reason string, cfg []byte, from Inputs, mode applyMode) error {
+// applyCaddyLocked loads a configuration into Caddy, always: unlike
+// Authelia's files, there is none that an interrupted apply could have left
+// unchecked.
+func (m *Manager) applyCaddyLocked(ctx context.Context, a attempt) error {
 	prev, perr := m.store.LastAppliedConfig(ctx, Caddy)
 	if perr != nil && !errors.Is(perr, store.ErrNotFound) {
 		return perr
 	}
-	overridden := from.Overrides[Caddy] != ""
-	if err := m.caddy.Load(ctx, cfg); err != nil {
+	if err := m.caddy.Load(ctx, a.content); err != nil {
 		err = m.redactedError(ctx, err)
 		// Caddy keeps running the previous config when a load fails.
-		m.recordFailure(ctx, Caddy, actor, reason, cfg, from, store.ConfigFailed, err, mode)
-		return &ApplyError{Component: Caddy, Stage: "apply", Err: err, Overridden: overridden}
+		m.recordFailure(ctx, a, store.ConfigFailed, err)
+		return &ApplyError{Component: Caddy, Stage: "apply", Err: err, Overridden: a.overridden()}
 	}
 	if err := m.waitHealthy(ctx, m.caddy.Healthy); err != nil {
 		rolled := false
 		if prev != nil {
 			if old, oerr := m.Content(prev); oerr == nil {
-				if lerr := m.caddy.Load(ctx, old); lerr == nil {
+				// Even when the caller has run out of time.
+				if lerr := m.caddy.Load(context.WithoutCancel(ctx), old); lerr == nil {
 					rolled = true
 				} else {
 					// Its reason goes with the first one, not in a log that
 					// every Administrator reads: it may quote an Override.
 					m.log.Error("caddy rollback failed: the history of its configuration says why")
-					err = notRestored(err, m.redactedError(ctx, lerr), prev.Overridden && !overridden)
+					err = notRestored(err, m.redactedError(ctx, lerr), prev.Overridden && !a.overridden())
 				}
 			}
 		}
@@ -308,14 +351,10 @@ func (m *Manager) applyCaddyLocked(ctx context.Context, actor, reason string, cf
 		if rolled {
 			status = store.ConfigRolledBack
 		}
-		m.recordFailure(ctx, Caddy, actor, reason, cfg, from, status, err, mode)
-		return &ApplyError{Component: Caddy, Stage: "health", Err: err, RolledBack: rolled, Overridden: overridden}
+		m.recordFailure(ctx, a, status, err)
+		return &ApplyError{Component: Caddy, Stage: "health", Err: err, RolledBack: rolled, Overridden: a.overridden()}
 	}
-	if prev != nil {
-		_ = m.store.SetConfigStatus(ctx, prev.ID, store.ConfigSuperseded, "")
-	}
-	_, err := m.record(ctx, Caddy, actor, reason, cfg, from, store.ConfigApplied, "")
-	return err
+	return m.recordApplied(ctx, a)
 }
 
 // notRestored adds to err why the previous configuration could not be put
@@ -481,18 +520,25 @@ type autheliaBundle struct {
 func (m *Manager) ApplyAuthelia(ctx context.Context, actor, reason string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	_, err := m.applyStoredAutheliaLocked(ctx, actor, reason, applyMode{})
+	return err
+}
+
+// applyStoredAutheliaLocked is ApplyAuthelia, telling whether it suspended
+// the Override.
+func (m *Manager) applyStoredAutheliaLocked(ctx context.Context, actor, reason string, mode applyMode) (suspended bool, err error) {
 	in, err := m.AutheliaInput(ctx)
 	if err != nil {
-		return &ApplyError{Component: Authelia, Stage: "render", Err: err}
+		return false, &ApplyError{Component: Authelia, Stage: "render", Err: err}
 	}
 	from, err := m.storedInputs(ctx)
 	if err != nil {
-		return &ApplyError{Component: Authelia, Stage: "render", Err: err}
+		return false, &ApplyError{Component: Authelia, Stage: "render", Err: err}
 	}
-	return m.regenerateAuthelia(ctx, actor, reason, in, from, applyMode{})
+	return m.regenerateAuthelia(ctx, actor, reason, in, from, mode)
 }
 
-func (m *Manager) regenerateAuthelia(ctx context.Context, actor, reason string, in authelia.Input, from Inputs, mode applyMode) error {
+func (m *Manager) regenerateAuthelia(ctx context.Context, actor, reason string, in authelia.Input, from Inputs, mode applyMode) (suspended bool, err error) {
 	return m.regenerate(ctx, Authelia, actor, reason, from, mode, func(from Inputs, mode applyMode) error {
 		return m.applyAutheliaInputLocked(ctx, actor, reason, in, from, mode)
 	})
@@ -528,11 +574,7 @@ func (m *Manager) saveSettings(ctx context.Context, actor, reason string, set fu
 	if err != nil {
 		return &ApplyError{Component: Authelia, Stage: "render", Err: err}
 	}
-	suspended, err := m.SuspendedOverrides(ctx)
-	if err != nil {
-		return err
-	}
-	err = m.regenerateAuthelia(ctx, actor, reason, in, from, applyMode{saving: true})
+	suspended, err := m.regenerateAuthelia(ctx, actor, reason, in, from, applyMode{saving: true})
 	if err == nil {
 		_, err = m.store.UpdateSettings(ctx, func(s *store.Settings) error {
 			set(s)
@@ -540,8 +582,8 @@ func (m *Manager) saveSettings(ctx context.Context, actor, reason string, set fu
 		})
 	}
 	if err != nil {
-		if rerr := m.reinstateLocked(ctx, actor, suspended); rerr != nil {
-			m.log.Error("change not stored, and its suspension not undone", "err", rerr)
+		if suspended {
+			m.reinstateLocked(ctx, actor, Authelia)
 		}
 		m.revertAutheliaLocked(ctx, actor, reason)
 	}
@@ -555,12 +597,66 @@ func (m *Manager) revertAutheliaLocked(ctx context.Context, actor, reason string
 	if err == nil {
 		var stored Inputs
 		if stored, err = m.storedInputs(ctx); err == nil {
-			err = m.applyAutheliaInputLocked(ctx, actor, "revert: "+reason, in, stored, applyMode{})
+			err = m.applyAutheliaInputLocked(ctx, actor, "revert: "+reason, in, stored, applyMode{reverting: true})
 		}
 	}
-	if err != nil {
-		m.log.Error("change not stored, and not reverted in Authelia", "err", err)
+	m.logRevert(Authelia, err)
+}
+
+func (m *Manager) logRevert(component string, err error) {
+	var ue *unrecordedError
+	switch {
+	case errors.As(err, &ue):
+		m.log.Error("change not stored, and reverted; the history does not have the revert", "component", component, "err", err)
+	case err != nil:
+		m.log.Error("change not stored, and not reverted", "component", component, "err", err)
 	}
+}
+
+// Change applies the configurations affected by a change that is already
+// stored. When that fails, undo (if any) takes the change back, and the
+// components go back to what is stored then. Nothing else is applied in
+// between, so an Override this change suspended is reinstated with it, and one
+// suspended by another change is not.
+func (m *Manager) Change(ctx context.Context, actor, reason string, authelia, caddy bool, undo func(context.Context) error) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var suspended []string
+	apply := func(component, reason string, mode applyMode) error {
+		run := m.applyStoredCaddyLocked
+		if component == Authelia {
+			run = m.applyStoredAutheliaLocked
+		}
+		s, err := run(ctx, actor, reason, mode)
+		if s {
+			suspended = append(suspended, component)
+		}
+		return err
+	}
+	var err error
+	if authelia {
+		err = apply(Authelia, reason, applyMode{})
+	}
+	if err == nil && caddy {
+		err = apply(Caddy, reason, applyMode{})
+	}
+	if err == nil || undo == nil {
+		return err
+	}
+	if uerr := undo(ctx); uerr != nil {
+		m.log.Error("undo after failed apply", "reason", reason, "err", uerr)
+		return err
+	}
+	for _, component := range suspended {
+		m.reinstateLocked(ctx, actor, component)
+	}
+	if authelia {
+		m.logRevert(Authelia, apply(Authelia, "revert: "+reason, applyMode{reverting: true}))
+	}
+	if caddy {
+		m.logRevert(Caddy, apply(Caddy, "revert: "+reason, applyMode{reverting: true}))
+	}
+	return err
 }
 
 // applyAutheliaInputLocked renders and applies Authelia's files, with the
@@ -573,7 +669,7 @@ func (m *Manager) applyAutheliaInputLocked(ctx context.Context, actor, reason st
 	if err := m.writeAutheliaAssets(ctx); err != nil {
 		return &ApplyError{Component: Authelia, Stage: "render", Err: err}
 	}
-	if err := m.applyAutheliaLocked(ctx, actor, reason, in.Settings.Email, cfg, users, from, mode); err != nil {
+	if err := m.applyAutheliaLocked(ctx, attempt{component: Authelia, actor: actor, reason: reason, from: from, mode: mode}, in.Settings.Email, cfg, users); err != nil {
 		return err
 	}
 	// Authelia knows the users now: give them their authenticators. A failure
@@ -597,66 +693,70 @@ func (m *Manager) smtpPasswordPath() string {
 	return filepath.Join(m.cfg.AutheliaSecrets(), authelia.SMTPPasswordFile)
 }
 
-func (m *Manager) applyAutheliaLocked(ctx context.Context, actor, reason string, mail *store.ServerEmail, cfg, users []byte, from Inputs, mode applyMode) error {
-	dir := m.cfg.AutheliaDir()
-	curCfg, _ := os.ReadFile(filepath.Join(dir, autheliaConfigFile))  //nolint:gosec // path from process configuration
-	curUsers, _ := os.ReadFile(filepath.Join(dir, autheliaUsersFile)) //nolint:gosec // path from process configuration
-	bundle, _ := json.Marshal(autheliaBundle{Config: cfg, Users: users})
+func (m *Manager) applyAutheliaLocked(ctx context.Context, a attempt, mail *store.ServerEmail, cfg, users []byte) error {
+	a.content, _ = json.Marshal(autheliaBundle{Config: cfg, Users: users})
 	password, err := m.smtpPassword(mail, cfg)
 	if err != nil {
 		return &ApplyError{Component: Authelia, Stage: "render", Err: fmt.Errorf("cannot decrypt the SMTP password: %w", err)}
 	}
-	curPassword, _ := secrets.ReadSecretFile(m.smtpPasswordPath())
+	cur := m.installedAuthelia()
+	good, unfinished := m.goodAuthelia(cur)
 	// Authelia reads both only when it starts.
-	needsRestart := !bytes.Equal(curCfg, cfg) || string(curPassword) != password
-	applied := func() error {
-		if prev, _ := m.store.LastAppliedConfig(ctx, Authelia); prev != nil {
-			_ = m.store.SetConfigStatus(ctx, prev.ID, store.ConfigSuperseded, "")
-		}
-		_, err := m.record(ctx, Authelia, actor, reason, bundle, from, store.ConfigApplied, "")
-		return err
-	}
-	if !needsRestart && bytes.Equal(curUsers, users) {
-		if mode.saving {
-			return applied()
+	needsRestart := unfinished && !a.mode.reverting || !bytes.Equal(cur.Config, cfg) || string(cur.Password) != password
+	if !needsRestart && bytes.Equal(cur.Users, users) {
+		if a.mode.saving {
+			return m.recordApplied(ctx, a)
 		}
 		return nil
 	}
-	overridden := from.Overrides[Authelia] != ""
 	if err := m.validateAuthelia(ctx, cfg, users); err != nil {
-		m.recordFailure(ctx, Authelia, actor, reason, bundle, from, store.ConfigFailed, err, mode)
-		return &ApplyError{Component: Authelia, Stage: "validate", Err: err, Overridden: overridden}
+		m.recordFailure(ctx, a, store.ConfigFailed, err)
+		return &ApplyError{Component: Authelia, Stage: "validate", Err: err, Overridden: a.overridden()}
 	}
-	if err := m.writeAutheliaUsers(ctx, users); err != nil {
-		return err
-	}
-	if needsRestart {
-		if err := secrets.WriteSecretFile(m.smtpPasswordPath(), []byte(password), false); err != nil {
+	if !needsRestart {
+		// Users are hot-reloaded by Authelia (watch: true); only a change of
+		// the configuration or of the SMTP password needs a restart.
+		if err := m.writeAutheliaUsers(ctx, users); err != nil {
 			return err
 		}
+		return m.recordApplied(ctx, a)
 	}
-	if err := writePublic(filepath.Join(dir, autheliaConfigFile), cfg); err != nil {
+	if err := m.beginAuthelia(good); err != nil {
 		return err
 	}
-	// Users are hot-reloaded by Authelia (watch: true); only a change of the
-	// configuration or of the SMTP password needs a restart.
-	if needsRestart {
-		if err := m.restartAuthelia(ctx); err != nil {
-			status, rolled := store.ConfigRolledBack, true
-			if rerr := m.restoreAuthelia(ctx, curCfg, curUsers, curPassword); rerr != nil {
-				status, rolled = store.ConfigFailed, false
-				// Its reason goes with the first one: a log every
-				// Administrator reads is no place for either.
-				m.log.Error("authelia rollback failed: the history of its configuration says why")
-				prev, perr := m.store.LastAppliedConfig(ctx, Authelia)
-				hadOverride := prev != nil && prev.Overridden || perr != nil && !errors.Is(perr, store.ErrNotFound)
-				err = notRestored(err, rerr, hadOverride && !overridden)
-			}
-			m.recordFailure(ctx, Authelia, actor, reason, bundle, from, status, err, mode)
-			return &ApplyError{Component: Authelia, Stage: "health", Err: err, RolledBack: rolled, Overridden: overridden}
-		}
+	if err := m.installAuthelia(ctx, autheliaFiles{Config: cfg, Users: users, Password: []byte(password)}); err != nil {
+		return err
 	}
-	return applied()
+	if err := m.restartAuthelia(ctx); err != nil {
+		status, rolled := store.ConfigRolledBack, true
+		if rerr := m.restoreAuthelia(ctx, good); rerr != nil {
+			status, rolled = store.ConfigFailed, false
+			// Its reason goes with the first one: a log every
+			// Administrator reads is no place for either.
+			m.log.Error("authelia rollback failed: the history of its configuration says why")
+			prev, perr := m.store.LastAppliedConfig(context.WithoutCancel(ctx), Authelia)
+			hadOverride := prev != nil && prev.Overridden || perr != nil && !errors.Is(perr, store.ErrNotFound)
+			err = notRestored(err, rerr, hadOverride && !a.overridden())
+		}
+		m.recordFailure(ctx, a, status, err)
+		return &ApplyError{Component: Authelia, Stage: "health", Err: err, RolledBack: rolled, Overridden: a.overridden()}
+	}
+	if err := m.recordApplied(ctx, a); err != nil {
+		return err
+	}
+	m.finishAuthelia()
+	return nil
+}
+
+// installAuthelia writes the files Authelia reads when it starts.
+func (m *Manager) installAuthelia(ctx context.Context, f autheliaFiles) error {
+	if err := m.writeAutheliaUsers(ctx, f.Users); err != nil {
+		return err
+	}
+	if err := secrets.WriteSecretFile(m.smtpPasswordPath(), f.Password, false); err != nil {
+		return err
+	}
+	return writePublic(filepath.Join(m.cfg.AutheliaDir(), autheliaConfigFile), f.Config)
 }
 
 // validateAuthelia checks files with the real Authelia binary, installing
@@ -707,21 +807,21 @@ func (m *Manager) restartAuthelia(ctx context.Context) error {
 	return m.waitHealthy(ctx, m.AutheliaHealth)
 }
 
-func (m *Manager) restoreAuthelia(ctx context.Context, cfg, users, smtpPassword []byte) error {
-	if cfg == nil {
+// restoreAuthelia goes back to the last good files, even when the caller has
+// run out of time.
+func (m *Manager) restoreAuthelia(ctx context.Context, good autheliaFiles) error {
+	if good.Config == nil {
 		return errors.New("there is none")
 	}
-	dir := m.cfg.AutheliaDir()
-	if err := m.writeAutheliaUsers(ctx, users); err != nil {
+	ctx = context.WithoutCancel(ctx)
+	if err := m.installAuthelia(ctx, good); err != nil {
 		return err
 	}
-	if err := secrets.WriteSecretFile(m.smtpPasswordPath(), smtpPassword, false); err != nil {
+	if err := m.restartAuthelia(ctx); err != nil {
 		return err
 	}
-	if err := writePublic(filepath.Join(dir, autheliaConfigFile), cfg); err != nil {
-		return err
-	}
-	return m.restartAuthelia(ctx)
+	m.finishAuthelia()
+	return nil
 }
 
 func (m *Manager) autheliaHealth(ctx context.Context) error {

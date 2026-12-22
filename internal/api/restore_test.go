@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -443,11 +442,7 @@ func TestARestoreThatCannotBeStoredIsUndone(t *testing.T) {
 
 			// The Authelia settings are written after the Override: neither
 			// may be stored alone.
-			db, err := sql.Open("sqlite", "file:"+e.srv.Config.DBPath()+"?_pragma=busy_timeout(5000)")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer db.Close()
+			db := e.openDB()
 			table := map[string]string{"caddy": "overrides", "authelia": "settings"}[component]
 			for _, on := range []string{"INSERT", "UPDATE"} {
 				if _, err := db.Exec("CREATE TRIGGER full_" + on + " BEFORE " + on + " ON " + table + " BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {

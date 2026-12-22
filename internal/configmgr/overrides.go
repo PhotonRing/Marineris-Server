@@ -3,6 +3,7 @@ package configmgr
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/pmezard/go-difflib/difflib"
@@ -209,35 +210,48 @@ func (m *Manager) saveInputsLocked(ctx context.Context, actor, reason, component
 	if err != nil {
 		return &ApplyError{Component: Authelia, Stage: "render", Err: err}
 	}
-	if err := m.applyAutheliaInputLocked(ctx, actor, reason, in, from, applyMode{saving: true}); err != nil {
-		return err
+	err = m.applyAutheliaInputLocked(ctx, actor, reason, in, from, applyMode{saving: true})
+	if err == nil {
+		err = save()
 	}
-	if err := save(); err != nil {
+	if err != nil { // nothing happens when Authelia already runs what is stored
 		m.revertAutheliaLocked(ctx, actor, reason)
-		return err
 	}
-	return nil
+	return err
 }
 
 // saveCaddyLocked applies Caddy's configuration made from from, then calls
 // save to store what changed in it.
 func (m *Manager) saveCaddyLocked(ctx context.Context, actor, reason string, from Inputs, save func() error) error {
 	if err := m.applyCaddyInputsLocked(ctx, actor, reason, from, applyMode{}); err != nil {
+		m.revertUnrecordedCaddyLocked(ctx, actor, reason, err)
 		return err
 	}
 	err := save()
-	if err == nil {
-		return nil
-	}
-	// Go back to what is stored, so that Caddy never runs anything else.
-	stored, rerr := m.storedInputs(ctx)
-	if rerr == nil {
-		rerr = m.applyCaddyInputsLocked(ctx, actor, "revert: "+reason, stored, applyMode{})
-	}
-	if rerr != nil {
-		m.log.Error("change not stored, and not reverted in Caddy", "err", rerr)
+	if err != nil {
+		m.revertCaddyLocked(ctx, actor, reason)
 	}
 	return err
+}
+
+// revertCaddyLocked goes back to what is stored, so that Caddy never runs
+// anything else.
+func (m *Manager) revertCaddyLocked(ctx context.Context, actor, reason string) {
+	stored, err := m.storedInputs(ctx)
+	if err == nil {
+		err = m.applyCaddyInputsLocked(ctx, actor, "revert: "+reason, stored, applyMode{})
+	}
+	m.logRevert(Caddy, err)
+}
+
+// revertUnrecordedCaddyLocked does so after a failed apply, when Caddy runs
+// the new configuration all the same: after any other failure, it runs the
+// previous one already, or refuses that one too.
+func (m *Manager) revertUnrecordedCaddyLocked(ctx context.Context, actor, reason string, err error) {
+	var ue *unrecordedError
+	if errors.As(err, &ue) {
+		m.revertCaddyLocked(ctx, actor, reason)
+	}
 }
 
 func (in *Inputs) set(component, text string) {

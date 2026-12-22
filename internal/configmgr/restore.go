@@ -125,7 +125,9 @@ func (m *Manager) reapplyLocked(ctx context.Context, actor, reason string, v *st
 		return err
 	}
 	if v.Component == Caddy {
-		return m.applyCaddyLocked(ctx, actor, reason, raw, Inputs{}, applyMode{})
+		err := m.applyCaddyLocked(ctx, attempt{component: Caddy, actor: actor, reason: reason, content: raw})
+		m.revertUnrecordedCaddyLocked(ctx, actor, reason, err)
+		return err
 	}
 	var b autheliaBundle
 	if err := json.Unmarshal(raw, &b); err != nil {
@@ -135,5 +137,9 @@ func (m *Manager) reapplyLocked(ctx context.Context, actor, reason string, v *st
 	if err != nil {
 		return err
 	}
-	return m.applyAutheliaLocked(ctx, actor, reason, st.Email, b.Config, b.Users, Inputs{}, applyMode{})
+	if err := m.applyAutheliaLocked(ctx, attempt{component: Authelia, actor: actor, reason: reason}, st.Email, b.Config, b.Users); err != nil {
+		m.revertAutheliaLocked(ctx, actor, reason)
+		return err
+	}
+	return nil
 }
