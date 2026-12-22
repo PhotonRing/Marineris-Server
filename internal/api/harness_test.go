@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -78,6 +79,9 @@ type fakeDocker struct {
 	system []docker.Container
 	// lastRun is the last helper container started.
 	lastRun docker.RunSpec
+	// listed counts the lists of containers asked for; listErr fails them.
+	listed  atomic.Int64
+	listErr error
 }
 
 func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string, error) {
@@ -116,6 +120,10 @@ func (f *fakeDocker) Action(_ context.Context, ref, action string) error {
 }
 func (f *fakeDocker) Ping(context.Context) error { return nil }
 func (f *fakeDocker) List(context.Context) ([]docker.Container, error) {
+	f.listed.Add(1)
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
 	return append([]docker.Container{
 		{ID: "abc", Name: "web", State: "running", Ports: []int{80}, Networks: []string{}},
 		{ID: "def", Name: "media-jellyfin-1", Stack: "media", Service: "jellyfin", State: "running", Health: "healthy", Ports: []int{8096}, Networks: []string{}},
@@ -192,8 +200,8 @@ func (f *fakeStacks) Check(ctx context.Context, name string, c, e []byte) ([]sta
 func (f *fakeStacks) CheckName(ctx context.Context, name string) error {
 	return f.manager().CheckName(ctx, name)
 }
-func (f *fakeStacks) OwnProjects(ctx context.Context) (map[string]bool, error) {
-	return f.manager().OwnProjects(ctx)
+func (f *fakeStacks) Survey(ctx context.Context, cs []docker.Container) *stacks.Survey {
+	return f.manager().Survey(ctx, cs)
 }
 func (f *fakeStacks) WrittenInFile(ctx context.Context, name string, c []byte) []stacks.Setting {
 	return f.manager().WrittenInFile(ctx, name, c)

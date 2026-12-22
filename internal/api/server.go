@@ -79,8 +79,9 @@ type StacksAPI interface {
 	Down(ctx context.Context, name string, removeVolumes bool) error
 	Remove(name string) error
 	BindRoots() []string
-	// OwnProjects and CheckName tell the names that are Marineris's own.
-	OwnProjects(ctx context.Context) (map[string]bool, error)
+	// Survey asks Docker once to check any number of stacks.
+	Survey(ctx context.Context, containers []docker.Container) *stacks.Survey
+	// CheckName tells the names that are Marineris's own.
 	CheckName(ctx context.Context, name string) error
 	// SetLocked gives the source of the stacks only the Owner changes;
 	// LockedVolumes lists their volumes.

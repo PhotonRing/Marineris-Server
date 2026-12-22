@@ -427,7 +427,7 @@ function stackView(s) {
   return {
     name: s.name, containers: own.length, running: own.filter((c) => c.state === 'running').length, created_at: s.created_at, updated_at: s.updated_at, deployed_at: s.deployed_at,
     state: sum.state, main: sum.main, icon: sum.icon, services: sum.services.length, pending_changes: sum.pending_changes,
-    reserved: s.name === OWN_PROJECT, locked: !!s.acceptances.length,
+    reserved: s.name === OWN_PROJECT, policy: stackReview(s).policy, locked: !!s.acceptances.length,
   };
 }
 

@@ -110,6 +110,9 @@ func TestEveryAdministratorRunsAnAcceptedStack(t *testing.T) {
 	if r := bob.do("GET", "/api/stacks/home", nil); r.Body["locked"] != true {
 		t.Errorf("open: %s", r.Raw)
 	}
+	if r := bob.do("GET", "/api/stacks", nil); r.array()[0]["locked"] != true || r.array()[0]["policy"] != "accepted" {
+		t.Errorf("list: %s", r.Raw)
+	}
 }
 
 func TestAStackIsLockedFromItsFirstAcceptance(t *testing.T) {

@@ -839,6 +839,27 @@ test('other Administrators run an accepted stack, and only the Owner changes it'
   expect(problems).toEqual([]);
 });
 
+test('a stack both accepted and refused says who can correct it', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks/home');
+  await page.getByRole('button', { name: 'Review and accept' }).click();
+  await page.getByRole('button', { name: 'Accept', exact: true }).click();
+  await confirmIdentity(page);
+  await expect(page.getByText('unsafe, accepted')).toBeVisible();
+  await page.getByRole('button', { name: /compose\.yaml/ }).click();
+  const file = page.getByLabel('compose.yaml', { exact: true });
+  await file.fill((await file.inputValue()).replace('    restart:', '    volumes_from: [other]\n    restart:'));
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/It can still be edited, started/)).toBeVisible();
+  await handOver(page);
+  await page.goto('./#/stacks/home');
+  await expect(page.getByText(/Only the Owner can correct or delete it/)).toBeVisible();
+  await expect(page.getByText(/It can still be edited/)).toHaveCount(0);
+  await expect(page.getByText(/^Only the Owner can edit, rename or delete this stack/)).not.toContainText('deploy');
+  await expect(page.getByLabel('Image', { exact: true })).toBeDisabled();
+  expect(problems).toEqual([]);
+});
+
 test('an Unsafe stack waits for the Owner when someone else writes it', async ({ page }) => {
   const problems = watch(page);
   await handOver(page);
@@ -853,6 +874,33 @@ test('an Unsafe stack waits for the Owner when someone else writes it', async ({
   await expect(page.getByRole('button', { name: 'Review and accept' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Deploy', exact: true }).click();
   await expect(page.getByText(/^the stack waits for the Owner/)).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('the list marks the stacks to accept and those the rules refuse', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks');
+  await expect(page.getByRole('row', { name: /home/ }).getByText('to accept', { exact: true })).toBeVisible();
+  const row = page.getByRole('row', { name: /backup/ });
+  await expect(row.getByText('refused by the new rules')).toBeVisible();
+  await expect(page.getByRole('row', { name: /media|monitoring/ }).locator('.badge', { hasText: /to accept|refused/ })).toHaveCount(0);
+  // The reasons are on its own page, with what can still be done.
+  await row.getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByText(/cannot be deployed as it is.*Stopping it removes its containers: it then needs a deployment/s)).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Policy findings' }).getByRole('listitem')).toHaveText(/refused\s*restic\s*volumes_from/);
+  await page.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(page.getByText(/^the stack violates the security policy/)).toBeVisible();
+  const header = page.locator('.card').first();
+  await header.getByRole('button', { name: 'Restart' }).click();
+  await expect(page.getByText('backup restarted')).toBeVisible();
+  // Once corrected it is deployed like any other.
+  await page.getByRole('button', { name: /compose\.yaml/ }).click();
+  await page.getByLabel('compose.yaml').fill('services:\n  restic:\n    image: mazzolino/restic:1.8\n');
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(page.getByText('Stack backup deployed')).toBeVisible();
+  await page.getByRole('link', { name: 'All stacks' }).click();
+  await expect(row).toBeVisible();
+  await expect(row.getByText('refused by the new rules')).toHaveCount(0);
   expect(problems).toEqual([]);
 });
 

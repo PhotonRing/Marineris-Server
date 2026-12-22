@@ -55,6 +55,7 @@ export function seed() {
     container(6, 'jellyfin', 'jellyfin/jellyfin:10.11', { status: 'Up 2 days', ports: [8096, 8920], stack: 'media', service: 'jellyfin', networks: ['marineris-apps', 'media_default'], routable: true }),
     container(9, 'jellyseerr', 'fallenbagel/jellyseerr:2', { status: 'Up 2 days', ports: [5055], stack: 'media', service: 'jellyseerr', networks: ['media_default'] }),
     container(7, 'uptime-kuma', 'louislam/uptime-kuma:2', { health: 'healthy', status: 'Up 2 days (healthy)', ports: [3001], stack: 'monitoring', service: 'uptime-kuma', networks: ['marineris-apps', 'monitoring_default'], routable: true }),
+    container(10, 'backup-restic-1', 'mazzolino/restic:1.8', { status: 'Up 2 days', stack: 'backup', service: 'restic', networks: ['backup_default'] }),
     container(8, 'whoami', 'traefik/whoami:v1.11', { state: 'exited', status: 'Exited (0) 5 hours ago', ports: [80], networks: ['marineris-apps'], routable: true }),
   ];
   // Group ids as the server gives them (admins and proxy-admins first).
@@ -134,6 +135,11 @@ export function seed() {
         compose: 'services:\n  uptime-kuma:\n    image: louislam/uptime-kuma:2\n    container_name: uptime-kuma\n    restart: unless-stopped\n    volumes:\n      - data:/app/data\n    networks:\n      - default\n      - apps\nvolumes:\n  data: {}\nnetworks:\n  apps:\n    external: true\n    name: marineris-apps\n',
       },
       {
+        // Deployed by an earlier version, refused since: volumes_from.
+        name: 'backup', acceptances: [], created_at: ago(2830), updated_at: ago(2830), deployed_at: ago(2825), env: '',
+        compose: '# Saves the data of Jellyfin every night.\nservices:\n  restic:\n    image: mazzolino/restic:1.8\n    restart: unless-stopped\n    environment:\n      BACKUP_CRON: "0 30 3 * * *"\n    volumes:\n      - repository:/mnt/restic\n    volumes_from:\n      - container:jellyfin:ro\nvolumes:\n  repository: {}\n',
+      },
+      {
         // Waits for the Owner: its USB stick comes from .env.
         name: 'home', acceptances: [], created_at: ago(90), updated_at: ago(90), deployed_at: null, env: 'ZIGBEE_STICK=/dev/ttyACM0\n',
         compose: '# Home automation, with a Zigbee USB stick.\nservices:\n  home-assistant:\n    image: ghcr.io/home-assistant/home-assistant:2026.12\n    restart: unless-stopped\n    devices:\n      - ${ZIGBEE_STICK}:/dev/ttyUSB0\n    cap_add: [NET_ADMIN]\n    volumes:\n      - config:/config\nvolumes:\n  config: {}\n',
@@ -145,6 +151,7 @@ export function seed() {
       })),
       { name: 'media_config', driver: 'local', mountpoint: '/var/lib/docker/volumes/media_config/_data', created_at: ago(2950), stack: 'media', system: false },
       { name: 'media_requests', driver: 'local', mountpoint: '/var/lib/docker/volumes/media_requests/_data', created_at: ago(2950), stack: 'media', system: false },
+      { name: 'backup_repository', driver: 'local', mountpoint: '/var/lib/docker/volumes/backup_repository/_data', created_at: ago(2825), stack: 'backup', system: false },
       { name: 'monitoring_data', driver: 'local', mountpoint: '/var/lib/docker/volumes/monitoring_data/_data', created_at: ago(2840), stack: 'monitoring', system: false },
       { name: 'old_backup', driver: 'local', mountpoint: '/var/lib/docker/volumes/old_backup/_data', created_at: ago(9000), system: false },
     ],
@@ -155,6 +162,7 @@ export function seed() {
       ...['auth', 'docker-api', 'ui'].map((n, i) => ({ id: id(110 + i), name: 'marineris_' + n, driver: 'bridge', scope: 'local', internal: true, stack: 'marineris', system: true })),
       ...['crowdsec', 'edge', 'outbound'].map((n, i) => ({ id: id(120 + i), name: 'marineris_' + n, driver: 'bridge', scope: 'local', internal: false, stack: 'marineris', system: true })),
       { id: id(130), name: 'media_default', driver: 'bridge', scope: 'local', internal: false, stack: 'media' },
+      { id: id(132), name: 'backup_default', driver: 'bridge', scope: 'local', internal: false, stack: 'backup' },
       { id: id(131), name: 'monitoring_default', driver: 'bridge', scope: 'local', internal: false, stack: 'monitoring' },
     ],
     configs: { caddy: configs.caddy, authelia: configs.authelia },
@@ -180,6 +188,7 @@ export function seed() {
       ['route.create', 'nas', 'nas.mars.example', 2000],
       ['config.rollback', 'caddy', 'automatic: health check failed', 2010],
       ['route.create', 'status', 'status.mars.example', 2800],
+      ['stack.deploy', 'backup', '', 2825],
       ['stack.deploy', 'monitoring', '', 2840],
       ['route.create', 'jellyfin', 'media.mars.example', 2900],
       ['stack.deploy', 'media', '', 2950],

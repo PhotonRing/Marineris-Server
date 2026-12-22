@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/docker"
@@ -226,7 +227,14 @@ func (s *Server) handleStackList(w http.ResponseWriter, r *http.Request, rc *req
 		return err
 	}
 	out := []map[string]any{}
-	cs := s.listContainers(r.Context())
+	// Docker is asked once for all stacks, whatever their number.
+	dctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	cs := s.listContainers(dctx)
+	var survey *stacks.Survey
+	if s.Stacks != nil {
+		survey = s.Stacks.Survey(dctx, cs)
+	}
 	running := map[string]int{}
 	total := map[string]int{}
 	for _, c := range cs {
@@ -237,16 +245,14 @@ func (s *Server) handleStackList(w http.ResponseWriter, r *http.Request, rc *req
 			}
 		}
 	}
-	reserved := map[string]bool{}
-	if s.Stacks != nil {
-		// Without an answer from Docker, those that are known.
-		reserved, _ = s.Stacks.OwnProjects(r.Context())
-	}
 	for _, st := range list {
 		item := map[string]any{
 			"name": st.Name, "created_at": st.CreatedAt, "updated_at": st.UpdatedAt, "deployed_at": st.DeployedAt,
 			"containers": total[st.Name], "running": running[st.Name],
-			"reserved": reserved[st.Name], "locked": locked(st),
+			"reserved": survey != nil && survey.OwnProject(st.Name), "locked": locked(st),
+		}
+		if policy, known := s.listedPolicy(r.Context(), survey, st); known {
+			item["policy"] = policy
 		}
 		// A stack whose file cannot be read is still listed, without details.
 		if sum, err := s.stackServices(r.Context(), st, cs); err == nil {
@@ -261,6 +267,28 @@ func (s *Server) handleStackList(w http.ResponseWriter, r *http.Request, rc *req
 		out = append(out, item)
 	}
 	return ok(w, out)
+}
+
+// listedPolicy is the state of a stack in the list, the one its own page gives
+// with the reasons. It is unknown when Docker did not answer or when what is
+// stored cannot be read.
+func (s *Server) listedPolicy(ctx context.Context, survey *stacks.Survey, st *store.Stack) (stacks.State, bool) {
+	if survey == nil || !survey.Complete() {
+		return "", false
+	}
+	env, err := s.stackEnv(st)
+	if err != nil {
+		return "", false
+	}
+	accepted, err := s.acceptances(st)
+	if err != nil {
+		return "", false
+	}
+	vs, err := survey.Check(ctx, st.Name, []byte(st.Compose), []byte(env))
+	if err != nil || survey.OwnProject(st.Name) {
+		return stacks.StateRefused, true
+	}
+	return stacks.NewReview(vs, accepted).Policy, true
 }
 
 type stackRequest struct {
