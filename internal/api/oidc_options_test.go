@@ -98,7 +98,7 @@ func TestAnOIDCClientIsCreatedWithOptions(t *testing.T) {
 		t.Error("the hash is not that of the secret")
 	}
 	want := "PKCE: off; claims in the ID token: on; refresh tokens: on; secret sent with: client_secret_post"
-	if got := e.lastClientAudit(); !strings.HasSuffix(got, "app.cloud:///callback; "+want) {
+	if got := e.lastClientAudit(); !strings.HasSuffix(got, "app.cloud:///callback; access: any User; "+want) {
 		t.Errorf("audit: %s", got)
 	}
 }
@@ -113,7 +113,7 @@ func TestAPublicClientHasNoSecretAndAlwaysUsesPKCE(t *testing.T) {
 		t.Fatalf("create: %d %s", r.Status, r.Raw)
 	}
 	path := fmt.Sprintf("%s/%v", clientsPath, r.Body["id"])
-	if got := e.lastClientAudit(); !strings.HasSuffix(got, "client ID nextcloud; Public client; domain example.com; Callback addresses: https://cloud.example.com/apps/user_oidc/code, app.cloud:///callback") {
+	if got := e.lastClientAudit(); !strings.HasSuffix(got, "client ID nextcloud; Public client; domain example.com; Callback addresses: https://cloud.example.com/apps/user_oidc/code, app.cloud:///callback; access: any User") {
 		t.Errorf("audit: %s", got)
 	}
 	check := func(when string) {

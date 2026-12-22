@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"slices"
 	"strings"
 	"time"
 )
@@ -16,100 +15,6 @@ const (
 	RouteStatic    = "static"
 	RouteSPA       = "spa"
 )
-
-// Route access levels (GLOSSARY: Route access).
-const (
-	AuthNone       = "none"       // Public
-	AuthAuthelia   = "authelia"   // Signed-in: any User, through Authelia (2FA)
-	AuthRestricted = "restricted" // Restricted: the route's Allow-list, through Authelia (2FA)
-)
-
-// UsesAuthelia reports whether a route access level goes through Authelia.
-func UsesAuthelia(auth string) bool { return auth == AuthAuthelia || auth == AuthRestricted }
-
-// AllowList is who a Restricted route admits: Users, and the members of
-// Groups. Entries are stored by id: a Group rename follows, and deleting a
-// User or a Group removes its entries.
-type AllowList struct {
-	Groups []AllowedGroup `json:"groups"`
-	Users  []AllowedUser  `json:"users"`
-}
-
-// AllowedGroup is a Group on an Allow-list.
-type AllowedGroup struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
-}
-
-// AllowedUser is a User on an Allow-list.
-type AllowedUser struct {
-	ID          int64  `json:"id"`
-	Username    string `json:"username"`
-	DisplayName string `json:"display_name"`
-}
-
-// NewAllowList returns an empty Allow-list (it admits no one), with
-// non-nil lists so that it reads as [] in JSON.
-func NewAllowList() AllowList {
-	return AllowList{Groups: []AllowedGroup{}, Users: []AllowedUser{}}
-}
-
-// Subjects are the Allow-list's entries as Authelia subjects:
-// "group:<name>", then "user:<username>".
-func (a AllowList) Subjects() []string {
-	var out []string
-	for _, g := range a.Groups {
-		out = append(out, "group:"+g.Name)
-	}
-	for _, u := range a.Users {
-		out = append(out, "user:"+u.Username)
-	}
-	return out
-}
-
-// Names are the Allow-list's Group names, then its usernames.
-func (a AllowList) Names() []string {
-	out := []string{}
-	for _, g := range a.Groups {
-		out = append(out, g.Name)
-	}
-	for _, u := range a.Users {
-		out = append(out, u.Username)
-	}
-	return out
-}
-
-// OpenTo reports whether u may open the route: Public and Signed-in routes
-// are open to every User; a Restricted route only to the Users on its
-// Allow-list, directly or through one of their Groups. There is no implicit
-// access, for the Owner or the Administrators either. Whether the route is
-// enabled is not considered here.
-func (r *Route) OpenTo(u *User) bool {
-	switch r.Auth {
-	case AuthNone, AuthAuthelia:
-		return true
-	case AuthRestricted:
-		direct, groups := r.AllowedThrough(u)
-		return direct || len(groups) > 0
-	}
-	return false
-}
-
-// AllowedThrough tells why a Restricted route's Allow-list admits u: direct
-// when u is on it, and the Groups of u that are on it.
-func (r *Route) AllowedThrough(u *User) (direct bool, groups []string) {
-	for _, a := range r.AllowList.Users {
-		if a.ID == u.ID {
-			direct = true
-		}
-	}
-	for _, g := range r.AllowList.Groups {
-		if slices.Contains(u.Groups, g.Name) {
-			groups = append(groups, g.Name)
-		}
-	}
-	return direct, groups
-}
 
 // RouteTarget describes where a route sends traffic. Which fields apply
 // depends on the route kind.
@@ -147,6 +52,9 @@ type Route struct {
 	UpdatedAt time.Time  `json:"updated_at"`
 	Hub       HubEntry   `json:"hub"`
 }
+
+// Access is who may open the route, whether it is enabled or not.
+func (r *Route) Access() Access { return Access{Auth: r.Auth, AllowList: r.AllowList} }
 
 // HubEntry is how a route appears on the hub (app launcher).
 type HubEntry struct {
@@ -219,79 +127,12 @@ func (s *Store) CreateRoute(ctx context.Context, r *Route) error {
 		if err != nil {
 			return err
 		}
-		if err := writeAllowList(ctx, tx, id, r.AllowList); err != nil {
+		if err := routeAllow.write(ctx, tx, id, r.AllowList); err != nil {
 			return err
 		}
 		r.ID, r.CreatedAt, r.UpdatedAt = id, now, now
 		return nil
 	})
-}
-
-// writeAllowList replaces the Allow-list of a route.
-func writeAllowList(ctx context.Context, tx *sql.Tx, routeID int64, a AllowList) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM route_allow WHERE route_id = ?`, routeID); err != nil {
-		return err
-	}
-	for _, g := range a.Groups {
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO route_allow(route_id, group_id) VALUES (?, ?)`, routeID, g.ID); err != nil {
-			return allowErr(err)
-		}
-	}
-	for _, u := range a.Users {
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO route_allow(route_id, user_id) VALUES (?, ?)`, routeID, u.ID); err != nil {
-			return allowErr(err)
-		}
-	}
-	return nil
-}
-
-// allowErr: an entry naming a User or Group that does not exist.
-func allowErr(err error) error {
-	if strings.Contains(err.Error(), "FOREIGN KEY") {
-		return ErrNotFound
-	}
-	return err
-}
-
-// allowLists returns the Allow-list of the route routeID, or of every
-// route when routeID is 0, sorted by name.
-func (s *Store) allowLists(ctx context.Context, routeID int64) (map[int64]*AllowList, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT a.route_id, COALESCE(g.id, 0), COALESCE(g.name, ''), COALESCE(u.id, 0), COALESCE(u.username, ''), COALESCE(u.display_name, '')
-		FROM route_allow a LEFT JOIN groups g ON g.id = a.group_id LEFT JOIN users u ON u.id = a.user_id
-		WHERE ? = 0 OR a.route_id = ?
-		ORDER BY a.route_id, g.name, u.username`, routeID, routeID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[int64]*AllowList{}
-	for rows.Next() {
-		var rid, gid, uid int64
-		var gname, username, display string
-		if err := rows.Scan(&rid, &gid, &gname, &uid, &username, &display); err != nil {
-			return nil, err
-		}
-		a := out[rid]
-		if a == nil {
-			na := NewAllowList()
-			a = &na
-			out[rid] = a
-		}
-		if gid != 0 {
-			a.Groups = append(a.Groups, AllowedGroup{ID: gid, Name: gname})
-		} else {
-			a.Users = append(a.Users, AllowedUser{ID: uid, Username: username, DisplayName: display})
-		}
-	}
-	return out, rows.Err()
-}
-
-func withAllowList(r *Route, lists map[int64]*AllowList) {
-	if a := lists[r.ID]; a != nil {
-		r.AllowList = *a
-	} else {
-		r.AllowList = NewAllowList()
-	}
 }
 
 // UpdateRoute replaces a route, its Allow-list and its icon link (not its
@@ -316,7 +157,7 @@ func (s *Store) UpdateRoute(ctx context.Context, r *Route) error {
 		if n, _ := res.RowsAffected(); n == 0 {
 			return ErrNotFound
 		}
-		return writeAllowList(ctx, tx, r.ID, r.AllowList)
+		return routeAllow.write(ctx, tx, r.ID, r.AllowList)
 	})
 }
 
@@ -326,11 +167,11 @@ func (s *Store) GetRoute(ctx context.Context, id int64) (*Route, error) {
 	if err != nil {
 		return nil, err
 	}
-	lists, err := s.allowLists(ctx, id)
+	lists, err := s.allowLists(ctx, routeAllow, id)
 	if err != nil {
 		return nil, err
 	}
-	withAllowList(r, lists)
+	r.AllowList = lists.of(id)
 	return r, nil
 }
 
@@ -352,12 +193,12 @@ func (s *Store) ListRoutes(ctx context.Context) ([]*Route, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	lists, err := s.allowLists(ctx, 0)
+	lists, err := s.allowLists(ctx, routeAllow, 0)
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range out {
-		withAllowList(r, lists)
+		r.AllowList = lists.of(r.ID)
 	}
 	return out, nil
 }

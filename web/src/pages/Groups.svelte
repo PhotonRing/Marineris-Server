@@ -165,7 +165,8 @@
     {#if error}<div class="alert error">{error}</div>{/if}
     <p class="small muted">
       A User may be in several Groups. Changes reach Authelia at once. The built-in <code>admins</code> and
-      <code>proxy-admins</code> are managed by the Owner.
+      <code>proxy-admins</code> are managed by the Owner. Each Group shows the Restricted routes and OIDC clients that
+      admit it; the others are open to every User.
     </p>
     <form onsubmit={create} class="row">
       <input bind:value={newName} placeholder="new-group" aria-label="New Group name" maxlength="32" required />
@@ -206,6 +207,12 @@
         <p class="small">
           Allowed on
           {#each g.routes as r, i (r.id)}{i ? ', ' : ' '}<a href="/routes" use:link>{r.name}</a>{/each}
+        </p>
+      {/if}
+      {#if g.clients?.length}
+        <p class="small">
+          May sign in to
+          {#each g.clients as c, i (c.id)}{i ? ', ' : ' '}<a href="/oidc-clients" use:link>{c.name}</a>{/each}
         </p>
       {/if}
       {#if !editable(g)}<p class="small muted">Managed by the Owner.</p>{/if}

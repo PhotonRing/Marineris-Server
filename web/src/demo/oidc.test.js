@@ -15,7 +15,7 @@ test('the demo refuses the Callback addresses the server refuses, in the same wo
 
 test('the Authelia configuration has the enabled clients, as the server writes them', () => {
   const none = 'authentication_backend:\n    file: {}\nlog:\n    level: info\n';
-  const immich = { client_id: 'immich', name: 'Immich', enabled: true, callback_addresses: ['https://photos.mars.example/auth/login', 'app.immich:///oauth-callback'], public: false, pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_basic' };
+  const immich = { client_id: 'immich', name: 'Immich', enabled: true, auth: 'authelia', allow_list: { groups: [], users: [] }, callback_addresses: ['https://photos.mars.example/auth/login', 'app.immich:///oauth-callback'], public: false, pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_basic' };
   const one = withClients(none, [immich, { ...immich, client_id: 'off', enabled: false }]);
   assert.equal(one, `authentication_backend:
     file: {}
@@ -60,6 +60,29 @@ log:
   const old = withClients(none, [{ ...immich, pkce: false, secret_method: 'client_secret_post' }]);
   assert.ok(!old.includes('pkce_challenge_method'));
   assert.match(old, /require_pkce: false\n(.*\n)+ +token_endpoint_auth_method: client_secret_post\n/);
+  // A Restricted client has a policy of its own; its empty Allow-list refuses every network.
+  const family = { ...immich, auth: 'restricted', allow_list: { groups: [{ id: 3, name: 'family' }], users: [{ id: 2, username: 'lea' }] } };
+  const two = withClients(none, [family, { ...family, client_id: 'nobody', allow_list: { groups: [], users: [] } }]);
+  assert.ok(two.includes(`    oidc:
+        authorization_policies:
+            client_immich:
+                default_policy: deny
+                rules:
+                    - policy: two_factor
+                      subject:
+                        - group:family
+                        - user:lea
+            client_nobody:
+                default_policy: deny
+                rules:
+                    - networks:
+                        - 0.0.0.0/0
+                        - ::/0
+                      policy: deny
+        clients:
+            - authorization_policy: client_immich
+`), two);
+  assert.equal(withClients(two, [immich]), one);
   // Replaced, and gone with the last enabled client.
   assert.equal(withClients(one, [immich]), one);
   assert.equal(withClients(one, [{ ...immich, enabled: false }]), none);

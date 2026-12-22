@@ -38,16 +38,9 @@ type Group struct {
 	CreatedAt time.Time     `json:"created_at"`
 	Members   []GroupMember `json:"members"`
 	// Routes: the Restricted routes whose Allow-list holds the Group.
-	Routes []GroupRoute `json:"routes"`
-}
-
-// GroupRoute is a Restricted route allowing a Group.
-type GroupRoute struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
-	// Last: the Group is the route's only Allow-list entry, so without it
-	// the route refuses everyone.
-	Last bool `json:"last"`
+	Routes []GroupAccess `json:"routes"`
+	// Clients: the same for the Restricted OIDC clients.
+	Clients []GroupAccess `json:"clients"`
 }
 
 // GroupMember is a user as a group lists them.
@@ -95,7 +88,6 @@ func (s *Store) groups(ctx context.Context, name string) ([]*Group, error) {
 		}
 		if len(out) == 0 || out[len(out)-1].Name != g.Name {
 			g.Members = []GroupMember{}
-			g.Routes = []GroupRoute{}
 			out = append(out, &g)
 		}
 		if id.Valid {
@@ -106,34 +98,24 @@ func (s *Store) groups(ctx context.Context, name string) ([]*Group, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return out, s.groupRoutes(ctx, out)
+	return out, s.groupAccess(ctx, out)
 }
 
-// groupRoutes fills in the Restricted routes allowing each of gs.
-func (s *Store) groupRoutes(ctx context.Context, gs []*Group) error {
-	byID := map[int64]*Group{}
-	for _, g := range gs {
-		byID[g.ID] = g
-	}
-	rows, err := s.db.QueryContext(ctx, `SELECT a.group_id, r.id, r.name, (SELECT COUNT(*) FROM route_allow b WHERE b.route_id = r.id) = 1
-		FROM route_allow a JOIN routes r ON r.id = a.route_id
-		WHERE a.group_id IS NOT NULL AND r.auth = ?
-		ORDER BY r.name, r.id`, AuthRestricted)
+// groupAccess fills in the Restricted routes and clients allowing each of gs.
+func (s *Store) groupAccess(ctx context.Context, gs []*Group) error {
+	routes, err := s.allowing(ctx, routeAllow)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var gid int64
-		var gr GroupRoute
-		if err := rows.Scan(&gid, &gr.ID, &gr.Name, &gr.Last); err != nil {
-			return err
-		}
-		if g := byID[gid]; g != nil {
-			g.Routes = append(g.Routes, gr)
-		}
+	clients, err := s.allowing(ctx, clientAllow)
+	if err != nil {
+		return err
 	}
-	return rows.Err()
+	for _, g := range gs {
+		g.Routes = append([]GroupAccess{}, routes[g.ID]...)
+		g.Clients = append([]GroupAccess{}, clients[g.ID]...)
+	}
+	return nil
 }
 
 // AddGroupMember puts a user in a group (no-op when already a member). It

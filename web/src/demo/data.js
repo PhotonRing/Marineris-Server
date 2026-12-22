@@ -118,12 +118,12 @@ export function seed() {
     ],
     oidcClients: [
       {
-        id: 1, client_id: 'immich', name: 'Immich', domain_id: 1, enabled: true, created_at: ago(1200), updated_at: ago(1200),
+        id: 1, client_id: 'immich', name: 'Immich', domain_id: 1, auth: 'restricted', allow_list: { ...allow('family'), users: [{ id: 1, username: 'admin', display_name: 'admin' }] }, enabled: true, created_at: ago(1200), updated_at: ago(1200),
         callback_addresses: ['https://photos.mars.example/auth/login', 'https://photos.mars.example/user-settings', 'app.immich:///oauth-callback'],
         public: false, pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_basic',
       },
       {
-        id: 2, client_id: 'grafana', name: 'Grafana', domain_id: 2, enabled: false, created_at: ago(700), updated_at: ago(650),
+        id: 2, client_id: 'grafana', name: 'Grafana', domain_id: 2, auth: 'authelia', allow_list: allow(), enabled: false, created_at: ago(700), updated_at: ago(650),
         callback_addresses: ['https://grafana.valles.example/login/generic_oauth'],
         public: false, pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_basic',
       },
@@ -193,8 +193,8 @@ export function seed() {
     ],
     audit: [
       ['stack.create', 'home', '', 90],
-      ['oidc_client.create', 'Grafana', 'client ID grafana; domain valles.example; Callback addresses: https://grafana.valles.example/login/generic_oauth', 700],
-      ['oidc_client.create', 'Immich', 'client ID immich; domain mars.example; Callback addresses: https://photos.mars.example/auth/login, https://photos.mars.example/user-settings, app.immich:///oauth-callback', 1200],
+      ['oidc_client.create', 'Grafana', 'client ID grafana; domain valles.example; Callback addresses: https://grafana.valles.example/login/generic_oauth; access: any User', 700],
+      ['oidc_client.create', 'Immich', 'client ID immich; domain mars.example; Callback addresses: https://photos.mars.example/auth/login, https://photos.mars.example/user-settings, app.immich:///oauth-callback; access: Restricted to Group family, User admin', 1200],
       ['override.suspend', 'authelia', 'after: startup', 60, 'system'],
       ['override.save', 'authelia', '', 1300],
       ['override.save', 'caddy', '', 1400],

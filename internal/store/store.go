@@ -317,7 +317,23 @@ CREATE TABLE oidc_clients (
 );
 CREATE INDEX oidc_clients_domain ON oidc_clients(domain_id);
 `,
-	// 13: the type and options of an OIDC client.
+	// 13: OIDC clients are open to any User or Restricted to an Allow-list,
+	// stored as the routes' ones are.
+	`
+ALTER TABLE oidc_clients ADD COLUMN auth TEXT NOT NULL DEFAULT 'authelia';
+CREATE TABLE oidc_client_allow (
+	id        INTEGER PRIMARY KEY,
+	client_id INTEGER NOT NULL REFERENCES oidc_clients(id) ON DELETE CASCADE,
+	user_id   INTEGER REFERENCES users(id) ON DELETE CASCADE,
+	group_id  INTEGER REFERENCES groups(id) ON DELETE CASCADE,
+	CHECK ((user_id IS NULL) <> (group_id IS NULL)),
+	UNIQUE (client_id, user_id),
+	UNIQUE (client_id, group_id)
+);
+CREATE INDEX oidc_client_allow_user ON oidc_client_allow(user_id);
+CREATE INDEX oidc_client_allow_group ON oidc_client_allow(group_id);
+`,
+	// 14: the type and options of an OIDC client.
 	`
 ALTER TABLE oidc_clients ADD COLUMN public INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE oidc_clients ADD COLUMN pkce INTEGER NOT NULL DEFAULT 1;

@@ -259,7 +259,12 @@ func TestAutheliaValidateConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	withClient.Clients = []Client{{ID: "nextcloud", Name: "Family cloud (home)", SecretHash: hash, SecretMethod: SecretMethods[0], PKCE: true,
-		Callbacks: []string{"https://cloud.example.com/apps/user_oidc/code?a=b%20c", "http://localhost:8080/", "app.cloud:///callback"}}}
+		Callbacks: []string{"https://cloud.example.com/apps/user_oidc/code?a=b%20c", "http://localhost:8080/", "app.cloud:///callback"}},
+		// A dot separates the keys of Authelia's configuration.
+		{ID: "photos.example.com", Name: "Photos", SecretHash: hash, SecretMethod: SecretMethods[0], PKCE: true,
+			Callbacks: []string{"https://photos.example.com/cb"}, Restricted: true, Subjects: []string{"group:family", "user:lea"}},
+		{ID: "nobody", Name: "Nobody", SecretHash: hash, SecretMethod: SecretMethods[0], PKCE: true,
+			Callbacks: []string{"https://nobody.example.com/cb"}, Restricted: true}}
 	// Each option, on its own and all of them.
 	base := withClient.Clients[0]
 	withOptions := input()

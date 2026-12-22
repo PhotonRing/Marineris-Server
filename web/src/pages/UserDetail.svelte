@@ -6,6 +6,7 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import { onMount } from 'svelte';
   import { get, post, put, del, describe } from '../lib/api.js';
+  import { admittedText } from '../lib/access.js';
   import { path, navigate, link } from '../lib/router.js';
   import { app, toast, loadSession } from '../lib/state.svelte.js';
   import Modal from '../components/Modal.svelte';
@@ -264,14 +265,26 @@
         <p class="row">
           <a href="/routes" use:link><strong>{r.name}</strong></a>
           {#if !r.enabled}<span class="badge">disabled</span>{/if}
-          <span class="small muted">
-            {[...(r.direct ? ['directly'] : []), ...(r.groups.length ? [`through ${r.groups.join(', ')}`] : [])].join(' and ')}
-          </span>
+          <span class="small muted">{admittedText(r)}</span>
         </p>
       {:else}
         <p class="small muted">On no Allow-list.</p>
       {/each}
       <p class="small muted">Public and Signed-in routes are open to every User.</p>
+    </div>
+
+    <div class="card">
+      <h2>OIDC clients</h2>
+      <p class="small muted">The apps they may sign in to through Marineris.</p>
+      {#each user.clients || [] as c (c.id)}
+        <p class="row">
+          <a href="/oidc-clients" use:link><strong>{c.name}</strong></a>
+          {#if !c.enabled}<span class="badge">off</span>{/if}
+          <span class="small muted">{c.any_user ? 'open to any User' : admittedText(c)}</span>
+        </p>
+      {:else}
+        <p class="small muted">None admits them.</p>
+      {/each}
     </div>
 
     {#if mayAct && !me}

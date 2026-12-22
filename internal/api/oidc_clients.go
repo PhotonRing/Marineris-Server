@@ -99,11 +99,16 @@ func callbackAddresses(in []string) ([]string, error) {
 }
 
 // oidcClientFields are what the creation of a client and its general update
-// both set. An option left out stays as it is. A field added here is also added to applyTo, which checks it, and to
-// oidcClientValues, for the audit log.
+// both set. An option left out stays as it is. A field added here is also added
+// to applyTo, which checks it, and to oidcClientValues, for the audit log.
 type oidcClientFields struct {
 	Name     string `json:"name"`
 	DomainID *int64 `json:"domain_id"`
+	// Auth and AllowList are who may sign in: any User ("authelia"), or
+	// "restricted" to an Allow-list, as for a route. An update without them keeps
+	// the access.
+	Auth      string            `json:"auth"`
+	AllowList *allowListRequest `json:"allow_list"`
 	oidcOptionFields
 }
 
@@ -146,7 +151,7 @@ func (f oidcOptionFields) applyTo(c *store.OIDCClient) error {
 }
 
 // applyTo sets the fields on c, once checked.
-func (f oidcClientFields) applyTo(c *store.OIDCClient, domains []*store.Domain) error {
+func (f oidcClientFields) applyTo(ctx context.Context, s *Server, c *store.OIDCClient, domains []*store.Domain) error {
 	name := strings.TrimSpace(f.Name)
 	if err := validate.DisplayName(name); err != nil {
 		return fieldError("name", err.Error())
@@ -155,11 +160,37 @@ func (f oidcClientFields) applyTo(c *store.OIDCClient, domains []*store.Domain) 
 	if (f.DomainID != nil || c.DomainID != nil || c.ID == 0) && domainName(domains, f.DomainID) == "" {
 		return fieldError("domain_id", "choose one of your domains")
 	}
+	access := c.Access
+	if c.ID == 0 || f.Auth != "" || f.AllowList != nil {
+		if !store.UsesAuthelia(f.Auth) {
+			return fieldError("auth", "must be authelia (any User) or restricted")
+		}
+		var err error
+		if access, err = s.resolveAccess(ctx, "client", f.Auth, f.AllowList); err != nil {
+			return err
+		}
+	}
 	if err := f.oidcOptionFields.applyTo(c); err != nil {
 		return err
 	}
-	c.Name, c.DomainID = name, f.DomainID
+	c.Name, c.DomainID, c.Access = name, f.DomainID, access
 	return nil
+}
+
+// clientAccessText describes who may sign in to a client in the audit log. A
+// Group and a User may have the same name: it says which one is meant.
+func clientAccessText(a store.Access) string {
+	if a.Auth != store.AuthRestricted {
+		return "any User"
+	}
+	var names []string
+	for _, g := range a.AllowList.Groups {
+		names = append(names, "Group "+g.Name)
+	}
+	for _, u := range a.AllowList.Users {
+		names = append(names, "User "+u.Username)
+	}
+	return "Restricted to " + cmp.Or(strings.Join(names, ", "), "no one")
 }
 
 // domainName is "" when the domain does not exist (any more).
@@ -178,6 +209,7 @@ func oidcClientValues(c *store.OIDCClient, domains []*store.Domain) [][2]string 
 	return append([][2]string{
 		{"name", c.Name},
 		{"domain", cmp.Or(domainName(domains, c.DomainID), "none")},
+		{"access", clientAccessText(c.Access)},
 		{"Callback addresses", strings.Join(c.Callbacks, ", ")},
 		{"state", onOff(c.Enabled)},
 	}, oidcOptionValues(c.OIDCClientOptions)...)
@@ -206,7 +238,7 @@ func oidcClientCreated(c *store.OIDCClient, domains []*store.Domain) string {
 	if c.Public {
 		parts = append(parts, "Public client")
 	}
-	parts = append(parts, "domain "+domainName(domains, c.DomainID), "Callback addresses: "+strings.Join(c.Callbacks, ", "))
+	parts = append(parts, "domain "+domainName(domains, c.DomainID), "Callback addresses: "+strings.Join(c.Callbacks, ", "), "access: "+clientAccessText(c.Access))
 	usual := oidcOptionValues(defaultOptions(c.Public))
 	for i, v := range oidcOptionValues(c.OIDCClientOptions) {
 		if v != usual[i] {
@@ -232,7 +264,7 @@ func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, 
 		return err
 	}
 	c := &store.OIDCClient{ClientID: strings.TrimSpace(req.ClientID), Public: req.Public, OIDCClientOptions: defaultOptions(req.Public), Enabled: true}
-	if err := req.applyTo(c, domains); err != nil {
+	if err := req.applyTo(ctx, s, c, domains); err != nil {
 		return err
 	}
 	if err := validate.ClientID(c.ClientID); err != nil {
@@ -357,7 +389,9 @@ func (s *Server) handleOIDCClientUpdate(w http.ResponseWriter, r *http.Request, 
 	if err := decode(r, &req); err != nil {
 		return err
 	}
-	c, err := s.changeOIDCClient(r, rc, "update", "changed", req.applyTo)
+	c, err := s.changeOIDCClient(r, rc, "update", "changed", func(c *store.OIDCClient, domains []*store.Domain) error {
+		return req.applyTo(r.Context(), s, c, domains)
+	})
 	return s.answerChanged(w, r, rc, c, err)
 }
 

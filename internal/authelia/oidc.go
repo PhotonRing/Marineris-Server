@@ -35,6 +35,30 @@ type Client struct {
 	// RefreshTokens are given to the app; Authelia then asks for Consent at
 	// each sign-in.
 	RefreshTokens bool
+	// Restricted: only its Subjects ("group:family", "user:lea") sign in; with
+	// none, nobody does. Otherwise any User does.
+	Restricted bool
+	Subjects   []string
+}
+
+// policy is the name of the client's authorization policy. That of a Restricted
+// one is its own: the prefix keeps it apart from Authelia's ("two_factor").
+func (c Client) policy() string {
+	if c.Restricted {
+		return "client_" + c.ID
+	}
+	return "two_factor"
+}
+
+// policyDoc is the policy of a Restricted client: refused by default, two
+// factors for its subjects. Authelia wants at least one rule: with no subject,
+// it refuses every network.
+func (c Client) policyDoc() m {
+	rule := m{"policy": "two_factor", "subject": slices.Clone(c.Subjects)}
+	if len(c.Subjects) == 0 {
+		rule = m{"policy": "deny", "networks": []string{"0.0.0.0/0", "::/0"}}
+	}
+	return m{"default_policy": "deny", "rules": []m{rule}}
 }
 
 // SecretMethods are the ways an app may send its Client secret, the default
@@ -73,6 +97,11 @@ func validateClient(c Client) error {
 			return fmt.Errorf("OIDC client %q: the Callback address %q %w", c.ID, a, err)
 		}
 	}
+	for _, sub := range c.Subjects {
+		if err := validSubject(sub); err != nil {
+			return fmt.Errorf("OIDC client %q: subject %q: %w", c.ID, sub, err)
+		}
+	}
 	return nil
 }
 
@@ -81,13 +110,17 @@ func validateClient(c Client) error {
 // (OIDCFile).
 func oidcDoc(clients []Client) m {
 	var list []m
+	policies := m{}
 	doc := m{}
 	for _, c := range clients {
+		if c.Restricted {
+			policies[c.policy()] = c.policyDoc()
+		}
 		client := m{
 			"client_id":                       c.ID,
 			"client_name":                     c.Name,
 			"public":                          c.Public,
-			"authorization_policy":            "two_factor",
+			"authorization_policy":            c.policy(),
 			"consent_mode":                    "pre-configured",
 			"pre_configured_consent_duration": consentDuration,
 			"require_pkce":                    c.PKCE,
@@ -114,6 +147,9 @@ func oidcDoc(clients []Client) m {
 		list = append(list, client)
 	}
 	doc["clients"] = list
+	if len(policies) > 0 {
+		doc["authorization_policies"] = policies
+	}
 	return doc
 }
 

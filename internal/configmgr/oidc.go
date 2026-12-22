@@ -33,6 +33,7 @@ func renderedClients(all []*store.OIDCClient) []authelia.Client {
 				ID: c.ClientID, Name: c.Name, Callbacks: c.Callbacks,
 				Public: c.Public, SecretHash: c.SecretHash, SecretMethod: c.SecretMethod,
 				PKCE: c.PKCE, IDTokenClaims: c.IDTokenClaims, RefreshTokens: c.RefreshTokens,
+				Restricted: c.Auth == store.AuthRestricted, Subjects: c.AllowList.Subjects(),
 			})
 		}
 	}

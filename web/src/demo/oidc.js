@@ -48,7 +48,19 @@ const items = (list) => list.map((v) => `                - ${v}\n`).join('');
 // The Authelia configuration with these clients instead of its own: like
 // oidcDoc in internal/authelia/oidc.go, without a section when none is enabled.
 export function withClients(config, clients) {
-  const one = (c) => `            - authorization_policy: two_factor
+  const restricted = (c) => c.auth === 'restricted';
+  // The policy of a Restricted client; with an empty Allow-list, it refuses every network.
+  const policy = (c) => {
+    const subjects = [...c.allow_list.groups.map((g) => `group:${g.name}`), ...c.allow_list.users.map((u) => `user:${u.username}`)];
+    const rule = subjects.length
+      ? ['- policy: two_factor', '  subject:', ...subjects.map((x) => `    - ${x}`)]
+      : ['- networks:', '    - 0.0.0.0/0', '    - ::/0', '  policy: deny'];
+    return `            client_${c.client_id}:
+                default_policy: deny
+                rules:
+${rule.map((l) => `                    ${l}\n`).join('')}`;
+  };
+  const one = (c) => `            - authorization_policy: ${restricted(c) ? `client_${c.client_id}` : 'two_factor'}
 ${c.id_token_claims ? '              claims_policy: marineris\n' : ''}              client_id: ${yaml(c.client_id)}
               client_name: ${yaml(c.name)}
 ${c.public ? '' : '              client_secret: ••••redacted••••\n'}              consent_mode: pre-configured
@@ -63,15 +75,17 @@ ${items(c.callback_addresses)}              require_pkce: ${c.pkce}
 ${items(['openid', 'profile', 'email', 'groups', ...(c.refresh_tokens ? ['offline_access'] : [])])}              token_endpoint_auth_method: ${c.public ? 'none' : c.secret_method}
 `;
   const enabled = clients.filter((c) => c.enabled);
-  const policies = enabled.some((c) => c.id_token_claims)
+  const claims = enabled.some((c) => c.id_token_claims)
     ? `        claims_policies:\n            marineris:\n                id_token:\n${['name', 'preferred_username', 'email', 'email_verified', 'groups'].map((v) => `                    - ${v}\n`).join('')}`
     : '';
-  const section = enabled.length ? `identity_providers:\n    oidc:\n${policies}        clients:\n${enabled.map(one).join('')}` : '';
+  const policies = enabled.filter(restricted).map(policy).join('');
+  const section = enabled.length ? `identity_providers:\n    oidc:\n${policies && `        authorization_policies:\n${policies}`}${claims}        clients:\n${enabled.map(one).join('')}` : '';
   return config.replace(/^identity_providers:\n(?: .*\n)+/m, '').replace(/^log:$/m, () => `${section}log:`);
 }
 
 // unconfirmed: the answer asking for a step-up, or null after a recent one.
-export function oidcRoutes({ db, ok, fail, notFound, audit, applied, unconfirmed, newID }) {
+// resolveAccess: that of the routes.
+export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirmed, newID, resolveAccess }) {
   const refuse = (field, why) => fail(400, 'invalid', `${field}: ${why}`, { field });
   const domainOf = (c) => db.domains.find((d) => d.id === c.domain_id);
   const view = (c) => {
@@ -89,7 +103,8 @@ export function oidcRoutes({ db, ok, fail, notFound, audit, applied, unconfirmed
     db.configs.authelia = withClients(db.configs.authelia, clients);
     applied(reason, ['authelia']);
   };
-  db.configs.authelia = withClients(db.configs.authelia, db.oidcClients);
+  const allowListsChanged = () => (db.configs.authelia = withClients(db.configs.authelia, db.oidcClients));
+  allowListsChanged();
 
   // What the creation and the general update both set: like applyTo in
   // internal/api/oidc_clients.go. The refusal, or null.
@@ -98,6 +113,12 @@ export function oidcRoutes({ db, ok, fail, notFound, audit, applied, unconfirmed
     if (!NAME.test(name)) return refuse('name', "must be 1-64 characters: letters, digits, spaces, '.', '_', '(', ')' or '-', starting with a letter or digit");
     const domain_id = b.domain_id ?? null;
     if ((domain_id !== null || c.domain_id !== null) && !domainOf({ domain_id })) return refuse('domain_id', 'choose one of your domains');
+    if (!c.id || b.auth || b.allow_list) {
+      if (!['authelia', 'restricted'].includes(b.auth)) return refuse('auth', 'must be authelia (any User) or restricted');
+      const { err, allow } = resolveAccess('client', b);
+      if (err) return err;
+      Object.assign(c, { auth: b.auth, allow_list: allow });
+    }
     // An option left out stays as it is; a Public client has no secret to send
     // and always uses PKCE.
     if (!c.public && !SECRET_METHODS.includes(b.secret_method ?? c.secret_method)) return refuse('secret_method', `must be ${SECRET_METHODS.join(' or ')}`);
@@ -116,6 +137,13 @@ export function oidcRoutes({ db, ok, fail, notFound, audit, applied, unconfirmed
   // 256 random bits, as on a real server, and only in the answer that made them.
   const newSecret = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll('+', '-').replaceAll('/', '_').replace('=', '');
 
+  // Like clientAccessText.
+  const accessText = (c) => {
+    if (c.auth !== 'restricted') return 'any User';
+    const names = [...c.allow_list.groups.map((g) => `Group ${g.name}`), ...c.allow_list.users.map((u) => `User ${u.username}`)];
+    return `Restricted to ${names.join(', ') || 'no one'}`;
+  };
+
   const defaultOptions = (isPublic) => ({ pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: isPublic ? '' : SECRET_METHODS[0] });
   const onOff = (on) => (on ? 'on' : 'off');
   const optionValues = (c) => ({
@@ -128,6 +156,7 @@ export function oidcRoutes({ db, ok, fail, notFound, audit, applied, unconfirmed
   const values = (c) => ({
     name: c.name,
     domain: domainOf(c)?.name || 'none',
+    access: accessText(c),
     'Callback addresses': c.callback_addresses.join(', '),
     state: onOff(c.enabled),
     ...optionValues(c),
@@ -153,7 +182,7 @@ export function oidcRoutes({ db, ok, fail, notFound, audit, applied, unconfirmed
   const replaceSecret = edited('secret', 'has a new secret', () => null, true);
   const confirmed = (handler) => (p, b) => unconfirmed() || handler(p, b);
 
-  return [
+  const routes = [
     ['GET', '/api/oidc-clients', () => ok(db.oidcClients.map(view).sort((a, b) => a.name.localeCompare(b.name)))],
     ['GET', '/api/oidc-clients/{id}', (p) => find(p, (c) => ok(view(c)))],
     ['POST', '/api/oidc-clients', (p, b) => {
@@ -172,7 +201,7 @@ export function oidcRoutes({ db, ok, fail, notFound, audit, applied, unconfirmed
       change([...db.oidcClients, c], `OIDC client ${c.name} added`);
       const usual = optionValues(defaultOptions(c.public));
       audit('oidc_client.create', c.name, [
-        `client ID ${clientID}`, ...(c.public ? ['Public client'] : []), `domain ${domainOf(c).name}`, `Callback addresses: ${c.callback_addresses.join(', ')}`,
+        `client ID ${clientID}`, ...(c.public ? ['Public client'] : []), `domain ${domainOf(c).name}`, `Callback addresses: ${c.callback_addresses.join(', ')}`, `access: ${accessText(c)}`,
         ...Object.entries(optionValues(c)).filter(([k, v]) => v !== usual[k]).map(([k, v]) => `${k}: ${v}`),
       ].join('; '));
       return ok(c.public ? view(c) : { ...view(c), client_secret: newSecret() });
@@ -188,4 +217,6 @@ export function oidcRoutes({ db, ok, fail, notFound, audit, applied, unconfirmed
       return ok({ ok: true });
     })],
   ];
+  // allowListsChanged: call it when a User or a Group is renamed or deleted.
+  return { routes, allowListsChanged };
 }

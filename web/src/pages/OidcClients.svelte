@@ -6,9 +6,12 @@
   import { link } from '../lib/router.js';
   import OidcClientForm from '../components/OidcClientForm.svelte';
   import OidcInstructions from '../components/OidcInstructions.svelte';
+  import RestrictedTo from '../components/RestrictedTo.svelte';
 
   let clients = $state([]);
   let domains = $state([]);
+  let groups = $state([]);
+  let users = $state([]);
   let staging = $state(false);
   let loaded = $state(false);
   let error = $state('');
@@ -20,7 +23,9 @@
   async function load() {
     try {
       let settings;
-      [clients, domains, settings] = await Promise.all([get('/api/oidc-clients'), get('/api/domains'), get('/api/settings')]);
+      [clients, domains, settings, groups, users] = await Promise.all(
+        ['oidc-clients', 'domains', 'settings', 'groups', 'users'].map((what) => get(`/api/${what}`)),
+      );
       // Another certificate authority of one's own replaces the staging CA.
       staging = settings.acme_staging && !settings.acme_directory;
       loaded = true;
@@ -113,7 +118,10 @@
               <td><strong>{c.name}</strong>{#if c.public}{' '}<span class="badge" title="Without a secret">Public client</span>{/if}</td>
               <td class="mono small">{c.client_id}</td>
               <td class="mono small">{#if c.domain}{c.domain}{:else}<span class="badge warn" title="Its domain was removed: it has no issuer">no domain</span>{/if}</td>
-              <td><span class="badge ok" title="Any User, with two factors">Any User</span></td>
+              <td>
+                {#if c.auth === 'restricted'}<RestrictedTo list={c.allow_list} />
+                {:else}<span class="badge ok" title="Any User, with two factors">Any User</span>{/if}
+              </td>
               <td>{#if c.enabled}<span class="badge ok">On</span>{:else}<span class="badge" title="Nobody can sign in to the app through Marineris">Off</span>{/if}</td>
               <td>
                 <div class="row nowrap end">
@@ -131,8 +139,8 @@
   {/if}
 </div>
 
-{#if creating}<OidcClientForm {domains} oncreated={created} onclose={() => (creating = false)} />{/if}
-{#if editing}<OidcClientForm {domains} client={editing} onchanged={load} onclose={() => (editing = null)} />{/if}
+{#if creating}<OidcClientForm {domains} {groups} {users} oncreated={created} onclose={() => (creating = false)} />{/if}
+{#if editing}<OidcClientForm {domains} {groups} {users} client={editing} onchanged={load} onclose={() => (editing = null)} />{/if}
 {#if shown}<OidcInstructions client={shown.client} secret={shown.secret} {busy} onreplace={() => replaceSecret(shown.client)} onclose={() => (shown = null)} />{/if}
 
 <style>
