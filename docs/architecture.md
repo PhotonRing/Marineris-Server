@@ -112,7 +112,12 @@ Marineris knows its own containers by their label together with their name.
 
 Apps that are OIDC clients call the sign-in portal from `marineris-apps`, where
 Caddy answers to each portal host (ADR 0005). Docker sets such names only when
-a container joins a network: after an Authelia apply with an enabled client,
-Marineris makes Caddy leave and rejoin the apps network if a name is missing or
-no longer a portal host, keeping its other names. Routes to containers stop for
-that moment. Without an enabled client, Caddy's network is left alone.
+a container joins a network, and a recreated container has lost them. While a
+client is enabled, Marineris therefore looks at them after each Authelia apply,
+at start-up and every minute, and makes Caddy leave and rejoin the apps network
+if a name is missing or no longer a portal host, keeping its other names.
+Routes to containers stop for that moment. If Caddy cannot rejoin, Marineris
+tries again at once, then every minute, also after its own restart; the
+Dashboard shows Administrators the failure until it is fixed. Without an enabled
+client, Caddy's network is left alone, unless Marineris itself could not bring
+Caddy back.

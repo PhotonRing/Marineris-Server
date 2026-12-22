@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/photonring/marineris-server/internal/authelia"
@@ -78,6 +79,8 @@ type Manager struct {
 	mu sync.Mutex
 	// usersWrittenAt is when the users file was last written (under mu).
 	usersWrittenAt time.Time
+	// aliasesProblem is what PortalAliasesProblem returns.
+	aliasesProblem atomic.Pointer[string]
 }
 
 // autheliaUsersGap is the UsersGap of a real server: it spaces writes of the users file. Authelia 4.39 reloads it
@@ -721,10 +724,8 @@ func (m *Manager) applyAutheliaInputLocked(ctx context.Context, actor, reason st
 	if err := m.syncAutheliaTOTPLocked(ctx); err != nil {
 		m.log.Warn("authenticators not registered in Authelia yet", "err", err)
 	}
-	// Nor does this: the next apply tries again.
-	if err := m.syncPortalAliasesLocked(ctx, in); err != nil {
-		m.log.Error("apps cannot reach the sign-in portal", "err", err)
-	}
+	// Nor does this.
+	m.syncPortalAliasesLocked(ctx, in)
 	return nil
 }
 

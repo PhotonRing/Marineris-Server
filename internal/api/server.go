@@ -113,6 +113,8 @@ type Applier interface {
 	RenderCaddy(ctx context.Context, withOverride bool) ([]byte, error)
 	Readable(v *store.ConfigVersion, withOverride bool) ([]byte, error)
 	Redact(ctx context.Context, content []byte) []byte
+	// PortalAliasesProblem is why the apps network does not work as it should.
+	PortalAliasesProblem() string
 }
 
 // StatsSource provides host metrics for the hub widgets.

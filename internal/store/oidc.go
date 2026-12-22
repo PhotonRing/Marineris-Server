@@ -125,6 +125,8 @@ type PortalAliases struct {
 	Given []string `json:"given"`
 	// All are the names it was last made to join with, in case it could not.
 	All []string `json:"all"`
+	// Away: Marineris made it leave, and has not seen it back since.
+	Away bool `json:"away,omitempty"`
 }
 
 // PortalAliases returns them (none before the first OIDC client).

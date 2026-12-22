@@ -500,6 +500,9 @@ networks:
 	a.must("DELETE", "/api/config/email", nil)
 	docker(t, "exec", "marineris-authelia", "test", "!", "-s", "/secrets/smtp")
 
+	// --- Apps reach the portal again once Caddy's container is recreated --
+	portalStaysReachable(t, a, secret)
+
 	// --- Overview and audit ---------------------------------------------
 	ov := a.must("GET", "/api/overview", nil)
 	if ov["docker_ok"] != true {
@@ -581,6 +584,112 @@ func sessionSurvivesRestarts(t *testing.T, a *api, secret string) {
 
 	docker(t, "restart", "marineris-valkey")
 	waitFor(t, "the session after Valkey's restart", time.Minute, signedIn)
+}
+
+// caddyNames are the names of Caddy on the apps network.
+func caddyNames(t *testing.T) []string {
+	t.Helper()
+	var names []string
+	out := docker(t, "inspect", "-f", `{{json (index .NetworkSettings.Networks "marineris-apps").Aliases}}`, "marineris-caddy")
+	if err := json.Unmarshal([]byte(out), &names); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	return names
+}
+
+// portalStaysReachable creates an OIDC client and calls the portal from a
+// container that is only on the apps network, before and after Caddy's
+// container is recreated, as an upgrade does.
+func portalStaysReachable(t *testing.T, a *api, secret string) {
+	t.Helper()
+	const app, portal = "it-oidc-app", "auth." + zone
+	var domain any
+	_, _, raw := a.do("GET", "/api/domains", nil)
+	var domains []map[string]any
+	if err := json.Unmarshal(raw, &domains); err != nil {
+		t.Fatalf("domains: %v: %s", err, raw)
+	}
+	for _, d := range domains {
+		if d["name"] == zone {
+			domain = d["id"]
+		}
+	}
+	waitFor(t, "a fresh step-up", 2*time.Minute, func() error {
+		// A code is accepted once, so another one may be needed.
+		code, _ := auth.TOTPCode(secret, auth.TOTPStep(time.Now()))
+		if c, _, raw := a.do("POST", "/api/auth/reauth", map[string]string{"password": password, "code": code}); c != 200 {
+			time.Sleep(30 * time.Second)
+			return fmt.Errorf("HTTP %d: %s", c, raw)
+		}
+		return nil
+	})
+	if contains(caddyNames(t), portal) {
+		t.Fatal("Caddy has the portal's name without an OIDC client")
+	}
+	client := a.must("POST", "/api/oidc-clients", map[string]any{"client_id": "it-app", "name": "Test app", "domain_id": domain,
+		"callback_addresses": []string{"https://web." + zone + "/callback"}})
+
+	docker(t, "run", "-d", "--name", app, "--network", "marineris-apps", "--entrypoint", "sleep", "marineris-caddy:"+env("IT_TAG", "dev"), "infinity")
+	defer func() { _ = exec.Command("docker", "rm", "-f", app).Run() }()
+	fetch := func(url string) (string, error) {
+		out, err := exec.Command("docker", "exec", app, "wget", "-q", "-O", "-", "-T", "5", "--no-check-certificate", url).CombinedOutput()
+		if err != nil {
+			return "", fmt.Errorf("%s: %w: %s", url, err, out)
+		}
+		return string(out), nil
+	}
+	reachesPortal := func() error {
+		out, err := fetch("https://" + portal + "/.well-known/openid-configuration")
+		if err == nil && !strings.Contains(out, `"issuer":"https://`+portal+`"`) {
+			err = fmt.Errorf("not the portal: %s", out)
+		}
+		return err
+	}
+	// The address is one of the Internet; the route says why it fails, also
+	// where the computer running the tests is offline.
+	noWayOut := func(when string) {
+		t.Helper()
+		if routes := docker(t, "exec", app, "ip", "route"); strings.Contains(routes, "default") {
+			t.Errorf("%s, the app has a way out: %s", when, routes)
+		}
+		if _, err := fetch("http://1.1.1.1/"); err == nil {
+			t.Errorf("%s, the app reaches the Internet", when)
+		}
+	}
+	waitFor(t, "the portal from the apps network", time.Minute, reachesPortal)
+	noWayOut("before")
+	names := caddyNames(t)
+
+	id := func() string { return strings.TrimSpace(docker(t, "inspect", "-f", "{{.Id}}", "marineris-caddy")) }
+	old := id()
+	docker(t, "compose", "-p", "marineris", "--env-file", os.Getenv("IT_ENV_FILE"), "-f", "../../deploy/compose.yml", "-f", "compose.it.yml",
+		"up", "-d", "--no-deps", "--force-recreate", "caddy")
+	if id() == old {
+		t.Fatal("Caddy's container was not recreated; the test proves nothing")
+	}
+	// Housekeeping looks every minute; nobody does anything.
+	waitFor(t, "Caddy's names after its container is recreated", 3*time.Minute, func() error {
+		if now := caddyNames(t); !contains(now, portal) {
+			return fmt.Errorf("names: %v, before: %v", now, names)
+		}
+		return reachesPortal()
+	})
+	for _, n := range names {
+		if !contains(caddyNames(t), n) {
+			t.Errorf("Caddy lost the name %s", n)
+		}
+	}
+	noWayOut("after")
+	waitFor(t, "a route to a container", time.Minute, func() error {
+		if status, _, _ := edgeGet(t, "https://web."+zone+"/", nil); status != 200 {
+			return fmt.Errorf("status %d", status)
+		}
+		return nil
+	})
+	if raw := fmt.Sprint(a.must("GET", "/api/overview", nil)["alerts"]); strings.Contains(raw, "apps network") {
+		t.Errorf("alerts once fixed: %s", raw)
+	}
+	a.must("DELETE", fmt.Sprintf("/api/oidc-clients/%v", client["id"]), nil)
 }
 
 // TestSocketProxyAllowList checks the Docker API restrictions from inside
