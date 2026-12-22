@@ -224,6 +224,11 @@ function routeStack(r) {
   return c && db.stacks.some((s) => s.name === c.stack) ? c.stack : '';
 }
 
+// The OIDC client linked to a route, and whether the route is a tile for u:
+// like onHub in internal/api/hub.go.
+const clientOf = (r) => db.oidcClients.find((c) => c.route_id === r.id);
+const onHub = (r, u) => r.enabled && r.hub.visible && admits(r, u) && (!clientOf(r)?.enabled || admits(clientOf(r), u));
+
 // Like internal/api/hub.go: the User's tiles, and the widgets only for
 // Administrators.
 function hub() {
@@ -232,7 +237,7 @@ function hub() {
   return {
     title: db.settings.hub_title, widgets: admin ? db.settings.hub_widgets : [], background: db.settings.hub_background,
     tiles: db.routes
-      .filter((r) => r.enabled && r.hub.visible && me && admits(r, me))
+      .filter((r) => me && onHub(r, me))
       .map((r) => ({ id: r.id, title: r.hub.title || r.name, subtitle: r.hub.subtitle, url: `https://${r.host}${r.path_prefix || ''}/`, auth: r.auth, ...(routeIcon(r) ? { icon: routeIcon(r) } : {}) }))
       .sort((a, b) => a.title.localeCompare(b.title)),
   };
@@ -706,7 +711,7 @@ const routes = [
   }],
   ['GET', '/api/certificates', () => ok(certificates())],
 
-  ['GET', '/api/routes', () => ok(db.routes.map((r) => ({ ...r, icon: routeIcon(r) })))],
+  ['GET', '/api/routes', () => ok(db.routes.map((r) => ({ ...r, icon: routeIcon(r), client: clientOf(r) ? { id: clientOf(r).id, name: clientOf(r).name } : null })))],
   ['POST', '/api/routes', (p, b) => {
     const { err: accessErr, allow } = routeAccess(b);
     if (accessErr) return accessErr;
@@ -747,9 +752,11 @@ const routes = [
     if (!r) return notFound();
     db.routes = db.routes.filter((x) => x !== r);
     db.icons.delete(r.id);
+    const client = clientOf(r);
+    if (client) client.route_id = null;
     applied(`route ${r.name} removed`, ['caddy', 'authelia']);
-    audit('route.delete', r.name, r.host);
-    return ok({ ok: true });
+    audit('route.delete', r.name, r.host + (client ? `; its OIDC client ${client.name} is kept, without a route` : ''));
+    return ok({ ok: true, ...(client ? { unlinked_client: client.name } : {}) });
   }],
 
   ['GET', '/api/containers', () => ok(db.containers.map((c) => (logsHidden(c) ? { ...c, logs_hidden: true } : c)))],

@@ -84,14 +84,35 @@ ${c.callback_addresses.map((a) => `                - ${a}\n`).join('')}         
   return config.replace(/^identity_providers:\n(?: .*\n)+/m, '').replace(/^log:$/m, () => `${section}log:`);
 }
 
+const LOCAL = ['localhost', '127.0.0.1', '[::1]'];
+
+// Whether a Callback address is at the address of the route: like atRoute in
+// internal/api/oidc_warnings.go.
+export function atRoute(route, callback) {
+  if (!/^https?:/.test(callback)) return true;
+  const u = new URL(callback);
+  if (LOCAL.includes(u.hostname)) return true;
+  return u.hostname === route.host.toLowerCase() && !u.port && `${u.pathname}/`.startsWith(`${route.path_prefix || ''}/`);
+}
+
 // unconfirmed: the answer asking for a step-up, or null after a recent one.
 // resolveAccess: that of the routes.
 export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirmed, newID, resolveAccess }) {
   const refuse = (field, why) => fail(400, 'invalid', `${field}: ${why}`, { field });
   const domainOf = (c) => db.domains.find((d) => d.id === c.domain_id);
-  const view = (c) => {
+  const routeOf = (c) => db.routes.find((r) => r.id === c.route_id);
+  const warnings = (c) => {
+    const r = routeOf(c);
+    const elsewhere = r ? c.callback_addresses.filter((a) => !atRoute(r, a)) : [];
+    return [
+      ...(elsewhere.length ? [{ code: 'address_mismatch', values: elsewhere }] : []),
+      ...(r && r.auth !== 'none' ? [{ code: 'route_access', values: [] }] : []),
+    ];
+  };
+  const view = ({ route_id, ...c }) => {
     const d = domainOf(c);
-    return { ...c, domain: d?.name || '', issuer: d ? `https://${db.settings.auth_subdomain}.${d.name}` : '' };
+    const r = routeOf({ route_id });
+    return { ...c, route: r ? { id: r.id, name: r.name } : null, warnings: warnings({ ...c, route_id }), domain: d?.name || '', issuer: d ? `https://${db.settings.auth_subdomain}.${d.name}` : '' };
   };
   const find = (p, fn) => {
     const c = db.oidcClients.find((x) => x.id === +p.id);
@@ -120,6 +141,12 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
       if (err) return err;
       Object.assign(c, { auth: b.auth, allow_list: allow });
     }
+    if (b.route_id !== undefined) {
+      if (b.route_id !== null && !routeOf(b)) return refuse('route_id', 'no such route');
+      const other = b.route_id !== null && db.oidcClients.find((o) => o.route_id === b.route_id && o.id !== c.id);
+      if (other) return refuse('route_id', `this route already has a client: ${other.name}`);
+      c.route_id = b.route_id;
+    }
     Object.assign(c, { name, domain_id });
     return null;
   };
@@ -145,6 +172,7 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
   const values = (c) => ({
     name: c.name,
     domain: domainOf(c)?.name || 'none',
+    route: routeOf(c)?.name || 'none',
     access: accessText(c),
     'Callback addresses': c.callback_addresses.join(', '),
     state: c.enabled ? 'on' : 'off',
@@ -186,7 +214,7 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
       if (db.oidcClients.some((o) => o.client_id === clientID)) return refuse('client_id', 'another client already has this ID');
       c.id = newID();
       change([...db.oidcClients, c], `OIDC client ${c.name} added`);
-      audit('oidc_client.create', c.name, `client ID ${clientID}; domain ${domainOf(c).name}; Callback addresses: ${c.callback_addresses.join(', ')}; access: ${accessText(c)}`);
+      audit('oidc_client.create', c.name, `client ID ${clientID}; domain ${domainOf(c).name}${routeOf(c) ? `; route ${routeOf(c).name}` : ''}; Callback addresses: ${c.callback_addresses.join(', ')}; access: ${accessText(c)}`);
       return ok({ ...view(c), client_secret: newSecret() });
     }],
     ['PUT', '/api/oidc-clients/{id}', edited('update', 'changed', applyFields)],

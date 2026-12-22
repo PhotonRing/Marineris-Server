@@ -107,9 +107,12 @@ func (ir *iconResolver) url(rt *store.Route) string {
 }
 
 // onHub reports whether a route is a tile on the User's Hub: enabled,
-// visible, and one they may open (store.Access.Admits).
-func onHub(u *store.User, rt *store.Route) bool {
-	return rt.Enabled && rt.Hub.Visible && rt.Access().Admits(u)
+// visible, and one they may open (store.Access.Admits). client is the OIDC client
+// linked to it, or nil: while it is enabled, it must admit them too. One that is
+// off hides nothing, as the app may have a sign-in of its own.
+func onHub(u *store.User, rt *store.Route, client *store.OIDCClient) bool {
+	return rt.Enabled && rt.Hub.Visible && rt.Access().Admits(u) &&
+		(client == nil || !client.Enabled || client.Admits(u))
 }
 
 // handleHub returns the launcher tiles: every route on the User's Hub. The
@@ -119,13 +122,17 @@ func (s *Server) handleHub(w http.ResponseWriter, r *http.Request, rc *reqCtx) e
 	if err != nil {
 		return err
 	}
+	clients, err := s.Store.OIDCClientsByRoute(r.Context())
+	if err != nil {
+		return err
+	}
 	ir, err := s.newIconResolver(r.Context())
 	if err != nil {
 		return err
 	}
 	tiles := []hubTile{}
 	for _, rt := range routes {
-		if !onHub(rc.user, rt) {
+		if !onHub(rc.user, rt, clients[rt.ID]) {
 			continue
 		}
 		t := hubTile{ID: rt.ID, Title: rt.Hub.Title, Subtitle: rt.Hub.Subtitle, URL: "https://" + rt.Host + rt.PathPrefix + "/", Auth: rt.Auth}
@@ -159,9 +166,13 @@ func (s *Server) handleHubIcon(w http.ResponseWriter, r *http.Request, rc *reqCt
 	if err != nil {
 		return err
 	}
+	clients, err := s.Store.OIDCClientsByRoute(ctx)
+	if err != nil {
+		return err
+	}
 	// Administrators see every route's icon (the Routes page shows them);
 	// anyone else only those of their own tiles, as if the rest did not exist.
-	if !rc.user.IsAdministrator() && !onHub(rc.user, rt) {
+	if !rc.user.IsAdministrator() && !onHub(rc.user, rt, clients[rt.ID]) {
 		return store.ErrNotFound
 	}
 	ir, err := s.newIconResolver(ctx)

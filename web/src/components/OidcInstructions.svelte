@@ -2,6 +2,7 @@
   // What to paste into the app of an OIDC client. Mounted while it is open.
   import CopyField from './CopyField.svelte';
   import Modal from './Modal.svelte';
+  import OidcPortalNote from './OidcPortalNote.svelte';
 
   // secret: only right after it was made. onreplace replaces it.
   let { client, secret = '', busy = false, onreplace, onclose } = $props();
@@ -42,6 +43,7 @@
   <ul class="mono small addresses">
     {#each client.callback_addresses as a (a)}<li>{a}</li>{/each}
   </ul>
+  {#if client.warnings.some((w) => w.code === 'route_access')}<OidcPortalNote />{/if}
   <p class="small muted">
     At each sign-in to the app, the portal asks its Users for their Consent to give it their name, e-mail and Groups, unless
     they turn on “Remember Consent” on that page, which remembers it for a year.

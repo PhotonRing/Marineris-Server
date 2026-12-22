@@ -5,27 +5,41 @@
   import { untrack } from 'svelte';
   import { post, put } from '../lib/api.js';
   import { accessBody, accessForm } from '../lib/access.js';
+  import { fromRoute, relinked } from '../lib/clientroute.js';
   import { formError } from '../lib/formerror.svelte.js';
   import { toast } from '../lib/state.svelte.js';
   import Modal from './Modal.svelte';
   import OidcAccessFields from './OidcAccessFields.svelte';
   import OidcCallbackFields from './OidcCallbackFields.svelte';
   import OidcIdentityFields from './OidcIdentityFields.svelte';
+  import OidcRouteField from './OidcRouteField.svelte';
 
   // client: the one to change; none creates one. oncreated receives the answer,
   // the only one with the Client secret; onchanged is called after each change.
-  let { domains, groups, users, client = null, oncreated, onchanged, onclose } = $props();
+  // startFrom: the route a new client starts from.
+  let { domains, groups, users, routes, client = null, startFrom = null, oncreated, onchanged, onclose } = $props();
 
   let open = $state(true);
   let busy = $state(false);
   const error = formError();
-  const blank = () => ({ name: '', client_id: '', domain_id: domains[0]?.id ?? null, callback_addresses: [''], ...accessForm() });
+  const blank = () => ({ route_id: startFrom?.id ?? null, ...fromRoute(startFrom, domains) });
   let form = $state(
     untrack(() => {
-      const from = client ? { ...$state.snapshot(client), ...accessForm(client) } : blank();
+      const from = client ? { ...$state.snapshot(client), route_id: client.route?.id ?? null, ...accessForm(client) } : blank();
       return Object.fromEntries(Object.keys(blank()).map((field) => [field, from[field]]));
     }),
   );
+
+  // A route has at most one client.
+  let free = $derived(routes.filter((r) => !r.client || r.client.id === client?.id));
+  let route = $derived(routes.find((r) => r.id === form.route_id) ?? null);
+  // The server judged the saved addresses against the saved route.
+  let elsewhere = $derived((form.route_id === client?.route?.id && client?.warnings.find((w) => w.code === 'address_mismatch')?.values) || []);
+
+  function choose(next) {
+    if (!client) Object.assign(form, relinked($state.snapshot(form), route, next, domains));
+    form.route_id = next?.id ?? null;
+  }
 
   const addresses = () => form.callback_addresses.map((a) => a.trim()).filter(Boolean);
 
@@ -34,7 +48,7 @@
   }
 
   // What the creation and the general update both send.
-  const general = () => ({ name: form.name, domain_id: form.domain_id, ...accessBody(form) });
+  const general = () => ({ name: form.name, domain_id: form.domain_id, route_id: form.route_id, ...accessBody(form) });
 
   // The Callback addresses need a step-up, and so have a request of their own,
   // sent only when they changed. It goes first: when it is refused or the
@@ -71,9 +85,10 @@
   <!-- novalidate: the server says what is wrong, next to the field. -->
   <form id="oidc-client-form" onsubmit={save} novalidate>
     {#if error.general}<div class="alert error" role="alert">{error.general}</div>{/if}
+    <OidcRouteField routes={free} {route} {error} onchoose={choose} existing={!!client} />
     <OidcIdentityFields {form} {domains} {error} existing={!!client} />
-    <OidcCallbackFields {form} {error} />
-    <OidcAccessFields {form} {groups} {users} {error} />
+    <OidcCallbackFields {form} {error} {route} {elsewhere} />
+    <OidcAccessFields {form} {groups} {users} {route} {error} />
     {#if client}
       <p class="small muted">
         Someone who loses access is refused at their next sign-in. The app itself may keep them signed in until its own

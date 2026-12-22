@@ -333,6 +333,14 @@ CREATE TABLE oidc_client_allow (
 CREATE INDEX oidc_client_allow_user ON oidc_client_allow(user_id);
 CREATE INDEX oidc_client_allow_group ON oidc_client_allow(group_id);
 `,
+	// 14: the options of an OIDC client.
+	``,
+	// 15: an OIDC client may be linked to the route that serves its app, and
+	// outlives it. A route has at most one client.
+	`
+ALTER TABLE oidc_clients ADD COLUMN route_id INTEGER REFERENCES routes(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX oidc_clients_route ON oidc_clients(route_id);
+`,
 }
 
 // migrationSteps are the parts of migrations, by number, that SQL cannot

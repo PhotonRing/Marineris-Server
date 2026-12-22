@@ -3,28 +3,29 @@
   import { onMount } from 'svelte';
   import { get, post, del, describe } from '../lib/api.js';
   import { toast } from '../lib/state.svelte.js';
-  import { link } from '../lib/router.js';
+  import { link, navigate, path } from '../lib/router.js';
   import OidcClientForm from '../components/OidcClientForm.svelte';
   import OidcInstructions from '../components/OidcInstructions.svelte';
   import RestrictedTo from '../components/RestrictedTo.svelte';
 
   let clients = $state([]);
   let domains = $state([]);
+  let routes = $state([]);
   let groups = $state([]);
   let users = $state([]);
   let staging = $state(false);
   let loaded = $state(false);
   let error = $state('');
   let busy = $state(false);
-  let creating = $state(false);
+  let creating = $state(null); // the form of a new client: { route }, the one it starts from or null
   let editing = $state(null); // the client in the form
   let shown = $state(null); // the instructions on screen: { client, secret }
 
   async function load() {
     try {
       let settings;
-      [clients, domains, settings, groups, users] = await Promise.all(
-        ['oidc-clients', 'domains', 'settings', 'groups', 'users'].map((what) => get(`/api/${what}`)),
+      [clients, domains, settings, routes, groups, users] = await Promise.all(
+        ['oidc-clients', 'domains', 'settings', 'routes', 'groups', 'users'].map((what) => get(`/api/${what}`)),
       );
       // Another certificate authority of one's own replaces the staging CA.
       staging = settings.acme_staging && !settings.acme_directory;
@@ -34,10 +35,24 @@
       error = describe(err);
     }
   }
-  onMount(load);
+  // /oidc-clients/new/<route>, from the form of a route, starts a client for it.
+  onMount(async () => {
+    await load();
+    const id = Number($path.match(/^\/oidc-clients\/new\/(\d+)$/)?.[1]);
+    const route = routes.find((r) => r.id === id && !r.client);
+    if (route) creating = { route };
+    else if (loaded) navigate('/oidc-clients', { replace: true });
+  });
+
+  function closeNew() {
+    creating = null;
+    navigate('/oidc-clients', { replace: true });
+  }
+
+  const mismatch = (c) => c.warnings.find((w) => w.code === 'address_mismatch')?.values;
 
   function created({ client_secret: secret, ...client }) {
-    creating = false;
+    closeNew();
     shown = { client, secret };
     toast(`OIDC client ${client.name} created`);
     load();
@@ -87,7 +102,7 @@
 <div class="stack">
   <div class="spread">
     <p class="muted small intro">Apps that sign their users in through Marineris (OpenID Connect) instead of keeping their own passwords.</p>
-    <button class="primary" onclick={() => (creating = true)} disabled={!loaded || !domains.length || busy}>New client</button>
+    <button class="primary" onclick={() => (creating = { route: null })} disabled={!loaded || !domains.length || busy}>New client</button>
   </div>
   {#if error}<div class="alert error">{error}</div>{/if}
   {#if loaded && !domains.length}
@@ -115,7 +130,11 @@
         <tbody>
           {#each clients as c (c.id)}
             <tr>
-              <td><strong>{c.name}</strong></td>
+              <td>
+                <strong>{c.name}</strong>
+                {#if c.route}<div class="small muted">Route: {c.route.name}</div>{/if}
+                {#if mismatch(c)}<span class="badge warn" title="Not at the address of its route: {mismatch(c).join(', ')}">address mismatch</span>{/if}
+              </td>
               <td class="mono small">{c.client_id}</td>
               <td class="mono small">{#if c.domain}{c.domain}{:else}<span class="badge warn" title="Its domain was removed: it has no issuer">no domain</span>{/if}</td>
               <td>
@@ -139,8 +158,8 @@
   {/if}
 </div>
 
-{#if creating}<OidcClientForm {domains} {groups} {users} oncreated={created} onclose={() => (creating = false)} />{/if}
-{#if editing}<OidcClientForm {domains} {groups} {users} client={editing} onchanged={load} onclose={() => (editing = null)} />{/if}
+{#if creating}<OidcClientForm {domains} {groups} {users} {routes} startFrom={creating.route} oncreated={created} onclose={closeNew} />{/if}
+{#if editing}<OidcClientForm {domains} {groups} {users} {routes} client={editing} onchanged={load} onclose={() => (editing = null)} />{/if}
 {#if shown}<OidcInstructions client={shown.client} secret={shown.secret} {busy} onreplace={() => replaceSecret(shown.client)} onclose={() => (shown = null)} />{/if}
 
 <style>

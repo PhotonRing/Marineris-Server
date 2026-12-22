@@ -73,13 +73,16 @@
 
   // "/" shows the page chosen in Settings → Home page (always the Hub for
   // non-Administrators). /stacks/<name> is the page of one stack
-  // (highlighted as Stacks in the menu). An admin page opened by someone
+  // (highlighted as Stacks in the menu), and
+  // /oidc-clients/new/<route> the OIDC clients page with a new one. An admin page opened by someone
   // else shows that they may not open it.
   let current = $derived.by(() => {
     const page = $path.startsWith('/stacks/')
       ? { path: $path, nav: '/stacks', label: 'Stacks', component: StackDetail, admin: true }
       : $path.startsWith('/users/')
       ? { path: $path, nav: '/users', label: 'User', component: UserDetail, admin: true }
+      : $path.startsWith('/oidc-clients/')
+      ? pages.find((p) => p.path === '/oidc-clients')
       : pages.find((p) => p.path === ($path === '/' ? (isAdmin && app.home === 'dashboard' ? '/dashboard' : '/hub') : $path)) || pages[0];
     return page.admin && !isAdmin ? { path: page.path, label: 'Not allowed', component: NotAllowed } : page;
   });

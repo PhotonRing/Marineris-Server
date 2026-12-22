@@ -1,0 +1,88 @@
+package api
+
+import (
+	"context"
+	"net/url"
+	"strings"
+
+	"github.com/photonring/marineris-server/internal/store"
+)
+
+// What an Administrator should know about an OIDC client: every read of a client
+// lists its warnings, and the web interface puts them into words. A new one is a
+// code here and a case in oidcWarner.of.
+
+const (
+	// warnAddressMismatch: these Callback addresses are not at the address of the
+	// linked route, which may have moved.
+	warnAddressMismatch = "address_mismatch"
+	// warnRouteAccess: the linked route is not Public, so Users pass the portal
+	// before the app's own sign-in, and its mobile and desktop apps usually cannot.
+	warnRouteAccess = "route_access"
+)
+
+type oidcWarning struct {
+	Code string `json:"code"`
+	// Values are what it is about, when it is not the client as a whole.
+	Values []string `json:"values"`
+}
+
+// oidcWarner holds what the warnings of any client depend on.
+type oidcWarner struct {
+	routes map[int64]*store.Route
+}
+
+func (s *Server) newOIDCWarner(ctx context.Context) (*oidcWarner, error) {
+	routes, err := s.Store.ListRoutes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	w := &oidcWarner{routes: map[int64]*store.Route{}}
+	for _, rt := range routes {
+		w.routes[rt.ID] = rt
+	}
+	return w, nil
+}
+
+// of lists the warnings about c.
+func (w *oidcWarner) of(c *store.OIDCClient) []oidcWarning {
+	out := []oidcWarning{}
+	if c.Route == nil {
+		return out
+	}
+	rt := w.routes[c.Route.ID]
+	if rt == nil { // deleted meanwhile
+		return out
+	}
+	var elsewhere []string
+	for _, a := range c.Callbacks {
+		if !atRoute(rt, a) {
+			elsewhere = append(elsewhere, a)
+		}
+	}
+	if len(elsewhere) > 0 {
+		out = append(out, oidcWarning{warnAddressMismatch, elsewhere})
+	}
+	if store.UsesAuthelia(rt.Auth) {
+		out = append(out, oidcWarning{warnRouteAccess, []string{}})
+	}
+	return out
+}
+
+// atRoute reports whether a Callback address, already checked by
+// validate.CallbackAddress, is at the address of the route. One that never goes
+// through a route is not judged: the app's own scheme, or the User's own computer.
+func atRoute(rt *store.Route, callback string) bool {
+	u, err := url.Parse(callback)
+	if err != nil {
+		return false
+	}
+	switch {
+	case u.Scheme != "https" && u.Scheme != "http":
+		return true
+	case u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1":
+		return true
+	}
+	return strings.EqualFold(u.Hostname(), rt.Host) && (u.Port() == "" || u.Port() == "443") &&
+		strings.HasPrefix(u.Path+"/", rt.PathPrefix+"/")
+}

@@ -2,12 +2,12 @@
   import { onMount } from 'svelte';
   import { get, post, put, del, describe } from '../lib/api.js';
   import { toast } from '../lib/state.svelte.js';
-  import { link } from '../lib/router.js';
+  import { link, navigate } from '../lib/router.js';
   import { accessBody, accessForm } from '../lib/access.js';
   import { visibleTextError } from '../lib/titles.js';
   import Modal from '../components/Modal.svelte';
   import AllowListField from '../components/AllowListField.svelte';
-  import RestrictedTo from '../components/RestrictedTo.svelte';
+  import RouteAccess from '../components/RouteAccess.svelte';
   import TitleField from '../components/TitleField.svelte';
 
   let routes = $state([]);
@@ -52,6 +52,7 @@
       icon_name: '',
       icon_url: '',
       icon_data: '',
+      client: null, // the OIDC client linked to it: { id, name }
     };
   }
 
@@ -174,6 +175,7 @@
       has_icon: r.hub.has_icon,
       icon_link: r.hub.icon_link,
       icon: r.icon,
+      client: r.client,
     };
     formError = '';
     open = true;
@@ -207,7 +209,8 @@
     };
   }
 
-  async function save(e) {
+  // signOn: then open the form of an OIDC client for the route.
+  async function save(e, signOn = false) {
     e.preventDefault();
     busy = true;
     formError = '';
@@ -224,6 +227,7 @@
       await load();
       toast(`Route ${form.name} saved and applied`);
       open = false;
+      if (signOn) navigate(`/oidc-clients/new/${saved.id}`);
     } catch (err) {
       formError = describe(err);
     } finally {
@@ -231,11 +235,17 @@
     }
   }
 
+  // Not a submit button: Enter in a field must not choose it.
+  function addSignOn(e) {
+    if (e.currentTarget.form.reportValidity()) save(e, true);
+  }
+
   async function remove(r) {
-    if (!confirm(`Delete route ${r.name} (${r.host}${r.path_prefix})?`)) return;
+    const kept = r.client ? ` Its OIDC client ${r.client.name} is kept, without a route: delete it on the OIDC clients page if the app is gone.` : '';
+    if (!confirm(`Delete route ${r.name} (${r.host}${r.path_prefix})?${kept}`)) return;
     try {
-      await del(`/api/routes/${r.id}`);
-      toast(`Route ${r.name} deleted`);
+      const { unlinked_client: client } = await del(`/api/routes/${r.id}`);
+      toast(`Route ${r.name} deleted${client ? `. Its OIDC client ${client} is kept, without a route` : ''}`);
       await load();
     } catch (err) {
       toast(describe(err), 'error');
@@ -268,9 +278,7 @@
             <td class="mono small"><a href={'https://' + r.host + r.path_prefix} target="_blank" rel="noopener noreferrer">{r.host}{r.path_prefix}</a></td>
             <td class="mono small">{targetText(r)}</td>
             <td>
-              {#if r.auth === 'restricted'}
-                <RestrictedTo list={r.allow_list} />
-              {:else if r.auth === 'authelia'}<span class="badge ok" title="Any User, with two factors">Signed-in</span>{:else}<span class="badge warn" title="Anyone">Public</span>{/if}
+              <RouteAccess route={r} />
               {#if r.rate_limit}<span class="badge">{r.rate_limit.events}/{r.rate_limit.window}</span>{/if}
             </td>
             <td><div class="row end"><button class="small" onclick={() => edit(r)} disabled={busy}>Edit</button><button class="small danger" onclick={() => remove(r)} disabled={busy}>Delete</button></div></td>
@@ -378,6 +386,15 @@
         Only these Users and the members of these Groups get in, after a two-factor sign-in; Authelia refuses everyone else, and the app is not on their Hub.
       </AllowListField>
     {/if}
+    <div class="field" role="group" aria-labelledby="route-sso">
+      <span id="route-sso" class="label">Single sign-on</span>
+      {#if form.client}
+        <p class="small muted">The app signs its Users in with the OIDC client {form.client.name}, set on the <a href="/oidc-clients" use:link>OIDC clients</a> page.</p>
+      {:else}
+        <p class="small muted">If the app speaks OpenID Connect, its Users can sign in to it with their Marineris sign-in. This saves the route, then opens the form of its OIDC client.</p>
+        <button type="button" onclick={addSignOn} disabled={busy}>Add single sign-on</button>
+      {/if}
+    </div>
     <label class="check"><input type="checkbox" bind:checked={form.custom_rate} /> Custom rate limit</label>
     {#if form.custom_rate}
       <div class="grid">

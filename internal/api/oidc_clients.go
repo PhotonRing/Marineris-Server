@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -26,7 +27,8 @@ type oidcClientView struct {
 	*store.OIDCClient
 	Domain string `json:"domain"` // "" once the domain is removed
 	// Issuer is the address the app finds the portal at.
-	Issuer string `json:"issuer"`
+	Issuer   string        `json:"issuer"`
+	Warnings []oidcWarning `json:"warnings"`
 }
 
 // oidcClientViews describes clients as the API returns them.
@@ -35,9 +37,13 @@ func (s *Server) oidcClientViews(ctx context.Context, rc *reqCtx, clients ...*st
 	if err != nil {
 		return nil, err
 	}
+	warnings, err := s.newOIDCWarner(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := []oidcClientView{}
 	for _, c := range clients {
-		v := oidcClientView{OIDCClient: c}
+		v := oidcClientView{OIDCClient: c, Warnings: warnings.of(c)}
 		for _, d := range domains {
 			if c.DomainID != nil && *c.DomainID == d.ID {
 				v.Domain, v.Issuer = d.Name, "https://"+rc.settings.AuthSubdomain+"."+d.Name
@@ -104,11 +110,49 @@ func callbackAddresses(in []string) ([]string, error) {
 type oidcClientFields struct {
 	Name     string `json:"name"`
 	DomainID *int64 `json:"domain_id"`
+	// RouteID is the route that serves the app; null for none. An update without
+	// it keeps the link.
+	RouteID optionalID `json:"route_id"`
 	// Auth and AllowList are who may sign in: any User ("authelia"), or
 	// "restricted" to an Allow-list, as for a route. An update without them keeps
 	// the access.
 	Auth      string            `json:"auth"`
 	AllowList *allowListRequest `json:"allow_list"`
+}
+
+// optionalID tells an id that is null from one that is not given.
+type optionalID struct {
+	given bool
+	id    *int64
+}
+
+func (o *optionalID) UnmarshalJSON(b []byte) error {
+	o.given = true
+	return json.Unmarshal(b, &o.id)
+}
+
+// linkedRoute is the route a request links c to: one that exists and has no
+// other client, or none.
+func (s *Server) linkedRoute(ctx context.Context, c *store.OIDCClient, id *int64) (*store.LinkedRoute, error) {
+	const field = "route_id"
+	if id == nil {
+		return nil, nil
+	}
+	rt, err := s.Store.GetRoute(ctx, *id)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, fieldError(field, "no such route")
+	}
+	if err != nil {
+		return nil, err
+	}
+	linked, err := s.Store.OIDCClientsByRoute(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if o := linked[rt.ID]; o != nil && o.ID != c.ID {
+		return nil, fieldError(field, "this route already has a client: "+o.Name)
+	}
+	return &store.LinkedRoute{ID: rt.ID, Name: rt.Name}, nil
 }
 
 // applyTo sets the fields on c, once checked.
@@ -130,6 +174,13 @@ func (f oidcClientFields) applyTo(ctx context.Context, s *Server, c *store.OIDCC
 		if access, err = s.resolveAccess(ctx, "client", f.Auth, f.AllowList); err != nil {
 			return err
 		}
+	}
+	if f.RouteID.given {
+		route, err := s.linkedRoute(ctx, c, f.RouteID.id)
+		if err != nil {
+			return err
+		}
+		c.Route = route
 	}
 	c.Name, c.DomainID, c.Access = name, f.DomainID, access
 	return nil
@@ -161,6 +212,14 @@ func domainName(domains []*store.Domain, id *int64) string {
 	return ""
 }
 
+// routeName is the name of the route c is linked to, for the audit log.
+func routeName(c *store.OIDCClient) string {
+	if c.Route == nil {
+		return "none"
+	}
+	return c.Route.Name
+}
+
 // oidcClientValues are the values of a client that can change, as the audit
 // log names them; never its secret nor the hash.
 func oidcClientValues(c *store.OIDCClient, domains []*store.Domain) [][2]string {
@@ -171,6 +230,7 @@ func oidcClientValues(c *store.OIDCClient, domains []*store.Domain) [][2]string 
 	return [][2]string{
 		{"name", c.Name},
 		{"domain", cmp.Or(domainName(domains, c.DomainID), "none")},
+		{"route", routeName(c)},
 		{"access", clientAccessText(c.Access)},
 		{"Callback addresses", strings.Join(c.Callbacks, ", ")},
 		{"state", state},
@@ -214,8 +274,12 @@ func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, 
 		}
 		return append(slices.Clone(all), c), nil
 	}, func(ctx context.Context) error { return s.Store.CreateOIDCClient(ctx, c) })
+	route := ""
+	if c.Route != nil {
+		route = "; route " + c.Route.Name
+	}
 	s.audit(r, rc, "oidc_client.create", c.Name, err == nil,
-		"client ID "+c.ClientID+"; domain "+domainName(domains, c.DomainID)+"; Callback addresses: "+strings.Join(c.Callbacks, ", ")+"; access: "+clientAccessText(c.Access))
+		"client ID "+c.ClientID+"; domain "+domainName(domains, c.DomainID)+route+"; Callback addresses: "+strings.Join(c.Callbacks, ", ")+"; access: "+clientAccessText(c.Access))
 	if err != nil {
 		return err
 	}

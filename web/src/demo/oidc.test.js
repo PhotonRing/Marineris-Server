@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { callbackError, withClients } from './oidc.js';
+import { atRoute, callbackError, withClients } from './oidc.js';
 
 // What the server accepts and refuses, and why (internal/validate/oidc_test.go).
 const cases = JSON.parse(readFileSync(new URL('../../../internal/validate/testdata/callback_addresses.json', import.meta.url), 'utf8'));
@@ -11,6 +11,13 @@ test('the demo refuses the Callback addresses the server refuses, in the same wo
   for (const text of cases.accepted) assert.equal(callbackError(text), '', text);
   for (const { text, error } of cases.refused) assert.equal(callbackError(text), error, text);
   assert.equal(callbackError('https://' + 'a'.repeat(1024)), 'is longer than 1024 characters');
+});
+
+test('the demo tells the Callback addresses at the route as the server does', () => {
+  const { at_the_route, elsewhere, ...route } = JSON.parse(readFileSync(new URL('../../../internal/api/testdata/callback_routes.json', import.meta.url), 'utf8'));
+  assert.ok(at_the_route.length && elsewhere.length);
+  for (const a of at_the_route) assert.ok(atRoute(route, a), a);
+  for (const a of elsewhere) assert.ok(!atRoute(route, a), a);
 });
 
 test('the Authelia configuration has the enabled clients, as the server writes them', () => {

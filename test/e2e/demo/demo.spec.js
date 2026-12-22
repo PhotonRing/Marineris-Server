@@ -1565,3 +1565,110 @@ test('the OIDC clients page follows the domains and the certificate authority', 
   await expect(page.getByLabel('Name', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Domain')).toHaveCount(0);
 });
+
+test('single sign-on is added from the route of the app, and follows what becomes of the route', async ({ page }) => {
+  const problems = watch(page);
+  const questions = [];
+  page.on('dialog', (d) => {
+    questions.push(d.message());
+    d.accept();
+  });
+  const tile = async (shown) => {
+    await page.goto('./#/hub');
+    await expect(page.getByRole('link', { name: /^Jellyfin/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^pictures/ })).toHaveCount(shown ? 1 : 0);
+  };
+  await page.goto('./#/routes');
+  await page.getByRole('button', { name: 'New route' }).click();
+  const routeForm = page.getByRole('dialog').filter({ hasText: 'New route' });
+  await routeForm.getByLabel('Container', { exact: true }).selectOption('whoami');
+  await routeForm.getByLabel('Subdomain').fill('pictures');
+  await routeForm.getByLabel('Name', { exact: true }).fill('pictures');
+  await routeForm.getByLabel('Access', { exact: true }).selectOption('restricted');
+  const allow = page.getByRole('group', { name: 'Allow-list' });
+  const pick = async (text, option) => {
+    await allow.getByRole('combobox', { name: 'Allow-list' }).fill(text);
+    await allow.getByRole('option', { name: option }).click();
+  };
+  await pick('admins', 'Group admins');
+  await routeForm.getByRole('button', { name: 'Add single sign-on' }).click();
+
+  // The form starts from the route, and shows both accesses.
+  const form = page.getByRole('dialog').filter({ hasText: 'New OIDC client' });
+  const route = form.getByLabel('Route of the app');
+  const callback = form.getByLabel('Callback address 1');
+  await expect(route.locator('option:checked')).toHaveText('pictures (https://pictures.mars.example)');
+  await expect(form.getByLabel('Name', { exact: true })).toHaveValue('pictures');
+  await expect(form.getByLabel('Client ID')).toHaveValue('pictures');
+  await expect(callback).toHaveValue('https://pictures.mars.example/');
+  await expect(form.getByLabel('Who may sign in')).toHaveValue('restricted');
+  await expect(allow.getByRole('button', { name: 'Remove admins' })).toBeVisible();
+  const routeAccess = page.getByRole('group', { name: 'Who may reach its route' });
+  await expect(routeAccess).toContainText('Restricted admins');
+  const note = 'usually cannot pass the portal';
+  await expect(form).toContainText(note);
+  // Another route fills it in again: a Public one gives any User, without the note.
+  await route.selectOption({ label: 'docs (https://docs.valles.example)' });
+  await expect(form.getByLabel('Name', { exact: true })).toHaveValue('docs');
+  await expect(form.getByLabel('Domain')).toHaveValue('2');
+  await expect(form.getByLabel('Who may sign in')).toHaveValue('authelia');
+  await expect(routeAccess).toContainText('Public');
+  await expect(form).not.toContainText(note);
+  await route.selectOption({ label: 'pictures (https://pictures.mars.example)' });
+  await callback.fill('https://pictures.mars.example/oauth/callback');
+  await form.getByRole('button', { name: 'Create client' }).click();
+  await confirmIdentity(page);
+  const setup = page.getByRole('dialog').filter({ hasText: 'Set up pictures' });
+  await expect(setup).toContainText(note);
+  await setup.getByRole('button', { name: 'Done' }).click();
+  const row = page.getByRole('row', { name: /pictures/ });
+  await expect(row).toContainText('Route: pictures');
+  await expect(row).not.toContainText('address mismatch');
+  await tile(true);
+
+  // The route has its client: no other one can take it.
+  await page.goto('./#/oidc-clients');
+  await page.getByRole('button', { name: 'New client' }).click();
+  await expect(route.locator('option', { hasText: 'pictures' })).toHaveCount(0);
+  await form.getByRole('button', { name: 'Cancel' }).click();
+
+  // The Hub follows the client's access while it is on. The route's stays.
+  await row.getByRole('button', { name: 'Edit' }).click();
+  const edit = page.getByRole('dialog').filter({ hasText: 'Edit pictures' });
+  await pick('friends', 'Group friends');
+  await allow.getByRole('button', { name: 'Remove admins' }).click();
+  await expect(routeAccess).toContainText('Restricted admins');
+  await edit.getByRole('button', { name: 'Save' }).click();
+  await expect(row).toContainText('Restricted friends');
+  await tile(false);
+  await page.goto('./#/oidc-clients');
+  await row.getByRole('button', { name: 'Turn off' }).click();
+  await expect(row.getByText('Off', { exact: true })).toBeVisible();
+  await tile(true);
+
+  // The route moves: the client is flagged, and says which address is wrong.
+  await page.goto('./#/routes');
+  await row.getByRole('button', { name: 'Edit' }).click();
+  const routeEdit = page.getByRole('dialog').filter({ hasText: 'Edit route' });
+  await expect(routeEdit).toContainText('signs its Users in with the OIDC client pictures');
+  await routeEdit.getByLabel('Subdomain').fill('photos');
+  await routeEdit.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(row).toContainText('photos.mars.example');
+  await expect(row).toContainText('Restricted admins');
+  await page.goto('./#/oidc-clients');
+  await expect(row.getByText('address mismatch')).toBeVisible();
+  await row.getByRole('button', { name: 'Edit' }).click();
+  await expect(edit).toContainText('Not at the address of the route, https://photos.mars.example: https://pictures.mars.example/oauth/callback.');
+  await edit.getByRole('button', { name: 'Cancel' }).click();
+
+  // Deleting the route keeps the client, and says so.
+  await page.goto('./#/routes');
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('Its OIDC client pictures is kept, without a route')).toBeVisible();
+  expect(questions.at(-1)).toContain('Its OIDC client pictures is kept');
+  await page.goto('./#/oidc-clients');
+  await expect(row).toBeVisible();
+  await expect(row).not.toContainText('Route:');
+  await expect(row).not.toContainText('address mismatch');
+  expect(problems).toEqual([]);
+});
