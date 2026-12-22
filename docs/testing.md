@@ -83,7 +83,8 @@ Go tests record their refusals in `internal/*/testdata/*refusals.golden.json`
 stack policy work the same way, with `internal/stacks/testdata/policy.golden.json`
 and `web/src/demo/policy.test.js`. Callback addresses too, with
 `internal/validate/testdata/callback_addresses.json` (written by hand) and
-`web/src/demo/oidc.test.js`.
+`web/src/demo/oidc.test.js`, and so does telling whether they are at the address
+of the client's route, with `internal/api/testdata/callback_routes.json`.
 
 ## Operational checks (runbooks)
 

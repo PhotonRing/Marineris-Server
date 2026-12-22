@@ -27,11 +27,19 @@ type OIDCClient struct {
 	// DomainID is the domain whose portal the app signs in at; nil once that
 	// domain is removed.
 	DomainID *int64 `json:"domain_id"`
+	// Route is the route that serves the app; nil without one.
+	Route *LinkedRoute `json:"route"`
 	// Access is who may sign in to the app: any User, or Restricted.
 	Access
 	Enabled   bool      `json:"enabled"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// LinkedRoute is the route an OIDC client is linked to.
+type LinkedRoute struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
 }
 
 // OIDCClientOptions adapt a client to what its app can do.
@@ -47,7 +55,7 @@ type OIDCClientOptions struct {
 	SecretMethod string `json:"secret_method"`
 }
 
-// ClientRef names an OIDC client that a change to something else concerns.
+// ClientRef names an OIDC client where something else tells of it.
 type ClientRef struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
@@ -64,23 +72,37 @@ func ClientRefs(clients []*OIDCClient, concerned func(*OIDCClient) bool) []Clien
 	return out
 }
 
-const oidcCols = `id, client_id, name, public, pkce, id_token_claims, refresh_tokens, secret_method, secret_hash, callbacks, domain_id, auth, enabled, created_at, updated_at`
+// routeID is what is stored of the link; nil without one.
+func (c *OIDCClient) routeID() *int64 {
+	if c.Route == nil {
+		return nil
+	}
+	return &c.Route.ID
+}
+
+const oidcCols = `id, client_id, name, public, pkce, id_token_claims, refresh_tokens, secret_method, secret_hash, callbacks, domain_id, auth, enabled, created_at, updated_at,
+	route_id, COALESCE((SELECT r.name FROM routes r WHERE r.id = route_id), '')`
 
 func scanOIDCClient(row interface{ Scan(...any) error }) (*OIDCClient, error) {
 	var c OIDCClient
 	var callbacks string
-	var domain sql.NullInt64
-	if err := row.Scan(&c.ID, &c.ClientID, &c.Name, &c.Public, &c.PKCE, &c.IDTokenClaims, &c.RefreshTokens, &c.SecretMethod, &c.SecretHash, &callbacks, &domain, &c.Auth, &c.Enabled, &c.CreatedAt, &c.UpdatedAt); err != nil {
+	var domain, route sql.NullInt64
+	var routeName string
+	if err := row.Scan(&c.ID, &c.ClientID, &c.Name, &c.Public, &c.PKCE, &c.IDTokenClaims, &c.RefreshTokens, &c.SecretMethod, &c.SecretHash, &callbacks, &domain, &c.Auth, &c.Enabled, &c.CreatedAt, &c.UpdatedAt, &route, &routeName); err != nil {
 		return nil, notFound(err)
 	}
 	if domain.Valid {
 		c.DomainID = &domain.Int64
 	}
+	if route.Valid {
+		c.Route = &LinkedRoute{ID: route.Int64, Name: routeName}
+	}
 	return &c, json.Unmarshal([]byte(callbacks), &c.Callbacks)
 }
 
-// CreateOIDCClient inserts a client; ErrConflict when its client ID is taken,
-// ErrNotFound when its domain, or a User or Group it admits, does not exist.
+// CreateOIDCClient inserts a client; ErrConflict when its client ID or its
+// route is taken, ErrNotFound when its domain, its route, or a User or Group it
+// admits, does not exist.
 func (s *Store) CreateOIDCClient(ctx context.Context, c *OIDCClient) error {
 	callbacks, err := json.Marshal(c.Callbacks)
 	if err != nil {
@@ -89,8 +111,8 @@ func (s *Store) CreateOIDCClient(ctx context.Context, c *OIDCClient) error {
 	now := s.now()
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
-			`INSERT INTO oidc_clients(client_id, name, public, pkce, id_token_claims, refresh_tokens, secret_method, secret_hash, callbacks, domain_id, auth, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			c.ClientID, c.Name, c.Public, c.PKCE, c.IDTokenClaims, c.RefreshTokens, c.SecretMethod, c.SecretHash, string(callbacks), c.DomainID, c.Auth, c.Enabled, now, now)
+			`INSERT INTO oidc_clients(client_id, name, public, pkce, id_token_claims, refresh_tokens, secret_method, secret_hash, callbacks, domain_id, route_id, auth, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			c.ClientID, c.Name, c.Public, c.PKCE, c.IDTokenClaims, c.RefreshTokens, c.SecretMethod, c.SecretHash, string(callbacks), c.DomainID, c.routeID(), c.Auth, c.Enabled, now, now)
 		switch {
 		case isUnique(err):
 			return ErrConflict
@@ -112,8 +134,8 @@ func (s *Store) CreateOIDCClient(ctx context.Context, c *OIDCClient) error {
 }
 
 // UpdateOIDCClient stores everything that can change of a client: not its
-// client ID nor its type. ErrNotFound when the client, its domain, or a User or Group it
-// admits does not exist.
+// client ID nor its type. ErrNotFound when the client, its domain, its route, or a User or
+// Group it admits does not exist; ErrConflict when its route has another client.
 func (s *Store) UpdateOIDCClient(ctx context.Context, c *OIDCClient) error {
 	callbacks, err := json.Marshal(c.Callbacks)
 	if err != nil {
@@ -121,8 +143,11 @@ func (s *Store) UpdateOIDCClient(ctx context.Context, c *OIDCClient) error {
 	}
 	now := s.now()
 	err = s.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE oidc_clients SET name = ?, pkce = ?, id_token_claims = ?, refresh_tokens = ?, secret_method = ?, secret_hash = ?, callbacks = ?, domain_id = ?, auth = ?, enabled = ?, updated_at = ? WHERE id = ?`,
-			c.Name, c.PKCE, c.IDTokenClaims, c.RefreshTokens, c.SecretMethod, c.SecretHash, string(callbacks), c.DomainID, c.Auth, c.Enabled, now, c.ID)
+		res, err := tx.ExecContext(ctx, `UPDATE oidc_clients SET name = ?, pkce = ?, id_token_claims = ?, refresh_tokens = ?, secret_method = ?, secret_hash = ?, callbacks = ?, domain_id = ?, route_id = ?, auth = ?, enabled = ?, updated_at = ? WHERE id = ?`,
+			c.Name, c.PKCE, c.IDTokenClaims, c.RefreshTokens, c.SecretMethod, c.SecretHash, string(callbacks), c.DomainID, c.routeID(), c.Auth, c.Enabled, now, c.ID)
+		if isUnique(err) {
+			return ErrConflict
+		}
 		if err != nil {
 			if strings.Contains(err.Error(), "FOREIGN KEY") {
 				return ErrNotFound
@@ -203,6 +228,26 @@ func (s *Store) UsersAndClients(ctx context.Context) (users []*User, clients []*
 		return nil, nil, err
 	}
 	return users, clients, nil
+}
+
+// OIDCClientsByRoute returns the clients linked to a route, by the route's id.
+func (s *Store) OIDCClientsByRoute(ctx context.Context) (map[int64]*OIDCClient, error) {
+	all, err := s.ListOIDCClients(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64]*OIDCClient{}
+	for _, c := range all {
+		if c.Route != nil {
+			out[c.Route.ID] = c
+		}
+	}
+	return out, nil
+}
+
+// LinkOIDCClient links a client to a route, and changes nothing else of it.
+func (s *Store) LinkOIDCClient(ctx context.Context, id, routeID int64) error {
+	return s.execOne(ctx, `UPDATE oidc_clients SET route_id = ? WHERE id = ?`, routeID, id)
 }
 
 // DeleteOIDCClient deletes a client.

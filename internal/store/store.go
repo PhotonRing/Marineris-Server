@@ -341,6 +341,12 @@ ALTER TABLE oidc_clients ADD COLUMN id_token_claims INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE oidc_clients ADD COLUMN refresh_tokens INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE oidc_clients ADD COLUMN secret_method TEXT NOT NULL DEFAULT 'client_secret_basic';
 `,
+	// 15: an OIDC client may be linked to the route that serves its app, and
+	// outlives it. A route has at most one client.
+	`
+ALTER TABLE oidc_clients ADD COLUMN route_id INTEGER REFERENCES routes(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX oidc_clients_route ON oidc_clients(route_id);
+`,
 }
 
 // migrationSteps are the parts of migrations, by number, that SQL cannot

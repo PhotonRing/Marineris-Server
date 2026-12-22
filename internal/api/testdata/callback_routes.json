@@ -1,0 +1,21 @@
+{
+  "host": "cloud.example.com",
+  "path_prefix": "/app",
+  "at_the_route": [
+    "https://cloud.example.com/app",
+    "https://cloud.example.com/app/callback",
+    "https://Cloud.Example.com:443/app/callback?to=1",
+    "app.cloud:///callback",
+    "http://localhost:8080/callback",
+    "http://127.0.0.1/callback",
+    "http://[::1]:9000/callback",
+    "https://localhost/callback"
+  ],
+  "elsewhere": [
+    "https://old.example.com/app/callback",
+    "https://cloud.example.com/callback",
+    "https://cloud.example.com/apps/callback",
+    "https://cloud.example.com:8443/app/callback",
+    "https://cloud.example.com.other.org/app/callback"
+  ]
+}

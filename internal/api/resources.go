@@ -768,13 +768,22 @@ func (s *Server) handleRouteList(w http.ResponseWriter, r *http.Request, rc *req
 	if err != nil {
 		return err
 	}
+	clients, err := s.Store.OIDCClientsByRoute(r.Context())
+	if err != nil {
+		return err
+	}
 	type routeView struct {
 		*store.Route
-		Icon string `json:"icon"` // resolved hub icon (own, linked or automatic)
+		Icon   string           `json:"icon"`   // resolved hub icon (own, linked or automatic)
+		Client *store.ClientRef `json:"client"` // the OIDC client linked to it, if any
 	}
 	out := make([]routeView, 0, len(rs))
 	for _, rt := range rs {
-		out = append(out, routeView{Route: rt, Icon: ir.url(rt)})
+		v := routeView{Route: rt, Icon: ir.url(rt)}
+		if c := clients[rt.ID]; c != nil {
+			v.Client = &store.ClientRef{ID: c.ID, Name: c.Name}
+		}
+		out = append(out, v)
 	}
 	return ok(w, out)
 }
@@ -901,16 +910,29 @@ func (s *Server) handleRouteDelete(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return err
 	}
+	clients, err := s.Store.OIDCClientsByRoute(ctx)
+	if err != nil {
+		return err
+	}
+	client := clients[id]
 	if err := s.Store.DeleteRoute(ctx, id); err != nil {
 		return err
 	}
-	s.audit(r, rc, "route.delete", rt.Name, true, rt.Host+rt.PathPrefix)
+	details, answer := rt.Host+rt.PathPrefix, map[string]any{"ok": true}
+	if client != nil {
+		details += "; its OIDC client " + client.Name + " is kept, without a route"
+		answer["unlinked_client"] = client.Name
+	}
+	s.audit(r, rc, "route.delete", rt.Name, true, details)
 	if err := s.commit(ctx, rc, "route "+rt.Name+" removed", affectsBoth, func(ctx context.Context) error {
-		return s.Store.CreateRoute(ctx, rt)
+		if err := s.Store.CreateRoute(ctx, rt); err != nil || client == nil {
+			return err
+		}
+		return s.Store.LinkOIDCClient(ctx, client.ID, rt.ID)
 	}); err != nil {
 		return err
 	}
-	return ok(w, map[string]bool{"ok": true})
+	return ok(w, answer)
 }
 
 // --- Configuration history -------------------------------------------------

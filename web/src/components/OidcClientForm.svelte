@@ -5,6 +5,7 @@
   import { untrack } from 'svelte';
   import { post, put } from '../lib/api.js';
   import { accessBody, accessForm } from '../lib/access.js';
+  import { fromRoute, relinked } from '../lib/clientroute.js';
   import { formError } from '../lib/formerror.svelte.js';
   import { toast } from '../lib/state.svelte.js';
   import Modal from './Modal.svelte';
@@ -12,24 +13,37 @@
   import OidcCallbackFields from './OidcCallbackFields.svelte';
   import OidcIdentityFields from './OidcIdentityFields.svelte';
   import OidcOptionFields from './OidcOptionFields.svelte';
+  import OidcRouteField from './OidcRouteField.svelte';
 
   // client: the one to change; none creates one. oncreated receives the answer,
   // the only one with the Client secret; onchanged is called after each change.
-  let { domains, groups, users, client = null, oncreated, onchanged, onclose } = $props();
+  // startFrom: the route a new client starts from.
+  let { domains, groups, users, routes, client = null, startFrom = null, oncreated, onchanged, onclose } = $props();
 
   let open = $state(true);
   let busy = $state(false);
   const error = formError();
   const blank = () => ({
-    name: '', client_id: '', domain_id: domains[0]?.id ?? null, callback_addresses: [''], ...accessForm(),
+    route_id: startFrom?.id ?? null, ...fromRoute(startFrom, domains),
     public: false, pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_basic',
   });
   let form = $state(
     untrack(() => {
-      const from = client ? { ...$state.snapshot(client), ...accessForm(client) } : blank();
+      const from = client ? { ...$state.snapshot(client), route_id: client.route?.id ?? null, ...accessForm(client) } : blank();
       return Object.fromEntries(Object.keys(blank()).map((field) => [field, from[field]]));
     }),
   );
+
+  // A route has at most one client.
+  let free = $derived(routes.filter((r) => !r.client || r.client.id === client?.id));
+  let route = $derived(routes.find((r) => r.id === form.route_id) ?? null);
+  // The server judged the saved addresses against the saved route.
+  let elsewhere = $derived((form.route_id === client?.route?.id && client?.warnings.find((w) => w.code === 'address_mismatch')?.values) || []);
+
+  function choose(next) {
+    if (!client) Object.assign(form, relinked($state.snapshot(form), route, next, domains));
+    form.route_id = next?.id ?? null;
+  }
 
   const addresses = () => form.callback_addresses.map((a) => a.trim()).filter(Boolean);
 
@@ -39,8 +53,8 @@
 
   // What the creation and the general update both send.
   const general = () => {
-    const { name, domain_id, pkce, id_token_claims, refresh_tokens, secret_method } = form;
-    return { name, domain_id, ...accessBody(form), pkce, id_token_claims, refresh_tokens, ...(!form.public && { secret_method }) };
+    const { name, domain_id, route_id, pkce, id_token_claims, refresh_tokens, secret_method } = form;
+    return { name, domain_id, route_id, ...accessBody(form), pkce, id_token_claims, refresh_tokens, ...(!form.public && { secret_method }) };
   };
 
   // The Callback addresses need a step-up, and so have a request of their own,
@@ -78,16 +92,17 @@
   <!-- novalidate: the server says what is wrong, next to the field. -->
   <form id="oidc-client-form" onsubmit={save} novalidate>
     {#if error.general}<div class="alert error" role="alert">{error.general}</div>{/if}
+    <OidcRouteField routes={free} {route} {error} onchoose={choose} existing={!!client} />
     <OidcIdentityFields {form} {domains} {error} existing={!!client} />
-    <OidcCallbackFields {form} {error} />
-    <OidcOptionFields {form} {error} existing={!!client} />
-    <OidcAccessFields {form} {groups} {users} {error} />
+    <OidcCallbackFields {form} {error} {route} {elsewhere} />
+    <OidcAccessFields {form} {groups} {users} {route} {error} />
     {#if client}
       <p class="small muted">
         Someone who loses access is refused at their next sign-in. The app itself may keep them signed in until its own
         session ends.
       </p>
     {/if}
+    <OidcOptionFields {form} {error} existing={!!client} />
   </form>
   {#snippet actions()}
     <button type="button" onclick={() => (open = false)}>Cancel</button>

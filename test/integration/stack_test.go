@@ -626,7 +626,7 @@ func portalStaysReachable(t *testing.T, a *api, secret string) {
 	if contains(caddyNames(t), portal) {
 		t.Fatal("Caddy has the portal's name without an OIDC client")
 	}
-	client := a.must("POST", "/api/oidc-clients", map[string]any{"client_id": "it-app", "name": "Test app", "domain_id": domain,
+	client := a.must("POST", "/api/oidc-clients", map[string]any{"client_id": "it-app", "name": "Test app", "domain_id": domain, "auth": "authelia",
 		"callback_addresses": []string{"https://web." + zone + "/callback"}})
 
 	docker(t, "run", "-d", "--name", app, "--network", "marineris-apps", "--entrypoint", "sleep", "marineris-caddy:"+env("IT_TAG", "dev"), "infinity")
