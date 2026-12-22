@@ -100,6 +100,15 @@ func (s *Server) portalHosts(ctx context.Context, st store.Settings) (map[string
 	return out, nil
 }
 
+// currentPortalHosts is portalHosts with the settings of the moment.
+func (s *Server) currentPortalHosts(ctx context.Context) (map[string]bool, error) {
+	st, err := s.Store.GetSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.portalHosts(ctx, st)
+}
+
 // checkPortalOrigin requires requests of the page to come from a portal
 // host; for the link page, from the portal of the UI's domain only, the one
 // Caddy serves it on.

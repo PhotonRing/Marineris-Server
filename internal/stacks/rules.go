@@ -63,8 +63,13 @@ func dnsName(name string) string {
 }
 
 // checkName refuses the names of Marineris to the containers of a stack. The
-// first label decides: a server's search domain completes a short name.
+// first label decides: a server's search domain completes a short name. A host
+// of the portal is refused as a whole: "auth" alone is free.
 func checkName(c *checker, setting, name string) {
+	if c.pol.PortalHosts[dnsName(name)] {
+		c.report(Refused, setting, name, fmt.Sprintf("the name %q is reserved for the sign-in portal", name))
+		return
+	}
 	label, _, _ := strings.Cut(dnsName(name), ".")
 	if slices.Contains(ownNames, label) || strings.HasPrefix(label, ownNamePrefix) {
 		c.report(Refused, setting, name, fmt.Sprintf("the name %q is reserved for Marineris itself", name))

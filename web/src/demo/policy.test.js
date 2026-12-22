@@ -11,6 +11,7 @@ const recorded = JSON.parse(readFileSync(new URL('../../../internal/stacks/testd
 const server = {
   roots: ['/srv', '/mnt'],
   ownPaths: ['/srv/marineris/deploy'],
+  portalHosts: ['auth.example.com', 'auth.other.org'],
   networks: [{ id: 'beefc0ffee00112233', name: 'marineris_ui', system: true }, { id: '1', name: 'marineris-apps', system: true }],
   containers: [{ id: 'abad1dea0000', name: 'marineris', system: true }, { id: '0123456789ab', name: 'vpn', system: false }],
   volumes: [

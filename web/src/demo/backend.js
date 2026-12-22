@@ -110,10 +110,13 @@ function validateRoute(b, self) {
   return null;
 }
 
+// The hosts of the sign-in portal, one per domain.
+const portalHosts = () => db.domains.map((d) => `${db.settings.auth_subdomain}.${d.name}`);
+
 function certificates() {
   const hosts = new Set();
   if (db.settings.ui_host) hosts.add(db.settings.ui_host);
-  for (const d of db.domains) hosts.add(`${db.settings.auth_subdomain}.${d.name}`);
+  for (const host of portalHosts()) hosts.add(host);
   for (const r of db.routes) if (r.enabled) hosts.add(r.host);
   const staging = db.settings.acme_staging;
   return [...hosts].sort().map((host) => {
@@ -210,7 +213,7 @@ function hub() {
 // The volumes of the locked stacks, besides the one named self.
 const othersVolumes = (self) => db.stacks.filter((s) => s.acceptances.length && s.name !== self).flatMap(lockedVolumes);
 const stackFindings = ({ name, compose, env }, self = name) => {
-  const found = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers, volumes: db.volumes, ownPaths: ['/opt/marineris/src/deploy'], locked: othersVolumes(self) });
+  const found = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers, volumes: db.volumes, ownPaths: ['/opt/marineris/src/deploy'], portalHosts: portalHosts(), locked: othersVolumes(self) });
   return name === OWN_PROJECT ? [...found, { setting: 'name', value: name, message: ownProject, level: 'refused' }] : found;
 };
 // The findings of a stack and its state, given what the Owner accepted.
@@ -352,7 +355,7 @@ function configSummary() {
   const anchor = (id, kind, name, address = '', isProtected = false) => ({ id, kind, name, address, protected: isProtected });
   const anchors = [
     ...(st.ui_host && inDomain(st.ui_host) ? [anchor('marineris-ui', 'site', 'Marineris web interface', st.ui_host, true)] : []),
-    ...(db.domains.length ? [anchor('authelia-portal', 'site', 'Authelia portal', db.domains.map((d) => `${st.auth_subdomain}.${d.name}`).sort().join(', '), true)] : []),
+    ...(db.domains.length ? [anchor('authelia-portal', 'site', 'Authelia portal', portalHosts().sort().join(', '), true)] : []),
     ...db.routes.filter((r) => r.enabled)
       .sort((a, b) => a.host.localeCompare(b.host) || (b.path_prefix || '').length - (a.path_prefix || '').length)
       .map((r) => anchor(`site:${r.host}${r.path_prefix || ''}`, 'site', r.name, r.host + (r.path_prefix || ''))),
