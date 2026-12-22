@@ -68,7 +68,7 @@ var reservedAnchors = map[string]string{
 	AnchorPortal:   "the Authelia portal cannot be changed",
 	"admin":        "Caddy's admin endpoint cannot be changed",
 	"server:probe": "the health check server cannot be changed",
-	"app:crowdsec": "CrowdSec is set in the Settings",
+	"app:crowdsec": "CrowdSec is set on its own page",
 }
 
 // BuildOverridden renders the configuration as Build does, with the Override

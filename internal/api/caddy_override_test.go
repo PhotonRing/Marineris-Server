@@ -266,7 +266,7 @@ func TestARefusedCaddyOverrideSaysWhereAndWhy(t *testing.T) {
 		{ops(op("add_handlers", "authelia-portal", `[{"handler": "error"}]`)), "the Authelia portal cannot be changed"},
 		{ops(op("add_handlers", "site:auth.example.com", `[{"handler": "error"}]`)), "the Authelia portal cannot be changed"},
 		{ops(op("merge", "app:http", `{}`)), "not allowed"},
-		{ops(op("merge", "app:crowdsec", `{}`)), "CrowdSec is set in the Settings"},
+		{ops(op("merge", "app:crowdsec", `{}`)), "CrowdSec is set on its own page"},
 		{ops(op("merge", "server:edge", `{}`)), "not allowed"},
 		{ops(op("add_route", "server:probe", `{}`)), "health check server"},
 		{ops(op("replace", "site:docs.example.com", `[]`)), "not allowed"},

@@ -286,6 +286,13 @@ test('the CrowdSec page: off, not answering, a lift that fails, and for Administ
   await expect(page.getByText('Bans are not enforced')).toBeVisible();
   await expect(page.getByText('CrowdSec does not answer')).toHaveCount(0);
 
+  const stays = 'CrowdSec stays off: caddy: apply failed: Caddy does not answer';
+  await page.route('**/api/crowdsec/enable', (r) => r.fulfill({ status: 502, json: { code: 'apply_failed', error: stays } }));
+  await page.getByRole('button', { name: 'Turn on', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText(stays);
+  await expect(page.getByText('Bans are not enforced')).toBeVisible();
+  await expect(page.locator('.toast')).toHaveCount(0);
+
   status = { enabled: true, answering: false, problem: 'crowdsec_refused' };
   await page.reload();
   await expect(page.getByText("CrowdSec refuses Marineris's account.")).toBeVisible();

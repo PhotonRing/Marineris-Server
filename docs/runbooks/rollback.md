@@ -19,7 +19,7 @@ comes back suspended. A version made without an Override removes the current
 one; to get it back, restore the version that had it.
 
 Everything else stays as it is now: routes, domains, Users, Groups, OIDC
-clients, the Server e-mail and the general settings. Fix those in their own pages.
+clients, the Server e-mail, the general settings and whether CrowdSec is on. Fix those in their own pages.
 
 If today's rules, Authelia or Caddy refuse the version (for example its Override
 targets a site that is gone), nothing changes and the page says why.
