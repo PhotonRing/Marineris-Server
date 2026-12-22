@@ -451,48 +451,44 @@ func (s *Store) CreateStack(ctx context.Context, st *Stack) error {
 // decided about its file, .env and acceptances holds for these.
 const asRead = ` WHERE name = ? AND compose = ? AND env = ? AND acceptances = ?`
 
-// changedOrGone explains why asRead matched nothing.
-func changedOrGone(ctx context.Context, tx *sql.Tx, name string) error {
+// updateAsRead sets columns of a stack, unless it is no longer read: it is gone
+// (ErrNotFound) or was changed (ErrStackChanged).
+func updateAsRead(ctx context.Context, tx *sql.Tx, read *Stack, set string, args ...any) error {
+	res, err := tx.ExecContext(ctx, `UPDATE stacks SET `+set+asRead, append(args, read.Name, read.Compose, read.Env, read.Acceptances)...)
+	if isUnique(err) {
+		return ErrConflict
+	}
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
 	var n int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM stacks WHERE name = ?`, name).Scan(&n); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM stacks WHERE name = ?`, read.Name).Scan(&n); err != nil {
 		return err
 	}
 	if n == 0 {
 		return ErrNotFound
 	}
-	return ErrChanged
+	return ErrStackChanged
 }
 
 // UpdateStack replaces the compose file, env and acceptances of a stack, unless
-// it is no longer read (ErrChanged).
+// it is no longer read (ErrStackChanged).
 func (s *Store) UpdateStack(ctx context.Context, read, st *Stack) error {
 	st.UpdatedAt = s.now()
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE stacks SET compose = ?, env = ?, acceptances = ?, updated_at = ?`+asRead,
-			st.Compose, st.Env, st.Acceptances, st.UpdatedAt, read.Name, read.Compose, read.Env, read.Acceptances)
-		if err != nil {
-			return err
-		}
-		if n, err := res.RowsAffected(); err != nil || n > 0 {
-			return err
-		}
-		return changedOrGone(ctx, tx, read.Name)
+		return updateAsRead(ctx, tx, read, `compose = ?, env = ?, acceptances = ?, updated_at = ?`,
+			st.Compose, st.Env, st.Acceptances, st.UpdatedAt)
 	})
 }
 
 // AcceptStack replaces the acceptances of a stack, unless it is no longer read
-// (ErrChanged). Its file did not change: neither does its date.
+// (ErrStackChanged). Its file did not change: neither does its date.
 func (s *Store) AcceptStack(ctx context.Context, read *Stack, acceptances string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE stacks SET acceptances = ?`+asRead,
-			acceptances, read.Name, read.Compose, read.Env, read.Acceptances)
-		if err != nil {
-			return err
-		}
-		if n, err := res.RowsAffected(); err != nil || n > 0 {
-			return err
-		}
-		return changedOrGone(ctx, tx, read.Name)
+		return updateAsRead(ctx, tx, read, `acceptances = ?`, acceptances)
 	})
 }
 
@@ -526,23 +522,16 @@ func (s *Store) ListStacks(ctx context.Context) ([]*Stack, error) {
 
 // RenameStack renames a stack, with its new compose file, .env and acceptances
 // (sealed for the new name), and moves its service icons. It fails with
-// ErrChanged when the stack is no longer read.
+// ErrStackChanged when the stack is no longer read.
 func (s *Store) RenameStack(ctx context.Context, read, st *Stack) error {
 	oldName := read.Name
 	st.UpdatedAt = s.now()
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE stacks SET name = ?, compose = ?, env = ?, acceptances = ?, updated_at = ?`+asRead,
-			st.Name, st.Compose, st.Env, st.Acceptances, st.UpdatedAt, oldName, read.Compose, read.Env, read.Acceptances)
-		if isUnique(err) {
-			return ErrConflict
-		}
-		if err != nil {
+		if err := updateAsRead(ctx, tx, read, `name = ?, compose = ?, env = ?, acceptances = ?, updated_at = ?`,
+			st.Name, st.Compose, st.Env, st.Acceptances, st.UpdatedAt); err != nil {
 			return err
 		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return changedOrGone(ctx, tx, oldName)
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE images SET key = ? || substr(key, ?) WHERE kind = ? AND substr(key, 1, ?) = ?`,
+		_, err := tx.ExecContext(ctx, `UPDATE images SET key = ? || substr(key, ?) WHERE kind = ? AND substr(key, 1, ?) = ?`,
 			st.Name+"/", len(oldName)+2, ImageService, len(oldName)+1, oldName+"/")
 		return err
 	})

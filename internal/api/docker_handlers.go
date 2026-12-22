@@ -167,11 +167,17 @@ type stackView struct {
 	Version string `json:"version"`
 	// Locked: only the Owner edits, renames and deletes it.
 	Locked bool `json:"locked"`
+	// Images are shown with the settings to accept.
+	Images []stacks.ServiceImage `json:"images"`
 	stacks.Review
 }
 
-func newStackView(st *store.Stack, env string, review stacks.Review) stackView {
-	return stackView{Stack: st, Env: env, Version: stackVersion(st.Compose, env), Locked: locked(st), Review: review}
+func (s *Server) stackView(ctx context.Context, st *store.Stack, env string, review stacks.Review) stackView {
+	v := stackView{Stack: st, Env: env, Version: stackVersion(st.Compose, env), Locked: locked(st), Images: []stacks.ServiceImage{}, Review: review}
+	if s.Stacks != nil {
+		v.Images = s.Stacks.Images(ctx, st.Name, []byte(st.Compose), []byte(env))
+	}
+	return v
 }
 
 // storedStack returns the stack of the request, to read it.
@@ -180,8 +186,8 @@ func (s *Server) storedStack(ctx context.Context, r *http.Request) (*store.Stack
 }
 
 // changeableStack returns the stack of the request, unless its name is
-// Marineris's own: such a stack is only opened and deleted. Every handler that
-// changes a stack without acting on Docker starts here.
+// Marineris's own: such a stack is only opened and deleted. It is for the
+// handlers that do not act on Docker.
 func (s *Server) changeableStack(ctx context.Context, r *http.Request) (*store.Stack, error) {
 	st, err := s.actionableStack(ctx, r)
 	if errors.Is(err, stacks.ErrOwnProjectUnknown) {
@@ -360,7 +366,7 @@ func (s *Server) handleStackCreate(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	s.audit(r, rc, "stack.create", st.Name, true, "")
-	return ok(w, newStackView(st, req.Env, review))
+	return ok(w, s.stackView(ctx, st, req.Env, review))
 }
 
 func (s *Server) handleStackGet(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -376,7 +382,7 @@ func (s *Server) handleStackGet(w http.ResponseWriter, r *http.Request, rc *reqC
 	if err != nil {
 		return err
 	}
-	view := newStackView(st, env, stacks.NewReview(nil, nil))
+	view := s.stackView(r.Context(), st, env, stacks.NewReview(nil, nil))
 	if s.Stacks != nil {
 		view.Reserved = errors.Is(s.Stacks.CheckName(r.Context(), st.Name), stacks.ErrOwnProject)
 		if view.Review, err = s.reviewStack(r.Context(), st.Name, st.Compose, env, accepted); err != nil {
@@ -396,18 +402,11 @@ func (s *Server) handleStackUpdate(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	ctx := r.Context()
-	end, err := s.changingStack(r.Context(), r)
+	st, end, err := s.stackToChange(ctx, r, rc, s.changeableStack)
 	if err != nil {
 		return err
 	}
 	defer end()
-	st, err := s.changeableStack(ctx, r)
-	if err != nil {
-		return err
-	}
-	if err := s.ownerIfLocked(r, rc, st); err != nil {
-		return err
-	}
 	accepted, err := s.acceptances(st)
 	if err != nil {
 		return err
@@ -424,7 +423,7 @@ func (s *Server) handleStackUpdate(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	s.audit(r, rc, "stack.update", st.Name, true, "")
-	return ok(w, newStackView(st, req.Env, review))
+	return ok(w, s.stackView(ctx, st, req.Env, review))
 }
 
 func (s *Server) handleStackDeploy(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -480,18 +479,11 @@ func (s *Server) handleStackDelete(w http.ResponseWriter, r *http.Request, rc *r
 	}
 	name := r.PathValue("name")
 	ctx := context.WithoutCancel(r.Context())
-	end, err := s.changingStack(r.Context(), r)
+	_, end, err := s.stackToChange(ctx, r, rc, s.storedStack)
 	if err != nil {
 		return err
 	}
 	defer end()
-	st, err := s.Store.GetStack(ctx, name)
-	if err != nil {
-		return err
-	}
-	if err := s.ownerIfLocked(r, rc, st); err != nil {
-		return err
-	}
 	removeVolumes := r.URL.Query().Get("volumes") == "true"
 	detail := "volumes removed: " + strconv.FormatBool(removeVolumes)
 	switch err := s.Stacks.CheckName(ctx, name); {
@@ -505,16 +497,8 @@ func (s *Server) handleStackDelete(w http.ResponseWriter, r *http.Request, rc *r
 		if removeVolumes {
 			// Docker files volumes under the name their stack had when it was
 			// first deployed: they can be another one's by now.
-			vols, err := s.Stacks.LockedVolumes(ctx)
-			if err != nil {
-				return dockerErr(err)
-			}
-			for _, v := range vols {
-				if v.Project == name && v.Stack != name {
-					if err := s.ownerOfVolume(r, rc, v); err != nil {
-						return err
-					}
-				}
+			if err := s.ownerOfVolumes(r, rc, func(v stacks.LockedVolume) bool { return v.Project == name && v.Stack != name }); err != nil {
+				return err
 			}
 		}
 		if err := s.Stacks.Down(ctx, name, removeVolumes); err != nil {
@@ -556,16 +540,8 @@ func (s *Server) handleVolumeDelete(w http.ResponseWriter, r *http.Request, rc *
 		return badRequest("invalid volume name")
 	}
 	if s.Stacks != nil {
-		vols, err := s.Stacks.LockedVolumes(r.Context())
-		if err != nil {
-			return dockerErr(err)
-		}
-		for _, v := range vols {
-			if v.Name == name {
-				if err := s.ownerOfVolume(r, rc, v); err != nil {
-					return err
-				}
-			}
+		if err := s.ownerOfVolumes(r, rc, func(v stacks.LockedVolume) bool { return v.Name == name }); err != nil {
+			return err
 		}
 	}
 	err := s.Docker.RemoveVolume(r.Context(), name)

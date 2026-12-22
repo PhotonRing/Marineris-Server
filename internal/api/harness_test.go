@@ -203,6 +203,9 @@ func (f *fakeStacks) CheckName(ctx context.Context, name string) error {
 func (f *fakeStacks) Survey(ctx context.Context, cs []docker.Container) *stacks.Survey {
 	return f.manager().Survey(ctx, cs)
 }
+func (f *fakeStacks) Images(ctx context.Context, name string, c, e []byte) []stacks.ServiceImage {
+	return f.manager().Images(ctx, name, c, e)
+}
 func (f *fakeStacks) WrittenInFile(ctx context.Context, name string, c []byte) []stacks.Setting {
 	return f.manager().WrittenInFile(ctx, name, c)
 }

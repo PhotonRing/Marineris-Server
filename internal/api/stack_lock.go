@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sync"
 
 	"github.com/photonring/marineris-server/internal/stacks"
@@ -17,8 +18,29 @@ const codeStackLocked = "stack_locked"
 
 func locked(st *store.Stack) bool { return st.Acceptances != "" }
 
+// stackLoader reads the stack of a request: storedStack, changeableStack or
+// actionableStack.
+type stackLoader func(context.Context, *http.Request) (*store.Stack, error)
+
+// stackToChange begins a change of the stack of a request: it waits for its turn
+// (changingStack), loads the stack, and refuses a locked one to anyone but the
+// Owner. Every handler that edits, renames or deletes a stack starts here, and
+// calls the function returned to end the change.
+func (s *Server) stackToChange(ctx context.Context, r *http.Request, rc *reqCtx, load stackLoader) (st *store.Stack, end func(), err error) {
+	if end, err = s.changingStack(r.Context(), r); err != nil {
+		return nil, nil, err
+	}
+	if st, err = load(ctx, r); err == nil {
+		err = s.ownerIfLocked(r, rc, st)
+	}
+	if err != nil {
+		end()
+		return nil, nil, err
+	}
+	return st, end, nil
+}
+
 // ownerIfLocked refuses a change of a locked stack to anyone but the Owner.
-// The caller has begun the change (changingStack).
 func (s *Server) ownerIfLocked(r *http.Request, rc *reqCtx, st *store.Stack) error {
 	if !locked(st) {
 		return nil
@@ -26,9 +48,18 @@ func (s *Server) ownerIfLocked(r *http.Request, rc *reqCtx, st *store.Stack) err
 	return s.ownerOnly(r, rc, st.Name, "the Owner accepted unsafe settings of this stack: only the Owner can edit, rename or delete it")
 }
 
-// ownerOfVolume refuses the removal of a volume of a locked stack to anyone but
-// the Owner.
-func (s *Server) ownerOfVolume(r *http.Request, rc *reqCtx, v stacks.LockedVolume) error {
+// ownerOfVolumes refuses the removal of the volumes chosen to anyone but the
+// Owner, if one belongs to a locked stack.
+func (s *Server) ownerOfVolumes(r *http.Request, rc *reqCtx, removed func(stacks.LockedVolume) bool) error {
+	vols, err := s.Stacks.LockedVolumes(r.Context())
+	if err != nil {
+		return dockerErr(err)
+	}
+	i := slices.IndexFunc(vols, removed)
+	if i < 0 {
+		return nil
+	}
+	v := vols[i]
 	return s.ownerOnly(r, rc, v.Name, "the volume "+v.Name+" belongs to the stack "+v.Stack+", whose unsafe settings the Owner accepted: only the Owner can delete it")
 }
 

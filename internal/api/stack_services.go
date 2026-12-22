@@ -182,22 +182,28 @@ func (s *Server) handleStackServices(w http.ResponseWriter, r *http.Request, rc 
 
 // lookupService returns a stack and checks that it defines the service. stack
 // is storedStack, changeableStack or actionableStack.
-func (s *Server) lookupService(ctx context.Context, r *http.Request, stack func(context.Context, *http.Request) (*store.Stack, error)) (*store.Stack, string, error) {
+func (s *Server) lookupService(ctx context.Context, r *http.Request, stack stackLoader) (*store.Stack, string, error) {
 	st, err := stack(ctx, r)
 	if err != nil {
 		return nil, "", err
 	}
+	svc, err := serviceOf(st, r)
+	return st, svc, err
+}
+
+// serviceOf returns the service of the request, which the stack has to define.
+func serviceOf(st *store.Stack, r *http.Request) (string, error) {
 	name := r.PathValue("service")
 	defs, err := stacks.Services([]byte(st.Compose))
 	if err != nil {
-		return nil, "", badRequest(err.Error())
+		return "", badRequest(err.Error())
 	}
 	for _, d := range defs {
 		if d.Name == name {
-			return st, name, nil
+			return name, nil
 		}
 	}
-	return nil, "", &Error{Status: http.StatusNotFound, Code: "not_found", Message: "no such service in this stack"}
+	return "", &Error{Status: http.StatusNotFound, Code: "not_found", Message: "no such service in this stack"}
 }
 
 // handleServiceUpdate changes one service of a stack's compose file (the
@@ -209,30 +215,33 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 	var req struct {
 		stacks.ServiceEdit
 		Deploy bool `json:"deploy"`
+		// Version is that of the file the form was filled from, if it is to be
+		// the one that changes.
+		Version string `json:"version"`
 	}
 	if err := decode(r, &req); err != nil {
 		return err
 	}
 	ctx := context.WithoutCancel(r.Context())
-	end, err := s.changingStack(r.Context(), r)
+	st, end, err := s.stackToChange(ctx, r, rc, s.changeableStack)
 	if err != nil {
 		return err
 	}
 	defer end()
-	st, svc, err := s.lookupService(ctx, r, s.changeableStack)
+	svc, err := serviceOf(st, r)
 	if err != nil {
 		return err
-	}
-	if err := s.ownerIfLocked(r, rc, st); err != nil {
-		return err
-	}
-	compose, err := stacks.EditService([]byte(st.Compose), svc, req.ServiceEdit)
-	if err != nil {
-		return badRequest(err.Error())
 	}
 	env, err := s.stackEnv(st)
 	if err != nil {
 		return err
+	}
+	if req.Version != "" && req.Version != stackVersion(st.Compose, env) {
+		return errStackChanged
+	}
+	compose, err := stacks.EditService([]byte(st.Compose), svc, req.ServiceEdit)
+	if err != nil {
+		return badRequest(err.Error())
 	}
 	accepted, err := s.acceptances(st)
 	if err != nil {
@@ -260,7 +269,7 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 	return ok(w, struct {
 		stackView
 		Deployed bool `json:"deployed"`
-	}{newStackView(st, env, review), deploy})
+	}{s.stackView(ctx, st, env, review), deploy})
 }
 
 func (s *Server) recreate(r *http.Request, rc *reqCtx, st *store.Stack, env string, services []string, pull bool) error {
@@ -531,18 +540,11 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	ctx := context.WithoutCancel(r.Context())
-	end, err := s.changingStack(r.Context(), r)
+	st, end, err := s.stackToChange(ctx, r, rc, s.actionableStack)
 	if err != nil {
 		return err
 	}
 	defer end()
-	st, err := s.actionableStack(ctx, r)
-	if err != nil {
-		return err
-	}
-	if err := s.ownerIfLocked(r, rc, st); err != nil {
-		return err
-	}
 	oldName, newName := st.Name, strings.TrimSpace(req.Name)
 	if err := validate.StackName(newName); err != nil {
 		return fieldError("name", err.Error())

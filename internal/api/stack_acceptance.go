@@ -134,8 +134,7 @@ func (s *Server) handleStackAccept(w http.ResponseWriter, r *http.Request, rc *r
 	now := time.Now().UTC()
 	for _, v := range review.Findings {
 		if !v.Accepted {
-			accepted = append(accepted, stacks.Acceptance{
-				Setting: stacks.Setting{Service: v.Service, Setting: v.Setting, Value: v.Value}, By: rc.user.Username, At: now})
+			accepted = append(accepted, stacks.Acceptance{Setting: v.Key(), By: rc.user.Username, At: now})
 		}
 	}
 	sealed, err := s.sealAcceptances(st.Name, accepted)
@@ -147,7 +146,7 @@ func (s *Server) handleStackAccept(w http.ResponseWriter, r *http.Request, rc *r
 	}
 	st.Acceptances = sealed
 	s.audit(r, rc, "stack.accept", st.Name, true, acceptedText(current, s.Stacks.WrittenInFile(ctx, st.Name, []byte(st.Compose))))
-	return ok(w, newStackView(st, env, stacks.NewReview(review.Findings, accepted)))
+	return ok(w, s.stackView(ctx, st, env, stacks.NewReview(review.Findings, accepted)))
 }
 
 // acceptedText lists settings for the audit log, which is neither encrypted nor

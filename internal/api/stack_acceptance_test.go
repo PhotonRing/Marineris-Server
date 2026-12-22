@@ -237,6 +237,46 @@ func TestEditingAServiceSavesWhatWaitsForTheOwner(t *testing.T) {
 	}
 }
 
+// The form of a service changes the file its page shows, not one that somebody
+// else saved meanwhile.
+func TestAServiceIsEditedInTheFileThatWasShown(t *testing.T) {
+	t.Parallel()
+	_, owner, bob := acceptEnv(t)
+	seen := shown(t, owner, "home")["version"]
+	other := strings.Replace(usbCompose, "x:1", "y:1", 1)
+	mustSaveStack(t, bob, other, "DEVICE=/dev/ttyACM0")
+	edit := func(version any) resp {
+		return owner.do("PUT", "/api/stacks/home/services/app", map[string]any{"version": version, "restart": "always"})
+	}
+	if r := edit(seen); r.Status != 409 || r.code() != "stack_changed" {
+		t.Errorf("another file: %d %s", r.Status, r.Raw)
+	}
+	r := owner.do("GET", "/api/stacks/home", nil)
+	if r.Body["compose"] != other {
+		t.Errorf("stored: %v", r.Body["compose"])
+	}
+	if r := edit(r.Body["version"]); r.Status != 200 || r.Body["policy"] != "waiting" {
+		t.Errorf("the file shown: %d %s", r.Status, r.Raw)
+	}
+}
+
+// Accepting shows the images too, as they will be pulled.
+func TestAStackTellsTheImagesOfItsServices(t *testing.T) {
+	t.Parallel()
+	_, owner, _ := acceptEnv(t)
+	images := func(compose, env string) string {
+		t.Helper()
+		mustSaveStack(t, owner, compose, env)
+		return fmt.Sprint(owner.do("GET", "/api/stacks/home", nil).Body["images"])
+	}
+	if got := images("services: {b: {image: 'x:${TAG}'}, a: {image: 'y@${TAG}'}}", "TAG=2"); got != "[map[image:y@2 service:a] map[image:x:2 service:b]]" {
+		t.Errorf("images %s", got)
+	}
+	if got := images("services: [", ""); got != "[]" {
+		t.Errorf("of a file that cannot be read: %s", got)
+	}
+}
+
 // The check of an editor tells what is already accepted.
 func TestCheckTellsWhatIsAccepted(t *testing.T) {
 	t.Parallel()
@@ -292,22 +332,22 @@ func TestStackChangesDoNotCross(t *testing.T) {
 	mustAccept(t, owner, "home")
 	next := *read
 	next.Compose = namedCompose
-	if err := e.store.UpdateStack(t.Context(), read, &next); !errors.Is(err, store.ErrChanged) {
+	if err := e.store.UpdateStack(t.Context(), read, &next); !errors.Is(err, store.ErrStackChanged) {
 		t.Errorf("written over an acceptance: %v", err)
 	}
 	read, _ = e.store.GetStack(t.Context(), "home")
 	mustSaveStack(t, owner, usbCompose, "DEVICE=/dev/sda")
 	next = *read
-	if err := e.store.UpdateStack(t.Context(), read, &next); !errors.Is(err, store.ErrChanged) {
+	if err := e.store.UpdateStack(t.Context(), read, &next); !errors.Is(err, store.ErrStackChanged) {
 		t.Errorf("written over an edit: %v", err)
 	}
 	next.Name = "house"
-	if err := e.store.RenameStack(t.Context(), read, &next); !errors.Is(err, store.ErrChanged) {
+	if err := e.store.RenameStack(t.Context(), read, &next); !errors.Is(err, store.ErrStackChanged) {
 		t.Errorf("renamed over an edit: %v", err)
 	}
 }
 
-// Stacks allowed unsafe settings by 0.2.3 wait for the Owner after the upgrade.
+// After the upgrade from 0.2.3, every unsafe setting waits for the Owner.
 func TestUpgradeFrom023AsksTheOwnerAgain(t *testing.T) {
 	t.Parallel()
 	e := newEnvWith(t, func(path string) {

@@ -24,8 +24,8 @@ var ErrNotFound = errors.New("store: not found")
 // ErrConflict is returned when a unique constraint would be violated.
 var ErrConflict = errors.New("store: already exists")
 
-// ErrChanged is returned when a row is no longer what the caller read.
-var ErrChanged = errors.New("store: changed meanwhile")
+// ErrStackChanged is returned when a stack is no longer what the caller read.
+var ErrStackChanged = errors.New("store: the stack changed meanwhile")
 
 // Store wraps the SQLite database.
 type Store struct {
@@ -289,8 +289,8 @@ ALTER TABLE config_history ADD COLUMN overridden INTEGER NOT NULL DEFAULT 0;
 `,
 	// 9: stored titles follow the rules of package validate (cleanTitles).
 	``,
-	// 10: the Owner accepts the unsafe settings of a stack one by one. The
-	// former flag named none of them: it is not carried over.
+	// 10: the Owner accepts the unsafe settings of a stack one by
+	// one: each waits until it is accepted by name.
 	`
 ALTER TABLE stacks DROP COLUMN unsafe_ack;
 ALTER TABLE stacks ADD COLUMN acceptances TEXT NOT NULL DEFAULT '';

@@ -72,6 +72,8 @@ type DockerAPI interface {
 // StacksAPI is the subset of the stack manager used by the API.
 type StacksAPI interface {
 	Check(ctx context.Context, name string, composeYAML, env []byte) ([]stacks.Violation, error)
+	// Images are those of the services, after interpolation.
+	Images(ctx context.Context, name string, composeYAML, env []byte) []stacks.ServiceImage
 	// WrittenInFile lists the unsafe settings whose value is not from .env.
 	WrittenInFile(ctx context.Context, name string, composeYAML []byte) []stacks.Setting
 	Deploy(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance) error
@@ -508,7 +510,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, &Error{Status: http.StatusNotFound, Code: "not_found", Message: "not found"})
 	case errors.Is(err, store.ErrConflict):
 		writeError(w, &Error{Status: http.StatusConflict, Code: "conflict", Message: "an item with the same name already exists"})
-	case errors.Is(err, store.ErrChanged):
+	case errors.Is(err, store.ErrStackChanged):
 		writeError(w, errStackChanged)
 	case errors.Is(err, store.ErrInUse):
 		writeError(w, &Error{Status: http.StatusConflict, Code: "in_use", Message: "still in use"})
