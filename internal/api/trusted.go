@@ -9,7 +9,6 @@ import (
 	"os"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/photonring/marineris-server/internal/crowdsec"
 	"github.com/photonring/marineris-server/internal/secrets"
@@ -109,30 +108,53 @@ type outsideAddress struct {
 	EndsAt  *time.Time `json:"ends_at"`
 }
 
-// neverBanned asks CrowdSec which Trusted addresses it has, and what the
-// allowlists made with cscli hold.
-func (s *Server) neverBanned(ctx context.Context) (applied map[validate.AddressRange]bool, outside []outsideAddress, err error) {
-	applied, outside = map[validate.AddressRange]bool{}, []outsideAddress{}
+// allowedItem is an address or a range that one of CrowdSec's allowlists holds
+// now.
+type allowedItem struct {
+	where  validate.AddressRange
+	list   string
+	endsAt *time.Time // nil for no end
+}
+
+// allowlisted reads what CrowdSec's allowlists hold, Marineris's own
+// (TrustedAllowlist) and those made with cscli.
+func (s *Server) allowlisted(ctx context.Context) ([]allowedItem, error) {
 	lists, err := s.CrowdSec.Allowlists(ctx)
 	if err != nil {
-		return applied, outside, s.failedCrowdSec(err)
+		return nil, err
 	}
+	var out []allowedItem
 	for _, l := range lists {
 		for _, item := range l.Items {
+			// CrowdSec takes addresses and ranges only, in any form.
 			where, err := validate.ParseAddressRange(item.Value)
 			if err != nil || !item.Holds() {
 				continue
 			}
-			if l.Name == crowdsec.TrustedAllowlist {
-				applied[where] = true
-				continue
-			}
-			o := outsideAddress{Address: where.String(), IsRange: where.IsRange(), List: l.Name}
+			a := allowedItem{where: where, list: l.Name}
 			if !item.Expiration.IsZero() {
-				o.EndsAt = &item.Expiration
+				a.endsAt = &item.Expiration
 			}
-			outside = append(outside, o)
+			out = append(out, a)
 		}
+	}
+	return out, nil
+}
+
+// neverBanned asks CrowdSec which Trusted addresses it has, and what the
+// allowlists made with cscli hold.
+func (s *Server) neverBanned(ctx context.Context) (applied map[validate.AddressRange]bool, outside []outsideAddress, err error) {
+	applied, outside = map[validate.AddressRange]bool{}, []outsideAddress{}
+	items, err := s.allowlisted(ctx)
+	if err != nil {
+		return applied, outside, s.failedCrowdSec(err)
+	}
+	for _, item := range items {
+		if item.list == crowdsec.TrustedAllowlist {
+			applied[item.where] = true
+			continue
+		}
+		outside = append(outside, outsideAddress{Address: item.where.String(), IsRange: item.where.IsRange(), List: item.list, EndsAt: item.endsAt})
 	}
 	return applied, outside, nil
 }
@@ -184,7 +206,7 @@ func (s *Server) handleTrustedAdd(w http.ResponseWriter, r *http.Request, rc *re
 	if s.oldCompose(r.Context()) {
 		return refuse(oldComposeError())
 	}
-	if a.Note, err = trustedNote(req.Note); err != nil {
+	if a.Note, err = shortText("note", req.Note, maxTrustedNote); err != nil {
 		return refuse(err)
 	}
 	if a.EndsAt, err = trustedEnd(req.EndsAt); err != nil {
@@ -220,18 +242,6 @@ func trustedUntil(end *time.Time) string {
 		return "no end"
 	}
 	return "until " + end.Format(time.RFC3339)
-}
-
-// trustedNote is a note as it is stored: plain, visible text.
-func trustedNote(typed string) (string, error) {
-	note := sharedText(typed)
-	if utf8.RuneCountInString(note) > maxTrustedNote {
-		return "", fieldError("note", fmt.Sprintf("is limited to %d characters", maxTrustedNote))
-	}
-	if err := validate.VisibleText(note); err != nil {
-		return "", fieldError("note", err.Error())
-	}
-	return note, nil
 }
 
 // trustedEnd is an end date as it is stored; nil for none.

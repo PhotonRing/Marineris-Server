@@ -77,22 +77,23 @@ func isDetection(a *crowdsec.Alert) bool {
 		!slices.ContainsFunc(a.Decisions, func(d crowdsec.Decision) bool { return d.Origin != crowdsec.OriginDetection })
 }
 
-// cut keeps the first bytes of a text, without holding the rest in memory.
-func cut(s string, length int) string { return strings.Clone(s[:min(len(s), length)]) }
+// firstBytes keeps the first bytes of a text, without holding the rest in memory.
+func firstBytes(s string, length int) string { return strings.Clone(s[:min(len(s), length)]) }
 
-func keep(a *crowdsec.Alert) *knownAlert {
+// summarize keeps of an alert what the list of Detections needs.
+func summarize(a *crowdsec.Alert) *knownAlert {
 	k := &knownAlert{id: a.ID, at: a.CreatedAt, detection: isDetection(a)}
 	if !k.detection {
 		return k
 	}
-	k.scenario, k.address, k.requests = cut(a.Scenario, 200), cut(a.Source.Value, 100), a.EventsCount
-	k.country, k.network = cut(a.Source.Country, 10), cut(a.Source.Network, 200)
+	k.scenario, k.address, k.requests = firstBytes(a.Scenario, 200), firstBytes(a.Source.Value, 100), a.EventsCount
+	k.country, k.network = firstBytes(a.Source.Country, 10), firstBytes(a.Source.Network, 200)
 	k.where, _ = validate.ParseAddressRange(k.address)
 	k.banned = slices.ContainsFunc(a.Decisions, func(d crowdsec.Decision) bool { return d.Type == "ban" && !d.Simulated })
 	for _, e := range a.Events {
 		// Longer than any host and any path of a route: neither can be cut
 		// into one that matches.
-		to := aim{cut(e.Get(crowdsec.MetaHost), 300), cut(askedPath(e.Get(crowdsec.MetaPath)), 200)}
+		to := aim{firstBytes(e.Get(crowdsec.MetaHost), 300), firstBytes(askedPath(e.Get(crowdsec.MetaPath)), 200)}
 		if to.host != "" && !slices.Contains(k.aims, to) {
 			k.aims = append(k.aims, to)
 		}
@@ -150,7 +151,7 @@ func (c *detectionCache) read(ctx context.Context, cs CrowdSecAPI, old []*knownA
 	all = true
 	err = cs.Alerts(ctx, crowdsec.AlertFilter{}, func(batch []crowdsec.Alert, end bool) (more bool) {
 		for i := range batch {
-			list = append(list, keep(&batch[i]))
+			list = append(list, summarize(&batch[i]))
 		}
 		last := batch[len(batch)-1]
 		if end || len(list) >= detectionsMax || time.Since(last.CreatedAt) > detectionsAge {

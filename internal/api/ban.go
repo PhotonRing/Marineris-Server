@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/photonring/marineris-server/internal/auth"
 	"github.com/photonring/marineris-server/internal/crowdsec"
@@ -47,18 +46,6 @@ func banDuration(asked string) (time.Duration, error) {
 	return 0, fieldError("duration", "must be one of "+strings.Join(names, ", "))
 }
 
-// plainReason is a reason as CrowdSec keeps it: plain, visible text.
-func plainReason(typed string) (string, error) {
-	reason := sharedText(typed)
-	if utf8.RuneCountInString(reason) > maxBanReason {
-		return "", fieldError("reason", fmt.Sprintf("is limited to %d characters", maxBanReason))
-	}
-	if err := validate.VisibleText(reason); err != nil {
-		return "", fieldError("reason", err.Error())
-	}
-	return reason, nil
-}
-
 // handleBanAdd bans an address or a range for a set time.
 func (s *Server) handleBanAdd(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	const action = "ban.add"
@@ -84,7 +71,7 @@ func (s *Server) handleBanAdd(w http.ResponseWriter, r *http.Request, rc *reqCtx
 	if err != nil {
 		return refuse(err)
 	}
-	reason, err := plainReason(req.Reason)
+	reason, err := shortText("reason", req.Reason, maxBanReason)
 	if err != nil {
 		return refuse(err)
 	}
@@ -169,19 +156,13 @@ func (s *Server) checkBannable(r *http.Request, where validate.AddressRange) err
 // made with cscli, "" when there is none. Marineris's own list is left out: it
 // follows the database, a little late.
 func (s *Server) trustedElsewhere(ctx context.Context, where validate.AddressRange) (string, error) {
-	lists, err := s.CrowdSec.Allowlists(ctx)
+	items, err := s.allowlisted(ctx)
 	if err != nil {
 		return "", err
 	}
-	for _, l := range lists {
-		if l.Name == crowdsec.TrustedAllowlist {
-			continue
-		}
-		for _, item := range l.Items {
-			// CrowdSec takes addresses and ranges only, in any form.
-			if t, err := validate.ParseAddressRange(item.Value); err == nil && item.Holds() && t.Overlaps(where) {
-				return fmt.Sprintf("%s, never banned either (“%s”, managed outside Marineris)", t, l.Name), nil
-			}
+	for _, item := range items {
+		if item.list != crowdsec.TrustedAllowlist && item.where.Overlaps(where) {
+			return fmt.Sprintf("%s, never banned either (“%s”, managed outside Marineris)", item.where, item.list), nil
 		}
 	}
 	return "", nil

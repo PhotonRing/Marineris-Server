@@ -1,9 +1,13 @@
 package api
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
+
+	"github.com/photonring/marineris-server/internal/validate"
 )
 
 // How much is shown of what a visitor wrote.
@@ -15,6 +19,19 @@ const (
 	shownPath    = 300 // with the query
 	shownAgent   = 300
 )
+
+// shortText is a text an Administrator typed in a field, as it is kept: plain,
+// visible, at most limit characters.
+func shortText(field, typed string, limit int) (string, error) {
+	text := sharedText(typed)
+	if utf8.RuneCountInString(text) > limit {
+		return "", fieldError(field, fmt.Sprintf("is limited to %d characters", limit))
+	}
+	if err := validate.VisibleText(text); err != nil {
+		return "", fieldError(field, err.Error())
+	}
+	return text, nil
+}
 
 // plainText makes safe to show a text that whoever sent a request may have
 // chosen: at most limit characters, and whatever is not seen, changes the

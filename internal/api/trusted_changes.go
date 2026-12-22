@@ -111,7 +111,7 @@ func (s *Server) changeTrusted(w http.ResponseWriter, r *http.Request, rc *reqCt
 	var changes []string
 	err = s.Store.ChangeTrustedAddress(r.Context(), id, func(a *store.TrustedAddress) error {
 		target = a.Address
-		note, err := trustedNote(req.Note)
+		note, err := shortText("note", req.Note, maxTrustedNote)
 		if err != nil {
 			return err
 		}

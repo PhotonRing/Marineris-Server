@@ -73,5 +73,5 @@ func (s *Server) handleDetection(w http.ResponseWriter, r *http.Request, _ *reqC
 	if err != nil {
 		return err
 	}
-	return ok(w, openedDetection{newRouteFinder(routes).view(keep(alert)), requestsKept(alert)})
+	return ok(w, openedDetection{newRouteFinder(routes).view(summarize(alert)), requestsKept(alert)})
 }
