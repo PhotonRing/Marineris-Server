@@ -103,18 +103,14 @@ func giveOwnerCertificateEmail(ctx context.Context, tx *sql.Tx) error {
 	if err := json.Unmarshal([]byte(raw), &st); err != nil {
 		return err
 	}
-	if validate.Email(st.ACMEEmail) != nil {
+	if usable := validate.Email(st.ACMEEmail) == nil; !usable {
 		return nil
 	}
 	owner, err := ownerIn(ctx, tx)
 	if err != nil {
 		return err
 	}
-	if err := emailUnused(ctx, tx, st.ACMEEmail); errors.Is(err, ErrEmailTaken) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, `UPDATE users SET email = ? WHERE id = ? AND email = ''`, st.ACMEEmail, owner)
+	_, err = tx.ExecContext(ctx, `UPDATE users SET email = ?1 WHERE id = ?2 AND email = ''
+		AND NOT EXISTS (SELECT 1 FROM users o WHERE o.email = ?1 COLLATE NOCASE)`, st.ACMEEmail, owner)
 	return err
 }
