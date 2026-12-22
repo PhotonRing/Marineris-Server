@@ -110,9 +110,6 @@
   <!-- novalidate: the server says what is wrong, next to the field. -->
   <form id="oidc-client-form" onsubmit={save} novalidate>
     {#if error.general}<div class="alert error" role="alert">{error.general}</div>{/if}
-    {#if addressesSaved && !busy}
-      <div class="alert warning" role="alert">The new Callback addresses are already saved. The error is about the other changes.</div>
-    {/if}
     {#if !client}<OidcPresetField {presets} {preset} {error} onchoose={(next) => choose({ preset: next })} />{/if}
     <OidcRouteField routes={free} {route} {error} onchoose={(next) => choose({ route: next })} existing={!!client} />
     {#if !client && preset && !route}<OidcAddressField {address} onchoose={(next) => choose({ address: next })} />{/if}
@@ -126,6 +123,10 @@
       </p>
     {/if}
     <OidcOptionFields {form} {error} existing={!!client} />
+    <!-- Next to Save, which was just clicked. -->
+    {#if addressesSaved && !busy}
+      <div class="alert warning" role="alert">The new Callback addresses are already saved. The error above is about the other changes.</div>
+    {/if}
   </form>
   {#snippet actions()}
     <button type="button" onclick={() => (open = false)}>Cancel</button>

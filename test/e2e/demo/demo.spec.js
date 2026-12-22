@@ -1589,7 +1589,7 @@ test('an OIDC client is changed, turned off and on, and given a new secret', asy
   await again.getByRole('button', { name: 'Save' }).click();
   await confirmIdentity(page);
   await expect(again.getByText('must be 1-64 characters')).toBeVisible();
-  await expect(kept).toBeVisible();
+  await expect(kept).toBeInViewport();
   await again.getByLabel('Name', { exact: true }).fill('Pictures');
   await again.getByRole('button', { name: 'Save' }).click();
   await expect(again).toHaveCount(0);
