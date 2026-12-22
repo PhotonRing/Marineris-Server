@@ -137,6 +137,11 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 	if !dockerOK {
 		alerts = append(alerts, alert{"error", "Docker is not reachable through the socket proxy.", ""})
 	}
+	if s.Configs != nil {
+		if problem := s.Configs.PortalAliasesProblem(); problem != "" {
+			alerts = append(alerts, alert{"error", problem + ". Marineris tries again every minute.", ""})
+		}
+	}
 	enabled := 0
 	for _, rt := range routes {
 		if rt.Enabled {

@@ -84,10 +84,15 @@ type fakeDocker struct {
 	listed  atomic.Int64
 	listErr error
 	// Caddy's place on the apps network, the calls that changed it, and how
-	// many of the next joins fail (-1: all).
-	caddyAt   docker.AppsEndpoint
-	network   []string
-	failJoins int
+	// many of the next ones fail (-1: all).
+	caddyAt    docker.AppsEndpoint
+	network    []string
+	failJoins  int
+	failLeaves int
+	// leftAnyway: a leave that fails has taken Caddy off all the same.
+	leftAnyway bool
+	// endpointErr fails the reads of Caddy's place.
+	endpointErr error
 	// autheliaCommand is what Authelia's container runs.
 	autheliaCommand []string
 }
@@ -98,6 +103,9 @@ func (f *fakeDocker) AppsEndpoint(_ context.Context, ref string) (docker.AppsEnd
 	if ref != "marineris-caddy" {
 		return docker.AppsEndpoint{}, errors.New("not Caddy: " + ref)
 	}
+	if f.endpointErr != nil {
+		return docker.AppsEndpoint{}, f.endpointErr
+	}
 	return f.caddyAt, nil
 }
 
@@ -105,6 +113,13 @@ func (f *fakeDocker) LeaveApps(_ context.Context, ref string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.network = append(f.network, "leave "+ref)
+	if f.failLeaves != 0 {
+		f.failLeaves--
+		if f.leftAnyway {
+			f.caddyAt = docker.AppsEndpoint{}
+		}
+		return errors.New("the daemon does not answer")
+	}
 	f.caddyAt = docker.AppsEndpoint{}
 	return nil
 }

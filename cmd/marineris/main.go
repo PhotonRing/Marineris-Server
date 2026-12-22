@@ -328,10 +328,19 @@ func (a *app) applyOnStartup(ctx context.Context) {
 func (a *app) housekeeping(ctx context.Context) {
 	t := time.NewTicker(10 * time.Minute)
 	defer t.Stop()
+	// More often than the rest: apps cannot sign anyone in once Caddy's
+	// container has been recreated, and no route to a container works while
+	// Caddy could not rejoin the apps network. At once too, because the
+	// startup apply does not get there when Authelia fails.
+	aliases := time.NewTicker(time.Minute)
+	defer aliases.Stop()
+	a.cmgr.CheckPortalAliases(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-aliases.C:
+			a.cmgr.CheckPortalAliases(ctx)
 		case <-t.C:
 			if n, err := a.store.PurgeExpiredSessions(ctx, time.Now().UTC(), a.cfg.SessionIdle); err == nil && n > 0 {
 				a.log.Info("purged expired sessions", "count", n)
