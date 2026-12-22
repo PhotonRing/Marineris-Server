@@ -116,7 +116,7 @@
               <td><span class="badge ok" title="Any User, with two factors">Any User</span></td>
               <td>{#if c.enabled}<span class="badge ok">On</span>{:else}<span class="badge" title="Nobody can sign in to the app through Marineris">Off</span>{/if}</td>
               <td>
-                <div class="row end">
+                <div class="row nowrap end">
                   <button class="small" onclick={() => (shown = { client: c, secret: '' })}>Instructions</button>
                   <button class="small" onclick={() => (editing = c)} disabled={busy}>Edit</button>
                   <button class="small" onclick={() => setEnabled(c, !c.enabled)} disabled={busy}>{c.enabled ? 'Turn off' : 'Turn on'}</button>
