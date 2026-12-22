@@ -2,7 +2,9 @@
   import { onMount } from 'svelte';
   import { get, put, describe } from '../lib/api.js';
   import { app, toast, loadMeta } from '../lib/state.svelte.js';
+  import { titleError } from '../lib/titles.js';
   import BrandingCard from '../components/BrandingCard.svelte';
+  import TitleField from '../components/TitleField.svelte';
 
   const widgetList = [
     { id: 'clock', label: 'Server time' },
@@ -112,10 +114,7 @@
             <option value="dashboard">Dashboard — status and alerts</option>
           </select>
         </div>
-        <div class="field">
-          <label for="ht">Hub title</label>
-          <input id="ht" bind:value={s.hub_title} maxlength="64" />
-        </div>
+        <TitleField id="ht" label="Hub title" bind:value={s.hub_title} check={titleError} maxlength="64" />
       </div>
       <div class="field">
         <span class="label">Hub widgets</span>

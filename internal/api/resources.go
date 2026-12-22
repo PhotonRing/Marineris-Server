@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/photonring/marineris-server/internal/authelia"
@@ -232,9 +231,12 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, rc *r
 		next.HomePage = req.HomePage
 	}
 	if req.HubTitle != "" || req.HubWidgets != nil {
-		title := strings.TrimSpace(req.HubTitle)
+		title := sharedText(req.HubTitle)
 		if utf8.RuneCountInString(title) > 64 {
 			return fieldError("hub_title", "is limited to 64 characters")
+		}
+		if err := validate.Title(title); err != nil {
+			return fieldError("hub_title", err.Error())
 		}
 		next.HubTitle = title
 		widgets := []string{}
@@ -776,19 +778,26 @@ func (req *routeRequest) route() *store.Route {
 func (req *routeRequest) applyHub(rt *store.Route, prev *store.Route) error {
 	switch {
 	case req.Hub != nil:
-		rt.Hub = store.HubEntry{Visible: req.Hub.Visible, Title: strings.TrimSpace(req.Hub.Title), Subtitle: strings.TrimSpace(req.Hub.Subtitle)}
+		rt.Hub = store.HubEntry{Visible: req.Hub.Visible, Title: sharedText(req.Hub.Title), Subtitle: sharedText(req.Hub.Subtitle)}
 	case prev != nil:
 		rt.Hub = prev.Hub
 	}
 	if utf8.RuneCountInString(rt.Hub.Title) > 64 || utf8.RuneCountInString(rt.Hub.Subtitle) > 120 {
 		return fieldError("hub", "title is limited to 64 characters and subtitle to 120")
 	}
-	for _, r := range rt.Hub.Title + rt.Hub.Subtitle {
-		if unicode.IsControl(r) {
-			return fieldError("hub", "must not contain control characters")
-		}
+	if err := validate.VisibleText(rt.Hub.Title); err != nil {
+		return fieldError("hub", "title "+err.Error())
+	}
+	if err := validate.VisibleText(rt.Hub.Subtitle); err != nil {
+		return fieldError("hub", "subtitle "+err.Error())
 	}
 	return nil
+}
+
+// sharedText is a title as it is checked and stored: without the variation
+// selectors phones add to emoji, nor spaces around.
+func sharedText(s string) string {
+	return strings.TrimSpace(validate.StripVariationSelectors(s))
 }
 
 func (s *Server) handleRouteList(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
