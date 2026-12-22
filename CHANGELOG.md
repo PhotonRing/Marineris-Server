@@ -18,6 +18,100 @@ the list of commits and the image digests — then deletes merged branches.
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-22
+
+Proxy & SSO editing: change how Authelia signs people in, connect an e-mail
+server, and add your own Caddy or Authelia configuration without losing it at
+the next change. It also fixes security problems of 0.2.2: upgrade soon,
+above all if someone else is an Administrator of your server.
+
+**Upgrading from 0.2.2:** check out `v0.2.3` in the source folder (**its
+`compose.yml` is required**), set `MARINERIS_IMAGE` and
+`MARINERIS_CADDY_IMAGE` in `.env` to the `0.2.3` tags, then
+`docker compose pull && docker compose up -d` (see the
+[upgrade runbook](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/runbooks/upgrade.md)).
+On start:
+
+- The database moves to its new schema by itself. The Authelia settings keep
+  the values 0.2.2 had, and there is no Server e-mail and no Override until
+  you add one.
+- Authelia restarts once. Sessions are kept: nobody is signed out.
+- `compose.yml` gives Authelia the password of your e-mail server when there
+  is one, and an outbound network to reach it. It also passes
+  `MARINERIS_APPS_NETWORK` to Marineris: with a custom apps network and the
+  old file, stacks on that network are refused.
+- A stack attached to an internal network of Marineris keeps running, but
+  cannot be deployed again until it leaves that network. Use the apps network
+  to publish a service.
+
+### Security
+
+- An Administrator could act as another User, the Owner included, through a
+  route to the Marineris web interface or through a stack attached to
+  Marineris's internal networks. Routes to Marineris's own containers are now
+  refused, every route drops the identity headers it does not set itself, and
+  stacks can no longer join the networks of Marineris, except the apps network.
+- Any Administrator could read the Users' password hashes in Authelia's
+  configuration history. They are now hidden. If you do not trust every
+  Administrator you have had, ask your Users to change their password.
+- The logs of the Caddy and Authelia containers are now for the Owner and
+  the Proxy & SSO Administrators, because they can quote an Override.
+- Authelia's own password change is turned off: it did not follow
+  Marineris's rules. Passwords are changed from the Account page.
+- The Caddy image is always built with the latest Alpine security updates,
+  which fixes CVE-2026-124747 and CVE-2026-38754 in busybox.
+
+### Added
+
+- **Authelia settings** on the **Proxy & SSO** page: how long a session
+  lasts, "remember me", the Login ban and the password policy, each within
+  safe limits. Invites, Reset links and the Account page follow the same
+  password policy.
+- **Server e-mail** (optional): Authelia sends its messages through your SMTP
+  server, over TLS or STARTTLS only. A button sends a test e-mail to you. The
+  password is encrypted and never shown again.
+- **Overrides**: your own additions to the generated configuration, kept
+  when Marineris generates it again. For Caddy, a list of operations on named
+  anchors (add handlers to a site, add a site Marineris does not manage,
+  complete the TLS or PKI settings); for Authelia, YAML merged into its file.
+  **Preview** shows what would change before you apply. What would weaken the
+  sign-in or reach Marineris itself is refused, with the reason.
+- **Suspended Overrides**: an Override that no longer fits, for example
+  because its site was removed, never blocks another change. Marineris runs
+  without it, and a banner on every page says why until it is fixed or
+  deleted. The change that finds this out can take 2 to 3 minutes when the
+  Override keeps Caddy or Authelia from starting.
+- Only the Owner and the Proxy & SSO Administrators can edit all this and
+  read an Override; other Administrators only see that there is one. Every
+  change is in the audit log.
+
+### Changed
+
+- **Restoring a version** from the configuration history lasts: it brings
+  back the Override of that version and, for Authelia, its settings. Routes,
+  Users and Groups stay as they are now; change those on their own pages. A
+  version made before 0.2.3 is still put back exactly as it was until the
+  next change, without the fixes made since: the page warns you first.
+- An Invite or a Reset link answers within 45 seconds, and says so when the
+  sign-in is still getting ready.
+
+### Fixed
+
+- An apply interrupted halfway (Marineris stopped, power cut) is checked
+  again at the next start and undone when Authelia does not run with it,
+  instead of being taken for a success.
+- A change that could not be recorded in the history is taken back.
+- The route form no longer closes when it is opened right after saving
+  another route.
+- Switching tabs quickly on the Proxy & SSO page no longer shows Caddy's file
+  under Authelia.
+
+### Tests
+
+- `scripts/check.sh` fails when a Go test fails; it could report a success.
+- Every new value that reaches a generated file has a fuzz test, and the demo
+  is checked against the server's own refusals.
+
 ## [0.2.2] - 2026-12-13
 
 Route access by Allow-list: open an app to the Users and Groups you choose,
@@ -565,7 +659,8 @@ First public version: Phase 1.
   the real stack with a test ACME CA, gitleaks, govulncheck, Trivy, CodeQL,
   OWASP ZAP; multi-arch signed images with SBOM and provenance.
 
-[Unreleased]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/PhotonRing/Marineris-Server/compare/v0.1.10...v0.2.0
