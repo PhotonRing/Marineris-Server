@@ -302,7 +302,7 @@ func TestSavingSettingsSuspendsAnOverrideOrLeavesEverythingAsItWas(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return int(s.Authelia.Inactivity)
+		return s.Authelia.Inactivity
 	}
 
 	// Refused with the Override, fine without, then Docker goes away.
