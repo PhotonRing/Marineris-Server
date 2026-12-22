@@ -1631,3 +1631,74 @@ test('the OIDC clients page follows the domains and the certificate authority', 
   await expect(page.getByLabel('Name', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Domain')).toHaveCount(0);
 });
+
+test('the OIDC clients concerned are named before a deletion, a rename or a new portal subdomain', async ({ page }) => {
+  const problems = watch(page);
+  const questions = [];
+  let answer = false;
+  page.on('dialog', (d) => {
+    questions.push(d.message());
+    return answer ? d.accept() : d.dismiss();
+  });
+  const card = (name) => page.locator('.card', { has: page.getByRole('heading', { name, exact: true }) });
+
+  // Deleting Léa: her accounts in the apps stay.
+  await page.goto('./#/users/2');
+  await page.getByRole('button', { name: 'Delete…' }).click();
+  const deletion = page.getByRole('dialog').filter({ hasText: 'Delete lea' });
+  await expect(deletion).toContainText('a later User with the same Username or e-mail could inherit it');
+  await expect(deletion).toContainText('OIDC clients that admit them: Grafana, Immich.');
+  await deletion.getByRole('button', { name: 'Cancel' }).click();
+
+  // Renaming a Group names what admits its members, through it or not.
+  await page.goto('./#/groups');
+  const renaming = page.getByRole('dialog').filter({ hasText: 'New name' });
+  await card('friends').getByRole('button', { name: 'Rename' }).click();
+  await expect(renaming).toContainText('admit members of this Group: Grafana.');
+  await renaming.getByRole('button', { name: 'Cancel' }).click();
+  await card('family').getByRole('button', { name: 'Rename' }).click();
+  await expect(renaming).toContainText('admit members of this Group: Grafana, Immich.');
+  await renaming.getByLabel('New name').fill('home');
+  await renaming.getByRole('button', { name: 'Rename' }).click();
+  await expect(page.getByText('Group renamed to home')).toBeVisible();
+
+  // Deleting it: Immich also admits admin, so it does not refuse everyone.
+  await card('home').getByRole('button', { name: 'Delete' }).click();
+  expect(questions.at(-1)).toContain('It leaves the Allow-list of the OIDC client: Immich.');
+  expect(questions.at(-1)).not.toContain('Immich will refuse everyone');
+
+  // Without admin, it would.
+  await page.goto('./#/oidc-clients');
+  await page.getByRole('row', { name: /Immich/ }).getByRole('button', { name: 'Edit' }).click();
+  await page.getByRole('button', { name: 'Remove admin' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.goto('./#/groups');
+  await card('home').getByRole('button', { name: 'Delete' }).click();
+  expect(questions.at(-1)).toMatch(/Immich will refuse everyone until/);
+
+  // Removing a domain.
+  await page.goto('./#/domains');
+  await page.getByRole('row', { name: /valles\.example/ }).getByRole('button', { name: 'Remove' }).first().click();
+  expect(questions.at(-1)).toContain('OIDC clients on this domain: Grafana.');
+
+  // The portal subdomain: refused, nothing is saved; accepted, it is.
+  await page.goto('./#/settings');
+  const save = page.getByRole('button', { name: 'Save & apply' });
+  const asked = questions.length;
+  await page.getByLabel('Authelia portal subdomain').fill('login');
+  await save.click();
+  await expect.poll(() => questions.length).toBe(asked + 1);
+  expect(questions.at(-1)).toContain('OIDC clients concerned: Grafana, Immich.');
+  await expect(page.getByText('Settings saved and applied')).toHaveCount(0);
+  answer = true;
+  await save.click();
+  await expect(page.getByText('Settings saved and applied')).toBeVisible();
+  expect(questions).toHaveLength(asked + 2);
+  // Another setting does not ask.
+  await page.getByLabel('Hub title').fill('Home');
+  await save.click();
+  await expect(page.getByLabel('Hub title')).toHaveValue('Home');
+  expect(questions).toHaveLength(asked + 2);
+  expect(problems).toEqual([]);
+});

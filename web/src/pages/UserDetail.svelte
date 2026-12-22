@@ -6,7 +6,7 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import { onMount } from 'svelte';
   import { get, post, put, del, describe } from '../lib/api.js';
-  import { admittedText } from '../lib/access.js';
+  import { admittedText, namesOf } from '../lib/access.js';
   import { path, navigate, link } from '../lib/router.js';
   import { app, toast, loadSession } from '../lib/state.svelte.js';
   import Modal from '../components/Modal.svelte';
@@ -370,6 +370,8 @@
 
 <Modal bind:open={deleteOpen} title="Delete {user?.username}">
   <p>Their passkeys, authenticator, Group memberships and sessions are removed. This cannot be undone.</p>
+  <!-- One line: an alert keeps line breaks. -->
+  <div class="alert warning">The account they have in each app stays there, and a later User with the same Username or e-mail could inherit it: delete it in the app too. {#if user?.clients?.length}OIDC clients that admit them: <strong>{namesOf(user.clients)}</strong>.{/if}</div>
   <div class="field">
     <label for="dc">Type the Username to confirm</label>
     <input id="dc" bind:value={deleteConfirm} autocomplete="off" />
