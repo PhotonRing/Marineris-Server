@@ -765,6 +765,7 @@ const routes = [
     if (!s) return notFound();
     const locked = lockedOut(s);
     if (locked) return locked;
+    if (b.version && b.version !== stackVersion(s)) return stackChanged();
     saveStack(s, { compose: b.compose, env: b.env || '' });
     audit('stack.update', s.name);
     return ok(stackDetail(s));

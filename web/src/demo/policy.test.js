@@ -46,6 +46,12 @@ test('the volumes of a locked stack need the Owner', () => {
   assert.ok(isReadable(compose) && !isReadable('services: ['));
 });
 
+test('no stack creates a volume under a name of Marineris', () => {
+  const refused = (name, volumes = server.volumes) => checkStack({ name: 's', compose: `services: {a: {image: x}}\nvolumes: {v: {name: ${name}}}`, ...server, volumes }).some((f) => f.level === 'refused');
+  assert.deepEqual(['marineris_later', 'marineris_media_data', 'marineris-later', 's_later'].map((n) => refused(n)), [true, false, false, false]);
+  assert.equal(refused('marineris_old', [{ name: 'marineris_old', driver: 'local' }]), false);
+});
+
 test('the images of a stack, as they will be pulled', () => {
   assert.deepEqual(imagesOf('services: {b: {image: "x:${TAG}"}, a: {image: y}}', 'TAG=2'), [{ service: 'a', image: 'y' }, { service: 'b', image: 'x:2' }]);
   assert.deepEqual(imagesOf('services: ['), []);

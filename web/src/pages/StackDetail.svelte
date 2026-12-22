@@ -238,11 +238,14 @@
 
   const changed = 'The stack changed since this page showed it, and nothing was done. The page now has the stored file: read it, then try again.';
 
+  const changedUnderText = 'The stack changed since this page showed it, and nothing was done. Your text in compose.yaml is kept: compare it with the stored file, then try again.';
+
   // Tells an error. Someone else may have changed the stack, or the Owner
   // accepted it, while it was open here.
   async function failed(err) {
-    toast(err.code === 'stack_changed' ? changed : describe(err), 'error');
     if (['stack_changed', 'stack_locked'].includes(err.code)) await loadStack().catch(() => {});
+    if (err.code !== 'stack_changed') toast(describe(err), 'error');
+    else toast(outdated ? changedUnderText : changed, 'error');
   }
 
   const stackAction = (action, done) => run(action, () => post(`${base}/${action}`), done);
@@ -307,7 +310,7 @@
   async function saveCompose(deploy) {
     busy = 'compose';
     try {
-      const saved = await put(base, { name, compose, env: envText });
+      const saved = await put(base, { name, compose, env: envText, version: stack.version });
       outdated = false;
       show(saved);
       const waiting = saved.policy === 'waiting';

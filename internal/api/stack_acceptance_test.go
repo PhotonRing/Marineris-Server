@@ -260,6 +260,33 @@ func TestAServiceIsEditedInTheFileThatWasShown(t *testing.T) {
 	}
 }
 
+// Nor does saving the whole file replace one that its editor did not show.
+func TestTheFileThatWasShownIsTheOneReplaced(t *testing.T) {
+	t.Parallel()
+	_, owner, bob := acceptEnv(t)
+	seen := shown(t, owner, "home")["version"]
+	save := func(version any) resp {
+		body := stackBody(namedCompose, "")
+		body["version"] = version
+		return owner.do("PUT", "/api/stacks/home", body)
+	}
+	for what, change := range map[string][2]string{
+		"another file": {strings.Replace(usbCompose, "x:1", "y:1", 1), usbEnv},
+		"another .env": {usbCompose, usbEnv + "\nOTHER=1"},
+	} {
+		mustSaveStack(t, bob, change[0], change[1])
+		if r := save(seen); r.Status != 409 || r.code() != "stack_changed" {
+			t.Errorf("%s: %d %s", what, r.Status, r.Raw)
+		}
+		if r := owner.do("GET", "/api/stacks/home", nil); r.Body["compose"] != change[0] || r.Body["env"] != change[1] {
+			t.Errorf("%s, stored: %s", what, r.Raw)
+		}
+	}
+	if r := save(shown(t, owner, "home")["version"]); r.Status != 200 {
+		t.Errorf("the file shown: %d %s", r.Status, r.Raw)
+	}
+}
+
 // Accepting shows the images too, as they will be pulled.
 func TestAStackTellsTheImagesOfItsServices(t *testing.T) {
 	t.Parallel()

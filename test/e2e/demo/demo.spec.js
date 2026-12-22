@@ -893,6 +893,12 @@ test('unsaved text stays when the stored file changes, and the page says so', as
   await page.getByRole('button', { name: /compose\.yaml/ }).click();
   await expect(file).toHaveValue(mine);
   await expect(notice).toBeVisible();
+  // Nor does saving it replace a file the page did not show.
+  await elsewhere(page, 'home', 'x:1', 'x:2');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/Your text in compose\.yaml is kept/)).toBeVisible();
+  await expect(file).toHaveValue(mine);
+  await expect(notice.getByLabel('Stored compose.yaml')).toContainText('x:2');
   // Saved, it is the stored file.
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Stack home saved: it waits for the Owner')).toBeVisible();

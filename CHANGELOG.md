@@ -18,6 +18,18 @@ the list of commits and the image digests — then deletes merged branches.
 
 ## [Unreleased]
 
+### Changed
+
+- A stack can no longer create a volume under a name reserved for Marineris
+  (`marineris_` followed by a name without `_`). Volumes that already exist
+  keep working.
+
+### Fixed
+
+- Saving the whole file of a stack no longer replaces, without a word, what
+  someone else saved meanwhile: nothing is saved, your text is kept and the
+  page shows the stored file next to it.
+
 ## [0.2.4] - 2026-12-22
 
 Security release for stacks. An Administrator could take control of the

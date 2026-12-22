@@ -28,6 +28,34 @@ func TestStacksCannotUseMarinerisVolumes(t *testing.T) {
 	}
 }
 
+// A later version may add a volume: no stack prepares one under its name.
+func TestStacksCannotCreateVolumesUnderMarinerisNames(t *testing.T) {
+	for _, key := range ownKeys(t, "volumes") {
+		if strings.Contains(key, "_") {
+			t.Errorf("volume %s of deploy/compose.yml: use '-', names with '_' are not reserved (ownVolumeName)", key)
+		}
+	}
+	d := installation(t, "home", "marineris-apps")
+	d.volumes = append(d.volumes, docker.Volume{Name: "marineris_old", Driver: "local", Stack: "s"})
+	m := NewManager("/opt/marineris/data/stacks", "", nil, nil, d, "marineris-apps")
+	for name, reserved := range map[string]bool{
+		"home_later": true, "marineris_later": true, "marineris_later-one": true,
+		"marineris_old":   false, // the data a stack already has
+		"home_media_data": false, // of the stack home_media
+		"s_later":         false, "homes_later": false, "marineris": false, "marineris-later": false,
+	} {
+		for form, y := range map[string]string{
+			"name":           volume("v: {name: " + name + "}"),
+			"external":       volume("v: {external: true, name: " + name + "}"),
+			"pre_start hook": undeclared("'" + name + ":/v'"),
+		} {
+			if got := refusals(t, m, "s", y, ""); strings.Contains(got, "reserved for Marineris itself") != reserved {
+				t.Errorf("%s, %s: refusals %q, want reserved %v", name, form, got, reserved)
+			}
+		}
+	}
+}
+
 // Where the data folder and Docker's own are, whatever the allowed roots.
 func TestStacksCannotMountTheDataOfMarineris(t *testing.T) {
 	d := installation(t, "marineris", "marineris-apps")
