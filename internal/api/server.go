@@ -98,6 +98,8 @@ type Applier interface {
 	Change(ctx context.Context, actor, reason string, authelia, caddy bool, undo func(context.Context) error) error
 	SaveAutheliaSettings(ctx context.Context, actor, reason string, next store.AutheliaSettings) error
 	SaveServerEmail(ctx context.Context, actor, reason string, next *store.ServerEmail) error
+	ChangeOIDCClients(ctx context.Context, actor, reason string,
+		next func([]*store.OIDCClient) ([]*store.OIDCClient, error), save func(context.Context) error) error
 	Override(ctx context.Context, component string) (*store.Override, string, error)
 	SaveOverride(ctx context.Context, actor, component, text string) error
 	DeleteOverride(ctx context.Context, actor, component string) error

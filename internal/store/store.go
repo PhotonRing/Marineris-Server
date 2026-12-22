@@ -300,6 +300,21 @@ ALTER TABLE config_history ADD COLUMN overridden INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE stacks DROP COLUMN unsafe_ack;
 ALTER TABLE stacks ADD COLUMN acceptances TEXT NOT NULL DEFAULT '';
 `,
+	// 11: OIDC clients. One whose domain is removed stays, without a domain.
+	`
+CREATE TABLE oidc_clients (
+	id          INTEGER PRIMARY KEY,
+	client_id   TEXT NOT NULL UNIQUE COLLATE NOCASE,
+	name        TEXT NOT NULL,
+	secret_hash TEXT NOT NULL,
+	callbacks   TEXT NOT NULL,
+	domain_id   INTEGER REFERENCES domains(id) ON DELETE SET NULL,
+	enabled     INTEGER NOT NULL DEFAULT 1,
+	created_at  TIMESTAMP NOT NULL,
+	updated_at  TIMESTAMP NOT NULL
+);
+CREATE INDEX oidc_clients_domain ON oidc_clients(domain_id);
+`,
 }
 
 // migrationSteps are the parts of migrations, by number, that SQL cannot

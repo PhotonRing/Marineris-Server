@@ -1,0 +1,144 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+)
+
+// OIDCClient is an app that signs its users in through Marineris's single
+// sign-on (GLOSSARY: OIDC client).
+type OIDCClient struct {
+	ID int64 `json:"id"`
+	// ClientID is the ID the app sends. It never changes.
+	ClientID string `json:"client_id"`
+	Name     string `json:"name"`
+	// SecretHash is the hash of the Client secret, which is not kept.
+	SecretHash string   `json:"-"`
+	Callbacks  []string `json:"callback_addresses"`
+	// DomainID is the domain whose portal the app signs in at; nil once that
+	// domain is removed.
+	DomainID  *int64    `json:"domain_id"`
+	Enabled   bool      `json:"enabled"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+const oidcCols = `id, client_id, name, secret_hash, callbacks, domain_id, enabled, created_at, updated_at`
+
+func scanOIDCClient(row interface{ Scan(...any) error }) (*OIDCClient, error) {
+	var c OIDCClient
+	var callbacks string
+	var domain sql.NullInt64
+	if err := row.Scan(&c.ID, &c.ClientID, &c.Name, &c.SecretHash, &callbacks, &domain, &c.Enabled, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		return nil, notFound(err)
+	}
+	if domain.Valid {
+		c.DomainID = &domain.Int64
+	}
+	return &c, json.Unmarshal([]byte(callbacks), &c.Callbacks)
+}
+
+// CreateOIDCClient inserts a client; ErrConflict when its client ID is taken,
+// ErrNotFound when its domain does not exist.
+func (s *Store) CreateOIDCClient(ctx context.Context, c *OIDCClient) error {
+	callbacks, err := json.Marshal(c.Callbacks)
+	if err != nil {
+		return err
+	}
+	now := s.now()
+	res, err := s.db.ExecContext(ctx,
+		`INSERT INTO oidc_clients(client_id, name, secret_hash, callbacks, domain_id, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.ClientID, c.Name, c.SecretHash, string(callbacks), c.DomainID, c.Enabled, now, now)
+	switch {
+	case isUnique(err):
+		return ErrConflict
+	case err != nil && strings.Contains(err.Error(), "FOREIGN KEY"):
+		return ErrNotFound
+	case err != nil:
+		return err
+	}
+	c.CreatedAt, c.UpdatedAt = now, now
+	c.ID, err = res.LastInsertId()
+	return err
+}
+
+// GetOIDCClient returns a client by ID.
+func (s *Store) GetOIDCClient(ctx context.Context, id int64) (*OIDCClient, error) {
+	return scanOIDCClient(s.db.QueryRowContext(ctx, `SELECT `+oidcCols+` FROM oidc_clients WHERE id = ?`, id))
+}
+
+// ListOIDCClients returns all clients, by name.
+func (s *Store) ListOIDCClients(ctx context.Context) ([]*OIDCClient, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+oidcCols+` FROM oidc_clients ORDER BY name COLLATE NOCASE, client_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*OIDCClient{}
+	for rows.Next() {
+		c, err := scanOIDCClient(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// DeleteOIDCClient deletes a client.
+func (s *Store) DeleteOIDCClient(ctx context.Context, id int64) error {
+	return s.execOne(ctx, `DELETE FROM oidc_clients WHERE id = ?`, id)
+}
+
+// Single values kept next to the settings.
+const (
+	oidcKeysKey      = "oidc_keys"
+	portalAliasesKey = "portal_aliases"
+)
+
+func (s *Store) getValue(ctx context.Context, key string) (string, error) {
+	var v string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&v)
+	return v, notFound(err)
+}
+
+// OIDCKeys returns the sealed signing key and HMAC secret of the OIDC
+// provider, or ErrNotFound before the first client.
+func (s *Store) OIDCKeys(ctx context.Context) (string, error) { return s.getValue(ctx, oidcKeysKey) }
+
+// CreateOIDCKeys stores them; they are never replaced (ErrConflict).
+func (s *Store) CreateOIDCKeys(ctx context.Context, sealed string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES (?, ?)`, oidcKeysKey, sealed)
+	if isUnique(err) {
+		return ErrConflict
+	}
+	return err
+}
+
+// PortalAliases are the names Marineris last gave Caddy on the apps network:
+// among the names Caddy has there, they tell Marineris's own from the others.
+func (s *Store) PortalAliases(ctx context.Context) ([]string, error) {
+	v, err := s.getValue(ctx, portalAliasesKey)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	return out, json.Unmarshal([]byte(v), &out)
+}
+
+// SetPortalAliases records them.
+func (s *Store) SetPortalAliases(ctx context.Context, names []string) error {
+	b, err := json.Marshal(names)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, portalAliasesKey, string(b))
+	return err
+}

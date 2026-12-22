@@ -50,6 +50,11 @@ type CaddyAPI interface {
 type DockerAPI interface {
 	Run(ctx context.Context, spec docker.RunSpec) (int64, string, error)
 	Action(ctx context.Context, ref, action string) error
+	Inspect(ctx context.Context, ref string) (*docker.Detail, error)
+	// The place of a container on the apps network (aliases.go).
+	AppsEndpoint(ctx context.Context, ref string) (docker.AppsEndpoint, error)
+	LeaveApps(ctx context.Context, ref string) error
+	JoinApps(ctx context.Context, ref string, at docker.AppsEndpoint) error
 }
 
 // Manager applies configurations.
@@ -67,6 +72,8 @@ type Manager struct {
 	HealthTimeout time.Duration
 	// UsersGap is the least time between two writes of the users file.
 	UsersGap time.Duration
+	// JoinGap is the wait before Caddy tries again to rejoin the apps network.
+	JoinGap time.Duration
 
 	mu sync.Mutex
 	// usersWrittenAt is when the users file was last written (under mu).
@@ -100,7 +107,7 @@ func (m *Manager) writeAutheliaUsers(ctx context.Context, users []byte) error {
 
 // New returns a manager.
 func New(cfg *config.Config, st *store.Store, box *secrets.Box, cd CaddyAPI, dk DockerAPI, log *slog.Logger) *Manager {
-	m := &Manager{cfg: cfg, store: st, box: box, caddy: cd, docker: dk, log: log, HealthTimeout: 60 * time.Second, UsersGap: autheliaUsersGap}
+	m := &Manager{cfg: cfg, store: st, box: box, caddy: cd, docker: dk, log: log, HealthTimeout: 60 * time.Second, UsersGap: autheliaUsersGap, JoinGap: time.Second}
 	m.AutheliaHealth = m.autheliaHealth
 	return m
 }
@@ -453,12 +460,18 @@ func (m *Manager) autheliaInput(ctx context.Context, st store.Settings) (autheli
 			Groups: u.Groups, Disabled: u.Disabled || u.ResetPending,
 		})
 	}
+	clients, err := m.store.ListOIDCClients(ctx)
+	if err != nil {
+		return in, err
+	}
+	in.Clients = renderedClients(clients)
 	return in, nil
 }
 
 const (
 	autheliaConfigFile = "configuration.yml"
 	autheliaUsersFile  = "users_database.yml"
+	oidcCandidateFile  = "oidc-candidate.yml"
 )
 
 // EnsureAutheliaFiles writes a deny-all placeholder configuration when none
@@ -560,13 +573,34 @@ func (m *Manager) SaveServerEmail(ctx context.Context, actor, reason string, nex
 
 // saveSettings applies the settings changed by set, then stores them.
 func (m *Manager) saveSettings(ctx context.Context, actor, reason string, set func(*store.Settings)) error {
+	return m.saveAuthelia(ctx, actor, reason, autheliaChange{settings: set}, func(ctx context.Context) error {
+		_, err := m.store.UpdateSettings(ctx, func(s *store.Settings) error {
+			set(s)
+			return nil
+		})
+		return err
+	})
+}
+
+// autheliaChange is a change to what Authelia's configuration is made from,
+// not stored yet. Its fields may be nil.
+type autheliaChange struct {
+	settings func(*store.Settings)
+	clients  func([]*store.OIDCClient) ([]*store.OIDCClient, error)
+}
+
+// saveAuthelia applies a change, then calls save to store it. When either
+// fails, Authelia goes back to what is stored.
+func (m *Manager) saveAuthelia(ctx context.Context, actor, reason string, change autheliaChange, save func(context.Context) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	st, err := m.store.GetSettings(ctx)
 	if err != nil {
 		return err
 	}
-	set(&st)
+	if change.settings != nil {
+		change.settings(&st)
+	}
 	from, err := m.storedInputs(ctx)
 	if err != nil {
 		return err
@@ -576,12 +610,20 @@ func (m *Manager) saveSettings(ctx context.Context, actor, reason string, set fu
 	if err != nil {
 		return &ApplyError{Component: Authelia, Stage: "render", Err: err}
 	}
+	if change.clients != nil {
+		stored, err := m.store.ListOIDCClients(ctx)
+		if err != nil {
+			return err
+		}
+		next, err := change.clients(stored)
+		if err != nil {
+			return err
+		}
+		in.Clients = renderedClients(next)
+	}
 	suspended, err := m.regenerateAuthelia(ctx, actor, reason, in, from, applyMode{saving: true})
 	if err == nil {
-		_, err = m.store.UpdateSettings(ctx, func(s *store.Settings) error {
-			set(s)
-			return nil
-		})
+		err = save(ctx)
 	}
 	if err != nil {
 		if suspended {
@@ -679,6 +721,10 @@ func (m *Manager) applyAutheliaInputLocked(ctx context.Context, actor, reason st
 	if err := m.syncAutheliaTOTPLocked(ctx); err != nil {
 		m.log.Warn("authenticators not registered in Authelia yet", "err", err)
 	}
+	// Nor does this: the next apply tries again.
+	if err := m.syncPortalAliasesLocked(ctx, in); err != nil {
+		m.log.Error("apps cannot reach the sign-in portal", "err", err)
+	}
 	return nil
 }
 
@@ -701,23 +747,28 @@ func (m *Manager) applyAutheliaLocked(ctx context.Context, a attempt, mail *stor
 	if err != nil {
 		return &ApplyError{Component: Authelia, Stage: "render", Err: fmt.Errorf("cannot decrypt the SMTP password: %w", err)}
 	}
+	oidc, err := m.oidcFile(ctx, cfg)
+	if err != nil {
+		return &ApplyError{Component: Authelia, Stage: "render", Err: err}
+	}
 	cur := m.installedAuthelia()
 	good, unfinished := m.goodAuthelia(cur)
-	// Authelia reads both only when it starts.
-	needsRestart := unfinished && !a.mode.reverting || !bytes.Equal(cur.Config, cfg) || string(cur.Password) != password
+	// Authelia reads all but its users only when it starts.
+	needsRestart := unfinished && !a.mode.reverting || !bytes.Equal(cur.Config, cfg) ||
+		string(cur.Password) != password || !bytes.Equal(cur.OIDC, oidc)
 	if !needsRestart && bytes.Equal(cur.Users, users) {
 		if a.mode.saving {
 			return m.recordApplied(ctx, a)
 		}
 		return nil
 	}
-	if err := m.validateAuthelia(ctx, cfg, users); err != nil {
+	if err := m.validateAuthelia(ctx, cfg, users, oidc); err != nil {
 		m.recordFailure(ctx, a, store.ConfigFailed, err)
 		return &ApplyError{Component: Authelia, Stage: "validate", Err: err, Overridden: a.overridden()}
 	}
 	if !needsRestart {
 		// Users are hot-reloaded by Authelia (watch: true); only a change of
-		// the configuration or of the SMTP password needs a restart.
+		// the configuration or of its secrets needs a restart.
 		if err := m.writeAutheliaUsers(ctx, users); err != nil {
 			return err
 		}
@@ -726,10 +777,13 @@ func (m *Manager) applyAutheliaLocked(ctx context.Context, a attempt, mail *stor
 	if err := m.beginAuthelia(good); err != nil {
 		return err
 	}
-	if err := m.installAuthelia(ctx, autheliaFiles{Config: cfg, Users: users, Password: []byte(password)}); err != nil {
+	if err := m.installAuthelia(ctx, autheliaFiles{Config: cfg, Users: users, Password: []byte(password), OIDC: oidc}); err != nil {
 		return err
 	}
 	if err := m.restartAuthelia(ctx); err != nil {
+		if len(oidc) > 0 {
+			err = m.withoutOIDCFile(ctx, err)
+		}
 		status, rolled := store.ConfigRolledBack, true
 		if rerr := m.restoreAuthelia(ctx, good); rerr != nil {
 			status, rolled = store.ConfigFailed, false
@@ -758,12 +812,15 @@ func (m *Manager) installAuthelia(ctx context.Context, f autheliaFiles) error {
 	if err := secrets.WriteSecretFile(m.smtpPasswordPath(), f.Password, false); err != nil {
 		return err
 	}
+	if err := secrets.WriteSecretFile(m.oidcFilePath(), f.OIDC, false); err != nil {
+		return err
+	}
 	return writePublic(filepath.Join(m.cfg.AutheliaDir(), autheliaConfigFile), f.Config)
 }
 
 // validateAuthelia checks files with the real Authelia binary, installing
 // nothing. The caller holds m.mu.
-func (m *Manager) validateAuthelia(ctx context.Context, cfg, users []byte) error {
+func (m *Manager) validateAuthelia(ctx context.Context, cfg, users, oidc []byte) error {
 	// The candidate directory is kept and only its files are replaced: Docker
 	// Desktop (WSL) cannot bind-mount a directory deleted and created again at
 	// the same path.
@@ -783,6 +840,17 @@ func (m *Manager) validateAuthelia(ctx context.Context, cfg, users []byte) error
 	if err := os.MkdirAll(filepath.Join(cand, autheliaAssetsDir), 0o750); err != nil {
 		return err
 	}
+	// The signing key stays in the secrets folder, under another name than the
+	// installed one, which may be empty.
+	second := ""
+	if len(oidc) > 0 {
+		candidate := filepath.Join(m.cfg.AutheliaSecrets(), oidcCandidateFile)
+		defer func() { _ = os.Remove(candidate) }()
+		if err := secrets.WriteSecretFile(candidate, oidc, false); err != nil {
+			return err
+		}
+		second = "/secrets/" + oidcCandidateFile
+	}
 	env := authelia.Env("/secrets")
 	if authelia.UsesSMTP(cfg) {
 		env = append(env, authelia.SMTPPasswordEnv("/secrets"))
@@ -792,7 +860,7 @@ func (m *Manager) validateAuthelia(ctx context.Context, cfg, users []byte) error
 		// Same UID as Marineris and Authelia: the files are not readable by
 		// anyone else, and the helper must not run as root.
 		User:  helperUser(),
-		Cmd:   []string{"authelia", "validate-config", "--config", "/config/" + autheliaConfigFile},
+		Cmd:   []string{"authelia", "validate-config", "--config", authelia.ConfigFiles("/config/"+autheliaConfigFile, second)},
 		Env:   env,
 		Binds: []string{cand + ":/config:ro", m.cfg.AutheliaSecrets() + ":/secrets:ro"},
 	})
@@ -888,12 +956,15 @@ func (m *Manager) Redact(ctx context.Context, content []byte) []byte {
 	return redactHashes(out)
 }
 
-// redactHashes hides password hashes in users files.
+// redactHashes hides the hashes of passwords (users file) and Client secrets.
 func redactHashes(b []byte) []byte {
 	lines := strings.Split(string(b), "\n")
 	for i, l := range lines {
-		if idx := strings.Index(l, "$argon2id$"); idx >= 0 {
-			lines[i] = l[:idx] + "••••redacted••••"
+		for _, kind := range []string{"$argon2id$", "$pbkdf2-sha512$"} {
+			if idx := strings.Index(l, kind); idx >= 0 {
+				lines[i] = l[:idx] + "••••redacted••••"
+				break
+			}
 		}
 	}
 	return []byte(strings.Join(lines, "\n"))

@@ -174,11 +174,16 @@ services:
     # The SMTP password is given only while there is a Server e-mail: without
     # one, Authelia refuses the variable, even for an empty file. Marineris
     # writes the file and restarts this container, which runs this again.
+    # The same goes for oidc.yml, a second configuration file: the signing key
+    # of the OIDC clients, while there is an enabled one.
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
         if [ -s /secrets/smtp ]; then
         export AUTHELIA_NOTIFIER_SMTP_PASSWORD_FILE=/secrets/smtp;
+        fi;
+        if [ -s /secrets/oidc.yml ]; then
+        export X_AUTHELIA_CONFIG=/config/configuration.yml,/secrets/oidc.yml;
         fi;
         exec /app/entrypoint.sh
     volumes:

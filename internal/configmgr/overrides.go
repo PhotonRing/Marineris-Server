@@ -357,7 +357,11 @@ func (m *Manager) previewAuthelia(ctx context.Context, from Inputs, c Candidate)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.validateAuthelia(ctx, after, users); err != nil {
+	oidc, err := m.oidcFile(ctx, after)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.validateAuthelia(ctx, after, users, oidc); err != nil {
 		p.Valid, p.Errors = false, []string{err.Error()}
 	}
 	return p, nil

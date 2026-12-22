@@ -80,6 +80,16 @@ func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string,
 	return f.validateCode, "validation output", nil
 }
 
+func (f *fakeDocker) Inspect(context.Context, string) (*docker.Detail, error) {
+	return &docker.Detail{}, nil
+}
+
+func (f *fakeDocker) AppsEndpoint(context.Context, string) (docker.AppsEndpoint, error) {
+	return docker.AppsEndpoint{Joined: true}, nil
+}
+func (f *fakeDocker) LeaveApps(context.Context, string) error                     { return nil }
+func (f *fakeDocker) JoinApps(context.Context, string, docker.AppsEndpoint) error { return nil }
+
 func (f *fakeDocker) Action(ctx context.Context, ref, action string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()

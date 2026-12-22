@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -82,6 +83,53 @@ type fakeDocker struct {
 	// listed counts the lists of containers asked for; listErr fails them.
 	listed  atomic.Int64
 	listErr error
+	// Caddy's place on the apps network, the calls that changed it, and how
+	// many of the next joins fail (-1: all).
+	caddyAt   docker.AppsEndpoint
+	network   []string
+	failJoins int
+	// autheliaCommand is what Authelia's container runs.
+	autheliaCommand []string
+}
+
+func (f *fakeDocker) AppsEndpoint(_ context.Context, ref string) (docker.AppsEndpoint, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if ref != "marineris-caddy" {
+		return docker.AppsEndpoint{}, errors.New("not Caddy: " + ref)
+	}
+	return f.caddyAt, nil
+}
+
+func (f *fakeDocker) LeaveApps(_ context.Context, ref string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.network = append(f.network, "leave "+ref)
+	f.caddyAt = docker.AppsEndpoint{}
+	return nil
+}
+
+func (f *fakeDocker) JoinApps(_ context.Context, ref string, at docker.AppsEndpoint) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.network = append(f.network, "join "+ref+" as "+strings.Join(at.Aliases, " "))
+	if f.failJoins != 0 {
+		f.failJoins--
+		return errors.New("the daemon is busy")
+	}
+	at.Joined = true
+	f.caddyAt = at
+	return nil
+}
+
+// networkCalls returns the calls that moved Caddy on the apps network since
+// the last time.
+func (e *env) networkCalls() string {
+	e.docker.mu.Lock()
+	defer e.docker.mu.Unlock()
+	calls := strings.Join(e.docker.network, "\n")
+	e.docker.network = nil
+	return calls
 }
 
 func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string, error) {
@@ -104,6 +152,14 @@ func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string,
 		return 1, f.invalid, nil
 	}
 	return 0, "", nil
+}
+
+// newFakeDocker is a server started from this version's compose.yml.
+func newFakeDocker() *fakeDocker {
+	return &fakeDocker{
+		caddyAt:         docker.AppsEndpoint{Joined: true, Aliases: []string{"marineris-caddy", "caddy"}},
+		autheliaCommand: []string{"/bin/sh", "-c", "X_AUTHELIA_CONFIG=/config/configuration.yml,/secrets/oidc.yml"},
+	}
 }
 
 // candidateConfig is the configuration.yml a validation is given.
@@ -137,7 +193,11 @@ func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, err
 			return &docker.Detail{Container: c}, nil
 		}
 	}
-	return &docker.Detail{Container: docker.Container{ID: "abc", Name: ref}}, nil
+	d := &docker.Detail{Container: docker.Container{ID: "abc", Name: ref}}
+	if ref == "marineris-authelia" {
+		d.Command = f.autheliaCommand
+	}
+	return d, nil
 }
 func (f *fakeDocker) Remove(context.Context, string) error { return nil }
 func (f *fakeDocker) Logs(_ context.Context, ref string, _ int) (string, error) {
@@ -304,11 +364,12 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	box := testBox()
 	out := &serverLog{}
 	log := slog.New(slog.NewTextHandler(out, nil))
-	fc, fd, fap := &fakeCaddy{}, &fakeDocker{}, &fakeAutheliaPasskeys{}
+	fc, fd, fap := &fakeCaddy{}, newFakeDocker(), &fakeAutheliaPasskeys{}
 	fs := &fakeStacks{server: marinerisDocker{}}
 	cm := configmgr.New(cfg, st, box, fc, fd, log)
 	cm.HealthTimeout = time.Second
 	cm.UsersGap = 0 // no real Authelia reads the file
+	cm.JoinGap = 0
 	cm.AutheliaHealth = func(context.Context) error { return nil }
 	sv := setup.New(st, box, cfg.SetupTokenPath())
 	srv := New(Deps{

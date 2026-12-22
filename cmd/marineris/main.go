@@ -190,7 +190,7 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	ownContainers := append([]string{a.cfg.AutheliaContainer}, systemContainers...)
+	ownContainers := append([]string{a.cfg.AutheliaContainer, a.cfg.CaddyContainer}, systemContainers...)
 	dk, err := docker.New(a.cfg.DockerHost, a.cfg.AppsNetwork, ownContainers)
 	if err != nil {
 		return err

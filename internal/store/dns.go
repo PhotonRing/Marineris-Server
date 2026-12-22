@@ -160,6 +160,24 @@ func (s *Store) CreateDomain(ctx context.Context, d *Domain) error {
 	return err
 }
 
+// RestoreDomain puts back a deleted domain under its ID, and gives it back to
+// the OIDC clients that had it.
+func (s *Store) RestoreDomain(ctx context.Context, d *Domain, clients []int64) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO domains(id, name, dns_profile_id, wildcard, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			d.ID, d.Name, d.DNSProfileID, d.Wildcard, d.CreatedAt, d.UpdatedAt); err != nil {
+			return err
+		}
+		for _, id := range clients {
+			if _, err := tx.ExecContext(ctx, `UPDATE oidc_clients SET domain_id = ? WHERE id = ? AND domain_id IS NULL`, d.ID, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // UpdateDomain changes the DNS profile and wildcard flag of a domain.
 func (s *Store) UpdateDomain(ctx context.Context, d *Domain) error {
 	d.UpdatedAt = s.now()

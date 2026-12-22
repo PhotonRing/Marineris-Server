@@ -622,12 +622,22 @@ func (s *Server) handleDomainDelete(w http.ResponseWriter, r *http.Request, rc *
 	}); err != nil {
 		return err
 	}
+	clients, err := s.Store.ListOIDCClients(ctx)
+	if err != nil {
+		return err
+	}
+	var had []int64 // the OIDC clients of the domain
+	for _, c := range clients {
+		if c.DomainID != nil && *c.DomainID == id {
+			had = append(had, c.ID)
+		}
+	}
 	if err := s.Store.DeleteDomain(ctx, id); err != nil {
 		return err
 	}
 	s.audit(r, rc, "domain.delete", d.Name, true, "")
 	if err := s.commit(ctx, rc, "domain "+d.Name+" removed", affectsBoth, func(ctx context.Context) error {
-		return s.Store.CreateDomain(ctx, d)
+		return s.Store.RestoreDomain(ctx, d, had)
 	}); err != nil {
 		return err
 	}

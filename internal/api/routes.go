@@ -204,6 +204,12 @@ func (s *Server) table() []Route {
 		{U, "/api/routes/{id}", Authed, Administrator, false, s.handleRouteUpdate},
 		{D, "/api/routes/{id}", Authed, Administrator, false, s.handleRouteDelete},
 
+		// OIDC clients (the Client secret is shown once, when created)
+		{G, "/api/oidc-clients", Authed, Administrator, false, s.handleOIDCClientList},
+		{P, "/api/oidc-clients", StepUp, Administrator, false, s.handleOIDCClientCreate},
+		{G, "/api/oidc-clients/{id}", Authed, Administrator, false, s.handleOIDCClientGet},
+		{D, "/api/oidc-clients/{id}", StepUp, Administrator, false, s.handleOIDCClientDelete},
+
 		// Containers
 		{G, "/api/containers", Authed, Administrator, false, s.handleContainerList},
 		{G, "/api/containers/{id}", Authed, Administrator, false, s.handleContainerGet},

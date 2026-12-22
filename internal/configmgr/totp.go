@@ -47,7 +47,7 @@ func (m *Manager) syncAutheliaTOTPLocked(ctx context.Context) error {
 			Image: m.cfg.AutheliaImage,
 			User:  helperUser(),
 			Cmd: []string{"authelia", "storage", "user", "totp", "generate", u.Username,
-				"--secret", string(secret), "--force", "--config", "/config/" + autheliaConfigFile},
+				"--secret", string(secret), "--force", "--config", m.autheliaConfigFiles()},
 			Env: authelia.Env("/secrets"),
 			Binds: []string{
 				m.cfg.AutheliaDir() + ":/config:ro",

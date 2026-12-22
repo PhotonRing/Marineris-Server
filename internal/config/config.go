@@ -32,6 +32,7 @@ type Config struct {
 	CaddyAdmin        string
 	CaddyProbeAddr    string
 	CaddyTLSAddr      string
+	CaddyContainer    string
 	AutheliaURL       string
 	AutheliaContainer string
 	AutheliaImage     string
@@ -68,6 +69,7 @@ func LoadFrom(getenv func(string) string) (*Config, error) {
 		CaddyAdmin:        get("MARINERIS_CADDY_ADMIN", "unix:///run/caddy-admin/admin.sock"),
 		CaddyProbeAddr:    get("MARINERIS_CADDY_PROBE_ADDR", "caddy:2020"),
 		CaddyTLSAddr:      get("MARINERIS_CADDY_TLS_ADDR", "caddy:443"),
+		CaddyContainer:    get("MARINERIS_CADDY_CONTAINER", "marineris-caddy"),
 		AutheliaURL:       get("MARINERIS_AUTHELIA_URL", "http://authelia:9091"),
 		AutheliaContainer: get("MARINERIS_AUTHELIA_CONTAINER", "marineris-authelia"),
 		AutheliaImage:     get("MARINERIS_AUTHELIA_IMAGE", "authelia/authelia:4.39"),

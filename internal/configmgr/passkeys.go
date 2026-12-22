@@ -176,7 +176,7 @@ func (m *Manager) AddAutheliaPasskey(ctx context.Context, p NewAutheliaPasskey) 
 		Image: m.cfg.AutheliaImage,
 		User:  helperUser(),
 		Cmd: []string{"authelia", "storage", "user", "webauthn", "import", authelia.DataDir + "/" + name,
-			"--config", "/config/" + autheliaConfigFile},
+			"--config", m.autheliaConfigFiles()},
 		Env: authelia.Env("/secrets"),
 		Binds: []string{
 			m.cfg.AutheliaDir() + ":/config:ro",
