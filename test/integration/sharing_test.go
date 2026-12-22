@@ -17,8 +17,11 @@ func expectSharing(t *testing.T, a *api, want string) {
 	t.Helper()
 	waitFor(t, "CrowdSec to report sharing as "+want, 3*time.Minute, func() error {
 		out, err := exec.Command("docker", "exec", "marineris-crowdsec", "cscli", "capi", "status").CombinedOutput()
-		if err != nil || !strings.Contains(string(out), "Sharing signals is "+want) {
-			return fmt.Errorf("%v: %s", err, out)
+		if err != nil {
+			return fmt.Errorf("%w: %s", err, out)
+		}
+		if !strings.Contains(string(out), "Sharing signals is "+want) {
+			return fmt.Errorf("it reports: %s", out)
 		}
 		return nil
 	})
