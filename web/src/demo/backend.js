@@ -45,7 +45,7 @@ function applied(reason, components = ['caddy'], hasInputs = true) {
 }
 
 const override = overrides({ db, ok, fail, notFound, audit, applied });
-const oidc = oidcClients({ db, ok, fail, notFound, audit, applied, unconfirmed, newID: () => nextId++, resolveAccess, accessText: (c) => accessText(c) });
+const oidc = oidcClients({ db, ok, fail, notFound, audit, applied, unconfirmed, newID: () => nextId++, resolveAccess });
 
 const HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
 const inDomain = (host) => db.domains.some((d) => host === d.name || host.endsWith('.' + d.name));

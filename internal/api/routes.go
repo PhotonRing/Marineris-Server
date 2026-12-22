@@ -204,11 +204,15 @@ func (s *Server) table() []Route {
 		{U, "/api/routes/{id}", Authed, Administrator, false, s.handleRouteUpdate},
 		{D, "/api/routes/{id}", Authed, Administrator, false, s.handleRouteDelete},
 
-		// OIDC clients (the Client secret is shown once, when created)
+		// OIDC clients (the Client secret is shown once, when created or replaced)
 		{G, "/api/oidc-clients", Authed, Administrator, false, s.handleOIDCClientList},
 		{P, "/api/oidc-clients", StepUp, Administrator, false, s.handleOIDCClientCreate},
 		{G, "/api/oidc-clients/{id}", Authed, Administrator, false, s.handleOIDCClientGet},
 		{U, "/api/oidc-clients/{id}", Authed, Administrator, false, s.handleOIDCClientUpdate},
+		{U, "/api/oidc-clients/{id}/callback-addresses", StepUp, Administrator, false, s.handleOIDCClientCallbacks},
+		{P, "/api/oidc-clients/{id}/secret", StepUp, Administrator, false, s.handleOIDCClientSecret},
+		{P, "/api/oidc-clients/{id}/enable", Authed, Administrator, false, s.handleOIDCClientEnable(true)},
+		{P, "/api/oidc-clients/{id}/disable", Authed, Administrator, false, s.handleOIDCClientEnable(false)},
 		{D, "/api/oidc-clients/{id}", StepUp, Administrator, false, s.handleOIDCClientDelete},
 
 		// Containers

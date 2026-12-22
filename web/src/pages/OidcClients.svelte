@@ -1,10 +1,9 @@
 <script>
   // The apps that sign their users in through Marineris.
   import { onMount } from 'svelte';
-  import { get, del, describe } from '../lib/api.js';
+  import { get, post, del, describe } from '../lib/api.js';
   import { toast } from '../lib/state.svelte.js';
   import { link } from '../lib/router.js';
-  import OidcAccessDialog from '../components/OidcAccessDialog.svelte';
   import OidcClientForm from '../components/OidcClientForm.svelte';
   import OidcInstructions from '../components/OidcInstructions.svelte';
   import RestrictedTo from '../components/RestrictedTo.svelte';
@@ -18,7 +17,7 @@
   let error = $state('');
   let busy = $state(false);
   let creating = $state(false);
-  let access = $state(null); // the client whose access is being changed
+  let editing = $state(null); // the client in the form
   let shown = $state(null); // the instructions on screen: { client, secret }
 
   async function load() {
@@ -44,24 +43,44 @@
     load();
   }
 
-  function accessSaved(client) {
-    access = null;
-    toast(`Access to ${client.name} saved`);
-    load();
-  }
-
-  async function remove(c) {
-    if (!confirm(`Delete the OIDC client ${c.name}? Nobody will be able to sign in to the app through Marineris any more. The app itself may keep people signed in until its own session ends.`)) return;
+  async function act(run) {
     busy = true;
     try {
-      await del(`/api/oidc-clients/${c.id}`);
-      toast(`OIDC client ${c.name} deleted`);
-      await load();
+      await run();
     } catch (err) {
       toast(describe(err), 'error');
     } finally {
       busy = false;
     }
+  }
+
+  const NOBODY = 'Nobody will be able to sign in to the app through Marineris any more. The app itself may keep people signed in until its own session ends.';
+
+  function setEnabled(c, on) {
+    if (!on && !confirm(`Turn off the OIDC client ${c.name}? ${NOBODY} You can turn it on again: its setup and its secret are kept.`)) return;
+    return act(async () => {
+      await post(`/api/oidc-clients/${c.id}/${on ? 'enable' : 'disable'}`);
+      toast(`OIDC client ${c.name} turned ${on ? 'on' : 'off'}`);
+      await load();
+    });
+  }
+
+  function replaceSecret(c) {
+    if (!confirm(`Replace the Client secret of ${c.name}? The present one stops working: nobody can sign in to the app through Marineris until you paste the new one into it.`)) return;
+    return act(async () => {
+      const { client_secret: secret, ...client } = await post(`/api/oidc-clients/${c.id}/secret`);
+      shown = { client, secret };
+      toast(`Client secret of ${c.name} replaced`);
+    });
+  }
+
+  function remove(c) {
+    if (!confirm(`Delete the OIDC client ${c.name}? ${NOBODY}`)) return;
+    return act(async () => {
+      await del(`/api/oidc-clients/${c.id}`);
+      toast(`OIDC client ${c.name} deleted`);
+      await load();
+    });
   }
 </script>
 
@@ -105,9 +124,10 @@
               </td>
               <td>{#if c.enabled}<span class="badge ok">On</span>{:else}<span class="badge" title="Nobody can sign in to the app through Marineris">Off</span>{/if}</td>
               <td>
-                <div class="row end">
+                <div class="row nowrap end">
                   <button class="small" onclick={() => (shown = { client: c, secret: '' })}>Instructions</button>
-                  <button class="small" onclick={() => (access = c)} disabled={busy}>Access</button>
+                  <button class="small" onclick={() => (editing = c)} disabled={busy}>Edit</button>
+                  <button class="small" onclick={() => setEnabled(c, !c.enabled)} disabled={busy}>{c.enabled ? 'Turn off' : 'Turn on'}</button>
                   <button class="small danger" onclick={() => remove(c)} disabled={busy}>Delete</button>
                 </div>
               </td>
@@ -120,8 +140,8 @@
 </div>
 
 {#if creating}<OidcClientForm {domains} {groups} {users} oncreated={created} onclose={() => (creating = false)} />{/if}
-{#if access}<OidcAccessDialog client={access} {groups} {users} onsaved={accessSaved} onclose={() => (access = null)} />{/if}
-{#if shown}<OidcInstructions client={shown.client} secret={shown.secret} onclose={() => (shown = null)} />{/if}
+{#if editing}<OidcClientForm {domains} {groups} {users} client={editing} onchanged={load} onclose={() => (editing = null)} />{/if}
+{#if shown}<OidcInstructions client={shown.client} secret={shown.secret} {busy} onreplace={() => replaceSecret(shown.client)} onclose={() => (shown = null)} />{/if}
 
 <style>
   .intro {

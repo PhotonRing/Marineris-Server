@@ -76,11 +76,22 @@ func (s *Store) CreateOIDCClient(ctx context.Context, c *OIDCClient) error {
 	})
 }
 
-// SetOIDCClientAccess replaces who may sign in to a client.
-func (s *Store) SetOIDCClientAccess(ctx context.Context, id int64, a Access) error {
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE oidc_clients SET auth = ?, updated_at = ? WHERE id = ?`, a.Auth, s.now(), id)
+// UpdateOIDCClient stores everything that can change of a client: not its
+// client ID. ErrNotFound when the client, its domain, or a User or Group it
+// admits does not exist.
+func (s *Store) UpdateOIDCClient(ctx context.Context, c *OIDCClient) error {
+	callbacks, err := json.Marshal(c.Callbacks)
+	if err != nil {
+		return err
+	}
+	now := s.now()
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE oidc_clients SET name = ?, secret_hash = ?, callbacks = ?, domain_id = ?, auth = ?, enabled = ?, updated_at = ? WHERE id = ?`,
+			c.Name, c.SecretHash, string(callbacks), c.DomainID, c.Auth, c.Enabled, now, c.ID)
 		if err != nil {
+			if strings.Contains(err.Error(), "FOREIGN KEY") {
+				return ErrNotFound
+			}
 			return err
 		}
 		if n, err := res.RowsAffected(); err != nil {
@@ -88,8 +99,12 @@ func (s *Store) SetOIDCClientAccess(ctx context.Context, id int64, a Access) err
 		} else if n == 0 {
 			return ErrNotFound
 		}
-		return clientAllow.write(ctx, tx, id, a.AllowList)
+		return clientAllow.write(ctx, tx, c.ID, c.AllowList)
 	})
+	if err == nil {
+		c.UpdatedAt = now
+	}
+	return err
 }
 
 // GetOIDCClient returns a client by ID.

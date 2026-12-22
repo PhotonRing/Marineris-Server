@@ -85,8 +85,8 @@ ${c.callback_addresses.map((a) => `                - ${a}\n`).join('')}         
 }
 
 // unconfirmed: the answer asking for a step-up, or null after a recent one.
-// resolveAccess, accessText: those of the routes.
-export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirmed, newID, resolveAccess, accessText }) {
+// resolveAccess: that of the routes.
+export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirmed, newID, resolveAccess }) {
   const refuse = (field, why) => fail(400, 'invalid', `${field}: ${why}`, { field });
   const domainOf = (c) => db.domains.find((d) => d.id === c.domain_id);
   const view = (c) => {
@@ -98,10 +98,6 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
     return c ? fn(c) : notFound();
   };
 
-  // Who may sign in, like clientAccess in internal/api/oidc_clients.go.
-  const access = (b) => (['authelia', 'restricted'].includes(b.auth) ? resolveAccess('client', b) : { err: refuse('auth', 'must be authelia (any User) or restricted') });
-  const accessOf = (c) => (c.auth === 'authelia' ? 'any User' : accessText(c));
-
   // Every change to db.oidcClients goes through here.
   const change = (clients, reason) => {
     db.oidcClients = clients;
@@ -111,42 +107,93 @@ export function oidcClients({ db, ok, fail, notFound, audit, applied, unconfirme
   const allowListsChanged = () => (db.configs.authelia = withClients(db.configs.authelia, db.oidcClients));
   allowListsChanged();
 
+  // What the creation and the general update both set: like applyTo in
+  // internal/api/oidc_clients.go. The refusal, or null.
+  const applyFields = (c, b) => {
+    const name = (b.name || '').trim();
+    if (!NAME.test(name)) return refuse('name', "must be 1-64 characters: letters, digits, spaces, '.', '_', '(', ')' or '-', starting with a letter or digit");
+    const domain_id = b.domain_id ?? null;
+    if ((domain_id !== null || c.domain_id !== null) && !domainOf({ domain_id })) return refuse('domain_id', 'choose one of your domains');
+    if (!c.id || b.auth || b.allow_list) {
+      if (!['authelia', 'restricted'].includes(b.auth)) return refuse('auth', 'must be authelia (any User) or restricted');
+      const { err, allow } = resolveAccess('client', b);
+      if (err) return err;
+      Object.assign(c, { auth: b.auth, allow_list: allow });
+    }
+    Object.assign(c, { name, domain_id });
+    return null;
+  };
+  const applyCallbacks = (c, b) => {
+    const callbacks = [...new Set((b.callback_addresses || []).map((a) => a.trim()))];
+    for (const a of callbacks) if (callbackError(a)) return refuse('callback_addresses', `${JSON.stringify(a)} ${callbackError(a)}`);
+    if (!callbacks.length) return refuse('callback_addresses', 'at least one is required');
+    if (callbacks.length > MAX_CALLBACKS) return refuse('callback_addresses', `at most ${MAX_CALLBACKS} are accepted`);
+    c.callback_addresses = callbacks;
+    return null;
+  };
+  // 256 random bits, as on a real server, and only in the answer that made them.
+  const newSecret = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll('+', '-').replaceAll('/', '_').replace('=', '');
+
+  // Like clientAccessText.
+  const accessText = (c) => {
+    if (c.auth !== 'restricted') return 'any User';
+    const names = [...c.allow_list.groups.map((g) => `Group ${g.name}`), ...c.allow_list.users.map((u) => `User ${u.username}`)];
+    return `Restricted to ${names.join(', ') || 'no one'}`;
+  };
+
+  // The values of a client that can change, as the audit log names them.
+  const values = (c) => ({
+    name: c.name,
+    domain: domainOf(c)?.name || 'none',
+    access: accessText(c),
+    'Callback addresses': c.callback_addresses.join(', '),
+    state: c.enabled ? 'on' : 'off',
+  });
+  // Like changeOIDCClient: edit changes a copy, or returns a refusal.
+  const edited = (action, done, edit, secret) => (p, b) => find(p, (old) => {
+    const c = { ...old };
+    const refusal = edit(c, b || {});
+    if (refusal) return refusal;
+    const [before, after] = [values(old), values(c)];
+    const details = Object.keys(before).filter((k) => before[k] !== after[k]).map((k) => `${k}: ${before[k]} → ${after[k]}`);
+    if (details.length || secret) {
+      c.updated_at = new Date().toISOString();
+      change(db.oidcClients.map((x) => (x === old ? c : x)), `OIDC client ${old.name} ${done}`);
+      audit(`oidc_client.${action}`, old.name, [`client ID ${c.client_id}`, ...details].join('; '));
+    }
+    return ok(secret ? { ...view(c), client_secret: newSecret() } : view(c));
+  });
+  const setEnabled = (on) => (c) => {
+    c.enabled = on;
+    return null;
+  };
+  const confirmed = (handler) => (p, b) => unconfirmed() || handler(p, b);
+
   const routes = [
     ['GET', '/api/oidc-clients', () => ok(db.oidcClients.map(view).sort((a, b) => a.name.localeCompare(b.name)))],
     ['GET', '/api/oidc-clients/{id}', (p) => find(p, (c) => ok(view(c)))],
     ['POST', '/api/oidc-clients', (p, b) => {
       const stepUp = unconfirmed();
       if (stepUp) return stepUp;
-      const name = (b.name || '').trim();
       const clientID = (b.client_id || '').trim();
-      if (!NAME.test(name)) return refuse('name', "must be 1-64 characters: letters, digits, spaces, '.', '_', '(', ')' or '-', starting with a letter or digit");
+      const now = new Date().toISOString();
+      const c = { id: 0, client_id: clientID, enabled: true, created_at: now, updated_at: now };
+      const refusal = applyFields(c, b);
+      if (refusal) return refusal;
       if (!CLIENT_ID.test(clientID)) return refuse('client_id', "must be 2-64 characters: lowercase letters, digits, '.', '_' or '-', starting and ending with a letter or digit");
-      const callbacks = [...new Set((b.callback_addresses || []).map((a) => a.trim()))];
-      for (const a of callbacks) if (callbackError(a)) return refuse('callback_addresses', `${JSON.stringify(a)} ${callbackError(a)}`);
-      if (!callbacks.length) return refuse('callback_addresses', 'at least one is required');
-      if (callbacks.length > MAX_CALLBACKS) return refuse('callback_addresses', `at most ${MAX_CALLBACKS} are accepted`);
-      const c = { id: newID(), client_id: clientID, name, callback_addresses: callbacks, domain_id: b.domain_id, auth: b.auth, enabled: true, created_at: new Date().toISOString() };
-      c.updated_at = c.created_at;
-      if (!domainOf(c)) return refuse('domain_id', 'choose one of your domains');
-      const { err, allow } = access(b);
-      if (err) return err;
-      c.allow_list = allow;
+      const badCallbacks = applyCallbacks(c, b);
+      if (badCallbacks) return badCallbacks;
       if (db.oidcClients.some((o) => o.client_id === clientID)) return refuse('client_id', 'another client already has this ID');
-      change([...db.oidcClients, c], `OIDC client ${name} added`);
-      audit('oidc_client.create', name, `client ID ${clientID}; domain ${domainOf(c).name}; Callback addresses: ${callbacks.join(', ')}; access: ${accessOf(c)}`);
-      // 256 random bits, as on a real server, and only in this answer.
-      const secret = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll('+', '-').replaceAll('/', '_').replace('=', '');
-      return ok({ ...view(c), client_secret: secret });
+      c.id = newID();
+      change([...db.oidcClients, c], `OIDC client ${c.name} added`);
+      audit('oidc_client.create', c.name, `client ID ${clientID}; domain ${domainOf(c).name}; Callback addresses: ${c.callback_addresses.join(', ')}; access: ${accessText(c)}`);
+      return ok({ ...view(c), client_secret: newSecret() });
     }],
-    ['PUT', '/api/oidc-clients/{id}', (p, b) => find(p, (c) => {
-      const { err, allow } = access(b);
-      if (err) return err;
-      const next = { ...c, auth: b.auth, allow_list: allow, updated_at: new Date().toISOString() };
-      if (next.auth === c.auth && JSON.stringify(allow) === JSON.stringify(c.allow_list)) return ok(view(c));
-      change(db.oidcClients.map((x) => (x === c ? next : x)), `access of the OIDC client ${c.name} changed`);
-      audit('oidc_client.access', c.name, `from ${accessOf(c)} to ${accessOf(next)}`);
-      return ok(view(next));
-    })],
+    ['PUT', '/api/oidc-clients/{id}', edited('update', 'changed', applyFields)],
+    ['PUT', '/api/oidc-clients/{id}/callback-addresses', confirmed(edited('callbacks', 'has other Callback addresses', applyCallbacks))],
+    ['POST', '/api/oidc-clients/{id}/secret', confirmed(edited('secret', 'has a new secret', () => null, true))],
+    ['POST', '/api/oidc-clients/{id}/enable', edited('enable', 'turned on', setEnabled(true))],
+    ['POST', '/api/oidc-clients/{id}/disable', edited('disable', 'turned off', setEnabled(false))],
     ['DELETE', '/api/oidc-clients/{id}', (p) => unconfirmed() || find(p, (c) => {
       change(db.oidcClients.filter((x) => x !== c), `OIDC client ${c.name} deleted`);
       audit('oidc_client.delete', c.name, `client ID ${c.client_id}`);

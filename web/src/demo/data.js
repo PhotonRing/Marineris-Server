@@ -189,7 +189,7 @@ export function seed() {
     audit: [
       ['stack.create', 'home', '', 90],
       ['oidc_client.create', 'Grafana', 'client ID grafana; domain valles.example; Callback addresses: https://grafana.valles.example/login/generic_oauth; access: any User', 700],
-      ['oidc_client.create', 'Immich', 'client ID immich; domain mars.example; Callback addresses: https://photos.mars.example/auth/login, https://photos.mars.example/user-settings, app.immich:///oauth-callback; access: Restricted to family, admin', 1200],
+      ['oidc_client.create', 'Immich', 'client ID immich; domain mars.example; Callback addresses: https://photos.mars.example/auth/login, https://photos.mars.example/user-settings, app.immich:///oauth-callback; access: Restricted to Group family, User admin', 1200],
       ['override.suspend', 'authelia', 'after: startup', 60, 'system'],
       ['override.save', 'authelia', '', 1300],
       ['override.save', 'caddy', '', 1400],

@@ -24,6 +24,15 @@ func restrictedTo(users []int64, groups ...string) map[string]any {
 
 func anyUser() map[string]any { return map[string]any{"auth": store.AuthAuthelia} }
 
+// updateWith is a general update of cloudClient's client with changes.
+func updateWith(domain int64, changes map[string]any) map[string]any {
+	b := map[string]any{"name": "Family cloud", "domain_id": domain}
+	for k, v := range changes {
+		b[k] = v
+	}
+	return b
+}
+
 // clientPolicy reads back what Authelia enforces for a client: the policy of
 // any User, or its own one, as "default; rule; ...".
 func (e *env) clientPolicy(id string) string {
@@ -105,7 +114,7 @@ func TestChangingWhoMaySignInToAnOIDCClient(t *testing.T) {
 		restrictedTo(nil, "friends", "family"), restrictedTo([]int64{dave}, "family"),
 		restrictedTo([]int64{dave}, "family"), anyUser(), // the third changes nothing
 	} {
-		if r := bob.do("PUT", path, access); r.Status != 200 || r.Body["auth"] != access["auth"] || r.Body["issuer"] != "https://auth.example.com" {
+		if r := bob.do("PUT", path, updateWith(domain, access)); r.Status != 200 || r.Body["auth"] != access["auth"] || r.Body["issuer"] != "https://auth.example.com" {
 			t.Fatalf("change to %v: %d %s", access, r.Status, r.Raw)
 		}
 		want := map[string]string{store.AuthAuthelia: "two_factor", store.AuthRestricted: "deny; map[policy:two_factor"}[access["auth"].(string)]
@@ -113,27 +122,33 @@ func TestChangingWhoMaySignInToAnOIDCClient(t *testing.T) {
 			t.Errorf("policy after %v: %q", access, got)
 		}
 	}
-	log := e.audited("oidc_client.", "%[1]s %[2]s %[3]s %[4]v %[5]s")
+	// Without an access, an update keeps it.
+	bob.do("PUT", path, updateWith(domain, restrictedTo([]int64{dave})))
+	if r := bob.do("PUT", path, updateWith(domain, map[string]any{"name": "Cloud"})); r.Status != 200 || r.Body["auth"] != store.AuthRestricted || !strings.Contains(e.clientPolicy("nextcloud"), "[user:dave]") {
+		t.Errorf("an update without the access: %d %s", r.Status, r.Raw)
+	}
+	bob.do("PUT", path, updateWith(domain, anyUser()))
+	log := e.audited("oidc_client.", "%[1]s %[2]s %[4]v %[5]s")
 	slices.Reverse(log)
 	want := []string{
-		"bob oidc_client.access Family cloud true from any User to Restricted to family, friends",
-		"bob oidc_client.access Family cloud true from Restricted to family, friends to Restricted to family, dave",
-		"bob oidc_client.access Family cloud true from Restricted to family, dave to any User",
+		"bob oidc_client.update true client ID nextcloud; access: any User → Restricted to Group family, Group friends",
+		"bob oidc_client.update true client ID nextcloud; access: Restricted to Group family, Group friends → Restricted to Group family, User dave",
+		"bob oidc_client.update true client ID nextcloud; access: Restricted to Group family, User dave → any User",
 	}
-	if !strings.HasSuffix(log[0], "; access: any User") || !slices.Equal(log[1:], want) {
+	if !strings.HasSuffix(log[0], "; access: any User") || !slices.Equal(log[1:4], want) {
 		t.Errorf("audit:\n%s", strings.Join(log, "\n"))
 	}
 
 	// A change Authelia does not run with is undone.
 	config := e.autheliaFile()
 	e.unhealthyWhen(func(config string) bool { return strings.Contains(config, "authorization_policies") })
-	if r := bob.do("PUT", path, restrictedTo(nil, "family")); r.Status != 502 {
+	if r := bob.do("PUT", path, updateWith(domain, restrictedTo(nil, "family"))); r.Status != 502 {
 		t.Errorf("unhealthy: %d %s", r.Status, r.Raw)
 	}
 	if r := bob.do("GET", path, nil); r.Body["auth"] != store.AuthAuthelia || e.autheliaFile() != config {
 		t.Errorf("after a change that failed: %s", r.Raw)
 	}
-	if got := e.audited("oidc_client.access", "%[4]v %[5]s")[0]; got != "false from any User to Restricted to family" {
+	if got := e.audited("oidc_client.update", "%[4]v %[5]s")[0]; got != "false client ID nextcloud; access: any User → Restricted to Group family" {
 		t.Errorf("audit of the failure: %s", got)
 	}
 }
@@ -153,7 +168,7 @@ func TestOIDCClientAccessIsChecked(t *testing.T) {
 		"unknown User":         {restrictedTo([]int64{9999}), "allow_list", "unknown User 9999"},
 		"list for any User":    {map[string]any{"auth": store.AuthAuthelia, "allow_list": map[string]any{"groups": []string{"family"}}}, "allow_list", "only a Restricted client"},
 		"Public":               {map[string]any{"auth": store.AuthNone}, "auth", "must be authelia (any User) or restricted"},
-		"no access":            {map[string]any{"auth": ""}, "auth", "must be"},
+		"a list alone":         {map[string]any{"auth": "", "allow_list": map[string]any{"groups": []string{"family"}}}, "auth", "must be"},
 		"an access of its own": {map[string]any{"auth": "one_factor"}, "auth", "must be"},
 	} {
 		create := cloudClient(domain, map[string]any{"client_id": "other", "name": "Other"})
@@ -161,20 +176,25 @@ func TestOIDCClientAccessIsChecked(t *testing.T) {
 		for k, v := range tc.access {
 			create[k] = v
 		}
-		for step, r := range map[string]resp{"create": owner.do("POST", clientsPath, create), "change": owner.do("PUT", path, tc.access)} {
+		for step, r := range map[string]resp{"create": owner.do("POST", clientsPath, create), "change": owner.do("PUT", path, updateWith(domain, tc.access))} {
 			details, _ := r.Body["details"].(map[string]any)
 			if r.Status != 400 || details["field"] != tc.field || !strings.Contains(string(r.Raw), tc.why) {
 				t.Errorf("%s, %s: %d %s", name, step, r.Status, r.Raw)
 			}
 		}
 	}
+	noAccess := cloudClient(domain, map[string]any{"client_id": "other"})
+	delete(noAccess, "auth")
+	if r := owner.do("POST", clientsPath, noAccess); r.Status != 400 || !strings.Contains(string(r.Raw), "must be authelia") {
+		t.Errorf("a new client without an access: %d %s", r.Status, r.Raw)
+	}
 	if len(owner.do("GET", clientsPath, nil).array()) != 1 || e.autheliaFile() != installed {
 		t.Error("a refused access changed something")
 	}
-	if r := e.signedIn("carol").do("PUT", path, anyUser()); r.Status != 403 || r.code() != "not_allowed" {
+	if r := e.signedIn("carol").do("PUT", path, updateWith(domain, anyUser())); r.Status != 403 || r.code() != "not_allowed" {
 		t.Errorf("a User who is not an Administrator: %d %s", r.Status, r.Raw)
 	}
-	if r := owner.do("PUT", clientsPath+"/999", anyUser()); r.Status != 404 {
+	if r := owner.do("PUT", clientsPath+"/999", updateWith(domain, anyUser())); r.Status != 404 {
 		t.Errorf("unknown client: %d %s", r.Status, r.Raw)
 	}
 }
@@ -230,7 +250,7 @@ func TestAUserInsteadOfTheGroupOfTheSameName(t *testing.T) {
 	lea := []int64{e.userID("lea")}
 	client, _ := mustCreateClient(t, owner, cloudClient(domain, restrictedTo(nil, "lea")))
 	route := fmt.Sprintf("/api/routes/%v", mustRoute(t, owner, "POST", "/api/routes", routeBody("media", store.AuthRestricted, "lea")).Body["id"])
-	mustRoute(t, owner, "PUT", client, restrictedTo(lea))
+	mustRoute(t, owner, "PUT", client, updateWith(domain, restrictedTo(lea)))
 	mustRoute(t, owner, "PUT", route, withUsers(routeBody("media", store.AuthRestricted), lea...))
 	if got := e.clientPolicy("nextcloud"); got != "deny; map[policy:two_factor subject:[user:lea]]" {
 		t.Errorf("client: %s", got)

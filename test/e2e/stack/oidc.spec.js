@@ -130,7 +130,7 @@ test('a User signs in to the app, consents once, and is not asked again', async 
 // Changes who may sign in; Authelia runs with it when the API answers.
 async function restrict(list) {
   const { ctx, call } = await ownerAPI();
-  await call('PUT', `/api/oidc-clients/${client.id}`, { auth: 'restricted', allow_list: list });
+  await call('PUT', `/api/oidc-clients/${client.id}`, { name: client.name, domain_id: client.domain_id, auth: 'restricted', allow_list: list });
   await ctx.dispose();
 }
 
@@ -139,7 +139,7 @@ async function restrict(list) {
 async function expectRefused(browser, username, password) {
   const page = await (await browser.newContext()).newPage();
   await typePassword(page, username, password, () => page.waitForURL((u) => u.href.startsWith(`${APP}/callback`), { timeout: 20_000 }));
-  await expect(page.locator('body')).toContainText('access_denied');
+  await expect(page.locator('body')).toContainText(/error=access_denied.*The\+user\+was\+denied\+access\+to\+this\+client/);
   await page.goto(APP);
   expect(await whoami(page)).toBeNull();
   await page.context().close();
