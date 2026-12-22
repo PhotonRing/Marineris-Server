@@ -110,6 +110,7 @@
           {:else}
             <div class="alert error">Refused: {preview.errors.join('; ')}</div>
           {/if}
+          {#if preview.note}<div class="alert warning mt">{preview.note}.</div>{/if}
         </div>
         {#if preview.diff}
           <!-- svelte-ignore a11y_no_noninteractive_tabindex (scrolls with the keyboard) -->

@@ -245,8 +245,8 @@
         {#snippet help()}
           <p class="small muted">
             YAML merged into the configuration Marineris generates, and kept when other things change: sections merge, lists and values replace. For options the forms do not
-            have, such as <code>totp</code>, <code>webauthn</code> or <code>theme</code>. What keeps the server secure is refused: access rules, sessions, the Login ban, secrets,
-            anything that weakens the second factor.
+            have, such as <code>totp</code>, <code>webauthn</code>, <code>theme</code> or the token lifetimes of OIDC clients (<code>identity_providers.oidc.lifespans</code>). What keeps
+            the server secure is refused: access rules, sessions, the Login ban, the OIDC clients themselves, secrets, anything that weakens the second factor.
           </p>
         {/snippet}
       </OverrideEditor>

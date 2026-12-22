@@ -133,6 +133,7 @@ func TestARefusedAutheliaOverrideNamesItsKey(t *testing.T) {
 		{"totp: &t {name: x}\nsession: {<<: *t}", "session.name"},
 		{"totp: {skew: 3}", "totp.skew"},
 		{"log: {level: debug}", "log.level"},
+		{"identity_providers: {oidc: {clients: []}}", "identity_providers.oidc.clients"},
 		{"theme: [", ""},
 		{" \n", ""},
 	} {
