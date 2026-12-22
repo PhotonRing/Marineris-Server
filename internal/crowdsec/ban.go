@@ -16,7 +16,10 @@ type NewBan struct {
 	Duration time.Duration
 }
 
-// Ban refuses an address or a range from now on, with Marineris as its origin.
+// Ban refuses an address or a range from now on. Its origin is the command
+// line's: CrowdSec keeps to itself the decisions made by hand, which it tells by
+// this origin alone, and shares every other one with its reason. The account
+// that posts it says that it comes from Marineris (Alert.ByMarineris).
 // CrowdSec applies none of its allowlists to it: the caller checks them.
 // After ErrNotAnswering, the Ban may have been made.
 func (c *Client) Ban(ctx context.Context, b NewBan) error {
@@ -33,7 +36,7 @@ func (c *Client) Ban(ctx context.Context, b NewBan) error {
 		"capacity": 0, "leakspeed": "0", "simulated": false,
 		"source": map[string]any{"scope": scope, "value": b.Address, where: b.Address},
 		"decisions": []map[string]any{{
-			"origin": OriginMarineris, "type": "ban", "scope": scope, "value": b.Address,
+			"origin": OriginCommandLine, "type": "ban", "scope": scope, "value": b.Address,
 			"scenario": b.Reason, "duration": b.Duration.String(),
 		}},
 	}})

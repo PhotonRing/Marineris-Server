@@ -116,7 +116,7 @@ func TestDetectionsSayWhatHappenedAndWhere(t *testing.T) {
 	)
 	// None of these is a Detection.
 	cs.add(time.Hour, fakeBan{value: "192.0.2.1", reason: "by hand", origin: "cscli", left: time.Hour})
-	cs.add(time.Hour, fakeBan{value: "192.0.2.2", reason: "by hand", origin: "marineris", left: time.Hour})
+	cs.add(time.Hour, fakeBan{value: "192.0.2.2", reason: "by hand", origin: "cscli", machine: "marineris", left: time.Hour})
 	cs.add(time.Hour, fakeBan{value: "192.0.2.3", reason: "community", origin: "CAPI", left: time.Hour})
 	cs.add(time.Hour, fakeBan{value: "192.0.2.4", reason: "list", origin: "lists", left: time.Hour})
 	cs.detect(fakeDetection{value: "192.0.2.5", kind: "cscli"})

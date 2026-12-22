@@ -156,8 +156,9 @@ func TestOnlyAdministratorsBan(t *testing.T) {
 	if r := banAddress(owner, "192.0.2.1", "", ""); r.Status != 200 {
 		t.Errorf("the Owner: %d %s", r.Status, r.Raw)
 	}
+	// The origin of a Ban made by hand: CrowdSec shares any other one.
 	e.crowdsec.set(func(f *fakeCrowdSec) {
-		if d := f.alerts[0].decisions[0]; d.origin != crowdsec.OriginMarineris || d.scope != "Ip" || time.Until(d.until) > 4*time.Hour {
+		if d := f.alerts[0].decisions[0]; d.origin != crowdsec.OriginCommandLine || d.scope != "Ip" || time.Until(d.until) > 4*time.Hour {
 			t.Errorf("sent to CrowdSec: %+v", d)
 		}
 	})

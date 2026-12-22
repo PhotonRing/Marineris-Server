@@ -76,12 +76,13 @@ const (
 	banFromElsewhere   = "other"
 )
 
-func banSource(origin string) string {
-	switch origin {
+func banSource(a crowdsec.Alert, d crowdsec.Decision) string {
+	if a.ByMarineris(d) {
+		return banFromMarineris
+	}
+	switch d.Origin {
 	case crowdsec.OriginDetection:
 		return banFromDetection
-	case crowdsec.OriginMarineris:
-		return banFromMarineris
 	case crowdsec.OriginCommandLine, crowdsec.OriginImport:
 		return banFromCommandLine
 	}
@@ -136,7 +137,7 @@ func bansIn(alerts []crowdsec.Alert, now time.Time) []*ban {
 			if until.After(b.Until) {
 				b.Until = until
 			}
-			b.addReason(banReason{Reason: reasonOf(d), Source: banSource(d.Origin), Until: until})
+			b.addReason(banReason{Reason: reasonOf(d), Source: banSource(a, d), Until: until})
 		}
 	}
 	slices.SortStableFunc(out, func(a, b *ban) int {
