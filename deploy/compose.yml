@@ -130,8 +130,8 @@ services:
       outbound: {}
       # To ask CrowdSec for its Bans. Marineris's listeners refuse what comes
       # from the network where it has this name: keep the two together. No
-      # gw_priority here: Compose before 2.33 refuses the whole file for it,
-      # and the local listener works without.
+      # gw_priority here: older versions of Compose refuse the whole file for
+      # it, and the local listener works without.
       crowdsec:
         aliases:
           - marineris-crowdsec-side

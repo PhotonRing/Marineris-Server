@@ -28,6 +28,7 @@ import (
 	"github.com/photonring/marineris-server/internal/certs"
 	"github.com/photonring/marineris-server/internal/config"
 	"github.com/photonring/marineris-server/internal/configmgr"
+	"github.com/photonring/marineris-server/internal/crowdsec"
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/icons"
@@ -224,6 +225,18 @@ func serve() error {
 	}
 	go sampler.Start(ctx)
 
+	// CrowdSec is asked only when the listeners refuse its network: the names
+	// that go together in compose.yml.
+	var crowdsecAPI api.CrowdSecAPI
+	if a.cfg.CrowdSecSide != "" {
+		crowdsecAPI = crowdsec.New(a.cfg.CrowdSecURL, func() (string, error) {
+			b, err := secrets.ReadGroupSecretFile(a.cfg.CrowdSecPasswordPath())
+			return strings.TrimSpace(string(b)), err
+		})
+	} else {
+		log.Warn("the CrowdSec page needs the compose.yml of this version")
+	}
+
 	srv := api.New(api.Deps{
 		Config:           a.cfg,
 		Store:            a.store,
@@ -237,6 +250,7 @@ func serve() error {
 		Email:            &email.Sender{},
 		Docker:           dk,
 		Stacks:           stk,
+		CrowdSec:         crowdsecAPI,
 		Certs:            certs.NewChecker(a.cfg.CaddyTLSAddr),
 		Icons:            icons.NewFetcher(),
 		Stats:            sampler,

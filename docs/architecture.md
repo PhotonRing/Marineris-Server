@@ -29,7 +29,7 @@
 | `caddy` | Edge proxy, ACME (DNS-01/HTTP-01), CrowdSec bouncer, rate limits | custom xcaddy build, UID 65532 |
 | `authelia` | Forward-auth portal (2FA, passkeys) and OpenID Connect provider of the OIDC clients | upstream, UID 65532 |
 | `valkey` | Authelia's session store: signing in survives Authelia's restarts (configuration changes, upgrades) | upstream, UID 65532 |
-| `crowdsec` | Log analysis and ban decisions | upstream |
+| `crowdsec` | Log analysis and ban decisions; Marineris lists and lifts Bans through its API | upstream |
 | `socket-proxy` | Allow-list in front of the Docker API | wollomatic/socket-proxy |
 
 ## Data and source of truth
@@ -49,6 +49,7 @@ Generated files:
 | `data/authelia-unfinished` | Marineris itself: Authelia's last good files, sealed, while a change is being applied. Found at startup, it means that the change was interrupted: Authelia is restarted and checked again |
 | `data/secrets/authelia/*` | Authelia `*_FILE` variables; `redis` is also Valkey's password; `smtp` is the Server e-mail's password, empty without one; `oidc.yml` is a second configuration file of Authelia with the signing key and HMAC secret of OIDC, empty without an enabled client (compose.yml loads it when it is not) |
 | `data/secrets/crowdsec-bouncer.key` (0640) | CrowdSec registers it; Caddy uses it |
+| `data/secrets/crowdsec-machine.password` (0640) | password of Marineris's own account in CrowdSec, which registers it at each start: after replacing it, restart CrowdSec's container |
 | `data/stacks/<name>/compose.yaml`, `.env` (0600) | Docker Compose SDK |
 
 The data directory is mounted at the **same absolute path** in the Marineris
@@ -88,8 +89,8 @@ A failure is logged and left to the next pass; it never undoes the change.
 
 | Listener | Reachable from | Serves |
 |---|---|---|
-| edge `:8080` | Caddy only (`ui` network) | nothing but `/api/health` and `/api/meta` before setup; the UI after setup (behind Authelia by default) |
-| local `:8081` | host loopback `127.0.0.1:8081` (SSH tunnel) | first-run setup, break-glass login (not affected by edge lockouts) |
+| edge `:8080` | Caddy, as `marineris-ui` on the `ui` network; never the `crowdsec` network | nothing but `/api/health` and `/api/meta` before setup; the UI after setup (behind Authelia by default) |
+| local `:8081` | host loopback `127.0.0.1:8081` (SSH tunnel); never a container of the `crowdsec` network | first-run setup, break-glass login (not affected by edge lockouts) |
 
 ## Hub metrics
 
@@ -114,6 +115,23 @@ your stacks the other networks of Marineris, and the names its containers
 answer to (`marineris`, `authelia`, `crowdsec`, `marineris-*`). It also refuses
 them Marineris's volumes, its data folder and the folder it is started from.
 Marineris knows its own containers by their label together with their name.
+
+Marineris is on the `crowdsec` network to call CrowdSec's API, and its listeners
+refuse the connections that arrive through it (`internal/netguard`). Docker gives
+a container every name on every network, so `compose.yml` adds two names that
+exist on one network only, and tells them to Marineris:
+
+- `marineris-ui`: Caddy, which shares several networks with Marineris, always
+  reaches it through `ui`;
+- `marineris-crowdsec-side`: Marineris looks this name up to know which of its
+  interfaces is the refused one, again whenever its addresses change. While the
+  name has no answer, every connection from outside the container is refused.
+
+Docker routes a published port through the network that holds the container's
+default gateway: the first one by name, here `crowdsec`. The local listener
+therefore accepts one address of that network, its gateway, which is the host
+itself. `gw_priority` would choose the network instead, but the Compose of
+Docker 24 (tried: 2.29) refuses a file that uses it.
 
 Apps that are OIDC clients call the sign-in portal from `marineris-apps`, where
 Caddy answers to each portal host (ADR 0005). Docker sets such names only when

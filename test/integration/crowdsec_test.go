@@ -102,3 +102,101 @@ func TestCrowdSecCannotReachTheListeners(t *testing.T) {
 		return nil
 	})
 }
+
+// expectWeb waits until the public route answers this computer with status.
+func expectWeb(t *testing.T, what string, status int) {
+	t.Helper()
+	if err := poll(2*time.Minute, func() error {
+		if got, _, _ := edgeGet(t, "https://web."+zone+"/", nil); got != status {
+			return fmt.Errorf("status %d", got)
+		}
+		return nil
+	}); err != nil {
+		crowdsecDiagnostics(t)
+		t.Fatalf("%s: %v", what, err)
+	}
+}
+
+// expectCrowdSec waits until the status gives this problem ("" for none).
+func expectCrowdSec(t *testing.T, a *api, problem string) {
+	t.Helper()
+	waitFor(t, fmt.Sprintf("the CrowdSec status %q", problem), 2*time.Minute, func() error {
+		st := a.must("GET", "/api/crowdsec/status", nil)
+		if st["problem"] != problem || st["answering"] != (problem == "") || st["enabled"] != true {
+			return fmt.Errorf("status %v", st)
+		}
+		return nil
+	})
+}
+
+// bansAreSeenAndLifted: a Ban made on the command line is listed, refuses the
+// visitor, and a lift lets them in. Then what holds while CrowdSec is stopped,
+// and after Marineris's password has changed.
+func bansAreSeenAndLifted(t *testing.T, a *api) {
+	t.Helper()
+	expectCrowdSec(t, a, "")
+	ip := clientIPSeenByCaddy(t)
+	t.Logf("Caddy sees this client as %s", ip)
+	ban := func(reason string) {
+		docker(t, "exec", "marineris-crowdsec", "cscli", "decisions", "add", "--ip", ip, "--duration", "20m", "--reason", reason)
+	}
+	bans := func() string {
+		_, _, raw := a.do("GET", "/api/crowdsec/bans", nil)
+		return string(raw)
+	}
+	lift := func() {
+		t.Helper()
+		if r := a.must("POST", "/api/crowdsec/bans/lift", map[string]string{"address": ip}); fmt.Sprint(r["still_covered_by"]) != "[]" {
+			t.Errorf("lift: %v", r)
+		}
+		if got := bans(); strings.Contains(got, `"`+ip+`"`) {
+			t.Errorf("listed after the lift: %s", got)
+		}
+	}
+
+	ban("integration-test")
+	ban("a second reason")
+	for _, part := range []string{`"address":"` + ip + `"`, `"reason":"integration-test","source":"command_line"`, `"reason":"a second reason"`} {
+		if got := bans(); !strings.Contains(got, part) {
+			t.Errorf("the list of Bans misses %s: %s", part, got)
+		}
+	}
+	expectWeb(t, "the Ban is not enforced", 403)
+	lift()
+	expectWeb(t, "the Ban is not lifted", 200)
+	if out := docker(t, "exec", "marineris-crowdsec", "cscli", "alerts", "list", "-o", "json"); !strings.Contains(out, "integration-test") {
+		t.Error("the lift deleted the history")
+	}
+
+	// CrowdSec stopped: a running Caddy keeps the Bans it knows (it asks for
+	// news every 15 seconds), one that restarts lets everyone through.
+	ban("kept while CrowdSec is stopped")
+	expectWeb(t, "the second Ban is not enforced", 403)
+	docker(t, "stop", "marineris-crowdsec")
+	expectCrowdSec(t, a, "crowdsec_not_answering")
+	if c, body, raw := a.do("POST", "/api/crowdsec/bans/lift", map[string]string{"address": ip}); c != 503 || body["code"] != "crowdsec_not_answering" {
+		t.Errorf("a lift while CrowdSec is stopped: %d %s", c, raw)
+	}
+	time.Sleep(20 * time.Second)
+	if got, _, _ := edgeGet(t, "https://web."+zone+"/", nil); got != 403 {
+		t.Errorf("a running Caddy forgot its Bans while CrowdSec is stopped: status %d", got)
+	}
+	docker(t, "restart", "marineris-caddy")
+	expectWeb(t, "traffic does not pass while CrowdSec is stopped", 200)
+
+	// A new password is taken when CrowdSec starts, and the Bans are back.
+	path := strings.TrimSpace(docker(t, "inspect", "-f", `{{range .Mounts}}{{if eq .Destination "/run/secrets/machine_password"}}{{.Source}}{{end}}{{end}}`, "marineris-crowdsec"))
+	const newPassword = "another-password-for-the-integration-test"
+	docker(t, "run", "--rm", "--user", "65532:65532", "--entrypoint", "sh", "-v", path+":/password", "marineris-caddy:"+env("IT_TAG", "dev"),
+		"-c", "printf %s "+newPassword+" > /password")
+	docker(t, "start", "marineris-crowdsec")
+	expectCrowdSec(t, a, "")
+	expectWeb(t, "the Ban is not enforced again", 403)
+	lift()
+	expectWeb(t, "the Ban is not lifted after CrowdSec's restart", 200)
+	for _, name := range []string{"marineris", "marineris-crowdsec"} {
+		if strings.Contains(docker(t, "logs", name), newPassword) {
+			t.Errorf("the log of %s holds the password", name)
+		}
+	}
+}

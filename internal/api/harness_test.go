@@ -22,6 +22,7 @@ import (
 	"github.com/photonring/marineris-server/internal/auth"
 	"github.com/photonring/marineris-server/internal/config"
 	"github.com/photonring/marineris-server/internal/configmgr"
+	"github.com/photonring/marineris-server/internal/crowdsec"
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/secrets"
@@ -339,18 +340,21 @@ func (l *serverLog) String() string {
 }
 
 type env struct {
-	t            *testing.T
-	srv          *Server
-	store        *store.Store
-	caddy        *fakeCaddy
-	docker       *fakeDocker
-	stacks       *fakeStacks
-	edge         *httptest.Server
-	local        *httptest.Server
-	setup        *setup.Service
-	autheliaKeys *fakeAutheliaPasskeys
-	configs      *configmgr.Manager
-	log          *serverLog
+	t        *testing.T
+	srv      *Server
+	store    *store.Store
+	caddy    *fakeCaddy
+	docker   *fakeDocker
+	stacks   *fakeStacks
+	crowdsec *fakeCrowdSec
+	// crowdsecClient is the server's real client of the fake CrowdSec.
+	crowdsecClient *crowdsec.Client
+	edge           *httptest.Server
+	local          *httptest.Server
+	setup          *setup.Service
+	autheliaKeys   *fakeAutheliaPasskeys
+	configs        *configmgr.Manager
+	log            *serverLog
 }
 
 func newEnv(t *testing.T) *env {
@@ -392,6 +396,8 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	log := slog.New(slog.NewTextHandler(out, nil))
 	fc, fd, fap := &fakeCaddy{}, newFakeDocker(), &fakeAutheliaPasskeys{}
 	fs := &fakeStacks{server: marinerisDocker{}}
+	fcs := newFakeCrowdSec(t)
+	csc := crowdsec.New(fcs.URL, func() (string, error) { return "machine-password", nil })
 	cm := configmgr.New(cfg, st, box, fc, fd, log)
 	cm.HealthTimeout = time.Second
 	cm.UsersGap = 0 // no real Authelia reads the file
@@ -405,11 +411,11 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		AutheliaPasskeys: fap,
 		Throttle:         auth.NewThrottle(),
 		Email:            &email.Sender{},
-		Configs:          cm, Docker: fd, Stacks: fs,
+		Configs:          cm, Docker: fd, Stacks: fs, CrowdSec: csc,
 		Log: log, Version: "test",
 		UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>ui</html>")) }),
 	})
-	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, stacks: fs, setup: sv, autheliaKeys: fap, configs: cm, log: out}
+	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)
 	e.edge = httptest.NewServer(srv.Handler(Edge))

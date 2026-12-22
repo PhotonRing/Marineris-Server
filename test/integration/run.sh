@@ -3,6 +3,7 @@
 # CA. Needs Docker with its compose plugin, and Go; no sudo.
 #
 #   test/integration/run.sh            # build images, start, test, stop
+#   IT_CROWDSEC=0 test/integration/run.sh  # without the CrowdSec tests
 #   KEEP=1 test/integration/run.sh     # leave the stack running afterwards
 #
 # Images are expected as marineris:$IT_TAG, marineris-caddy:$IT_TAG and

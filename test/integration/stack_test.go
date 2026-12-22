@@ -447,31 +447,13 @@ networks:
 		return nil
 	})
 
-	// --- CrowdSec: a ban decision blocks the client at the edge ----------
+	// --- CrowdSec: Bans enforced at the edge, seen and lifted --------------
 	if crowdsec {
 		cur := a.must("GET", "/api/config/components/caddy/current", nil)
 		if !strings.Contains(fmt.Sprint(cur["content"]), `"handler": "crowdsec"`) {
 			t.Fatal("the CrowdSec handler is not in the Caddy configuration")
 		}
-		ip := clientIPSeenByCaddy(t)
-		t.Logf("Caddy sees this client as %s", ip)
-		docker(t, "exec", "marineris-crowdsec", "cscli", "decisions", "add", "--ip", ip, "--duration", "10m", "--reason", "integration-test")
-		if err := poll(2*time.Minute, func() error {
-			if status, _, _ := edgeGet(t, "https://web."+zone+"/", nil); status != 403 {
-				return fmt.Errorf("status %d", status)
-			}
-			return nil
-		}); err != nil {
-			crowdsecDiagnostics(t)
-			t.Fatalf("ban not enforced: %v", err)
-		}
-		docker(t, "exec", "marineris-crowdsec", "cscli", "decisions", "delete", "--ip", ip)
-		waitFor(t, "ban to be lifted", 2*time.Minute, func() error {
-			if status, _, _ := edgeGet(t, "https://web."+zone+"/", nil); status != 200 {
-				return fmt.Errorf("status %d", status)
-			}
-			return nil
-		})
+		bansAreSeenAndLifted(t, a)
 	}
 
 	// --- A configuration Caddy rejects is rolled back --------------------
