@@ -264,4 +264,12 @@ func TestAUserInsteadOfTheGroupOfTheSameName(t *testing.T) {
 	if rules := e.autheliaRules(); !slices.Contains(rules, "media.example.com  user:lea two_factor") {
 		t.Errorf("route: %v", rules)
 	}
+	for action, want := range map[string]string{
+		"oidc_client.update": "client ID nextcloud; access: Restricted to Group lea → Restricted to User lea",
+		"route.access":       "from Restricted to Group lea to Restricted to User lea",
+	} {
+		if got := e.audited(action, "%[5]s")[0]; got != want {
+			t.Errorf("audit of %s: %q, want %q", action, got, want)
+		}
+	}
 }

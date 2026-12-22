@@ -235,22 +235,6 @@ func (f oidcClientFields) applyTo(ctx context.Context, s *Server, c *store.OIDCC
 	return nil
 }
 
-// clientAccessText describes who may sign in to a client in the audit log. A
-// Group and a User may have the same name: it says which one is meant.
-func clientAccessText(a store.Access) string {
-	if a.Auth != store.AuthRestricted {
-		return "any User"
-	}
-	var names []string
-	for _, g := range a.AllowList.Groups {
-		names = append(names, "Group "+g.Name)
-	}
-	for _, u := range a.AllowList.Users {
-		names = append(names, "User "+u.Username)
-	}
-	return "Restricted to " + cmp.Or(strings.Join(names, ", "), "no one")
-}
-
 // domainName is "" when the domain does not exist (any more).
 func domainName(domains []*store.Domain, id *int64) string {
 	for _, d := range domains {

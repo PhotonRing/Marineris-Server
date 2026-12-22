@@ -70,8 +70,8 @@ func (s *Server) resolveAccess(ctx context.Context, what, auth string, list *all
 	return out, nil
 }
 
-// accessText describes an access in the audit log, with the names on its
-// Allow-list.
+// accessText describes the access of a route in the audit log. A Group and a
+// User may have the same name: it says which one is meant.
 func accessText(a store.Access) string {
 	switch a.Auth {
 	case store.AuthNone:
@@ -79,11 +79,22 @@ func accessText(a store.Access) string {
 	case store.AuthAuthelia:
 		return "Signed-in"
 	}
-	names := a.AllowList.Names()
-	if len(names) == 0 {
-		return "Restricted to no one"
+	var names []string
+	for _, g := range a.AllowList.Groups {
+		names = append(names, "Group "+g.Name)
 	}
-	return "Restricted to " + strings.Join(names, ", ")
+	for _, u := range a.AllowList.Users {
+		names = append(names, "User "+u.Username)
+	}
+	return "Restricted to " + cmp.Or(strings.Join(names, ", "), "no one")
+}
+
+// clientAccessText is accessText for an OIDC client.
+func clientAccessText(a store.Access) string {
+	if a.Auth == store.AuthAuthelia {
+		return "any User"
+	}
+	return accessText(a)
 }
 
 // allowListsLeft is the audit detail of a deleted Group or User: the

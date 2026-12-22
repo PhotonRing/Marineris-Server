@@ -232,9 +232,9 @@ func TestRouteAccessChangesAreAudited(t *testing.T) {
 	slices.Reverse(got)
 	want := []string{
 		testUser + " media: Signed-in",
-		testUser + " media: from Signed-in to Restricted to family, friends",
-		testUser + " media: from Restricted to family, friends to Restricted to family",
-		testUser + " media: from Restricted to family to Restricted to family, dave",
+		testUser + " media: from Signed-in to Restricted to Group family, Group friends",
+		testUser + " media: from Restricted to Group family, Group friends to Restricted to Group family",
+		testUser + " media: from Restricted to Group family to Restricted to Group family, User dave",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("audit:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
