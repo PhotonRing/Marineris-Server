@@ -15,7 +15,6 @@
 {#if !status.enabled}
   <div class="alert warning notice" role="status">
     <strong>Bans are not enforced</strong>: CrowdSec is off, and a banned address reaches your server like any other.
-    <a href="/settings" use:link>Turn it on in the Settings</a>
   </div>
 {/if}
 {#if problem}

@@ -275,9 +275,11 @@ func TestStack(t *testing.T) {
 	settings := a.must("GET", "/api/settings", nil)
 	settings["acme_directory"] = "https://pebble:14000/dir"
 	settings["acme_trusted_root_file"] = "/it-certs/root.pem"
-	settings["crowdsec_enabled"] = crowdsec
 	delete(settings, "setup_complete")
 	a.must("PUT", "/api/settings", settings)
+	if !crowdsec { // on by default
+		a.must("POST", "/api/crowdsec/disable", nil)
+	}
 
 	// --- Domain (HTTP-01), demo stack and routes -------------------------
 	a.must("POST", "/api/domains", map[string]any{"name": zone})
@@ -458,6 +460,8 @@ networks:
 		freshStepUp(t, a, secret)
 		trustedAddressesAreApplied(t, a)
 		bannedVisitorPage(t, a)
+		scanIsDetected(t, a)
+		crowdSecIsTurnedOffAndOn(t, a)
 	}
 
 	// --- A configuration Caddy rejects is rolled back --------------------

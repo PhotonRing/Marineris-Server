@@ -133,7 +133,7 @@ func bansIn(alerts []crowdsec.Alert, now time.Time) []*ban {
 			if until.After(b.Until) {
 				b.Until = until
 			}
-			b.addReason(banReason{Reason: d.Scenario, Source: banSource(d.Origin), Until: until})
+			b.addReason(banReason{Reason: reasonOf(d), Source: banSource(d.Origin), Until: until})
 		}
 	}
 	slices.SortStableFunc(out, func(a, b *ban) int {

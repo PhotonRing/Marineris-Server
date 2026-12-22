@@ -4,6 +4,7 @@
   import { app, toast, loadMeta } from '../lib/state.svelte.js';
   import { namesOf } from '../lib/access.js';
   import { titleError } from '../lib/titles.js';
+  import { link } from '../lib/router.js';
   import BrandingCard from '../components/BrandingCard.svelte';
   import TitleField from '../components/TitleField.svelte';
 
@@ -75,7 +76,6 @@
         ui_host: s.ui_host,
         ui_protect_with_authelia: s.ui_protect_with_authelia,
         auth_subdomain: s.auth_subdomain,
-        crowdsec_enabled: s.crowdsec_enabled,
         default_rate_limit: { events: Number(s.default_rate_limit.events) || 0, window: s.default_rate_limit.window || '' },
         login_rate_limit: { events: Number(s.login_rate_limit.events) || 0, window: s.login_rate_limit.window || '' },
         home_page: s.home_page,
@@ -167,9 +167,9 @@
     </div>
 
     <div class="card">
-      <h2>Shield</h2>
-      <label class="check"><input type="checkbox" bind:checked={s.crowdsec_enabled} /> Block IPs banned by CrowdSec on every route</label>
-      <div class="grid mt">
+      <h2>Rate limits</h2>
+      <p class="muted small">Bans, and turning CrowdSec on or off, are on the <a href="/crowdsec" use:link>CrowdSec</a> page.</p>
+      <div class="grid">
         <div class="field">
           <label for="dre">Default rate limit (requests per IP)</label>
           <input id="dre" type="number" min="0" bind:value={s.default_rate_limit.events} />

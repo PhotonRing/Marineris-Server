@@ -2,8 +2,6 @@ package api
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -137,13 +135,7 @@ func TestConfigSummaryListsTheAnchors(t *testing.T) {
 	t.Parallel()
 	e, owner := restrictedEnv(t)
 	// With its key, Caddy also gets the CrowdSec app.
-	key := e.srv.Config.BouncerKeyPath()
-	if err := os.MkdirAll(filepath.Dir(key), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(key, []byte("bouncer-key"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	e.provisionCrowdSec()
 	mustDo(t, owner, "POST", "/api/routes", routeBody("jellyfin", store.AuthAuthelia))
 	off := routeBody("blog", store.AuthNone)
 	off["enabled"] = false
