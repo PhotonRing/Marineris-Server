@@ -288,6 +288,14 @@ func checkMounts(c *checker, setting string, mounts []types.ServiceVolumeConfig)
 	}
 }
 
+// checkAPISocket judges use_api_socket as the bind mount Compose makes of it.
+// Compose also hands over the registry credentials it knows: Marineris gives
+// it none (Manager.compose).
+func checkAPISocket(c *checker, setting string, _ bool) {
+	level, why := judgeDockerAccess(c.pol)
+	c.report(level, setting, "true", why)
+}
+
 const sharedMount = "what the container mounts there appears on the host"
 
 // checkVolumes judges the volumes a file declares, used or not: by what the

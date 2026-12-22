@@ -174,7 +174,7 @@ var settings = map[reflect.Type]fields{
 		"tmpfs":               allowed,
 		"ulimits":             allowed,
 		"umask":               allowed,
-		"use_api_socket":      refused(noDockerSocket),
+		"use_api_socket":      judged(checkAPISocket),
 		"user":                allowed,
 		"userns_mode":         judged(checkNamespace()),
 		"uts":                 judged(checkNamespace()),
@@ -304,7 +304,6 @@ var fileObject = fields{
 
 const (
 	noModels       = "'models' cannot work here: it needs a program that is not in Marineris"
-	noDockerSocket = "mounting the Docker socket is never allowed"
 	unknownSetting = "Marineris does not know this setting"
 )
 
@@ -318,7 +317,7 @@ type checker struct {
 }
 
 func (c *checker) report(level Level, setting, value, why string) {
-	c.out = append(c.out, Violation{Service: c.service, Setting: setting, Value: value, Message: why, Level: level})
+	c.out = append(c.out, Violation{Service: c.service, Setting: setting, Value: value, Message: why, Level: level, DockerAccess: why == controlsDocker})
 }
 
 // enter applies the classification of the objects inside a value.

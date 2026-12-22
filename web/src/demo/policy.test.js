@@ -17,6 +17,7 @@ const server = {
     { name: 'by-label', driver: 'local', system: true },
     { name: 'cloud', driver: 'rclone' },
     { name: 's_disk', driver: 'local', options: { type: 'ext4', device: '/dev/sdb1' } },
+    { name: 's_docker', driver: 'local', options: { type: 'none', o: 'bind', device: '/var/run/docker.sock' } },
     { name: 's_etc', driver: 'local', options: { type: 'none', o: 'bind', device: '/etc' } },
     { name: 's_media', driver: 'local', options: { type: 'none', o: 'bind', device: '/srv/media' } },
     { name: 's_nas', driver: 'local', options: { type: 'nfs', o: 'addr=192.168.1.2,rw', device: ':/media' } },
@@ -25,8 +26,8 @@ const server = {
 
 test('the stack policy: every finding of the server, in its words', () => {
   assert.ok(recorded.length > 100);
-  for (const { compose, findings } of recorded) {
-    assert.deepEqual(checkStack({ name: 's', compose, ...server }), findings || [], compose);
+  for (const { compose, roots = server.roots, findings } of recorded) {
+    assert.deepEqual(checkStack({ name: 's', compose, ...server, roots }), findings || [], compose);
   }
 });
 

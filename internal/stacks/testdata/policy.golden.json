@@ -1350,7 +1350,7 @@
     "service": "a",
     "setting": "volumes",
     "value": "/var/run/docker.sock:/var/run/docker.sock:rw",
-    "message": "mounting the Docker socket is never allowed",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
     "level": "refused"
    }
   ]
@@ -1362,7 +1362,7 @@
     "service": "a",
     "setting": "pre_start.volumes",
     "value": "/var/run/docker.sock:/var/run/docker.sock:rw",
-    "message": "mounting the Docker socket is never allowed",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
     "level": "refused"
    }
   ]
@@ -1662,7 +1662,7 @@
     "service": "a",
     "setting": "use_api_socket",
     "value": "true",
-    "message": "mounting the Docker socket is never allowed",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
     "level": "refused"
    }
   ]
@@ -1674,7 +1674,7 @@
     "service": "a",
     "setting": "pre_start.use_api_socket",
     "value": "true",
-    "message": "mounting the Docker socket is never allowed",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
     "level": "refused"
    }
   ]
@@ -2491,5 +2491,638 @@
  {
   "compose": "services: {a: {image: x, develop: {watch: [{path: /src, action: sync, target: /src}]}}}",
   "findings": []
+ },
+ {
+  "compose": "services: {a: {image: x, use_api_socket: true}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "use_api_socket",
+    "value": "true",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, use_api_socket: true}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "use_api_socket",
+    "value": "true",
+    "message": "gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var/run/docker.sock:/var/run/docker.sock']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/docker.sock:/var/run/docker.sock:rw",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var/run/docker.sock:/var/run/docker.sock']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/docker.sock:/var/run/docker.sock:rw",
+    "message": "gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var/run/docker.sock:/d.sock:ro']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/docker.sock:/d.sock:ro",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var/run/docker.sock:/d.sock:ro']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/docker.sock:/d.sock:ro",
+    "message": "gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: [{type: bind, source: /var/run/docker.sock, target: /d, bind: {propagation: rshared}}]}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/docker.sock:/d:rw,rshared",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: [{type: bind, source: /var/run/docker.sock, target: /d, bind: {propagation: rshared}}]}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/docker.sock:/d:rw,rshared",
+    "message": "gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], use_api_socket: true}]}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start.use_api_socket",
+    "value": "true",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], use_api_socket: true}]}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start.use_api_socket",
+    "value": "true",
+    "message": "gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['/var/run/docker.sock:/var/run/docker.sock']}]}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/var/run/docker.sock:/var/run/docker.sock:rw",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['/var/run/docker.sock:/var/run/docker.sock']}]}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "pre_start.volumes",
+    "value": "/var/run/docker.sock:/var/run/docker.sock:rw",
+    "message": "gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /var/run/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var/run/docker.sock, o: bind, type: none}",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /var/run/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var/run/docker.sock, o: bind, type: none}",
+    "message": "gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {docker: {}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.docker.driver_opts",
+    "value": "{device: /var/run/docker.sock, o: bind, type: none}",
+    "message": "the volume \"s_docker\" already exists: access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {docker: {}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.docker.driver_opts",
+    "value": "{device: /var/run/docker.sock, o: bind, type: none}",
+    "message": "the volume \"s_docker\" already exists: gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver: local, driver_opts: {type: none, o: 'ro,rbind', device: /var/run/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var/run/docker.sock, o: \"ro,rbind\", type: none}",
+    "message": "access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/var/run/docker.sock and run 'docker compose up -d' again",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver: local, driver_opts: {type: none, o: 'ro,rbind', device: /var/run/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var/run/docker.sock, o: \"ro,rbind\", type: none}",
+    "message": "gives access to Docker: the container will control the whole server, Marineris included",
+    "level": "unsafe",
+    "docker_access": true
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/run/docker.sock:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/run/docker.sock:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /run/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /run/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /run/docker.sock, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /run/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var/run/docker.sock/:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/docker.sock/:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var/run/docker.sock/",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /var/run/docker.sock/}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var/run/docker.sock/, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var/run/docker.sock/",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var/run/../run/docker.sock:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/../run/docker.sock:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var/run/../run/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /var/run/../run/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var/run/../run/docker.sock, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var/run/../run/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var//run/docker.sock:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var//run/docker.sock:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var//run/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /var//run/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var//run/docker.sock, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var//run/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var/run/./docker.sock:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/./docker.sock:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var/run/./docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /var/run/./docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var/run/./docker.sock, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var/run/./docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/run/user/1000/docker.sock:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/run/user/1000/docker.sock:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /run/user/1000/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /run/user/1000/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /run/user/1000/docker.sock, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /run/user/1000/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/proc/1/root/run/docker.sock:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/proc/1/root/run/docker.sock:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /proc/1/root/run/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /proc/1/root/run/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /proc/1/root/run/docker.sock, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /proc/1/root/run/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/srv/docker.sock:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/srv/docker.sock:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /srv/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /srv/docker.sock}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /srv/docker.sock, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /srv/docker.sock",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x, volumes: ['/var/run/docker.sock/x:/d']}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "service": "a",
+    "setting": "volumes",
+    "value": "/var/run/docker.sock/x:/d:rw",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var/run/docker.sock/x",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: none, o: bind, device: /var/run/docker.sock/x}}}",
+  "roots": [
+   "/opt/marineris/data/stacks",
+   "/srv",
+   "/mnt",
+   "/var/run/docker.sock"
+  ],
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /var/run/docker.sock/x, o: bind, type: none}",
+    "message": "the Docker socket is only accepted under its usual path: write /var/run/docker.sock instead of /var/run/docker.sock/x",
+    "level": "refused"
+   }
+  ]
  }
 ]
