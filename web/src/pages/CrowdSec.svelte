@@ -10,11 +10,13 @@
   import CrowdSecSharing from '../components/CrowdSecSharing.svelte';
   import CrowdSecBans from '../components/CrowdSecBans.svelte';
   import CrowdSecDetections from '../components/CrowdSecDetections.svelte';
+  import CrowdSecTrusted from '../components/CrowdSecTrusted.svelte';
   import CrowdSecHelp from '../components/CrowdSecHelp.svelte';
 
   const tabs = [
     { id: 'bans', label: 'Bans', component: CrowdSecBans },
     { id: 'detections', label: 'Detections', component: CrowdSecDetections },
+    { id: 'trusted', label: 'Trusted addresses', component: CrowdSecTrusted },
   ];
 
   let status = $state(null);

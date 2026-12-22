@@ -6,10 +6,10 @@ import { demoBans } from './bans.js';
 import { demoDetections } from './detections.js';
 import { demoSharing } from './sharing.js';
 import { demoSwitch } from './switch.js';
+import { demoTrusted } from './trusted.js';
 
 const VISITOR = '203.0.113.24';
-// Never banned: the Trusted addresses, and a list made with cscli.
-const trusted = [{ address: '192.0.2.32/28' }];
+// Never banned either: a list made with cscli.
 const elsewhere = [{ name: 'uptime-monitor', items: ['192.0.2.200'] }];
 
 export function crowdsec({ db, ok, fail, audit, applied, unconfirmed }) {
@@ -20,7 +20,8 @@ export function crowdsec({ db, ok, fail, audit, applied, unconfirmed }) {
     return answer;
   }
   const bans = demoBans({ ok, fail, audit, refused });
-  const ban = demoBanAdd({ bans, visitor: VISITOR, trusted: () => trusted, elsewhere: () => elsewhere, ok, fail, audit, refused });
+  const trusted = demoTrusted({ ok, fail, audit, refused, unconfirmed, bans, visitor: VISITOR, elsewhere });
+  const ban = demoBanAdd({ bans, visitor: VISITOR, trusted: trusted.current, elsewhere: () => elsewhere, ok, fail, audit, refused });
   const sharing = demoSharing({ ok, fail, audit, refused });
   const onOff = demoSwitch({ db, ok, fail, audit, applied, unconfirmed });
   const routes = [
@@ -30,6 +31,7 @@ export function crowdsec({ db, ok, fail, audit, applied, unconfirmed }) {
     ...bans.routes,
     ...ban.routes,
     ...demoDetections({ db, ok, fail }).routes,
+    ...trusted.routes,
   ];
   return { routes, refusedInSettings: onOff.refusedInSettings };
 }
