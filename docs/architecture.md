@@ -35,8 +35,8 @@
 ## Data and source of truth
 
 Everything an administrator edits lives in SQLite (`data/marineris.db`, mode
-0600). Credentials (DNS API keys, TOTP secrets, the SMTP password, stack `.env`), the
-Overrides and the configuration history are sealed with AES-256-GCM using the master key
+0600). Credentials (DNS API keys, TOTP secrets, the SMTP password, stack `.env`), what
+the Owner accepted of each Unsafe stack, the Overrides and the configuration history are sealed with AES-256-GCM using the master key
 `data/secrets/master.key` (0600). Each sealed value is bound to its row (the
 GCM additional data), so ciphertexts cannot be swapped between rows.
 

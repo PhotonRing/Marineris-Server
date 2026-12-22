@@ -273,7 +273,7 @@ func TestStack(t *testing.T) {
 
 	// The policy refuses dangerous stacks before anything reaches Docker.
 	c, body, _ := a.do("POST", "/api/stacks/check", map[string]any{"name": "evil", "compose": "services:\n  x:\n    image: alpine:3\n    volumes: ['/var/run/docker.sock:/var/run/docker.sock']\n"})
-	if c != 200 || len(body["blocking"].([]any)) == 0 {
+	if c != 200 || body["policy"] != "refused" {
 		t.Fatalf("docker.sock mount not flagged: %v", body)
 	}
 
@@ -290,6 +290,23 @@ networks:
 `
 	a.must("POST", "/api/stacks", map[string]any{"name": "demo", "compose": compose})
 	a.must("POST", "/api/stacks/demo/deploy", nil)
+
+	// An unsafe setting waits for the Owner, then the stack deploys.
+	saved := a.must("POST", "/api/stacks", map[string]any{"name": "unsafe",
+		"compose": "services:\n  app:\n    image: caddy:2.11-alpine\n    container_name: it-unsafe\n    command: [caddy, respond]\n    cap_add: [SYS_PTRACE]\n"})
+	if c, body, _ := a.do("POST", "/api/stacks/unsafe/deploy", nil); saved["policy"] != "waiting" || c != 422 || body["code"] != "waits_for_owner" {
+		t.Fatalf("unsafe stack: saved as %v, deployment answered %d %v", saved["policy"], c, body)
+	}
+	if c, _, _ := a.do("GET", "/api/containers/it-unsafe", nil); c != 404 {
+		t.Fatalf("the unsafe stack has a container before it is accepted (HTTP %d)", c)
+	}
+	a.must("POST", "/api/stacks/unsafe/accept", map[string]any{"version": saved["version"],
+		"settings": []map[string]string{{"service": "app", "setting": "cap_add", "value": "SYS_PTRACE"}}})
+	a.must("POST", "/api/stacks/unsafe/deploy", nil)
+	if d := a.must("GET", "/api/containers/it-unsafe", nil); d["state"] != "running" {
+		t.Fatalf("the accepted stack is %v", d["state"])
+	}
+	a.must("DELETE", "/api/stacks/unsafe", nil)
 
 	a.must("POST", "/api/routes", map[string]any{"name": "web", "host": "web." + zone, "kind": "container",
 		"target": map[string]any{"container": "it-web", "port": 8000}, "auth": "none", "enabled": true})

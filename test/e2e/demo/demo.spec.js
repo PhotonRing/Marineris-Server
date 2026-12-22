@@ -751,6 +751,72 @@ test('stack buttons fit the state and explain themselves; rename', async ({ page
   expect(problems).toEqual([]);
 });
 
+// Confirms the visitor's identity: the demo takes any password and code.
+async function confirmIdentity(page) {
+  const dialog = page.getByRole('dialog').filter({ hasText: "Confirm it's you" });
+  await dialog.getByLabel('Password').fill('demo');
+  await dialog.getByLabel('Authenticator code').fill('123456');
+  await dialog.getByRole('button', { name: 'Confirm' }).click();
+}
+
+test('the Owner accepts an Unsafe stack, then deploys it', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks');
+  const row = page.getByRole('row', { name: /home/ });
+  await row.getByRole('button', { name: 'Deploy' }).click();
+  const list = page.getByRole('table', { name: 'Unsafe settings' });
+  await expect(list.getByRole('row')).toHaveCount(3);
+  await expect(list.getByRole('row').nth(2)).toContainText(/home-assistant\s*devices\s*\/dev\/ttyACM0:\/dev\/ttyUSB0:rwm\s*direct access to host devices/);
+  // Nothing happens without accepting.
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(row).toContainText('0 / 0 running');
+  await row.getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByText('waits for the Owner', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+  await page.getByRole('button', { name: 'Accept and deploy' }).click();
+  await confirmIdentity(page);
+  await expect(page.getByText('home deployed')).toBeVisible();
+  await expect(page.getByText('unsafe, accepted')).toBeVisible();
+  // An edit that changes nothing unsafe is not asked about.
+  await page.getByLabel('Image', { exact: true }).fill('ghcr.io/home-assistant/home-assistant:2027.1');
+  await page.getByRole('button', { name: 'Save & recreate' }).click();
+  await expect(page.getByText('home-assistant saved and recreated')).toBeVisible();
+  // A value changed in .env is.
+  await page.getByRole('button', { name: /compose\.yaml/ }).click();
+  await page.getByLabel(/^\.env/).fill('ZIGBEE_STICK=/dev/sda');
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(list.getByRole('row', { name: /sda/ })).not.toContainText('already accepted');
+  await expect(list.getByRole('row', { name: /NET_ADMIN/ })).toContainText('already accepted');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('waits for the Owner', { exact: true })).toBeVisible();
+  await page.goto('./#/audit');
+  await expect(page.getByText('home-assistant: cap_add = NET_ADMIN; home-assistant: devices = (value from .env)')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('an Unsafe stack waits for the Owner when someone else writes it', async ({ page }) => {
+  const problems = watch(page);
+  // Once ownership is handed over, admin is any other Administrator.
+  await page.goto('./#/users/2');
+  page.on('dialog', (d) => d.accept());
+  await page.getByRole('checkbox', { name: 'Administrator (admins)' }).check();
+  await page.getByRole('button', { name: 'Save Groups' }).click();
+  await page.getByRole('button', { name: 'Make Owner…' }).click();
+  await expect(page.locator('.toast', { hasText: 'lea is now the Owner' })).toBeVisible();
+  await page.goto('./#/stacks');
+  await page.getByRole('button', { name: 'New stack' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('vpn');
+  await page.getByLabel('compose.yaml').fill('services:\n  vpn:\n    image: vpn:1\n    cap_add: [NET_ADMIN]\n');
+  await page.getByRole('button', { name: 'Save & deploy' }).click();
+  await expect(page.getByText('Stack vpn saved: it waits for the Owner')).toBeVisible();
+  await expect(page.getByText(/waits for the Owner, who alone can accept the settings below/)).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Policy findings' }).getByRole('listitem')).toHaveText(/unsafe\s*vpn\s*cap_add: NET_ADMIN/);
+  await expect(page.getByRole('button', { name: 'Review and accept' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+  await expect(page.getByText(/^the stack waits for the Owner/)).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test('no stack takes the name of the Compose project of Marineris', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/stacks');

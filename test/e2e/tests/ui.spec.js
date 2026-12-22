@@ -133,7 +133,7 @@ test('a stack named like the project of Marineris can only be read and deleted',
   let stored = true;
   let deleted = '';
   await page.route('**/api/stacks', (r) =>
-    r.fulfill({ json: stored ? [{ name: 'marineris', reserved: true, state: 'running', running: 1, containers: 1, services: 1, icon: '', main: 'app', unsafe_ack: false, pending_changes: true, deployed_at: at }] : [] }),
+    r.fulfill({ json: stored ? [{ name: 'marineris', reserved: true, state: 'running', running: 1, containers: 1, services: 1, icon: '', main: 'app', pending_changes: true, deployed_at: at }] : [] }),
   );
   await page.route('**/api/stacks/marineris/services', (r) =>
     r.fulfill({ json: { main: 'app', icon: '', state: 'running', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
@@ -144,7 +144,7 @@ test('a stack named like the project of Marineris can only be read and deleted',
       deleted = new URL(r.request().url()).search;
       return r.fulfill({ json: { ok: true } });
     }
-    return r.fulfill({ json: { name: 'marineris', compose, env: '', unsafe_ack: false, reserved: true, deployed_at: at } });
+    return r.fulfill({ json: { name: 'marineris', compose, env: '', reserved: true, deployed_at: at } });
   });
   await login(page, 1);
   await page.getByRole('link', { name: 'Stacks', exact: true }).click();
@@ -167,6 +167,43 @@ test('a stack named like the project of Marineris can only be read and deleted',
   await dialog.getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByText('No stacks yet.')).toBeVisible();
   expect(deleted).toBe('?volumes=false');
+  expect(problems).toEqual([]);
+});
+
+// The answers are made up: without Docker, no stack can be accepted.
+test('the Owner accepts what the server shows, and sees it again when it changed', async ({ page }) => {
+  const problems = watchConsole(page);
+  const service = { name: 'app', image: 'nginx', restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'not_deployed', containers: [] };
+  const finding = (value) => ({ service: 'app', setting: 'devices', value, message: 'direct access to host devices', level: 'unsafe' });
+  const stack = { name: 'home', compose: 'services: {}', env: '', reserved: false, deployed_at: null, version: 'v1', policy: 'waiting', findings: [finding('/dev/a:/dev/a:rwm')] };
+  const accepted = [];
+  await page.route('**/api/stacks/home/services', (r) =>
+    r.fulfill({ json: { main: 'app', icon: '', state: 'not_deployed', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
+  );
+  await page.route(/\/api\/stacks\/home$/, (r) => r.fulfill({ json: stack }));
+  await page.route('**/api/stacks/home/accept', (r) => {
+    accepted.push(r.request().postDataJSON());
+    if (accepted.length === 1) {
+      Object.assign(stack, { version: 'v2', findings: [finding('/dev/b:/dev/b:rwm')] });
+      return r.fulfill({ status: 409, json: { code: 'stack_changed', error: 'the stack changed' } });
+    }
+    Object.assign(stack, { policy: 'accepted', findings: stack.findings.map((f) => ({ ...f, accepted: true })) });
+    return r.fulfill({ json: stack });
+  });
+  await login(page, 1);
+  await page.goto('/stacks/home');
+  await page.getByRole('button', { name: 'Review and accept' }).click();
+  const dialog = page.getByRole('dialog', { includeHidden: false });
+  await expect(dialog.getByRole('cell', { name: '/dev/a:/dev/a:rwm' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(dialog.getByText(/changed since this list was shown/)).toBeVisible();
+  await expect(dialog.getByRole('cell', { name: '/dev/b:/dev/b:rwm' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(page.getByText('unsafe, accepted')).toBeVisible();
+  expect(accepted).toEqual([
+    { version: 'v1', settings: [{ service: 'app', setting: 'devices', value: '/dev/a:/dev/a:rwm' }] },
+    { version: 'v2', settings: [{ service: 'app', setting: 'devices', value: '/dev/b:/dev/b:rwm' }] },
+  ]);
   expect(problems).toEqual([]);
 });
 

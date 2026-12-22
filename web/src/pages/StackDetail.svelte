@@ -15,7 +15,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { get, post, put, del, describe } from '../lib/api.js';
   import { path, navigate, link } from '../lib/router.js';
-  import { toast } from '../lib/state.svelte.js';
+  import { app, toast } from '../lib/state.svelte.js';
   import Modal from '../components/Modal.svelte';
   import AppIcon from '../components/AppIcon.svelte';
   import StateBadge from '../components/StateBadge.svelte';
@@ -23,6 +23,7 @@
   import EnvEditor from '../components/EnvEditor.svelte';
   import MountsEditor from '../components/MountsEditor.svelte';
   import PolicyFindings from '../components/PolicyFindings.svelte';
+  import AcceptDialog from '../components/AcceptDialog.svelte';
 
   const name = decodeURIComponent($path.split('/')[2] || '');
   const base = `/api/stacks/${encodeURIComponent(name)}`;
@@ -59,7 +60,6 @@
   // Compose editor (whole stack).
   let compose = $state('');
   let envText = $state('');
-  let unsafeAck = $state(false);
   let check = $state(null);
 
   // Logs.
@@ -99,7 +99,6 @@
     stack = await get(base);
     compose = stack.compose;
     envText = stack.env;
-    unsafeAck = stack.unsafe_ack;
   }
 
   onMount(async () => {
@@ -181,6 +180,22 @@
     if (follow && tab === 'logs') logsTimer = setInterval(() => !document.hidden && loadLogs(), 3000);
   });
 
+  let isOwner = $derived(!!app.session?.rights?.owner);
+  let acceptOpen = $state(false);
+  let afterAccept = $state(null); // the deployment the acceptance was for
+
+  function askAccept(then = null) {
+    afterAccept = then;
+    acceptOpen = true;
+  }
+
+  async function accepted() {
+    toast(`Unsafe settings of ${name} accepted`);
+    const { compose: _, env: __, ...rest } = await get(base); // keeps the editors as they are
+    stack = { ...stack, ...rest };
+    await afterAccept?.();
+  }
+
   async function run(key, fn, done) {
     busy = key;
     try {
@@ -188,7 +203,8 @@
       if (done) toast(done);
       await loadSummary();
     } catch (err) {
-      toast(describe(err), 'error');
+      if (err.code === 'waits_for_owner' && isOwner) askAccept(() => run(key, fn, done));
+      else toast(describe(err), 'error');
     } finally {
       busy = '';
     }
@@ -230,23 +246,23 @@
     // the form of the service that was saved, and only when it was saved
     // (a refused change stays in the form to be corrected).
     const service = selected;
-    let stored = false;
-    await run(
-      'save',
-      async () => {
-        const res = await put(`${base}/services/${encodeURIComponent(service)}`, body);
-        compose = res.compose;
-        stack = { ...stack, compose: res.compose };
-        stored = true;
-      },
-      deploy ? `${service} saved and recreated` : `${service} saved — recreate it to apply`,
-    );
+    let stored = null;
+    await run('save', async () => {
+      stored = await put(`${base}/services/${encodeURIComponent(service)}`, body);
+      compose = stored.compose;
+      stack = { ...stack, ...stored };
+      if (stored.policy === 'waiting') toast(`${service} saved: the stack waits for the Owner`);
+      else toast(stored.deployed ? `${service} saved and recreated` : `${service} saved — recreate it to apply`);
+    });
     if (stored && selected === service) resetForm();
+    if (stored?.policy === 'waiting' && deploy && isOwner) {
+      askAccept(() => run('recreate', () => post(`${base}/services/${encodeURIComponent(service)}/recreate`), `${service} recreated`));
+    }
   }
 
   async function runCheck() {
     try {
-      check = await post('/api/stacks/check', { name, compose, env: envText, unsafe_ack: unsafeAck });
+      check = await post('/api/stacks/check', { name, compose, env: envText });
     } catch (err) {
       check = { error: describe(err) };
     }
@@ -255,15 +271,17 @@
   async function saveCompose(deploy) {
     busy = 'compose';
     try {
-      await put(base, { name, compose, env: envText, unsafe_ack: unsafeAck });
-      toast(`Stack ${name} saved`);
-      if (deploy) {
+      const saved = await put(base, { name, compose, env: envText });
+      const waiting = saved.policy === 'waiting';
+      toast(waiting ? `Stack ${name} saved: it waits for the Owner` : `Stack ${name} saved`);
+      if (deploy && !waiting) {
         await post(`${base}/deploy`);
         toast(`Stack ${name} deployed`);
       }
       await loadStack();
       await loadSummary();
       check = null;
+      if (deploy && waiting && isOwner) askAccept(() => stackAction('deploy', `Stack ${name} deployed`));
     } catch (err) {
       toast(describe(err), 'error');
       await runCheck();
@@ -322,7 +340,8 @@
             <StateBadge state={summary.state} />
             <span class="muted">{summary.services.length} service{summary.services.length === 1 ? '' : 's'} · deployed {stack.deployed_at ? new Date(stack.deployed_at).toLocaleString() : 'never'}</span>
             {#if stack.reserved}<span class="badge warn">reserved name</span>{/if}
-            {#if stack.unsafe_ack}<span class="badge warn" title="This stack may use settings the security policy blocks by default">unsafe allowed</span>{/if}
+            {#if stack.policy === 'waiting'}<span class="badge warn" title="Its unsafe settings have to be accepted by the Owner before it is deployed">waits for the Owner</span>{/if}
+            {#if stack.policy === 'accepted'}<span class="badge" title="The Owner accepted settings that can give its containers control of the server">unsafe, accepted</span>{/if}
             {#if summary.pending_changes}<span class="badge warn" title="compose.yaml was saved after the last deployment: press Apply changes">changes not applied</span>{/if}
           </div>
         </div>
@@ -357,6 +376,18 @@
       </div>
     {/if}
 
+    {#if stack.policy === 'waiting'}
+      <div class="alert warning spread">
+        {#if isOwner}
+          <span>This stack waits for you: it has settings that can give its containers control of the server. It is deployed only once you accept them.</span>
+          <button onclick={() => askAccept()} title="See the unsafe settings of this stack and accept them">Review and accept</button>
+        {:else}
+          <span>This stack waits for the Owner, who alone can accept the settings below. Until then it can be edited, not deployed.</span>
+        {/if}
+      </div>
+      {#if !isOwner}<PolicyFindings check={stack} />{/if}
+    {/if}
+
     <div class={{ 'stack-layout': !stack.reserved }}>
       {#if !stack.reserved}
         <nav class="card service-list" aria-label="Services">
@@ -389,7 +420,6 @@
             <textarea id="se" class="code" bind:value={envText} readonly={stack.reserved} spellcheck="false" placeholder="TZ=Europe/Paris"></textarea>
           </div>
           {#if !stack.reserved}
-            <label class="check"><input type="checkbox" bind:checked={unsafeAck} /> Allow unsafe settings (privileged, host namespaces, dangerous capabilities, devices) — requires confirming your identity</label>
             <div class="help small muted mt">Labels: <code>io.marineris.main: "true"</code> picks the service whose icon represents the stack; <code>io.marineris.icon: jellyfin</code> (a <a href="https://dashboardicons.com" target="_blank" rel="noopener noreferrer">dashboard-icons</a> name or an https URL) sets a service's icon.</div>
             <PolicyFindings {check} />
             <div class="row end mt">
@@ -550,6 +580,8 @@
     <p class="muted">Loading…</p>
   {/if}
 </div>
+
+<AcceptDialog bind:open={acceptOpen} {name} deploys={!!afterAccept} onaccepted={accepted} />
 
 <Modal bind:open={deleteOpen} title="Delete stack">
   {#if stack?.reserved}

@@ -126,12 +126,17 @@ export function seed() {
     containers,
     stacks: [
       {
-        name: 'media', unsafe_ack: false, created_at: ago(3100), updated_at: ago(3100), deployed_at: ago(2950), env: 'TZ=Europe/Paris\n',
+        name: 'media', acceptances: [], created_at: ago(3100), updated_at: ago(3100), deployed_at: ago(2950), env: 'TZ=Europe/Paris\n',
         compose: '# Films and series, and a request page for the family.\nservices:\n  jellyfin:\n    image: jellyfin/jellyfin:10.11\n    container_name: jellyfin\n    restart: unless-stopped\n    environment:\n      TZ: ${TZ}\n      JELLYFIN_PublishedServerUrl: "https://media.mars.example"\n    volumes:\n      - config:/config\n      - /srv/media:/media:ro\n    networks:\n      - default\n      - apps\n    labels:\n      io.marineris.main: "true"\n  jellyseerr:\n    image: fallenbagel/jellyseerr:2\n    container_name: jellyseerr\n    restart: unless-stopped\n    environment:\n      TZ: ${TZ}\n      LOG_LEVEL: info\n    volumes:\n      - requests:/app/config\nvolumes:\n  config: {}\n  requests: {}\nnetworks:\n  apps:\n    external: true\n    name: marineris-apps\n',
       },
       {
-        name: 'monitoring', unsafe_ack: false, created_at: ago(2850), updated_at: ago(2850), deployed_at: ago(2840), env: '',
+        name: 'monitoring', acceptances: [], created_at: ago(2850), updated_at: ago(2850), deployed_at: ago(2840), env: '',
         compose: 'services:\n  uptime-kuma:\n    image: louislam/uptime-kuma:2\n    container_name: uptime-kuma\n    restart: unless-stopped\n    volumes:\n      - data:/app/data\n    networks:\n      - default\n      - apps\nvolumes:\n  data: {}\nnetworks:\n  apps:\n    external: true\n    name: marineris-apps\n',
+      },
+      {
+        // Waits for the Owner: its USB stick comes from .env.
+        name: 'home', acceptances: [], created_at: ago(90), updated_at: ago(90), deployed_at: null, env: 'ZIGBEE_STICK=/dev/ttyACM0\n',
+        compose: '# Home automation, with a Zigbee USB stick.\nservices:\n  home-assistant:\n    image: ghcr.io/home-assistant/home-assistant:2026.12\n    restart: unless-stopped\n    devices:\n      - ${ZIGBEE_STICK}:/dev/ttyUSB0\n    cap_add: [NET_ADMIN]\n    volumes:\n      - config:/config\nvolumes:\n  config: {}\n',
       },
     ],
     volumes: [
@@ -166,6 +171,7 @@ export function seed() {
       { id: 1, component: 'caddy', created_at: ago(2900), actor: 'admin', reason: 'route jellyfin added', status: 'superseded', error: '' },
     ],
     audit: [
+      ['stack.create', 'home', '', 90],
       ['override.suspend', 'authelia', 'after: startup', 60, 'system'],
       ['override.save', 'authelia', '', 1300],
       ['override.save', 'caddy', '', 1400],

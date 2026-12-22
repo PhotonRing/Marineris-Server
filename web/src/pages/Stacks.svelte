@@ -1,11 +1,12 @@
 <script>
   import { onMount } from 'svelte';
   import { get, post, put, del, describe } from '../lib/api.js';
-  import { toast } from '../lib/state.svelte.js';
+  import { app, toast } from '../lib/state.svelte.js';
   import Modal from '../components/Modal.svelte';
   import AppIcon from '../components/AppIcon.svelte';
   import StateBadge from '../components/StateBadge.svelte';
   import PolicyFindings from '../components/PolicyFindings.svelte';
+  import AcceptDialog from '../components/AcceptDialog.svelte';
   import { link, navigate } from '../lib/router.js';
 
   const template = `services:
@@ -24,14 +25,18 @@
   let name = $state('');
   let compose = $state('');
   let envText = $state('');
-  let unsafeAck = $state(false);
   let check = $state(null);
   let busy = $state(false);
+  let acceptOpen = $state(false);
+  let acceptName = $state('');
+  let acceptOpens = false; // the stack's page is opened next
   let deleteOpen = $state(false);
   let deleteName = $state('');
   let deleteReserved = $state(false);
   let deleteConfirm = $state('');
   let deleteVolumes = $state(false);
+
+  let isOwner = $derived(!!app.session?.rights?.owner);
 
   async function load() {
     try {
@@ -47,7 +52,6 @@
     name = '';
     compose = template;
     envText = '';
-    unsafeAck = false;
     check = null;
     editorOpen = true;
   }
@@ -56,7 +60,7 @@
 
   async function runCheck() {
     try {
-      check = await post('/api/stacks/check', { name: name || 'check', compose, env: envText, unsafe_ack: unsafeAck });
+      check = await post('/api/stacks/check', { name: name || 'check', compose, env: envText });
     } catch (err) {
       check = { error: describe(err) };
     }
@@ -65,12 +69,18 @@
   async function save(deploy) {
     busy = true;
     try {
-      const body = { name, compose, env: envText, unsafe_ack: unsafeAck };
-      if (editing) await put(`/api/stacks/${encodeURIComponent(editing)}`, body);
-      else await post('/api/stacks', body);
+      const body = { name, compose, env: envText };
+      const saved = editing ? await put(`/api/stacks/${encodeURIComponent(editing)}`, body) : await post('/api/stacks', body);
       editing = name;
-      toast(`Stack ${name} saved`);
-      if (deploy) {
+      const waiting = saved.policy === 'waiting';
+      toast(waiting ? `Stack ${name} saved: it waits for the Owner` : `Stack ${name} saved`);
+      if (deploy && waiting && isOwner) {
+        editorOpen = false;
+        await load();
+        askAccept(name, true);
+        return;
+      }
+      if (deploy && !waiting) {
         await post(`/api/stacks/${encodeURIComponent(name)}/deploy`);
         toast(`Stack ${name} deployed`);
       }
@@ -90,8 +100,21 @@
       toast(`${s.name}: ${what === 'down' ? 'stopped' : s.containers ? 'changes applied' : 'deployed'}`);
       await load();
     } catch (err) {
-      toast(describe(err), 'error');
+      if (err.code === 'waits_for_owner' && isOwner) askAccept(s.name, false);
+      else toast(describe(err), 'error');
     }
+  }
+
+  // The Owner accepts a stack that was to be deployed, which it then is.
+  function askAccept(stack, opens) {
+    acceptName = stack;
+    acceptOpens = opens;
+    acceptOpen = true;
+  }
+
+  async function accepted() {
+    await action({ name: acceptName }, 'deploy');
+    if (acceptOpens) open({ name: acceptName });
   }
 
   function askDelete(s) {
@@ -132,7 +155,6 @@
                 <span><strong>{s.name}</strong>{#if s.services !== undefined}<span class="muted small">&nbsp;· {s.services} service{s.services === 1 ? '' : 's'}</span>{/if}</span>
               </a>
               {#if s.reserved}<span class="badge warn" title="This is the name of Marineris's own Compose project: this stack can only be opened and deleted">reserved name</span>{/if}
-              {#if s.unsafe_ack}<span class="badge warn">unsafe allowed</span>{/if}
             </td>
             <td><StateBadge state={s.state} /></td>
             <td>{s.running} / {s.containers} running</td>
@@ -173,7 +195,6 @@
     <label for="se">.env <span class="muted small">(encrypted at rest; used for ${'{'}VARIABLE{'}'} interpolation)</span></label>
     <textarea id="se" class="code" bind:value={envText} spellcheck="false" placeholder="TZ=Europe/Paris"></textarea>
   </div>
-  <label class="check"><input type="checkbox" bind:checked={unsafeAck} /> Allow unsafe settings (privileged, host namespaces, dangerous capabilities, devices) — requires confirming your identity</label>
   <PolicyFindings {check} />
   {#snippet actions()}
     <button onclick={runCheck}>Check policy</button>
@@ -181,6 +202,8 @@
     <button class="primary" onclick={() => save(true)} disabled={busy || !name}>Save & deploy</button>
   {/snippet}
 </Modal>
+
+<AcceptDialog bind:open={acceptOpen} name={acceptName} deploys onaccepted={accepted} oncancel={() => acceptOpens && open({ name: acceptName })} />
 
 <Modal bind:open={deleteOpen} title="Delete stack">
   {#if deleteReserved}

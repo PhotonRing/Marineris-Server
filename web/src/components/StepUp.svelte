@@ -52,7 +52,7 @@
 </script>
 
 <Modal bind:open title="Confirm it's you" onclose={() => app.stepUp && finish(false)}>
-  <p class="muted">This action is sensitive. Confirm your identity to continue.</p>
+  <p class="muted">This action is sensitive. Confirm your identity to continue.{#if import.meta.env.VITE_DEMO === '1'}{' '}In this demo, any password and code will do.{/if}</p>
   {#if error}<div class="alert error">{error}</div>{/if}
   <form onsubmit={submit}>
     <div class="field">

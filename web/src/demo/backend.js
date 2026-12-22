@@ -8,12 +8,14 @@ import { emailRoutes } from './email.js';
 import { overrides } from './override.js';
 import { parseServices, editService, topVolumes } from './compose.js';
 import { checkStack } from './policy.js';
+import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from './acceptance.js';
 import { sharedText, titleError, visibleTextError } from '../lib/titles.js';
 
 const BIND_ROOTS = ['/srv', '/mnt', '/media'];
 
 const db = seed();
 let nextId = 100;
+let confirmedAt = 0; // the last time the visitor confirmed their identity
 
 const ok = (data) => ({ ok: true, status: 200, data });
 const fail = (status, code, error, details) => ({ ok: false, status, data: { code, error, ...(details ? { details } : {}) } });
@@ -204,9 +206,32 @@ function hub() {
   };
 }
 
-function stackCheck({ name, compose, env }, ack) {
-  const violations = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers });
-  return { violations, blocking: violations.filter((x) => x.level !== 'unsafe' || !ack) };
+const stackFindings = ({ name, compose, env }) => {
+  const found = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers });
+  return name === OWN_PROJECT ? [...found, { setting: 'name', value: name, message: ownProject, level: 'refused' }] : found;
+};
+// The findings of a stack and its state, given what the Owner accepted.
+const stackReview = (s, accepted = s.acceptances) => review(stackFindings(s), accepted);
+
+// Why a stack is not deployed, or undefined.
+function stackBlocked(findings) {
+  const blocking = findings.filter((f) => !f.accepted);
+  if (!blocking.length) return;
+  if (blocking.every((f) => f.level === 'unsafe')) return fail(422, 'waits_for_owner', 'the stack waits for the Owner, who alone can accept its unsafe settings', blocking);
+  return fail(422, 'policy', 'the stack violates the security policy', blocking);
+}
+
+const stackVersion = (s) => JSON.stringify([s.compose, s.env]);
+
+function stackDetail(s) {
+  const { acceptances: _, ...shown } = s;
+  return { ...shown, reserved: s.name === OWN_PROJECT, version: stackVersion(s), ...stackReview(s) };
+}
+
+// Saves a stack, without the acceptances that match no finding any more.
+function saveStack(s, change) {
+  Object.assign(s, change, { updated_at: iso() });
+  s.acceptances = keepAccepted(stackFindings(s), s.acceptances);
 }
 
 // The Authelia settings: same ranges and messages as internal/authelia/settings.go.
@@ -391,7 +416,7 @@ function stackView(s) {
   const own = db.containers.filter((c) => c.stack === s.name);
   const sum = stackServices(s);
   return {
-    name: s.name, containers: own.length, running: own.filter((c) => c.state === 'running').length, unsafe_ack: s.unsafe_ack, created_at: s.created_at, updated_at: s.updated_at, deployed_at: s.deployed_at,
+    name: s.name, containers: own.length, running: own.filter((c) => c.state === 'running').length, created_at: s.created_at, updated_at: s.updated_at, deployed_at: s.deployed_at,
     state: sum.state, main: sum.main, icon: sum.icon, services: sum.services.length, pending_changes: sum.pending_changes,
     reserved: s.name === OWN_PROJECT,
   };
@@ -508,7 +533,7 @@ const routes = [
   ['POST', '/api/auth/passkey/begin', () => notInDemo('Signing in with a passkey')],
   ['GET', '/api/auth/session', () => (db.session ? ok({ ...db.session, ...override.suspended() }) : unauthenticated())],
   ['POST', '/api/auth/logout', () => { db.session = null; return ok({ ok: true }); }],
-  ['POST', '/api/auth/reauth', () => ok({ ok: true })],
+  ['POST', '/api/auth/reauth', () => { confirmedAt = Date.now(); return ok({ ok: true }); }],
 
   ['GET', '/api/account/passkeys', () => ok(db.passkeys)],
   ['POST', '/api/account/passkeys/begin', () => notInDemo('Registering a passkey')],
@@ -712,31 +737,41 @@ const routes = [
 
   ['GET', '/api/stacks', () => ok(db.stacks.map(stackView))],
   ['POST', '/api/stacks/check', (p, b) => {
-    const res = stackCheck(b, b.unsafe_ack);
-    if (b.name === OWN_PROJECT) for (const list of new Set([res.violations, res.blocking])) list.push({ setting: 'name', value: b.name, message: ownProject, level: 'refused' });
-    return ok(res);
+    return ok(stackReview(b, db.stacks.find((s) => s.name === b.name)?.acceptances));
   }],
   ['POST', '/api/stacks', (p, b) => {
     if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(b.name || '')) return fail(400, 'invalid', 'name: lowercase letters, digits, "-" and "_"', { field: 'name' });
     if (b.name === OWN_PROJECT) return reservedName();
     if (db.stacks.some((s) => s.name === b.name)) return fail(409, 'conflict', `a stack named "${b.name}" already exists`);
     if (!/^services:/m.test(b.compose || '')) return fail(400, 'bad_request', 'compose: the file must define services');
-    const { blocking } = stackCheck(b, b.unsafe_ack);
-    if (blocking.length) return fail(422, 'policy', 'the stack violates the security policy', blocking);
-    const s = { name: b.name, compose: b.compose, env: b.env || '', unsafe_ack: !!b.unsafe_ack, created_at: iso(), updated_at: iso(), deployed_at: null };
+    const s = { name: b.name, compose: b.compose, env: b.env || '', acceptances: [], created_at: iso(), updated_at: iso(), deployed_at: null };
     db.stacks.push(s);
     audit('stack.create', s.name);
-    return ok(s);
+    return ok(stackDetail(s));
   }],
-  ['GET', '/api/stacks/{name}', (p) => { const s = db.stacks.find((x) => x.name === p.name); return s ? ok({ ...s, reserved: s.name === OWN_PROJECT }) : notFound(); }],
+  ['GET', '/api/stacks/{name}', (p) => { const s = db.stacks.find((x) => x.name === p.name); return s ? ok(stackDetail(s)) : notFound(); }],
   ['PUT', '/api/stacks/{name}', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s) return notFound();
-    const { blocking } = stackCheck({ ...b, name: s.name }, b.unsafe_ack);
-    if (blocking.length) return fail(422, 'policy', 'the stack violates the security policy', blocking);
-    Object.assign(s, { compose: b.compose, env: b.env || '', unsafe_ack: !!b.unsafe_ack, updated_at: iso() });
+    saveStack(s, { compose: b.compose, env: b.env || '' });
     audit('stack.update', s.name);
-    return ok(s);
+    return ok(stackDetail(s));
+  }],
+  ['POST', '/api/stacks/{name}/accept', (p, b) => {
+    if (!db.session?.rights?.owner) return fail(403, 'not_allowed', 'you are not allowed to do this');
+    if (Date.now() - confirmedAt > 10 * 60000) return fail(403, 'reauth_required', 'confirm your identity to continue');
+    const s = db.stacks.find((x) => x.name === p.name);
+    if (!s) return notFound();
+    const { findings } = stackReview(s);
+    const current = unsafeSettings(findings);
+    if (b.version !== stackVersion(s) || !sameSettings(b.settings || [], current)) return fail(409, 'stack_changed', 'the stack changed meanwhile, nothing was saved: reload it and try again');
+    if (findings.some((f) => f.level !== 'unsafe')) return stackBlocked(findings);
+    if (!current.length) return fail(400, 'bad_request', 'the stack has no unsafe setting to accept');
+    s.acceptances = current;
+    // The values .env gives are left out, as on the server.
+    const literal = unsafeSettings(stackFindings({ ...s, env: '' })).map(settingKey);
+    audit('stack.accept', s.name, current.map((f) => `${f.service ? `${f.service}: ` : ''}${f.setting} = ${literal.includes(settingKey(f)) ? f.value : '(value from .env)'}`).join('; '));
+    return ok(stackDetail(s));
   }],
   ['POST', '/api/stacks/{name}/rename', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
@@ -746,6 +781,8 @@ const routes = [
     if (to === s.name) return ok({ name: to });
     if (to === OWN_PROJECT) return reservedName();
     if (db.stacks.some((x) => x.name === to)) return fail(409, 'conflict', `a stack named ${to} already exists`);
+    const blocked = stackBlocked(stackReview({ ...s, name: to }).findings);
+    if (blocked) return blocked;
     const from = s.name;
     for (const c of db.containers.filter((x) => x.stack === from)) {
       c.stack = to;
@@ -765,6 +802,10 @@ const routes = [
   ['POST', '/api/stacks/{name}/{action}', (p) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s || !['deploy', 'down', 'restart', 'pull', 'start'].includes(p.action)) return notFound();
+    if (p.action === 'deploy' || p.action === 'pull') {
+      const blocked = stackBlocked(stackReview(s).findings);
+      if (blocked) return blocked;
+    }
     if (p.action === 'down') db.containers = db.containers.filter((c) => c.stack !== s.name);
     else if (p.action === 'restart' || p.action === 'start') for (const c of db.containers.filter((x) => x.stack === s.name)) Object.assign(c, { state: 'running', status: 'Up less than a second' });
     else converge(s);
@@ -793,17 +834,20 @@ const routes = [
     } catch (err) {
       return fail(400, 'bad_request', err.message);
     }
-    const { blocking } = stackCheck({ ...s, compose }, s.unsafe_ack);
-    if (blocking.length) return fail(422, 'policy', 'the stack violates the security policy', blocking);
-    Object.assign(s, { compose, updated_at: iso() });
+    const refused = stackFindings({ ...s, compose }).filter((f) => f.level !== 'unsafe');
+    if (refused.length) return stackBlocked(refused);
+    saveStack(s, { compose });
     audit('stack.service.update', `${s.name}/${p.service}`);
-    if (deploy) converge(s, [p.service]);
-    return ok({ ok: true, compose });
+    const deployed = !!deploy && !stackBlocked(stackReview(s).findings);
+    if (deployed) converge(s, [p.service]);
+    return ok({ ...stackDetail(s), deployed });
   }],
   ['POST', '/api/stacks/{name}/services/{service}/{action}', (p) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s || !parseServices(s.compose).some((d) => d.name === p.service)) return notFound();
     const own = db.containers.filter((c) => c.stack === s.name && c.service === p.service);
+    const blocked = p.action === 'recreate' || p.action === 'update' ? stackBlocked(stackReview(s).findings) : undefined;
+    if (blocked) return blocked;
     if (p.action === 'recreate' || p.action === 'update') converge(s, [p.service]);
     else if (!['start', 'stop', 'restart'].includes(p.action)) return notFound();
     else if (!own.length) return fail(409, 'not_deployed', 'the service has no container: deploy the stack first');
