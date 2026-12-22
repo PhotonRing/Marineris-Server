@@ -21,7 +21,7 @@ export function crowdsec({ db, ok, fail, audit, applied, unconfirmed }) {
     return answer;
   }
   const bans = demoBans({ ok, fail, audit, refused });
-  const search = demoSearch({ ok, fail, bans });
+  const search = demoSearch({ ok, fail, bans, trusted: () => trusted.applied() });
   const trusted = demoTrusted({ ok, fail, audit, refused, unconfirmed, bans, visitor: VISITOR, elsewhere });
   const ban = demoBanAdd({ bans, visitor: VISITOR, trusted: trusted.current, elsewhere: () => elsewhere, ok, fail, audit, refused });
   const sharing = demoSharing({ ok, fail, audit, refused });

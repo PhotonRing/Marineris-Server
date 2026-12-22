@@ -4,6 +4,7 @@
   // Ban of an address or range; refresh() searches again after a change.
   import { get, describe } from '../lib/api.js';
   import { fromNow } from '../lib/fromnow.js';
+  import TrustAddressDialog from './TrustAddressDialog.svelte';
 
   let { status = null, onlift = () => {} } = $props();
 
@@ -12,6 +13,8 @@
   let invalid = $state(''); // what is wrong with what was typed
   let error = $state('');
   let busy = $state(false);
+  let trusting = $state(null); // what the form to trust an address is filled with
+  let trusted = $state(''); // the address trusted from here
   let last = 0; // the latest search: an older answer is dropped
 
   async function search(address) {
@@ -41,6 +44,8 @@
   }
 
   const by = { server: 'this server', community: 'the Community list', list: 'another list CrowdSec downloads' };
+  // Nothing here can be lifted: only trusting the address lets it in.
+  const onlyElsewhere = $derived(!!result?.banned && result.bans.every((b) => b.by !== 'server'));
   const count = $derived(status?.community_count);
 </script>
 
@@ -78,6 +83,17 @@
           {/if}
         </div>
       {/each}
+      {#if onlyElsewhere && trusted === result.address}
+        <p class="small">
+          It is now a Trusted address: CrowdSec lifts this Ban once it has applied that, in a few seconds. Search again to check.
+        </p>
+      {:else if onlyElsewhere}
+        <p class="small">
+          To let it in, make it a Trusted address. Lifting this Ban alone would not last: the address would be banned again when
+          CrowdSec next receives the list.
+        </p>
+        <button type="button" onclick={() => (trusting = { address: result.address })}>Trust this address</button>
+      {/if}
     {/if}
   </div>
   {#if error}<div class="alert error mt" role="alert">{error}</div>{/if}
@@ -93,6 +109,8 @@
     {/if}
   </p>
 </div>
+
+<TrustAddressDialog bind:asked={trusting} onsaved={() => { trusted = result?.address ?? ''; refresh(); }} />
 
 <style>
   .answer,

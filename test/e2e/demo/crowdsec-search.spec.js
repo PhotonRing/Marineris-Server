@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { watch } from './helpers.js';
+import { confirmIdentity, watch } from './helpers.js';
 
 const card = (page) => page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Is this address banned?' }) });
 
@@ -46,6 +46,32 @@ test('the search says by what an address is banned, why, and lifts only what thi
   await search(page, '192.0.2.1');
   await expect(card(page)).toContainText('192.0.2.1 is not banned.');
   await expect(found).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test('an address only the Community list bans can be trusted from the search', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/crowdsec');
+  const trust = card(page).getByRole('button', { name: 'Trust this address' });
+  // This server bans it too: lifting comes first.
+  await search(page, '198.51.100.23');
+  await expect(card(page)).toContainText('By the Community list');
+  await expect(trust).toHaveCount(0);
+
+  await search(page, '192.0.2.66');
+  await expect(card(page)).toContainText('the address would be banned again');
+  await trust.click();
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Trust an address' });
+  await expect(dialog.getByLabel('Address or range')).toHaveValue('192.0.2.66');
+  await dialog.getByRole('button', { name: 'Trust this address' }).click();
+  await confirmIdentity(page);
+  await expect(dialog).toBeHidden();
+  await expect(card(page)).toContainText('It is now a Trusted address');
+  await expect(trust).toHaveCount(0);
+  await expect(async () => {
+    await search(page, '192.0.2.66');
+    await expect(card(page)).toContainText('192.0.2.66 is not banned.', { timeout: 500 });
+  }).toPass();
   expect(problems).toEqual([]);
 });
 

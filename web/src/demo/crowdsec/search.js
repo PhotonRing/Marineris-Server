@@ -1,6 +1,6 @@
 // The search for an address, and the Community list, which the demo keeps to a
 // few addresses behind a realistic count.
-import { addressText, covers, isRange, parseAddress } from './addresses.js';
+import { addressText, covers, isRange, overlaps, parseAddress } from './addresses.js';
 
 const HOUR = 3600000;
 
@@ -11,7 +11,8 @@ const community = [
   { address: '198.51.100.23', reason: 'http:bruteforce', until: 52 },
 ];
 
-export function demoSearch({ ok, fail, bans }) {
+// trusted: the Trusted addresses CrowdSec has applied.
+export function demoSearch({ ok, fail, bans, trusted }) {
   const start = Date.now();
   const listed = community.map((c) => ({ where: parseAddress(c.address), reason: c.reason, until: new Date(start + c.until * HOUR).toISOString() }));
 
@@ -25,7 +26,7 @@ export function demoSearch({ ok, fail, bans }) {
       ...bans.current().filter((b) => covers(b.where, where))
         .sort((a, b) => a.is_range - b.is_range || a.address.localeCompare(b.address))
         .map((b) => ({ by: 'server', address: b.address, is_range: b.is_range, until: new Date(b.until).toISOString(), reasons: b.reasons })),
-      ...listed.filter((c) => covers(c.where, where))
+      ...listed.filter((c) => covers(c.where, where) && !trusted().some((a) => overlaps(a.where, c.where)))
         .map((c) => ({ by: 'community', address: addressText(c.where), is_range: false, until: c.until, reasons: [{ reason: c.reason, source: 'community', until: c.until }] })),
     ];
     return ok({ address: addressText(where), banned: found.length > 0, bans: found });
