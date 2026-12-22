@@ -2,7 +2,7 @@
   {
     "id": "nextcloud",
     "name": "Nextcloud",
-    "about": "Needs the “OpenID Connect user backend” app, and a setting that lets Nextcloud reach the portal.",
+    "about": "Needs the “OpenID Connect user backend” app, and two commands to run in the container.",
     "callback_addresses": [
       "{app}/apps/user_oidc/code",
       "{app}/index.php/apps/user_oidc/code"
@@ -15,15 +15,19 @@
     "steps": [
       {
         "title": "Install the app",
-        "text": "In Nextcloud, as its administrator: Apps, then install “OpenID Connect user backend” (user_oidc). A container that is only on the marineris-apps network has no internet access: install it while the container is also on a network that has it, or unpack the app's release into custom_apps/user_oidc."
+        "text": "In Nextcloud, as its administrator: Apps, then install “OpenID Connect user backend” (user_oidc). A container that is only on the marineris-apps network has no internet access: install it while the container is also on a network that has it. Or unpack the app's release, from github.com/nextcloud-releases/user_oidc, into the custom_apps folder, then enable it under Apps, Disabled apps."
       },
       {
-        "title": "Let Nextcloud reach the portal",
-        "text": "The portal answers on a private address, which Nextcloud refuses by default. Run this in the container, as its web server's user (www-data). It allows private addresses for the whole of Nextcloud, not only for the portal.",
+        "title": "Let Nextcloud and the portal talk to each other",
+        "text": "Run these two commands in the container, as its web server's user (www-data), before the next step. The portal answers on a private address, which Nextcloud refuses by default: the first command allows private addresses for the whole of Nextcloud, not only for the portal. Nextcloud does not know either that Marineris serves it over https, and refuses to sign anyone in without it: the second command says so.",
         "fields": [
           {
-            "label": "Command",
+            "label": "Command for private addresses",
             "value": "php occ config:system:set allow_local_remote_servers --value=true --type=boolean"
+          },
+          {
+            "label": "Command for https",
+            "value": "php occ config:system:set overwriteprotocol --value=https"
           }
         ]
       },
@@ -56,21 +60,11 @@
       },
       {
         "title": "Choose how accounts are named",
-        "text": "As it is, each User gets a new account with a generated name. To name accounts after the User, and so take over the ones that already have the same name, set this field and untick “Use unique user ID”. Check first that each existing account belongs to the User of that name. Choose before the first sign-in: a change makes new accounts.",
+        "text": "As it is, each User gets a new account with a generated name. To name accounts after the User, and so take over the ones that already have the same name, fill in this field of the same form and untick “Use unique user ID”. Check first that each existing account belongs to the User of that name. Choose before the first sign-in: a change makes new accounts.",
         "fields": [
           {
             "label": "User ID mapping",
             "value": "preferred_username"
-          }
-        ]
-      },
-      {
-        "title": "If the sign-in says the connection is not secure",
-        "text": "Nextcloud does not know that it is served over https. Run this in the container.",
-        "fields": [
-          {
-            "label": "Command for https",
-            "value": "php occ config:system:set overwriteprotocol --value=https"
           }
         ]
       },
@@ -127,13 +121,14 @@
           },
           {
             "label": "token_endpoint_auth_method",
-            "value": "client_secret_post"
+            "value": "client_secret_post",
+            "help": "Shown once the secret is filled in"
           }
         ]
       },
       {
         "title": "Accounts",
-        "text": "Immich links an existing account to the User who has the same e-mail address, and creates one for the others while “Auto register” is on. It has no sign-up of its own. Once your own sign-in works, you can turn off the password login in the same settings."
+        "text": "Immich links an existing account to the User who has the same e-mail address, and creates one for the others while “Auto register” is on. Someone whose account has another address signs in to it as before, then links it from Account Settings, OAuth, before their first sign-in with Marineris. Immich has no sign-up of its own. Once your own sign-in works, you can turn off the password login in the same settings."
       }
     ]
   },
@@ -152,7 +147,7 @@
     "steps": [
       {
         "title": "Install the plugin",
-        "text": "In Jellyfin 12 or later, as its administrator: Dashboard, Plugins, manage the repositories and add this one, then install “SSO Authentication” and restart Jellyfin. This community plugin calls itself alpha software. A container that is only on the marineris-apps network has no internet access: install it while the container is also on a network that has it, or unpack the plugin's release into a folder of config/plugins.",
+        "text": "In Jellyfin 12 or later, as its administrator: Dashboard, Plugins, Manage Repositories, New Repository. Add this one, then install “SSO Authentication” and restart Jellyfin. This community plugin calls itself alpha software. A container that is only on the marineris-apps network has no internet access: install it while the container is also on a network that has it. Or unpack the plugin's release, from github.com/k0lin/jellyfin-plugin-sso, into a new folder of /config/plugins, and restart Jellyfin: the plugin is then listed as “SSO-Auth”.",
         "fields": [
           {
             "label": "Repository URL",
@@ -162,7 +157,7 @@
       },
       {
         "title": "Add the provider",
-        "text": "Dashboard, Plugins, SSO Authentication. Fill in these fields, tick “Enabled” and “Disable Pushed Authorization”, then save.",
+        "text": "Dashboard, Plugins, SSO Authentication (or SSO-Auth), Settings. Fill in these fields, tick “Enabled” and “Disable Pushed Authorization”, then save.",
         "fields": [
           {
             "label": "Name of OpenID Provider",
@@ -198,7 +193,7 @@
       },
       {
         "title": "Choose what Users may see",
-        "text": "With “Enable Authorization by Plugin” off, Jellyfin's own settings decide, and a new account sees no library until you give it some. With it on, the plugin sets the rights at each sign-in: tick “Enable All Folders”, and fill in the field below. It also replaces the rights of an existing account with the same name, which stops being an administrator unless its User is an Administrator of Marineris.",
+        "text": "Accounts are named after the User. Someone who signs in enters the account that already has their name: check first that each one belongs to the User of that name. With “Enable Authorization by Plugin” off, Jellyfin's own settings decide, and a new account sees no library until you give it some. With it on, the plugin sets the rights at each sign-in: tick “Enable All Folders”, and fill in the field below. The Administrators of Marineris are then administrators of Jellyfin, and nobody else who signs in this way stays one.",
         "fields": [
           {
             "label": "Admin Roles",
@@ -208,7 +203,7 @@
       },
       {
         "title": "Add a sign-in button",
-        "text": "Dashboard, General, Branding: paste this into the login disclaimer.",
+        "text": "Dashboard, Branding: paste this into the login disclaimer.",
         "fields": [
           {
             "label": "Login disclaimer",
@@ -218,7 +213,13 @@
       },
       {
         "title": "TV and mobile apps",
-        "text": "They cannot sign in this way: the User opens Jellyfin in a browser, signs in there, and approves the app with Quick Connect."
+        "text": "They cannot sign in this way. The User chooses Quick Connect in the app, which shows a code, then signs in to Jellyfin in a browser and enters the code at the address below.",
+        "fields": [
+          {
+            "label": "Address to enter the code at",
+            "value": "{app}/web/#/quickconnect"
+          }
+        ]
       }
     ]
   },
@@ -646,11 +647,21 @@
     "steps": [
       {
         "title": "Install the integration",
-        "text": "In HACS, install “OpenID Connect” (hass-oidc-auth), then restart Home Assistant. A container that is only on the marineris-apps network has no internet access: install it while the container is also on a network that has it, or unpack its release (hass-oidc-auth.zip) into custom_components/auth_oidc, in the folder of the configuration."
+        "text": "In HACS, install “OpenID Connect” (hass-oidc-auth), then restart Home Assistant. A container that is only on the marineris-apps network has no internet access: install it while the container is also on a network that has it. Or unpack its release (hass-oidc-auth.zip, from github.com/christiaangoossens/hass-oidc-auth) into custom_components/auth_oidc, in the folder of the configuration, and restart Home Assistant."
+      },
+      {
+        "title": "Open it at its own address",
+        "text": "Until the next step is done, Home Assistant answers “400: Bad Request” through Marineris: open it at its own address, on port 8123. A container that is only on the marineris-apps network has none: for the time of these steps, put it on a second network too and publish that port."
       },
       {
         "title": "Trust the proxy",
-        "text": "Settings, System, Network, HTTP server: turn on “Trust X-Forwarded-For” and add Marineris's proxy to “Trusted proxies”. Home Assistant writes the address to trust in its log when it refuses the proxy. Before Home Assistant 2026.8, set use_x_forwarded_for and trusted_proxies under http: in configuration.yaml."
+        "text": "Settings, System, Network, HTTP server, Reverse proxy: turn on “Trust X-Forwarded-For”, and add to “Trusted proxies” the network that the command below shows on the server, such as 172.20.0.0/16. The proxy's own address can change, its network rarely does; the other apps on it are then trusted too to say where a visitor comes from. Save, and confirm within five minutes of the restart, or Home Assistant undoes the change. If it still refuses the proxy, for example because it is not on that network, its log gives the address to trust. Before Home Assistant 2026.8, set use_x_forwarded_for and trusted_proxies under http: in configuration.yaml.",
+        "fields": [
+          {
+            "label": "Command that shows the network",
+            "value": "docker network inspect marineris-apps | grep '\"Subnet\"'"
+          }
+        ]
       },
       {
         "title": "Add the integration",
@@ -672,7 +683,7 @@
       },
       {
         "title": "Choose who is an administrator",
-        "text": "When it asks about groups, turn on the role assignment and give this name: the Administrators of Marineris are then administrators of Home Assistant. Leave the linking of existing accounts off, unless each one belongs to the User of the same name.",
+        "text": "When it asks about groups, leave the role assignment on with this name: the Administrators of Marineris are then administrators of Home Assistant, and everyone else is a user. Leave the linking of existing accounts off, unless each one belongs to the User of the same name: without it, everyone gets a new account.",
         "fields": [
           {
             "label": "Admin group name",
@@ -682,7 +693,7 @@
       },
       {
         "title": "Mobile apps",
-        "text": "The app shows a code, which the User enters in a browser at the address below. It reaches Home Assistant only if its route is Public.",
+        "text": "The app shows a code. The User enters it in a browser at the address below, signs in there and confirms. The app reaches Home Assistant only if its route is Public.",
         "fields": [
           {
             "label": "Address to enter the code at",
