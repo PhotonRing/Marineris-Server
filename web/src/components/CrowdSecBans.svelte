@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { get, describe } from '../lib/api.js';
   import { fromNow } from '../lib/fromnow.js';
+  import BanAddress from './BanAddress.svelte';
   import LiftBanDialog from './LiftBanDialog.svelte';
 
   let { recheck = () => {} } = $props();
@@ -29,6 +30,8 @@
 
   const sources = { detection: 'after a Detection', marineris: 'by an Administrator', command_line: 'on the command line', other: 'by another tool' };
 </script>
+
+<BanAddress onbanned={load} />
 
 <div class="card">
   <h2>Banned by this server</h2>

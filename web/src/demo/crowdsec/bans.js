@@ -57,10 +57,19 @@ export function demoBans({ ok, fail, audit, refused }) {
     decisions = decisions.filter((d) => !overlaps(d.where, where));
   }
 
+  // add bans an address or range, as an Administrator does; it returns the end.
+  function add(where, reason, hours) {
+    const now = Date.now();
+    const until = now + hours * HOUR;
+    decisions.push({ where, reason, source: 'marineris', since: now, until });
+    return new Date(until).toISOString();
+  }
+
   return {
     current,
     shown,
     liftOverlapping,
+    add,
     routes: [
       ['GET', '/api/crowdsec/bans', () => ok(current().map(shown))],
       ['POST', '/api/crowdsec/bans/lift', (p, b) => lift(b)],

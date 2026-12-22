@@ -1,10 +1,15 @@
 // CrowdSec in the static demo: the answers of internal/api/crowdsec.go, from
 // sample data. One module per part of the page; each takes what it needs of
 // the others.
+import { demoBanAdd } from './ban.js';
 import { demoBans } from './bans.js';
 import { demoDetections } from './detections.js';
 import { demoSwitch } from './switch.js';
 import { demoTrusted } from './trusted.js';
+
+const VISITOR = '203.0.113.24';
+// Never banned either: a list made with cscli.
+const elsewhere = [{ name: 'uptime-monitor', items: ['192.0.2.200'] }];
 
 export function crowdsec({ db, ok, fail, audit, applied, unconfirmed }) {
   // A refusal, in the audit log too.
@@ -14,12 +19,14 @@ export function crowdsec({ db, ok, fail, audit, applied, unconfirmed }) {
     return answer;
   }
   const bans = demoBans({ ok, fail, audit, refused });
-  const trusted = demoTrusted({ ok, fail, audit, refused, unconfirmed, bans });
+  const trusted = demoTrusted({ ok, fail, audit, refused, unconfirmed, bans, visitor: VISITOR, elsewhere });
+  const ban = demoBanAdd({ bans, visitor: VISITOR, trusted: trusted.current, elsewhere: () => elsewhere, ok, fail, audit, refused });
   const onOff = demoSwitch({ db, ok, fail, audit, applied, unconfirmed });
   const routes = [
     ['GET', '/api/crowdsec/status', () => ok({ enabled: db.settings.crowdsec_enabled, answering: true, problem: '' })],
     ...onOff.routes,
     ...bans.routes,
+    ...ban.routes,
     ...demoDetections({ db, ok, fail }).routes,
     ...trusted.routes,
   ];

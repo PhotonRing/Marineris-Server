@@ -1,5 +1,7 @@
 // The Trusted addresses of the demo's server: the answers of
-// internal/api/trusted.go and trusted_changes.go. The visitor is 203.0.113.24.
+// internal/api/trusted.go and trusted_changes.go.
+// visitor: their own address. elsewhere: the lists managed outside Marineris
+// ([{ name, items: [address] }]).
 import { visibleTextError, sharedText } from '../../lib/titles.js';
 import { NOT_AN_ADDRESS, addressText, covers, isRange, overlaps, parseAddress, tooWide } from './addresses.js';
 
@@ -8,7 +10,7 @@ const APPLIES_AFTER = 3000; // ms, as the loop in CrowdSec's container
 
 const until = (end) => (end ? `until ${end}` : 'no end');
 
-export function demoTrusted({ ok, fail, audit, refused, unconfirmed, bans }) {
+export function demoTrusted({ ok, fail, audit, refused, unconfirmed, bans, visitor, elsewhere }) {
   const at = (days) => new Date(Date.now() + days * DAY).toISOString();
   let nextId = 1;
   const entry = (address, note, ends_at, created_at = at(0)) => ({
@@ -16,9 +18,9 @@ export function demoTrusted({ ok, fail, audit, refused, unconfirmed, bans }) {
   });
   let list = [
     entry('2001:db8:40:1::/64', 'Home', at(21), at(-9)),
-    entry('203.0.113.80', 'Uptime monitoring', null, at(-60)),
+    entry('192.0.2.32/28', 'Office', null, at(-60)),
   ].reverse();
-  const outside = [{ address: '192.0.2.8/29', is_range: true, list: 'office', ends_at: null }];
+  const outside = elsewhere.flatMap((l) => l.items.map((address) => ({ address, is_range: isRange(parseAddress(address)), list: l.name, ends_at: null })));
 
   function current() {
     list = list.filter((a) => !a.ends_at || Date.parse(a.ends_at) > Date.now());
@@ -95,11 +97,10 @@ export function demoTrusted({ ok, fail, audit, refused, unconfirmed, bans }) {
   const PATH = '/api/crowdsec/trusted-addresses';
   return {
     current,
-    outside,
     routes: [
       ['GET', PATH, () => ok({ addresses: current().map(view), outside, problem: '' })],
       ['POST', PATH, (p, b) => unconfirmed() ?? add(b)],
-      ['GET', `${PATH}/current`, () => ok({ address: '203.0.113.24', proposed: '203.0.113.24' })],
+      ['GET', `${PATH}/current`, () => ok({ address: visitor, proposed: visitor })],
       ['GET', `${PATH}/effect`, (p, b, q) => effect(q.get('address') ?? '')],
       ['PUT', `${PATH}/{id}`, (p, b) => change('trusted_address.update', p.id, b, false)],
       ['PUT', `${PATH}/{id}/extend`, (p, b) => unconfirmed() ?? change('trusted_address.extend', p.id, b, true)],

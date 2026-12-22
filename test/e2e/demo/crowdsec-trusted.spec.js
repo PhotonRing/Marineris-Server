@@ -11,7 +11,7 @@ const adding = (page) => dialog(page, 'Trust an address');
 async function openTab(page) {
   await page.goto('./#/crowdsec');
   await page.getByRole('tab', { name: 'Trusted addresses' }).click();
-  await expect(line(page, '203.0.113.80')).toBeVisible();
+  await expect(line(page, '192.0.2.32/28')).toBeVisible();
 }
 
 async function confirmIdentity(page) {
@@ -31,7 +31,7 @@ const inDays = (page, n) => page.evaluate((days) => {
 test('trusting an address names the Bans it lifts, asks for a step-up, then waits to be applied', async ({ page }) => {
   const problems = watch(page);
   await openTab(page);
-  await expect(line(page, '203.0.113.80')).toContainText(/Uptime monitoring.*never.*admin.*applied/);
+  await expect(line(page, '192.0.2.32/28')).toContainText(/Office.*never.*admin.*applied/);
   await expect(line(page, '2001:db8:40:1::/64')).toContainText('in 21 days');
   await shot(page, 'list');
 
@@ -64,7 +64,7 @@ test('an address that cannot be trusted is refused before saving, with the reaso
   await openTab(page);
   await page.getByRole('button', { name: 'Trust an address' }).click();
   const form = adding(page);
-  for (const [typed, why] of [['198.51.100', 'must be an IP address'], ['198.0.0.0/8', 'is too wide: at most a /16'], ['::ffff:203.0.113.80', '203.0.113.80 is already a Trusted address']]) {
+  for (const [typed, why] of [['198.51.100', 'must be an IP address'], ['198.0.0.0/8', 'is too wide: at most a /16'], ['::ffff:192.0.2.40/124', '192.0.2.32/28 is already a Trusted address']]) {
     await form.getByLabel('Address or range').fill(typed);
     await expect(form.locator('#trusted-address-error')).toContainText(why);
     await expect(form.getByRole('button', { name: 'Trust this address' })).toBeDisabled();
@@ -111,13 +111,13 @@ test('an earlier end needs no step-up, a later or removed one does', async ({ pa
 
 test('a Trusted address is removed; those managed outside Marineris are only shown', async ({ page }) => {
   await openTab(page);
-  await page.getByRole('button', { name: 'Remove 203.0.113.80' }).click();
+  await page.getByRole('button', { name: 'Remove 192.0.2.32/28' }).click();
   await dialog(page, 'Remove a Trusted address').getByRole('button', { name: 'Remove', exact: true }).click();
-  await expect(page.locator('.toast')).toHaveText('203.0.113.80 is no longer trusted.');
-  await expect(line(page, '203.0.113.80')).toHaveCount(0);
+  await expect(page.locator('.toast')).toHaveText('192.0.2.32/28 is no longer trusted.');
+  await expect(line(page, '192.0.2.32/28')).toHaveCount(0);
   const outside = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Managed outside Marineris' }) });
-  await expect(outside).toContainText('192.0.2.8/29');
-  await expect(outside).toContainText('office');
+  await expect(outside).toContainText('192.0.2.200');
+  await expect(outside).toContainText('uptime-monitor');
   await expect(outside.getByRole('button')).toHaveCount(0);
 });
 

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/netip"
 	"strings"
 	"time"
 
@@ -58,26 +57,25 @@ func (s *Server) handleTrustedEffect(w http.ResponseWriter, r *http.Request, _ *
 	return ok(w, map[string]any{"address": where.String(), "lifts": lifts})
 }
 
-// sharedAddresses are those a provider gives to its customers behind one
-// public address (RFC 6598): Marineris sees them on a local network only.
-var sharedAddresses = netip.MustParsePrefix("100.64.0.0/10")
-
 // ownAddress is the address a request comes from, and what to trust for it:
 // the address, or its /64 for IPv6, since devices change address within it.
-// proposed is empty when the address is not a public one.
+// proposed is empty when the address is not one of the internet.
 func ownAddress(ip string) (address, proposed string) {
-	a, err := netip.ParseAddr(ip)
+	ip, _, _ = strings.Cut(ip, "%")
+	own, err := validate.ParseAddressRange(ip)
 	if err != nil {
 		return ip, ""
 	}
-	a = a.Unmap().WithZone("")
-	switch {
-	case !a.IsGlobalUnicast() || a.IsPrivate() || sharedAddresses.Contains(a):
-		return a.String(), ""
-	case a.Is6():
-		return a.String(), netip.PrefixFrom(a, 64).Masked().String()
+	address = own.String()
+	if own.Special() != "" {
+		return address, ""
 	}
-	return a.String(), a.String()
+	if strings.Contains(address, ":") {
+		if own, err = validate.ParseAddressRange(address + "/64"); err != nil {
+			return address, ""
+		}
+	}
+	return address, own.String()
 }
 
 // handleTrustedCurrent proposes the Administrator's current address.
