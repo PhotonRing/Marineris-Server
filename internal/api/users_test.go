@@ -133,6 +133,16 @@ func TestChangingAnEmailNeedsStepUp(t *testing.T) {
 		}
 	}
 	refused("a first address", "Carol D.", "carol@example.com")
+	mustDo(t, fresh, "POST", "/api/domains", map[string]any{"name": "example.com"}) // for the Invite
+	// Nobody is asked to confirm an address that is refused anyway.
+	if r, _ := invite(t, fresh, map[string]any{"username": "dave", "email": "dave@example.com"}); r.Status != 200 {
+		t.Fatalf("invite: %d %s", r.Status, r.Raw)
+	}
+	for _, bad := range []string{"carol", "OPS@example.com", "dave@example.com"} { // invalid, the Owner's, an Invite's
+		if r := put(stale, "Carol D.", bad); r.Status != 400 || r.Body["details"].(map[string]any)["field"] != "email" {
+			t.Errorf("%s without step-up: %d %s", bad, r.Status, r.Raw)
+		}
+	}
 	if b := fresh.do("GET", carol, nil).Body; b["display_name"] != "carol" || b["email"] != "" {
 		t.Errorf("a refused change was saved: %v", b)
 	}
@@ -148,10 +158,10 @@ func TestChangingAnEmailNeedsStepUp(t *testing.T) {
 	got := e.audited("user.update", "%[1]s %[3]s %[4]v %[5]s")
 	slices.Reverse(got)
 	want := []string{
-		"bob carol true display name: carol → Carol",
+		"bob carol true ", // a name alone
 		"bob carol true e-mail: none → carol@example.com",
-		"bob carol true display name: Carol → Carol D.",
-		"bob carol true display name: Carol D. → Carol; e-mail: carol@example.com → carol@example.org",
+		"bob carol true ",
+		"bob carol true e-mail: carol@example.com → carol@example.org",
 		"bob carol true ",
 		"bob carol true e-mail: carol@example.org → none",
 	}

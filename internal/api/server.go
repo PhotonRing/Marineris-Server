@@ -593,18 +593,6 @@ func (s *Server) audit(r *http.Request, rc *reqCtx, action, target string, succe
 	s.Log.Info("audit", "actor", actor, "ip", auth.ClientIP(r), "action", action, "target", target, "success", success)
 }
 
-// valueChanges lists the values that differ, for the audit log: "name: old →
-// new". Both lists hold the same names in the same order.
-func valueChanges(before, after [][2]string) []string {
-	var out []string
-	for i, v := range before {
-		if v != after[i] {
-			out = append(out, v[0]+": "+v[1]+" → "+after[i][1])
-		}
-	}
-	return out
-}
-
 // requireDocker returns an error when Docker is not configured.
 func (s *Server) requireDocker() error {
 	if s.Docker == nil {

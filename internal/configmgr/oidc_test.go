@@ -2,7 +2,10 @@ package configmgr
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -64,5 +67,41 @@ func TestAnOldComposeFileIsNamedBeforeOrAfter(t *testing.T) {
 				t.Errorf("%d restarts, want %d; installed:\n%s", got, tc.restarts, installed(m))
 			}
 		})
+	}
+}
+
+// What a failed DeleteAutheliaUser leaves of a deleted User goes with the next
+// pass: their grants, then their OIDC subject.
+func TestTheSubjectLeftByAFailedDeletionGoes(t *testing.T) {
+	t.Parallel()
+	m, st, _, _ := setup(t)
+	ctx := context.Background()
+	users, err := st.ListUsers(ctx)
+	if err != nil || len(users) == 0 {
+		t.Fatalf("precondition: %d Users, %v", len(users), err)
+	}
+	schema, err := os.ReadFile("../authelia/testdata/database-4.39.28.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(m.cfg.AutheliaDataDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(m.cfg.AutheliaDataDir(), "db.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec(string(schema)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO user_opaque_identifier (service, sector_id, username, identifier) VALUES ('openid', '', 'erased', 'a'), ('openid', '', upper(?), 'b');
+		INSERT INTO oauth2_consent_preconfiguration (client_id, subject, scopes) VALUES ('gone', 'a', 'openid')`, users[0].Username); err != nil {
+		t.Fatal(err)
+	}
+	m.EndLostAccess(ctx)
+	var left string
+	if err := db.QueryRow(`SELECT (SELECT group_concat(identifier) FROM user_opaque_identifier) || ' ' || (SELECT COUNT(*) FROM oauth2_consent_preconfiguration)`).Scan(&left); err != nil || left != "b 0" {
+		t.Errorf("left: %q %v", left, err)
 	}
 }
