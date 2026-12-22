@@ -757,7 +757,7 @@ test('no stack takes the name of the Compose project of Marineris', async ({ pag
   await page.getByRole('button', { name: 'New stack' }).click();
   await page.getByLabel('Name', { exact: true }).fill('marineris');
   await page.getByRole('button', { name: 'Check policy' }).click();
-  await expect(page.getByText(/Compose project.*\(never allowed\)/)).toBeVisible();
+  await expect(page.getByText(/Compose project.*\(nobody can accept it\)/)).toBeVisible();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText(/^name: this is the name of Marineris's own Compose project/)).toBeVisible();
   await page.goto('./#/stacks/media');
