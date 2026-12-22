@@ -54,7 +54,7 @@ test('setup wizard', async ({ page }) => {
 test('every page renders without errors or CSP violations', async ({ page }) => {
   const problems = watchConsole(page);
   await login(page, 1);
-  for (const name of ['Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
+  for (const name of ['Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'CrowdSec', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
     await page.getByRole('link', { name, exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   }
@@ -265,6 +265,55 @@ test('accepting access to Docker has its own warning', async ({ page }) => {
   await page.getByRole('button', { name: 'Review and accept' }).click();
   await expect(warning).toContainText('full control of the whole server, Marineris included');
   await expect(warning).toContainText('The containers of manager will');
+  expect(problems).toEqual([]);
+});
+
+test('the CrowdSec page: off, not answering, a lift that fails, and for Administrators only', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page, 1);
+  // Nothing answers here: serve.sh starts no CrowdSec.
+  await page.goto('/crowdsec');
+  await expect(page.getByRole('status').filter({ hasText: 'CrowdSec does not answer.' })).toContainText('Your routes still work');
+  await expect(page.getByRole('alert')).toHaveText('The Bans cannot be listed: CrowdSec does not answer');
+  await expect(page.getByText('No address is banned')).toHaveCount(0);
+
+  let status = { enabled: false, answering: true, problem: '' };
+  await page.route('**/api/crowdsec/status', (r) => r.fulfill({ json: status }));
+  await page.route('**/api/crowdsec/bans', (r) =>
+    r.fulfill({ json: [{ address: '198.51.100.7', is_range: false, since: '2026-12-22T10:00:00Z', until: new Date(Date.now() + 7200_000).toISOString(), reasons: [{ reason: '<b>typed</b>', source: 'command_line', until: '2026-12-22T12:00:00Z' }] }] }));
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('row', { name: /198\.51\.100\.7/ })).toContainText('<b>typed</b> on the command line');
+  await expect(page.getByText('Bans are not enforced')).toBeVisible();
+  await expect(page.getByText('CrowdSec does not answer')).toHaveCount(0);
+
+  status = { enabled: true, answering: false, problem: 'crowdsec_refused' };
+  await page.reload();
+  await expect(page.getByText("CrowdSec refuses Marineris's account.")).toBeVisible();
+  await expect(page.getByText('Bans are not enforced')).toHaveCount(0);
+
+  const why = '198.51.100.7 is still banned: only 1 of its 2 Bans were lifted: CrowdSec answered with an error; see the log of Marineris';
+  await page.route('**/api/crowdsec/bans/lift', (r) => r.fulfill({ status: 502, json: { code: 'crowdsec_failed', error: why } }));
+  await page.getByRole('button', { name: 'Lift the Ban of 198.51.100.7' }).click();
+  await page.getByRole('button', { name: 'Lift the Ban', exact: true }).click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText(why);
+  await expect(page.locator('.toast')).toHaveCount(0);
+  // It can be tried again from there.
+  await expect(page.getByRole('button', { name: 'Lift the Ban', exact: true })).toBeEnabled();
+
+  // A User who is not an Administrator has neither the page nor its menu entry.
+  await page.route('**/api/auth/session', async (r) => {
+    const response = await r.fetch();
+    const json = await response.json();
+    if (json.rights) json.rights = { administrator: false, proxy_admin: false, owner: false };
+    await r.fulfill({ response, json });
+  });
+  const asked = [];
+  page.on('request', (r) => r.url().includes('/api/crowdsec') && asked.push(r.url()));
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'You are not allowed to open this page' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Account', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'CrowdSec', exact: true })).toHaveCount(0);
+  expect(asked).toEqual([]);
   expect(problems).toEqual([]);
 });
 

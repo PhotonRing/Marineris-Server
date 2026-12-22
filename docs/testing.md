@@ -89,7 +89,9 @@ stack policy work the same way, with `internal/stacks/testdata/policy.golden.jso
 and `web/src/demo/policy.test.js`. Callback addresses too, with
 `internal/validate/testdata/callback_addresses.json` (written by hand) and
 `web/src/demo/oidc.test.js`, and so does telling whether they are at the address
-of the client's route, with `internal/api/testdata/callback_routes.json`.
+of the client's route, with `internal/api/testdata/callback_routes.json`,
+and so do addresses and ranges, with `internal/validate/testdata/address_ranges.json`
+and `web/src/demo/crowdsec/addresses.test.js`.
 
 The presets of the OIDC clients have no copy: the demo's build reads the
 server's `internal/api/oidc_presets.json`. The CI does not run the apps

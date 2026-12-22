@@ -1,7 +1,9 @@
 package validate
 
 import (
+	"encoding/json"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 )
@@ -15,20 +17,33 @@ func addressRange(t *testing.T, s string) AddressRange {
 	return r
 }
 
+// addressCases are shared with the online demo (web/src/demo/crowdsec/addresses.test.js).
+func addressCases(t *testing.T) (cases struct {
+	Forms   map[string]string `json:"forms"`
+	Refused []string          `json:"refused"`
+	Pairs   []struct {
+		A, B             string
+		Overlaps, Covers bool
+	} `json:"pairs"`
+	Widths map[string]string `json:"widths"`
+}) {
+	t.Helper()
+	b, err := os.ReadFile("testdata/address_ranges.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases.Forms) == 0 || len(cases.Refused) == 0 || len(cases.Pairs) == 0 || len(cases.Widths) == 0 {
+		t.Fatal("cases are missing")
+	}
+	return cases
+}
+
 func TestAnAddressOrRangeHasOneForm(t *testing.T) {
-	for in, want := range map[string]string{
-		"192.0.2.7":              "192.0.2.7",
-		"192.0.2.7/32":           "192.0.2.7",
-		"203.0.113.77/28":        "203.0.113.64/28",
-		"0.0.0.0/0":              "0.0.0.0/0",
-		"2001:DB8:0:0::7":        "2001:db8::7",
-		"2001:db8::7/128":        "2001:db8::7",
-		"2001:db8::7/64":         "2001:db8::/64",
-		"::ffff:203.0.113.9":     "203.0.113.9",
-		"::ffff:cb00:7109":       "203.0.113.9",
-		"::ffff:203.0.113.9/120": "203.0.113.0/24",
-		"::ffff:0:0/96":          "0.0.0.0/0",
-	} {
+	cases := addressCases(t)
+	for in, want := range cases.Forms {
 		r := addressRange(t, in)
 		if r.String() != want {
 			t.Errorf("%s: %s, want %s", in, r, want)
@@ -40,8 +55,7 @@ func TestAnAddressOrRangeHasOneForm(t *testing.T) {
 			t.Errorf("%s and %s are not the same", in, want)
 		}
 	}
-	for _, bad := range []string{"", " 192.0.2.7", "192.0.2", "192.0.2.007", "192.0.2.0/33", "192.0.2.0/", "192.0.2.0/024", "fe80::1%eth0", "fe80::1%eth0/64",
-		"example.com", "192.0.2.1-192.0.2.9", "192.0.2.0/255.255.255.0", "192.0.2.7\n", "192.0.2.7;id"} {
+	for _, bad := range cases.Refused {
 		if r, err := ParseAddressRange(bad); err == nil {
 			t.Errorf("%q accepted as %s", bad, r)
 		}
@@ -49,26 +63,13 @@ func TestAnAddressOrRangeHasOneForm(t *testing.T) {
 }
 
 func TestOverlapAndCover(t *testing.T) {
-	for _, tc := range []struct {
-		a, b             string
-		overlaps, covers bool
-	}{
-		{"192.0.2.0/24", "192.0.2.7", true, true},
-		{"192.0.2.7", "192.0.2.0/24", true, false},
-		{"192.0.2.7", "192.0.2.7", true, true},
-		{"192.0.2.0/24", "::ffff:192.0.2.7", true, true},
-		{"192.0.2.0/25", "192.0.2.200", false, false},
-		{"2001:db8::/32", "2001:db8:1::/48", true, true},
-		{"2001:db8::/64", "2001:db8:0:1::1", false, false},
-		{"0.0.0.0/0", "2001:db8::1", false, false},
-		{"::/0", "192.0.2.7", false, false},
-	} {
-		a, b := addressRange(t, tc.a), addressRange(t, tc.b)
-		if a.Overlaps(b) != tc.overlaps || b.Overlaps(a) != tc.overlaps {
-			t.Errorf("%s overlaps %s: want %v both ways", a, b, tc.overlaps)
+	for _, tc := range addressCases(t).Pairs {
+		a, b := addressRange(t, tc.A), addressRange(t, tc.B)
+		if a.Overlaps(b) != tc.Overlaps || b.Overlaps(a) != tc.Overlaps {
+			t.Errorf("%s overlaps %s: want %v both ways", a, b, tc.Overlaps)
 		}
-		if a.Covers(b) != tc.covers {
-			t.Errorf("%s covers %s: want %v", a, b, tc.covers)
+		if a.Covers(b) != tc.Covers {
+			t.Errorf("%s covers %s: want %v", a, b, tc.Covers)
 		}
 	}
 	var none AddressRange
@@ -78,13 +79,13 @@ func TestOverlapAndCover(t *testing.T) {
 }
 
 func TestWidthLimits(t *testing.T) {
-	for in, wide := range map[string]bool{
-		"192.0.2.7": false, "198.18.0.0/16": false, "198.18.0.0/15": true, "0.0.0.0/0": true,
-		"2001:db8::1": false, "2001:db8::/32": false, "2001:d00::/31": true, "::/0": true,
-		"::ffff:198.18.0.0/112": false, "::ffff:198.18.0.0/111": true, "::ffff:0:0/90": true, "::/64": true,
-	} {
-		if err := addressRange(t, in).CheckWidth(); (err != nil) != wide {
-			t.Errorf("%s: %v", in, err)
+	for in, want := range addressCases(t).Widths {
+		got := ""
+		if err := addressRange(t, in).CheckWidth(); err != nil {
+			got = err.Error()
+		}
+		if got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
 		}
 	}
 }

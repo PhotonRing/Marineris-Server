@@ -1,17 +1,7 @@
 import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { newestVersion } from '../../../web/scripts/changelog-version.js';
-
-// Fails on any page error, failed request to the site itself, or CSP report.
-function watch(page) {
-  const problems = [];
-  page.on('pageerror', (e) => problems.push('pageerror: ' + e.message));
-  // Failed loads are checked below for the site itself (app icons come from a CDN).
-  page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && problems.push('console: ' + m.text()));
-  page.on('requestfailed', (r) => r.url().includes('/Marineris-Server/') && problems.push('failed: ' + r.url()));
-  page.on('response', (r) => r.url().includes('/Marineris-Server/') && r.status() >= 400 && problems.push(`${r.status()}: ${r.url()}`));
-  return problems;
-}
+import { watch } from './helpers.js';
 
 test('every page of the demo renders, signed in, with sample data', async ({ page }) => {
   const problems = watch(page);
@@ -19,7 +9,7 @@ test('every page of the demo renders, signed in, with sample data', async ({ pag
   await expect(page.getByRole('note')).toContainText('Demo');
   await expect(page.getByRole('heading', { level: 2, name: 'Marineris' })).toBeVisible();
   await expect(page.getByText('Jellyfin')).toBeVisible();
-  for (const name of ['Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
+  for (const name of ['Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'CrowdSec', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
     await page.getByRole('link', { name, exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
     expect(page.url()).toContain('/Marineris-Server/#/');
@@ -564,7 +554,7 @@ test('Suspended Override: a banner on every page until it is fixed; removing a s
   const banner = page.getByRole('status', { name: 'Suspended Overrides' });
   const nav = (name) => page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
   const why = 'totp.skew: must be a number between 0 and 2';
-  for (const name of ['Hub', 'Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'Domains & certificates', 'DNS profiles', 'Users', 'Groups', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
+  for (const name of ['Hub', 'Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'Domains & certificates', 'DNS profiles', 'CrowdSec', 'Users', 'Groups', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
     await nav(name);
     await expect(banner).toContainText(`The Authelia Override is suspended: Authelia runs without it. Reason: ${why}`);
   }
