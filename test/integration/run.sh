@@ -64,8 +64,9 @@ cleanup() {
     done
   fi
   if [ "${KEEP:-0}" != "1" ]; then
-    compose down -v --remove-orphans >/dev/null 2>&1 || true
+    # First: the apps network cannot be removed while it is on it.
     docker rm -f it-web >/dev/null 2>&1 || true
+    compose down -v --remove-orphans >/dev/null 2>&1 || true
     remove_base || true
   fi
   exit $status
