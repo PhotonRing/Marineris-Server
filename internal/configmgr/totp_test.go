@@ -30,6 +30,7 @@ func enrolTOTP(t *testing.T, m *Manager, st *store.Store) string {
 }
 
 func TestSyncAutheliaTOTP(t *testing.T) {
+	t.Parallel()
 	m, st, _, fd := setup(t)
 	ctx := context.Background()
 
@@ -67,6 +68,7 @@ func TestSyncAutheliaTOTP(t *testing.T) {
 }
 
 func TestSyncAutheliaTOTPFailureRetriesWithoutLeaking(t *testing.T) {
+	t.Parallel()
 	m, st, _, fd := setup(t)
 	ctx := context.Background()
 	secret := enrolTOTP(t, m, st)
@@ -87,6 +89,7 @@ func TestSyncAutheliaTOTPFailureRetriesWithoutLeaking(t *testing.T) {
 }
 
 func TestApplyAutheliaRegistersAuthenticators(t *testing.T) {
+	t.Parallel()
 	m, st, _, fd := setup(t)
 	ctx := context.Background()
 	if err := m.EnsureAutheliaFiles(ctx); err != nil {

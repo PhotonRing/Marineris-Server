@@ -62,6 +62,7 @@ func (e *env) accept(token, password string) (resp, string) {
 }
 
 func TestInviteAcceptedThenSignsInThroughAuthelia(t *testing.T) {
+	t.Parallel()
 	e := inviteEnv(t)
 	bob := e.signedIn("bob")
 
@@ -128,6 +129,7 @@ func (e *env) signInDirectAs(c *client, user, password, secret string) resp {
 
 // Expired, used, revoked and unknown links get the same answer.
 func TestInviteLinkRefusals(t *testing.T) {
+	t.Parallel()
 	e := inviteEnv(t)
 	bob := e.signedIn("bob")
 	ctx := context.Background()
@@ -178,6 +180,7 @@ func jsonID(v any) string {
 }
 
 func TestInviteUsernameRules(t *testing.T) {
+	t.Parallel()
 	e := inviteEnv(t)
 	bob := e.signedIn("bob")
 
@@ -219,6 +222,7 @@ func TestInviteUsernameRules(t *testing.T) {
 }
 
 func TestInviteNeedsStepUpAndAPortal(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	// Signed in through Authelia, without a recent step-up.
 	c := e.autheliaClient("bob")
@@ -233,6 +237,7 @@ func TestInviteNeedsStepUpAndAPortal(t *testing.T) {
 }
 
 func TestInviteGroups(t *testing.T) {
+	t.Parallel()
 	e := inviteEnv(t)
 	bob := e.signedIn("bob")
 	ctx := context.Background()
@@ -281,6 +286,7 @@ func stringsOf(v any) []string {
 }
 
 func TestPendingInvitesAreListedButNotUsers(t *testing.T) {
+	t.Parallel()
 	e := inviteEnv(t)
 	bob := e.signedIn("bob")
 	invite(t, bob, map[string]any{"username": "dave", "display_name": "Dave Doe", "groups": []string{"family"}})
@@ -305,6 +311,7 @@ func TestPendingInvitesAreListedButNotUsers(t *testing.T) {
 }
 
 func TestInviteFinishRefusesWeakPasswordAndWrongCode(t *testing.T) {
+	t.Parallel()
 	e := inviteEnv(t)
 	_, token := invite(t, e.signedIn("bob"), map[string]any{"username": "dave"})
 	page := e.linkPage(token)
@@ -336,6 +343,7 @@ func TestInviteFinishRefusesWeakPasswordAndWrongCode(t *testing.T) {
 }
 
 func TestLinkPageIsThrottledAndOnlyForThePortal(t *testing.T) {
+	t.Parallel()
 	e := inviteEnv(t)
 	_, token := invite(t, e.signedIn("bob"), map[string]any{"username": "dave"})
 
@@ -381,6 +389,7 @@ func TestLinkPageIsThrottledAndOnlyForThePortal(t *testing.T) {
 // Authelia takes longer than the page waits: the person is told, and the
 // apply goes on to its end.
 func TestAnInviteAcceptedWhileAutheliaIsSlow(t *testing.T) {
+	t.Parallel()
 	e := inviteEnv(t)
 	_, token := invite(t, e.signedIn("bob"), map[string]any{"username": "dave"})
 	e.srv.Wait()

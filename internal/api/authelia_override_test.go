@@ -51,6 +51,7 @@ func mustSave(t *testing.T, c *client, override string) {
 }
 
 func TestAutheliaOverrideIsMergedAndKept(t *testing.T) {
+	t.Parallel()
 	e, owner := appliedEnv(t)
 	const override = `# my options
 theme: light
@@ -123,6 +124,7 @@ definitions:
 // The refused keys are listed in internal/authelia's tests; here, what the
 // editor is told.
 func TestARefusedAutheliaOverrideNamesItsKey(t *testing.T) {
+	t.Parallel()
 	e, owner := appliedEnv(t)
 	generated := e.autheliaFile()
 	for _, tc := range []struct{ override, key string }{
@@ -157,6 +159,7 @@ func TestARefusedAutheliaOverrideNamesItsKey(t *testing.T) {
 }
 
 func TestAnOverrideAutheliaRefusesIsNotStored(t *testing.T) {
+	t.Parallel()
 	e, owner := appliedEnv(t)
 	generated := e.autheliaFile()
 	e.docker.invalid = "2026-12-21T10:00:00Z  - totp: option 'algorithm' must be one of"
@@ -195,6 +198,7 @@ func mustRead(t *testing.T, e *env) string {
 }
 
 func TestPreviewShowsTheDiffAndAppliesNothing(t *testing.T) {
+	t.Parallel()
 	e, owner := appliedEnv(t)
 	mustSave(t, owner, "totp: {issuer: Olympus}")
 	state := func() string {
@@ -246,6 +250,7 @@ func TestPreviewShowsTheDiffAndAppliesNothing(t *testing.T) {
 }
 
 func TestWhoMayReadAndChangeTheOverride(t *testing.T) {
+	t.Parallel()
 	e, owner := appliedEnv(t)
 	e.addUser("dave", store.GroupAdmins, store.GroupProxyAdmins)
 	dave := e.signedIn("dave")
@@ -293,6 +298,7 @@ func TestWhoMayReadAndChangeTheOverride(t *testing.T) {
 // in the configuration, its history, an error, the audit log or the log of
 // the server's container.
 func TestOverrideTextNeverReachesOtherAdministrators(t *testing.T) {
+	t.Parallel()
 	const marker = "Olympus-Marker"
 	e, owner := appliedEnv(t)
 	bob := e.signedIn("bob")
@@ -409,6 +415,7 @@ func TestOverrideTextNeverReachesOtherAdministrators(t *testing.T) {
 }
 
 func TestOverrideChangesAreAuditedWithoutTheirText(t *testing.T) {
+	t.Parallel()
 	e, owner := appliedEnv(t)
 	mustSave(t, owner, "theme: light")
 	e.docker.invalid = "2026-12-21T10:00:00Z  - option 'theme' cannot be 'grey'"
@@ -427,6 +434,7 @@ admin override.save authelia true ""`
 // Each version of both components says what it was made from (restored by a
 // later rollback).
 func TestVersionsRecordTheirInputs(t *testing.T) {
+	t.Parallel()
 	e, owner := appliedEnv(t)
 	inputs := func(component string) string {
 		t.Helper()

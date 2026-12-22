@@ -37,6 +37,7 @@ func (e *env) finishWithPasskey(token, password, name string, a *authenticator) 
 }
 
 func TestInviteAcceptedWithAPasskey(t *testing.T) {
+	t.Parallel()
 	e := inviteEnv(t)
 	_, token := invite(t, e.signedIn("bob"), map[string]any{"username": "dave", "display_name": "Dave Doe", "groups": []string{"family"}})
 
@@ -84,6 +85,7 @@ func TestInviteAcceptedWithAPasskey(t *testing.T) {
 // Until a passkey is verified and registered in Authelia, nothing is
 // created and the link still works.
 func TestInvitePasskeyRefusals(t *testing.T) {
+	t.Parallel()
 	e := inviteEnv(t)
 	_, token := invite(t, e.signedIn("bob"), map[string]any{"username": "dave"})
 	page := e.linkPage(token)
@@ -148,6 +150,7 @@ func TestInvitePasskeyRefusals(t *testing.T) {
 // A passkey of the portal cannot sign in to a UI that Authelia does not
 // protect: the page then offers the authenticator only.
 func TestNoPasskeyWhenTheUIIsNotBehindAuthelia(t *testing.T) {
+	t.Parallel()
 	e := inviteEnv(t)
 	_, token := invite(t, e.signedIn("bob"), map[string]any{"username": "dave"})
 	e.setAutheliaProtection(false)
@@ -163,6 +166,7 @@ func TestNoPasskeyWhenTheUIIsNotBehindAuthelia(t *testing.T) {
 // A second-factor Reset link can set a passkey instead of an authenticator:
 // the old authenticator and passkeys are gone, the new passkey signs in.
 func TestSecondFactorResetWithAPasskey(t *testing.T) {
+	t.Parallel()
 	for _, resets := range []string{"second_factor", "both"} {
 		t.Run(resets, func(t *testing.T) {
 			e := inviteEnv(t)

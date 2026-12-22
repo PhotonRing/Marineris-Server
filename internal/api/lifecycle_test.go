@@ -24,6 +24,7 @@ func routeLists(c *client) map[string]string {
 }
 
 func TestRenamingAGroupKeepsItOnEveryAllowList(t *testing.T) {
+	t.Parallel()
 	e, owner := restrictedEnv(t)
 	mustRoute(t, owner, "POST", "/api/routes", routeBody("media", store.AuthRestricted, "family"))
 
@@ -51,6 +52,7 @@ func groupRoutes(c *client) map[string]string {
 }
 
 func TestDeletingAGroupRemovesItFromEveryAllowList(t *testing.T) {
+	t.Parallel()
 	e, owner := restrictedEnv(t)
 	media := mustRoute(t, owner, "POST", "/api/routes", routeBody("media", store.AuthRestricted, "family", "friends"))
 	solo := mustRoute(t, owner, "POST", "/api/routes", routeBody("solo", store.AuthRestricted, "family"))
@@ -104,6 +106,7 @@ func TestDeletingAGroupRemovesItFromEveryAllowList(t *testing.T) {
 }
 
 func TestMembershipChangesTakeEffectOnTheNextRequest(t *testing.T) {
+	t.Parallel()
 	e, owner := restrictedEnv(t)
 	r := mustRoute(t, owner, "POST", "/api/routes", routeBody("media", store.AuthRestricted, "family"))
 	id := strconv.Itoa(int(r.Body["id"].(float64)))
@@ -143,6 +146,7 @@ func TestMembershipChangesTakeEffectOnTheNextRequest(t *testing.T) {
 }
 
 func TestAUsersPageListsTheRestrictedRoutesThatAllowThem(t *testing.T) {
+	t.Parallel()
 	e, owner := restrictedEnv(t)
 	dave := e.userID("dave")
 	media := mustRoute(t, owner, "POST", "/api/routes", withUsers(routeBody("media", store.AuthRestricted, "family"), dave))

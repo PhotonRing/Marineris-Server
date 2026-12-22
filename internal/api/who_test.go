@@ -44,6 +44,7 @@ func (e *env) addUser(name string, groups ...string) string {
 // Every route states who may call it: a route without a decision, or with
 // one that does not fit its access level, stops the server from starting.
 func TestEveryRouteStatesWhoMayCallIt(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if err := validateRoutes(e.srv.Routes()); err != nil {
 		t.Fatal(err)
@@ -89,6 +90,7 @@ func callEveryRoute(e *env, user string) map[string]bool {
 }
 
 func TestNonAdministratorIsRefusedEverythingButTheirOwn(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.completeSetup()
 	e.setAutheliaProtection(true)
@@ -111,6 +113,7 @@ func TestNonAdministratorIsRefusedEverythingButTheirOwn(t *testing.T) {
 }
 
 func TestAdministratorIsRefusedOwnerAndProxyRoutes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.completeSetup()
 	e.setAutheliaProtection(true)
@@ -130,6 +133,7 @@ func TestAdministratorIsRefusedOwnerAndProxyRoutes(t *testing.T) {
 }
 
 func TestOwnerAndProxyAdministratorRollBack(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.completeSetup()
 	e.setAutheliaProtection(true)
@@ -147,6 +151,7 @@ func TestOwnerAndProxyAdministratorRollBack(t *testing.T) {
 }
 
 func TestOnlyOwnerOrProxyAdministratorChangesUIProtection(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, ownerSecret := e.completeSetup()
 	e.setAutheliaProtection(true)
@@ -206,6 +211,7 @@ func TestOnlyOwnerOrProxyAdministratorChangesUIProtection(t *testing.T) {
 }
 
 func TestLocalListenerOnlyLetsAdministratorsSignIn(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.completeSetup()
 	signIn := func(user, secret string) (resp, *client) {
@@ -237,6 +243,7 @@ func TestLocalListenerOnlyLetsAdministratorsSignIn(t *testing.T) {
 }
 
 func TestLocalListenerEndsSessionOfDemotedAdministrator(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.completeSetup()
 	secret := e.addUser("bob", store.GroupAdmins)

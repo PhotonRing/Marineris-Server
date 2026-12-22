@@ -54,6 +54,7 @@ func iconLink(t *testing.T, must func(string, string, any) resp, id int64) strin
 }
 
 func TestRouteIconLinksOnlyToItsOwnStack(t *testing.T) {
+	t.Parallel()
 	_, must, admin := routeIconEnv(t)
 	films := newRoute(t, must, "films", map[string]any{"container": "media-jellyfin-1", "port": 8096}, "container")
 	path := fmt.Sprintf("/api/routes/%d/icon", films)
@@ -83,6 +84,7 @@ func TestRouteIconLinksOnlyToItsOwnStack(t *testing.T) {
 }
 
 func TestMovingARouteToAnotherStackDropsTheOldLink(t *testing.T) {
+	t.Parallel()
 	_, must, admin := routeIconEnv(t)
 	films := newRoute(t, must, "films", map[string]any{"container": "media-jellyfin-1", "port": 8096}, "container")
 	must("PUT", fmt.Sprintf("/api/routes/%d/icon", films), map[string]string{"stack": "media", "service": "jellyfin"})
@@ -108,6 +110,7 @@ func TestMovingARouteToAnotherStackDropsTheOldLink(t *testing.T) {
 }
 
 func TestAnExistingCrossStackLinkStillResolves(t *testing.T) {
+	t.Parallel()
 	e, must, admin := routeIconEnv(t)
 	films := newRoute(t, must, "films", map[string]any{"container": "media-jellyfin-1", "port": 8096}, "container")
 	// A link made before the rule (an upgrade): not migrated.
@@ -126,6 +129,7 @@ func TestAnExistingCrossStackLinkStillResolves(t *testing.T) {
 }
 
 func TestAMoveThatFailsToApplyKeepsTheIconLink(t *testing.T) {
+	t.Parallel()
 	e, must, admin := routeIconEnv(t)
 	films := newRoute(t, must, "films", map[string]any{"container": "media-jellyfin-1", "port": 8096}, "container")
 	must("PUT", fmt.Sprintf("/api/routes/%d/icon", films), map[string]string{"stack": "media", "service": "jellyfin"})

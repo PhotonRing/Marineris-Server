@@ -134,11 +134,13 @@ func setup(t *testing.T) (*Manager, *store.Store, *fakeCaddy, *fakeDocker) {
 	fc, fd := &fakeCaddy{}, &fakeDocker{}
 	m := New(cfg, st, box, fc, fd, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	m.HealthTimeout = 2 * time.Second
+	m.UsersGap = 0 // no real Authelia reads the file
 	m.AutheliaHealth = func(context.Context) error { return nil }
 	return m, st, fc, fd
 }
 
 func TestApplyCaddyRecordsHistory(t *testing.T) {
+	t.Parallel()
 	m, st, fc, _ := setup(t)
 	ctx := context.Background()
 	if err := m.ApplyCaddy(ctx, "admin", "first"); err != nil {
@@ -164,6 +166,7 @@ func TestApplyCaddyRecordsHistory(t *testing.T) {
 }
 
 func TestApplyCaddyRejectedKeepsOldConfig(t *testing.T) {
+	t.Parallel()
 	m, st, fc, _ := setup(t)
 	ctx := context.Background()
 	_ = m.ApplyCaddy(ctx, "admin", "good")
@@ -185,6 +188,7 @@ func TestApplyCaddyRejectedKeepsOldConfig(t *testing.T) {
 }
 
 func TestApplyCaddyUnhealthyRollsBack(t *testing.T) {
+	t.Parallel()
 	m, st, fc, _ := setup(t)
 	ctx := context.Background()
 	if err := m.ApplyCaddy(ctx, "admin", "good"); err != nil {
@@ -211,6 +215,7 @@ func TestApplyCaddyUnhealthyRollsBack(t *testing.T) {
 }
 
 func TestInvalidStateIsRefusedBeforeCaddy(t *testing.T) {
+	t.Parallel()
 	m, st, fc, _ := setup(t)
 	ctx := context.Background()
 	if err := st.CreateRoute(ctx, &store.Route{Name: "x", Host: "x.other.org", Kind: store.RouteContainer, Target: store.RouteTarget{Container: "x", Port: 80}, Auth: store.AuthNone, Enabled: true}); err != nil {
@@ -227,6 +232,7 @@ func TestInvalidStateIsRefusedBeforeCaddy(t *testing.T) {
 }
 
 func TestApplyAutheliaValidatesAndRestarts(t *testing.T) {
+	t.Parallel()
 	m, st, _, fd := setup(t)
 	ctx := context.Background()
 	if err := m.EnsureAutheliaFiles(ctx); err != nil {
@@ -272,6 +278,7 @@ func TestApplyAutheliaValidatesAndRestarts(t *testing.T) {
 const testHash = "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"
 
 func TestAutheliaUsersFileFollowsGroups(t *testing.T) {
+	t.Parallel()
 	m, st, _, _ := setup(t)
 	ctx := context.Background()
 	if err := st.CreateGroup(ctx, "family"); err != nil {
@@ -328,6 +335,7 @@ func TestAutheliaUsersFileFollowsGroups(t *testing.T) {
 // see their Hub and Account there, and the API refuses them everything else.
 // Administrators-only routes stay closed to them in Authelia.
 func TestAutheliaLetsEveryUserReachTheUI(t *testing.T) {
+	t.Parallel()
 	m, st, _, _ := setup(t)
 	ctx := context.Background()
 	if _, err := st.UpdateSettings(ctx, func(s *store.Settings) error {
@@ -382,6 +390,7 @@ func TestAutheliaLetsEveryUserReachTheUI(t *testing.T) {
 }
 
 func TestApplyAutheliaInvalidKeepsFiles(t *testing.T) {
+	t.Parallel()
 	m, _, _, fd := setup(t)
 	ctx := context.Background()
 	if err := m.EnsureAutheliaFiles(ctx); err != nil {
@@ -412,6 +421,7 @@ func TestApplyAutheliaInvalidKeepsFiles(t *testing.T) {
 }
 
 func TestApplyAutheliaUnhealthyRestores(t *testing.T) {
+	t.Parallel()
 	m, _, _, fd := setup(t)
 	ctx := context.Background()
 	if err := m.EnsureAutheliaFiles(ctx); err != nil {
@@ -439,6 +449,7 @@ func TestApplyAutheliaUnhealthyRestores(t *testing.T) {
 }
 
 func TestSecretFilePermissions(t *testing.T) {
+	t.Parallel()
 	m, _, _, _ := setup(t)
 	if err := m.EnsureAutheliaFiles(context.Background()); err != nil {
 		t.Fatal(err)
@@ -457,6 +468,7 @@ func TestSecretFilePermissions(t *testing.T) {
 }
 
 func TestRedact(t *testing.T) {
+	t.Parallel()
 	m, _, _, _ := setup(t)
 	ctx := context.Background()
 	cfg, err := m.RenderCaddy(ctx, false)
@@ -477,6 +489,7 @@ func TestRedact(t *testing.T) {
 }
 
 func TestCaddyListen(t *testing.T) {
+	t.Parallel()
 	if got := caddyListen("unix:///run/caddy-admin/admin.sock"); got != "unix//run/caddy-admin/admin.sock" {
 		t.Fatal(got)
 	}

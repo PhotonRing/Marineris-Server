@@ -63,6 +63,7 @@ func routeTo(name, kind string, target map[string]any) map[string]any {
 }
 
 func TestPublicRoutesRemoveIdentityHeaders(t *testing.T) {
+	t.Parallel()
 	e, _ := restrictedEnv(t)
 	e.addUser("bob", store.GroupAdmins)
 	bob := e.signedIn("bob")
@@ -86,6 +87,7 @@ func TestPublicRoutesRemoveIdentityHeaders(t *testing.T) {
 }
 
 func TestRoutesCannotTargetMarinerisItself(t *testing.T) {
+	t.Parallel()
 	e, _ := restrictedEnv(t)
 	e.addUser("bob", store.GroupAdmins)
 	bob := e.signedIn("bob")

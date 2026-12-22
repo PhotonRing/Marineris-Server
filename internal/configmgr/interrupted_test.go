@@ -32,6 +32,7 @@ func killed(t *testing.T, m *Manager, apply func(m *Manager)) *Manager {
 	}
 	next := New(m.cfg, m.store, m.box, m.caddy, m.docker, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	next.HealthTimeout = 100 * time.Millisecond
+	next.UsersGap = 0
 	next.AutheliaHealth = func(context.Context) error { return nil }
 	return next
 }
@@ -48,6 +49,7 @@ func changePortal(t *testing.T, st *store.Store, sub string) {
 // Marineris stops while Authelia starts with new files: the next start must
 // find out whether Authelia runs with them, and go back if it does not.
 func TestAnInterruptedApplyIsFinishedAtTheNextStart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, interrupt := range map[string]func(m *Manager, d *fakeDocker){
 		"before the restart": func(_ *Manager, d *fakeDocker) { d.onRestart = die },
@@ -103,6 +105,7 @@ func TestAnInterruptedApplyIsFinishedAtTheNextStart(t *testing.T) {
 
 // The Override is what Authelia does not start with.
 func TestAnInterruptedApplyStillSuspendsAnOverride(t *testing.T) {
+	t.Parallel()
 	m, st, _, _ := setup(t)
 	ctx := context.Background()
 	if err := m.SaveOverride(ctx, "admin", Authelia, "totp: {issuer: Olympus}"); err != nil {
@@ -135,6 +138,7 @@ func TestAnInterruptedApplyStillSuspendsAnOverride(t *testing.T) {
 
 // The caller running out of time does not leave Authelia down.
 func TestAnApplyOutOfTimeGoesBack(t *testing.T) {
+	t.Parallel()
 	m, st, _, _ := setup(t)
 	if err := m.ApplyAuthelia(context.Background(), "admin", "first"); err != nil {
 		t.Fatal(err)
@@ -160,6 +164,7 @@ func TestAnApplyOutOfTimeGoesBack(t *testing.T) {
 }
 
 func TestACaddyApplyOutOfTimeGoesBack(t *testing.T) {
+	t.Parallel()
 	m, st, c, _ := setup(t)
 	if err := m.ApplyCaddy(context.Background(), "admin", "first"); err != nil {
 		t.Fatal(err)
@@ -176,6 +181,7 @@ func TestACaddyApplyOutOfTimeGoesBack(t *testing.T) {
 
 // Only the SMTP password had changed: the configuration files are the same.
 func TestAnInterruptedPasswordChangeIsFinished(t *testing.T) {
+	t.Parallel()
 	m, st, _, d := setup(t)
 	ctx := context.Background()
 	account := func(password string) *store.ServerEmail {
@@ -206,6 +212,7 @@ func TestAnInterruptedPasswordChangeIsFinished(t *testing.T) {
 // The first start after an upgrade from 0.2.2, which kept no trace of
 // unfinished applies, with a history that may be missing.
 func TestAnUpgradeDoesNotRestartAutheliaForNothing(t *testing.T) {
+	t.Parallel()
 	m, _, _, d := setup(t)
 	ctx := context.Background()
 	in, err := m.AutheliaInput(ctx)

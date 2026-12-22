@@ -89,7 +89,9 @@ jobs:
       - name: Forbidden files (runtime data, real .env, keys, assistant metadata)
         run: scripts/check-forbidden-files.sh
       - name: shellcheck
-        run: shellcheck scripts/*.sh deploy/install.sh deploy/demo/demo.sh test/integration/run.sh test/e2e/serve.sh
+        run: scripts/lint-shell.sh
+      - name: The coverage gate fails when it must
+        run: scripts/coverage-gate-test.sh
       - name: hadolint (Marineris)
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
@@ -203,8 +205,32 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           queries: security-extended
+          # The log is JSON (slog): a value cannot forge a line in it.
+          config: |
+            query-filters:
+              - exclude:
+                  id: go/log-injection
       - uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+
+  # CodeQL's own check is not required on main: it never reports when the
+  # codeql job is skipped. This one counts in "CI result".
+  codeql-alerts:
+    name: No open high or critical CodeQL alert
+    needs: codeql
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref }}
+        run: scripts/codeql-alerts.sh "$REF"
 
   # ------------------------------------------------------------- running UI
 
@@ -488,7 +514,7 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [changes, lint, secrets, test, dependencies, codeql, e2e, zap, images, integration, e2e-stack, real-tools, trivy]
+    needs: [changes, lint, secrets, test, dependencies, codeql, codeql-alerts, e2e, zap, images, integration, e2e-stack, real-tools, trivy]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -507,7 +533,12 @@ jobs:
     name: Extended fuzzing
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
+    # Each shard takes every fourth target: about 10 targets, 40 minutes.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -515,9 +546,11 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Fuzz every target for 4 minutes
+      - name: Fuzz this shard's targets for 4 minutes each
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
-          for t in $(grep -rho 'func Fuzz[A-Za-z]*' --include=*_test.go internal | sed 's/func //' | sort -u); do
+          for t in $(grep -rho 'func Fuzz[A-Za-z]*' --include=*_test.go internal | sed 's/func //' | sort -u | awk -v s="$SHARD" 'NR % 4 == s'); do
             pkg=$(grep -rl "func $t(" --include=*_test.go internal | xargs dirname | head -1)
             echo "::group::$t"
             go test "./$pkg" -run '^$' -fuzz "^$t\$" -fuzztime 4m
@@ -526,5 +559,5 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-corpus
+          name: fuzz-corpus-${{ matrix.shard }}
           path: internal/**/testdata/fuzz

@@ -13,8 +13,7 @@ build:
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o $(BIN) ./cmd/marineris
 
 test:
-	$(GO) test -race -count=1 ./...
-	$(GO) test -count=1 -cover ./internal/... | scripts/coverage-gate.sh
+	$(GO) test -race -count=1 -cover ./... | scripts/coverage-gate.sh
 
 lint:
 	golangci-lint run --build-tags integration ./...

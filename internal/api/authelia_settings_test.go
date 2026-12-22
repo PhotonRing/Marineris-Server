@@ -67,6 +67,7 @@ func autheliaSettings(changes map[string]any) map[string]any {
 }
 
 func TestAutheliaSettingsReachItsConfiguration(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	owner := e.signedIn(testUser)
 	r := owner.do("PUT", autheliaSettingsPath, autheliaSettings(map[string]any{
@@ -102,6 +103,7 @@ func TestAutheliaSettingsReachItsConfiguration(t *testing.T) {
 
 // The ranges are those of the spec; the message names the field and its range.
 func TestAutheliaSettingsOutsideTheFloorsAreRefused(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	owner := e.signedIn(testUser)
 	for _, tc := range []struct {
@@ -161,6 +163,7 @@ func TestAutheliaSettingsOutsideTheFloorsAreRefused(t *testing.T) {
 
 // Authelia takes a strength score or a length rule, not both.
 func TestAMinimumScoreReplacesTheLengthRuleInAuthelia(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	if r := e.signedIn(testUser).do("PUT", autheliaSettingsPath, autheliaSettings(map[string]any{"password_min_score": 3})); r.Status != 200 {
 		t.Fatalf("save: %d %s", r.Status, r.Raw)
@@ -172,6 +175,7 @@ func TestAMinimumScoreReplacesTheLengthRuleInAuthelia(t *testing.T) {
 }
 
 func TestWhoMayChangeTheAutheliaSettings(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	e.addUser("dave", store.GroupAdmins, store.GroupProxyAdmins)
 	owner, dave := e.signedIn(testUser), e.signedIn("dave")
@@ -214,6 +218,7 @@ func TestWhoMayChangeTheAutheliaSettings(t *testing.T) {
 }
 
 func TestLosingTheRoleEndsThePowerAtOnce(t *testing.T) {
+	t.Parallel()
 	for _, group := range []string{store.GroupProxyAdmins, store.GroupAdmins} {
 		e := usersEnv(t)
 		e.addUser("dave", store.GroupAdmins, store.GroupProxyAdmins)
@@ -234,6 +239,7 @@ func TestLosingTheRoleEndsThePowerAtOnce(t *testing.T) {
 func (e *env) autheliaAudit() []string { return e.audited("authelia.settings", "%[1]s %[4]v %[5]s") }
 
 func TestAutheliaSettingsChangesAreAudited(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	owner := e.signedIn(testUser)
 	body := autheliaSettings(map[string]any{"inactivity": 900, "remember_me": 604800, "ban_retries": 4})
@@ -261,6 +267,7 @@ func (e *env) settingsUnchanged() {
 }
 
 func TestSettingsAutheliaRefusesAreNotStored(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	owner := e.signedIn(testUser)
 	if r := owner.do("POST", "/api/config/apply", nil); r.Status != 200 {
@@ -278,6 +285,7 @@ func TestSettingsAutheliaRefusesAreNotStored(t *testing.T) {
 }
 
 func TestSettingsAutheliaDoesNotStartWithAreRolledBack(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	owner := e.signedIn(testUser)
 	if r := owner.do("POST", "/api/config/apply", nil); r.Status != 200 {
@@ -300,6 +308,7 @@ func TestSettingsAutheliaDoesNotStartWithAreRolledBack(t *testing.T) {
 // The general settings, open to every Administrator, neither show nor touch
 // the Authelia settings.
 func TestGeneralSettingsLeaveTheAutheliaSettingsAlone(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	owner := e.signedIn(testUser)
 	if r := owner.do("POST", "/api/domains", map[string]any{"name": "example.com"}); r.Status != 200 {
@@ -327,6 +336,7 @@ func TestGeneralSettingsLeaveTheAutheliaSettingsAlone(t *testing.T) {
 // Marineris's own password pages apply the policy Authelia is given, and tell
 // the page about it.
 func TestThePasswordPolicyAppliesWhereverAPasswordIsChosen(t *testing.T) {
+	t.Parallel()
 	const (
 		short = "Valles-Red-26!"        // 14 characters, strong
 		weak  = "qwertyuiop1234567890"  // 20 characters, easily guessed

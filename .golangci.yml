@@ -18,7 +18,10 @@ linters:
     - unconvert
     - revive
     - forbidigo
+    - paralleltest
   settings:
+    paralleltest:
+      ignore-missing-subtests: true
     gosec:
       excludes:
         # G104 (unchecked errors) is covered by errcheck.
@@ -52,6 +55,9 @@ linters:
         linters: [forbidigo]
       - path: _test\.go
         linters: [forbidigo]
+      # These two packages are slow when their tests run one after the other.
+      - path-except: ^internal/(api|configmgr)/
+        linters: [paralleltest]
 
 formatters:
   enable:

@@ -25,6 +25,7 @@ func handover(c *client, to int64) resp {
 }
 
 func TestOnlyTheOwnerChangesBuiltinGroupsAndOwnership(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	bob := e.signedIn("bob")
 	carol := e.userID("carol")
@@ -65,6 +66,7 @@ func TestOnlyTheOwnerChangesBuiltinGroupsAndOwnership(t *testing.T) {
 }
 
 func TestOwnerChangesBuiltinGroupsWithStepUp(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	c := e.autheliaClient(testUser)
 	c.do("GET", "/api/auth/session", nil)
@@ -77,6 +79,7 @@ func TestOwnerChangesBuiltinGroupsWithStepUp(t *testing.T) {
 }
 
 func TestProxyAdminsHoldsOnlyAdministrators(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	owner := e.signedIn(testUser)
 	carol := e.userID("carol")
@@ -118,6 +121,7 @@ func TestProxyAdminsHoldsOnlyAdministrators(t *testing.T) {
 }
 
 func TestDisabledUserMayJoinBuiltinGroups(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	owner := e.signedIn(testUser)
 	carol := e.userID("carol")
@@ -130,6 +134,7 @@ func TestDisabledUserMayJoinBuiltinGroups(t *testing.T) {
 }
 
 func TestOwnerStaysInAdminsAndAdminsNeverEmpties(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.completeSetup()
 	e.setAutheliaProtection(true)
@@ -149,6 +154,7 @@ func TestOwnerStaysInAdminsAndAdminsNeverEmpties(t *testing.T) {
 }
 
 func TestOwnershipHandover(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	owner := e.signedIn(testUser)
 	bob := e.signedIn("bob")
@@ -191,6 +197,7 @@ func TestOwnershipHandover(t *testing.T) {
 // refuses another Administrator acting on the Owner. Driven from the route
 // table, so a new route on a User is covered without editing this test.
 func TestNobodyButTheOwnerActsOnTheOwner(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	bob := e.signedIn("bob")
 	owner := e.userID(testUser)

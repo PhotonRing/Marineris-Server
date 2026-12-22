@@ -193,6 +193,7 @@ func (e *env) pageClient(ticket string) *client {
 }
 
 func TestAddAutheliaPasskeyFromTheUI(t *testing.T) {
+	t.Parallel()
 	e, c := portalEnv(t)
 
 	r := c.do("POST", "/api/account/authelia-passkeys", map[string]string{"name": "Laptop"})
@@ -274,6 +275,7 @@ func TestAddAutheliaPasskeyFromTheUI(t *testing.T) {
 }
 
 func TestAutheliaPasskeyRefusals(t *testing.T) {
+	t.Parallel()
 	e, c := portalEnv(t)
 
 	// A passkey made for another origin is refused, and the ticket is spent.

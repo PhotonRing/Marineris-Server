@@ -181,6 +181,10 @@ func (a *loginAuth) Next(_ []byte, more bool) ([]byte, error) {
 }
 
 func message(from *mail.Address, to, subject, body string) ([]byte, error) {
+	// Names and subjects get encoded below; the domain of an address does not.
+	if strings.ContainsAny(from.Address+to, "\r\n") {
+		return nil, errors.New("an address holds a line break")
+	}
 	_, domain, _ := strings.Cut(from.Address, "@")
 	var b bytes.Buffer
 	for _, h := range [][2]string{

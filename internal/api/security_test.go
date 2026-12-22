@@ -23,6 +23,7 @@ import (
 // file is updated (go test ./internal/api -run Golden -update-golden), which makes
 // every change to the attack surface visible in review.
 func TestRouteTableGolden(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var lines []string
 	for _, r := range e.srv.Routes() {
@@ -42,6 +43,7 @@ func TestRouteTableGolden(t *testing.T) {
 // Every mutating route must require at least a session, except the few
 // login/setup endpoints listed here.
 func TestOnlyExpectedRoutesArePublic(t *testing.T) {
+	t.Parallel()
 	allowed := map[string]bool{
 		"GET /api/health": true, "GET /api/meta": true,
 		"POST /api/auth/login": true, "POST /api/auth/login/mfa": true,
@@ -79,6 +81,7 @@ func concrete(pattern string) string {
 // cookie but no CSRF token, from a foreign origin, and with a session whose
 // authentication is too old for step-up routes.
 func TestAccessMatrix(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin, _ := e.completeSetup()
 	for _, rt := range e.srv.Routes() {
@@ -140,6 +143,7 @@ func TestAccessMatrix(t *testing.T) {
 }
 
 func TestLocalOnlyRoutesAbsentOnEdge(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, rt := range e.srv.Routes() {
 		if !rt.LocalOnly {
@@ -153,6 +157,7 @@ func TestLocalOnlyRoutesAbsentOnEdge(t *testing.T) {
 }
 
 func TestEdgeServesNothingBeforeSetup(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.edgeClient()
 	if r := c.do("GET", "/api/health", nil); r.Status != 200 {
@@ -172,6 +177,7 @@ func TestEdgeServesNothingBeforeSetup(t *testing.T) {
 }
 
 func TestSetupFlow(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	tok, _ := e.setup.EnsureToken(context.Background())
 	c := e.localClient()
@@ -192,6 +198,7 @@ func TestSetupFlow(t *testing.T) {
 }
 
 func TestLoginFlowAndReplay(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, secret := e.completeSetup()
 	c := e.edgeClient()
@@ -228,6 +235,7 @@ func TestLoginFlowAndReplay(t *testing.T) {
 }
 
 func TestMFAAttemptLimit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, secret := e.completeSetup()
 	c := e.localClient()
@@ -243,6 +251,7 @@ func TestMFAAttemptLimit(t *testing.T) {
 }
 
 func TestRecoveryCodeLoginOnce(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	tok, _ := e.setup.EnsureToken(context.Background())
 	c := e.localClient()
@@ -263,6 +272,7 @@ func TestRecoveryCodeLoginOnce(t *testing.T) {
 }
 
 func TestLoginThrottlingAndEnumeration(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.completeSetup()
 	c := e.edgeClient()
@@ -289,6 +299,7 @@ func TestLoginThrottlingAndEnumeration(t *testing.T) {
 }
 
 func TestSessionFixation(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, secret := e.completeSetup()
 	c := e.localClient()
@@ -302,6 +313,7 @@ func TestSessionFixation(t *testing.T) {
 }
 
 func TestXFFIgnoredOnLocalListener(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.completeSetup()
 	c := e.localClient()
@@ -317,6 +329,7 @@ func TestXFFIgnoredOnLocalListener(t *testing.T) {
 }
 
 func TestSecurityHeaders(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for _, base := range []string{e.edge.URL, e.local.URL} {
 		for _, p := range []string{"/", "/api/health", "/api/nope"} {
@@ -346,6 +359,7 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 func TestStrictJSONAndBodyLimit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin, _ := e.completeSetup()
 	if r := admin.do("POST", "/api/domains", `{"name":"example.com","evil":true}`); r.Status != 400 {
@@ -361,6 +375,7 @@ func TestStrictJSONAndBodyLimit(t *testing.T) {
 }
 
 func TestInvalidRouteNeverReachesDBOrCaddy(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin, _ := e.completeSetup()
 	if r := admin.do("POST", "/api/domains", map[string]any{"name": "example.com"}); r.Status != 200 {
@@ -385,6 +400,7 @@ func TestInvalidRouteNeverReachesDBOrCaddy(t *testing.T) {
 }
 
 func TestFailedApplyRevertsDatabase(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin, _ := e.completeSetup()
 	if r := admin.do("POST", "/api/domains", map[string]any{"name": "example.com"}); r.Status != 200 {
@@ -407,6 +423,7 @@ func TestFailedApplyRevertsDatabase(t *testing.T) {
 }
 
 func TestSecretsNeverReturned(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin, _ := e.completeSetup()
 	r := admin.do("POST", "/api/dns/profiles", map[string]any{"name": "OVH main", "provider": "ovh",
@@ -429,6 +446,7 @@ func TestSecretsNeverReturned(t *testing.T) {
 }
 
 func TestStepUpFlow(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin, secret := e.completeSetup()
 	stale := time.Now().Add(-time.Hour).UTC()
@@ -449,6 +467,7 @@ func TestStepUpFlow(t *testing.T) {
 }
 
 func TestPasswordChangeRevokesOtherSessions(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin, secret := e.completeSetup()
 	other := e.localClient()
@@ -468,6 +487,7 @@ func TestPasswordChangeRevokesOtherSessions(t *testing.T) {
 }
 
 func TestPasskeyRequiresLocalhostName(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.completeSetup()
 	c := e.localClient() // origin http://127.0.0.1:port
@@ -486,6 +506,7 @@ func TestPasskeyRequiresLocalhostName(t *testing.T) {
 }
 
 func TestSystemContainersProtected(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin, _ := e.completeSetup()
 	for _, p := range []string{"/api/containers/web/stop", "/api/containers/web/restart"} {

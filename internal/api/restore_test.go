@@ -65,6 +65,7 @@ func (e *env) rollbackAudit() string {
 }
 
 func TestARestoredAutheliaVersionLasts(t *testing.T) {
+	t.Parallel()
 	e, owner := caddyEnv(t)
 	bob := e.signedIn("bob")
 	mustSettings(t, owner, map[string]any{"inactivity": 900})
@@ -119,6 +120,7 @@ func names(users []*store.User) (out []string) {
 }
 
 func TestARestoredCaddyVersionLastsAndLeavesAutheliaAlone(t *testing.T) {
+	t.Parallel()
 	e, owner := caddyEnv(t)
 	bob := e.signedIn("bob")
 	none := e.lastVersion("caddy")
@@ -209,6 +211,7 @@ func (e *env) suspendNow(owner *client, component string) {
 }
 
 func TestARestoreThatFailsChangesNothing(t *testing.T) {
+	t.Parallel()
 	const marker = "olympus-marker"
 	good := autheliaSettings(nil)
 	for name, tc := range map[string]struct {
@@ -285,6 +288,7 @@ func TestARestoreThatFailsChangesNothing(t *testing.T) {
 }
 
 func TestRestoringAroundASuspension(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ component, text string }{
 		{"authelia", "theme: light"},
 		{"caddy", ops(addSite("a.other.org"))},
@@ -339,6 +343,7 @@ admin override.save %[1]s: `, c, none, without, applied)
 // Made before 0.2.3, without inputs: put back as it was, until the next
 // change; what is stored stays.
 func TestRestoringAVersionWithoutInputs(t *testing.T) {
+	t.Parallel()
 	e, owner := caddyEnv(t)
 	mustSettings(t, owner, map[string]any{"inactivity": 900})
 	mustSave(t, owner, "theme: light")
@@ -392,6 +397,7 @@ func TestRestoringAVersionWithoutInputs(t *testing.T) {
 
 // A version that failed goes through the same checks as any other.
 func TestRestoringAVersionThatFailed(t *testing.T) {
+	t.Parallel()
 	e, owner := caddyEnv(t)
 	e.caddyRefuses("a.other.org", errors.New("caddy: admin API unreachable"))
 	if r := owner.do("PUT", caddyOverridePath, text(ops(addSite("a.other.org")))); r.Status != 502 {
@@ -417,6 +423,7 @@ func TestRestoringAVersionThatFailed(t *testing.T) {
 
 // The component already runs the restored version when storing it fails.
 func TestARestoreThatCannotBeStoredIsUndone(t *testing.T) {
+	t.Parallel()
 	for component, override := range map[string]string{"caddy": ops(addSite("a.other.org")), "authelia": "theme: light"} {
 		t.Run(component, func(t *testing.T) {
 			t.Parallel()

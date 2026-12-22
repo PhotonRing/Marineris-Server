@@ -3,7 +3,7 @@
 # forbidden-files check. Alternative to the pre-commit framework.
 set -eu
 root="$(git rev-parse --show-toplevel)"
-hook="$root/.git/hooks/pre-commit"
+hook="$(git -C "$root" rev-parse --path-format=absolute --git-path hooks)/pre-commit"
 cat > "$hook" <<'HOOK'
 #!/bin/sh
 set -eu
@@ -12,6 +12,9 @@ files="$(git diff --cached --name-only --diff-filter=ACMR)"
 [ -z "$files" ] || "$root/scripts/check-forbidden-files.sh" $files
 if command -v gitleaks >/dev/null 2>&1; then
   gitleaks git --pre-commit --staged --redact --no-banner --config "$root/.gitleaks.toml"
+elif command -v mise >/dev/null 2>&1; then
+  # The version of mise.toml.
+  MISE_TRUSTED_CONFIG_PATHS="$root" mise exec -- gitleaks git --pre-commit --staged --redact --no-banner --config "$root/.gitleaks.toml"
 else
   echo "warning: gitleaks not installed; secret scan skipped (go install github.com/zricethezav/gitleaks/v8@v8.30.1)" >&2
 fi

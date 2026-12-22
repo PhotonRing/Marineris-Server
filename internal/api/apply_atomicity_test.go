@@ -26,6 +26,7 @@ func (e *env) breakHistory() (repair func()) {
 // Undoing Bob's failed change leaves alone the suspension that the Owner's
 // caused while Bob's was waiting for it.
 func TestUndoingAChangeKeepsTheSuspensionsOfOthers(t *testing.T) {
+	t.Parallel()
 	e, owner := caddyEnv(t)
 	bob := e.signedIn("bob")
 	mustSave(t, owner, "totp: {issuer: Olympus}")
@@ -79,6 +80,7 @@ func TestUndoingAChangeKeepsTheSuspensionsOfOthers(t *testing.T) {
 // The component runs a change, but its version cannot be recorded: the change
 // is not stored, so the component must not keep it.
 func TestAChangeThatCannotBeRecordedIsUndone(t *testing.T) {
+	t.Parallel()
 	const caddy, authelia = "/api/config/overrides/caddy", "/api/config/overrides/authelia"
 	for name, tc := range map[string]struct {
 		change func(e *env, owner *client, caddyVersion, autheliaVersion int64) resp

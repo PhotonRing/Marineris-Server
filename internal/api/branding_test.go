@@ -11,6 +11,7 @@ import (
 const pngPixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 
 func TestBranding(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin, _ := e.completeSetup()
 	brandOf := func() map[string]any {
@@ -80,6 +81,7 @@ func TestBranding(t *testing.T) {
 }
 
 func TestConfigSummary(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin, _ := e.completeSetup()
 	if r := admin.do("POST", "/api/domains", map[string]any{"name": "example.com"}); r.Status != 200 {

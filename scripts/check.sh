@@ -1,7 +1,11 @@
 #!/bin/sh
-# Runs every check CI runs before a push, in one command: go mod tidy, gofmt, goimports,
-# go vet, tests with the race detector, the coverage gate, golangci-lint,
-# the forbidden-files guard and, when npm is there, the web build and check.
+# The checks to run before a push, in one command and side by side: Go (tidy,
+# formatting, vet; tests with the race detector and the coverage gate;
+# golangci-lint), shell scripts, forbidden files and, when npm is there, the
+# web build, type check and tests. Prints one line per part, and the whole
+# output of a part that fails.
+# Only the CI runs the browser and real-stack tests, the image, dependency and
+# secret scans, and CodeQL.
 # Without a Go toolchain (e.g. on Windows), the Go part runs in the same
 # pinned image the Dockerfile builds with.
 # Usage: scripts/check.sh
@@ -13,7 +17,34 @@ GOLANGCI_VERSION=v2.15.0
 GOIMPORTS_VERSION=v0.38.0
 LOCAL_PREFIX=github.com/photonring/marineris-server
 
-go_checks() {
+# One folder per run: several worktrees may run this at the same time.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# start NAME COMMAND...: runs a part in the background.
+start() {
+  name=$1
+  shift
+  (set -e; "$@") >"$tmp/$name.log" 2>&1 &
+  echo "$! $name" >>"$tmp/parts"
+}
+
+# finish waits for every part and fails if one did.
+finish() {
+  failed=0
+  while read -r pid name; do
+    if wait "$pid"; then
+      echo "== $name: passed"
+    else
+      failed=1
+      echo "== $name: FAILED"
+      cat "$tmp/$name.log"
+    fi
+  done <"$tmp/parts"
+  return $failed
+}
+
+go_static() {
   go mod tidy -diff >/dev/null || { echo "go.mod/go.sum are not tidy: run go mod tidy"; exit 1; }
   out=$(gofmt -l ./cmd ./internal ./test)
   [ -z "$out" ] || { echo "gofmt: run gofmt -w on:"; echo "$out"; exit 1; }
@@ -21,13 +52,39 @@ go_checks() {
   [ -z "$out" ] || { echo "goimports: third-party imports go in their own group before $LOCAL_PREFIX:"; echo "$out"; exit 1; }
   go vet ./...
   go vet -tags integration ./...
-  # The same single run as CI: results, race detector and coverage gate.
-  go test -race -count=1 -coverprofile=/tmp/coverage.out ./... | scripts/coverage-gate.sh
-  GOTOOLCHAIN=local go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_VERSION run --build-tags integration ./...
+}
+# The same single run as CI: results, race detector and coverage gate.
+go_test() { go test -race -count=1 -coverprofile="$tmp/coverage.out" ./... | scripts/coverage-gate.sh; }
+go_lint() { GOTOOLCHAIN=local go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_VERSION run --build-tags integration ./...; }
+go_checks() {
+  start go-static go_static
+  start go-test go_test
+  start go-lint go_lint
+}
+go_in_docker() {
+  MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD:/src" -w /src \
+    -v marineris-gomod:/go/pkg/mod -v marineris-gocache:/root/.cache/go-build \
+    -e GOFLAGS=-buildvcs=false -e CGO_ENABLED=1 \
+    "$GO_IMAGE" sh -c 'apk add -q gcc musl-dev && sh scripts/check.sh --go-only'
+}
+
+shell_checks() {
+  scripts/lint-shell.sh
+  scripts/coverage-gate-test.sh
+}
+
+web_checks() {
+  cd web
+  npm ci --no-audit --no-fund --silent
+  # Not into internal/webui/dist: the Go build embeds it at the same time.
+  npm run build -- --outDir "$tmp/web-dist"
+  npm run check
+  npm run test:scripts
 }
 
 if [ "${1:-}" = "--go-only" ]; then
   go_checks
+  finish
   exit 0
 fi
 
@@ -49,17 +106,14 @@ if command -v go >/dev/null 2>&1; then
   go_checks
 else
   echo "== no Go toolchain: running the Go checks in $GO_IMAGE"
-  MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD:/src" -w /src \
-    -v marineris-gomod:/go/pkg/mod -v marineris-gocache:/root/.cache/go-build \
-    -e GOFLAGS=-buildvcs=false -e CGO_ENABLED=1 \
-    "$GO_IMAGE" sh -c 'apk add -q gcc musl-dev && sh scripts/check.sh --go-only'
+  start go go_in_docker
 fi
-
-scripts/check-forbidden-files.sh
-
+start forbidden-files scripts/check-forbidden-files.sh
+start shell shell_checks
 if command -v npm >/dev/null 2>&1; then
-  (cd web && npm ci --no-audit --no-fund --silent && npm run build && npm run check && npm run test:scripts)
+  start web web_checks
 else
   echo "== npm not found: web build and check skipped"
 fi
+finish
 echo "== all checks passed"

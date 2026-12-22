@@ -88,6 +88,7 @@ func handlerNames(chain []map[string]any) string {
 }
 
 func TestSiteHandlersRunAfterTheProtectionsAndFollowTheirSite(t *testing.T) {
+	t.Parallel()
 	e, owner := caddyEnv(t)
 	mustSaveCaddy(t, owner, ops(
 		op("add_handlers", "site:app.example.com", `[{"handler": "headers", "response": {"set": {"X-Robots-Tag": ["noindex"]}}}]`),
@@ -127,6 +128,7 @@ func TestSiteHandlersRunAfterTheProtectionsAndFollowTheirSite(t *testing.T) {
 }
 
 func TestAddedSitesAndServers(t *testing.T) {
+	t.Parallel()
 	e, owner := caddyEnv(t)
 	mustSaveCaddy(t, owner, ops(
 		op("add_route", "server:edge", `{"match": [{"host": ["blog.other.org"], "path": ["/x/*"]}, {"host": ["new.example.com"]}],
@@ -154,6 +156,7 @@ func TestAddedSitesAndServers(t *testing.T) {
 }
 
 func TestCertificateSettingsAreAddedToTheGeneratedOnes(t *testing.T) {
+	t.Parallel()
 	e, owner := caddyEnv(t)
 	before := e.loaded("apps", "tls", "automation", "policies").([]any)
 	mustSaveCaddy(t, owner, ops(
@@ -205,6 +208,7 @@ const everything = `[
 ]`
 
 func TestEveryAllowedHandlerIsAccepted(t *testing.T) {
+	t.Parallel()
 	_, owner := caddyEnv(t)
 	noCrowdSec := strings.Replace(everything, ` {"handler": "crowdsec"},`, "", 1)
 	r := owner.do("POST", caddyPreviewPath, map[string]any{"override": ops(op("add_handlers", "site:app.example.com", noCrowdSec))})
@@ -214,6 +218,7 @@ func TestEveryAllowedHandlerIsAccepted(t *testing.T) {
 }
 
 func TestARefusedCaddyOverrideSaysWhereAndWhy(t *testing.T) {
+	t.Parallel()
 	e, owner := caddyEnv(t)
 	loads := e.settledLoads()
 	handlers := func(h string) string { return ops(op("add_handlers", "site:docs.example.com", "["+h+"]")) }
@@ -397,6 +402,7 @@ func problem(r resp) string {
 }
 
 func TestAnOverrideCaddyRefusesIsNotStored(t *testing.T) {
+	t.Parallel()
 	e, owner := caddyEnv(t)
 	e.settledLoads()
 	e.caddy.mu.Lock()
@@ -418,6 +424,7 @@ func TestAnOverrideCaddyRefusesIsNotStored(t *testing.T) {
 }
 
 func TestWhoMayReadAndChangeTheCaddyOverride(t *testing.T) {
+	t.Parallel()
 	e, owner := caddyEnv(t)
 	e.addUser("erin", store.GroupAdmins, store.GroupProxyAdmins)
 	mustSaveCaddy(t, owner, ops(addSite("a.other.org")))
@@ -448,6 +455,7 @@ func TestWhoMayReadAndChangeTheCaddyOverride(t *testing.T) {
 }
 
 func TestCaddyOverrideNeverReachesOtherAdministrators(t *testing.T) {
+	t.Parallel()
 	const marker = "olympus-marker"
 	e, owner := caddyEnv(t)
 	bob := e.signedIn("bob")

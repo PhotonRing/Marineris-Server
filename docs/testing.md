@@ -7,7 +7,7 @@ below runs in GitHub Actions (see [When the CI runs](#when-the-ci-runs)).
 |---|---|---|---|
 | Unit | Crypto, store, auth (RFC 6238 vectors), validators, config builders, policy, apply/rollback engine | `internal/**/*_test.go` | `make test` |
 | API security | Golden route table; every route × anonymous / missing CSRF / foreign origin / no Origin / cross-site / stale step-up; login, MFA, replay, throttling, fixation, enumeration; secrets never returned; failed apply reverts the DB | `internal/api/*_test.go` | `make test` |
-| Fuzzing | Hostnames, paths, folders, upstream URLs, sealed values, password hashes, compose pre-scan, Caddy JSON injection, the values and texts of Overrides, the names of the Server e-mail | `Fuzz*` | `make fuzz` (CI: seed corpus with the unit tests, 4 min each weekly) |
+| Fuzzing | Hostnames, paths, folders, upstream URLs, sealed values, password hashes, compose pre-scan, Caddy JSON injection, the values and texts of Overrides, the names of the Server e-mail | `Fuzz*` | `make fuzz` (CI: seed corpus with the unit tests, 4 min each weekly, in 4 parallel jobs). A test fails when a validator of `internal/validate` has no fuzz test |
 | Real binaries | Generated Caddy config through `caddy validate` (every module and field exists); generated Authelia config through `authelia validate-config` | `TestCaddyValidate`, `TestAutheliaValidateConfig` | CI job *real-tools* |
 | Browser e2e | Setup wizard, login, wrong credentials, every page without CSP violations, **passkey registration and login** with a virtual authenticator, cookie flags | `test/e2e` | `make e2e` |
 | Browser e2e, whole stack | Against `deploy/demo/demo.sh up` (Caddy, Authelia, Valkey): an Invite accepted with an authenticator or a passkey (virtual authenticator), sign-in through Authelia, what a non-Administrator sees and is refused, a disabled User's open session refused, a Reset link, a route Restricted to a Group (a User not on its Allow-list stopped by Authelia right after the password; Group membership changes taking effect on the next request, without signing in again), a shorter session and an Authelia Override applied while the Owner stays signed in | `test/e2e/stack` | `npx playwright test -c playwright.stack.config.js` in `test/e2e`, on a fresh demo (CI job *e2e-stack*) |
@@ -19,15 +19,19 @@ below runs in GitHub Actions (see [When the CI runs](#when-the-ci-runs)).
 Coverage gates (`scripts/coverage-gate.sh`) keep security-critical packages
 above their minimums (validators 90 %, setup 80 %, …).
 
+The tests of `internal/api` and `internal/configmgr` run in parallel (lint asks
+for `t.Parallel()`): each has its own server, database and folder.
+
 ## When the CI runs
 
-There are three workflows, and only one of them tests code:
+Only one of the workflows tests code:
 
 | Workflow | Runs | Does |
 |---|---|---|
 | `ci.yml` | each push to a pull request; weekly; from the release | every test and scan below |
 | `release.yml` | when `CHANGELOG.md` changes on `main` | if there is a new version: `ci.yml`, then signed multi-arch images, tag and GitHub release |
 | `housekeeping.yml` | when a pull request closes; monthly | deletes merged branches and runs older than 30 days |
+| `pr-title.yml` | on pull requests | checks that the title follows Conventional Commits |
 | `pages.yml` | from the release; by hand | publishes the online demo on GitHub Pages |
 
 To keep the answer on a pull request quick:
@@ -52,7 +56,10 @@ To keep the answer on a pull request quick:
   request. Weekly, every job runs on `main` with 4 minutes of fuzzing per
   target, which is also the code-scanning baseline.
 
-Before pushing, `make lint test` catches most failures locally.
+A high or critical CodeQL alert left open fails **CI result** (job
+*codeql-alerts*): fix it, or dismiss it on GitHub with the reason.
+
+Before pushing, `scripts/check.sh` catches most failures locally.
 
 ## Online demo
 

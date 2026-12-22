@@ -59,6 +59,7 @@ func (e *env) overrideAudit() string {
 }
 
 func TestRemovingTheSiteOfAnOverrideSuspendsIt(t *testing.T) {
+	t.Parallel()
 	e, owner := caddyEnv(t)
 	bob := e.signedIn("bob")
 	mustSaveCaddy(t, owner, ops(op("add_handlers", "site:docs.example.com", noindex)))
@@ -122,6 +123,7 @@ admin override.save caddy: `
 }
 
 func TestWhoIsToldOfASuspendedOverride(t *testing.T) {
+	t.Parallel()
 	e, owner := caddyEnv(t)
 	e.addUser("erin", store.GroupAdmins)
 	bob, erin, dave := e.signedIn("bob"), e.signedIn("erin"), e.signedIn("dave")
@@ -151,6 +153,7 @@ func TestWhoIsToldOfASuspendedOverride(t *testing.T) {
 
 // A change that is undone takes its suspensions back with it.
 func TestAnUndoneChangeLeavesTheOverrideAsItWas(t *testing.T) {
+	t.Parallel()
 	e, owner := caddyEnv(t)
 	mustSave(t, owner, "totp: {issuer: Olympus}")
 	route := func(name string) resp {
@@ -188,6 +191,7 @@ func TestAnUndoneChangeLeavesTheOverrideAsItWas(t *testing.T) {
 
 // Another Administrator learns that an Override is suspended, never why.
 func TestTheReasonOfASuspensionReachesOnlyThoseWhoSeeOverrides(t *testing.T) {
+	t.Parallel()
 	const marker = "olympus-marker"
 	e, owner := caddyEnv(t)
 	bob := e.signedIn("bob")
@@ -278,6 +282,7 @@ func TestTheReasonOfASuspensionReachesOnlyThoseWhoSeeOverrides(t *testing.T) {
 // Until a regeneration has suspended it, an Override that no longer fits (as
 // after an upgrade) does not keep its editors from the page.
 func TestAnOverrideThatNoLongerFitsDoesNotBreakThePage(t *testing.T) {
+	t.Parallel()
 	const marker = "olympus-marker"
 	e, owner := caddyEnv(t)
 	sealed, err := testBox().Seal([]byte(ops(op(marker, "admin", "{}"))), "override:caddy")
@@ -298,6 +303,7 @@ func TestAnOverrideThatNoLongerFitsDoesNotBreakThePage(t *testing.T) {
 // A suspension can take minutes: longer than the server's read timeout, which
 // must not cut the request, and longer than some people wait.
 func TestASlowChangeIsAppliedAndAnswered(t *testing.T) {
+	t.Parallel()
 	e, owner := caddyEnv(t)
 	srv := httptest.NewUnstartedServer(e.srv.Handler(Edge))
 	srv.Config.ReadTimeout = 100 * time.Millisecond
