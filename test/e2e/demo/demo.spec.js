@@ -1141,6 +1141,8 @@ test('the page of a stack fits the width of a phone', async ({ page }) => {
     await page.goto('./#/stacks');
     await page.goto(`./#/stacks/${name}`);
     await expect(page.getByRole('navigation', { name: 'Services' })).toBeVisible();
+    // Fonts differ between computers: leave room for wider ones.
+    await page.addStyleTag({ content: '* { letter-spacing: 1px }' });
     const tabs = page.locator('.service-panel .tabs button');
     for (let i = 0; i < await tabs.count(); i++) {
       await tabs.nth(i).click();
