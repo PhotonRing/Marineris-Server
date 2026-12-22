@@ -2,7 +2,8 @@
 // account of Marineris's own (compose.yml registers it).
 //
 // Calls answer quickly or fail: with ErrNotAnswering when CrowdSec cannot be
-// reached in time, with ErrRefused when it does not accept the account.
+// reached in time (ErrTooSlow when it was reached), with ErrRefused when it does
+// not accept the account.
 //
 // What a machine account may do: read and create alerts, delete decisions,
 // read allowlists. It may not read decisions: they come with their alert, or
@@ -17,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
 	"time"
@@ -42,6 +44,9 @@ const (
 var (
 	// ErrNotAnswering: CrowdSec is stopped, starting, unreachable or too slow.
 	ErrNotAnswering = errors.New("CrowdSec does not answer") //nolint:staticcheck // CrowdSec is a name
+	// ErrTooSlow is the ErrNotAnswering of a CrowdSec that was reached, and gave
+	// no answer in time.
+	ErrTooSlow = fmt.Errorf("%w in time", ErrNotAnswering)
 	// ErrRefused: CrowdSec answers, but does not accept Marineris's account.
 	ErrRefused = errors.New("CrowdSec refuses Marineris's account") //nolint:staticcheck // CrowdSec is a name
 	// ErrFailed: CrowdSec answers that it could not do it.
@@ -131,7 +136,8 @@ func (c *Client) token(ctx context.Context, refused string) (string, error) {
 	select {
 	case cur = <-c.signing:
 	case <-ctx.Done():
-		return "", fmt.Errorf("%w: %w", ErrNotAnswering, ctx.Err())
+		// Another call has been signing in all this time.
+		return "", fmt.Errorf("%w: %w", ErrTooSlow, ctx.Err())
 	}
 	defer func() { c.signing <- cur }()
 	if cur.value != "" && cur.value != refused && time.Until(cur.expires) > renewBefore {
@@ -185,14 +191,24 @@ func (c *Client) send(ctx context.Context, method, path, tok string, body []byte
 func (c *Client) do(req *http.Request, out any) error {
 	// CrowdSec signs in nobody whose agent is not "name/version".
 	req.Header.Set("User-Agent", "marineris/1")
+	reached := false
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { reached = true },
+	}))
+	noAnswer := func(err error) error {
+		if reached && errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("%w: %w", ErrTooSlow, err)
+		}
+		return fmt.Errorf("%w: %w", ErrNotAnswering, err)
+	}
 	res, err := c.http.Do(req) //nolint:gosec // CrowdSec's address comes from the process configuration
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrNotAnswering, err)
+		return noAnswer(err)
 	}
 	defer res.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer+1))
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrNotAnswering, err)
+		return noAnswer(err)
 	}
 	if len(raw) > maxAnswer {
 		return fmt.Errorf("%w: its answer is too long", ErrFailed)

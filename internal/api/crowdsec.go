@@ -44,6 +44,8 @@ func (noCrowdSec) Ban(context.Context, crowdsec.NewBan) error { return crowdsec.
 // crowdsecError is the API's answer to a failed call to CrowdSec.
 func crowdsecError(err error) *Error {
 	switch {
+	case errors.Is(err, crowdsec.ErrTooSlow):
+		return &Error{Status: http.StatusServiceUnavailable, Code: "crowdsec_slow", Message: "CrowdSec takes too long to answer"}
 	case errors.Is(err, crowdsec.ErrNotAnswering):
 		return &Error{Status: http.StatusServiceUnavailable, Code: "crowdsec_not_answering", Message: "CrowdSec does not answer"}
 	case errors.Is(err, crowdsec.ErrRefused):
@@ -52,20 +54,28 @@ func crowdsecError(err error) *Error {
 	return &Error{Status: http.StatusBadGateway, Code: "crowdsec_failed", Message: "CrowdSec answered with an error; see the log of Marineris"}
 }
 
-// failedCrowdSec logs why a call failed and returns the API's answer.
+// failedCrowdSec logs why a call failed and returns the API's answer: an old
+// compose.yml when it explains the failure.
 func (s *Server) failedCrowdSec(err error) *Error {
 	s.Log.Warn("CrowdSec call failed", "err", err)
+	if errors.Is(err, crowdsec.ErrNotAnswering) || errors.Is(err, crowdsec.ErrRefused) {
+		// Not the request's context: its time may be what ran out.
+		if s.oldCompose(context.Background()) {
+			return errOldCompose
+		}
+	}
 	return crowdsecError(err)
 }
 
 // handleCrowdSecStatus says whether Bans are enforced and CrowdSec answers.
-// "problem" is the code of what is wrong, empty when it answers. "sharing" is
+// "problem" is the code of what is wrong, empty when it answers; with an old
+// compose.yml it is that, whatever CrowdSec would answer. "sharing" is
 // the choice about detected attacks, "sharing_applied" whether CrowdSec runs
 // with it.
 func (s *Server) handleCrowdSecStatus(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	problem := ""
-	if err := s.CrowdSec.Check(r.Context()); err != nil {
-		problem = s.failedCrowdSec(err).Code
+	if failed := s.crowdsecProblem(r.Context(), crowdsec.Timeout); failed != nil {
+		problem = failed.Code
 	}
 	return ok(w, map[string]any{"enabled": rc.settings.CrowdSecEnabled, "answering": problem == "", "problem": problem,
 		"community_count": s.communityCount(r.Context(), problem == ""),

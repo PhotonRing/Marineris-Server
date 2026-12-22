@@ -205,7 +205,7 @@ func TestCrowdSecStatus(t *testing.T) {
 		status int
 	}{
 		{"stopped", func(f *fakeCrowdSec) { f.down = true }, func(f *fakeCrowdSec) { f.down = false }, "crowdsec_not_answering", 503},
-		{"slow", func(f *fakeCrowdSec) { f.slow = time.Minute }, func(f *fakeCrowdSec) { f.slow = 0 }, "crowdsec_not_answering", 503},
+		{"slow", func(f *fakeCrowdSec) { f.slow = time.Minute }, func(f *fakeCrowdSec) { f.slow = 0 }, "crowdsec_slow", 503},
 		{"another password", func(f *fakeCrowdSec) { f.password = "other"; clear(f.tokens) }, func(f *fakeCrowdSec) { f.password = "machine-password" }, "crowdsec_refused", 502},
 	} {
 		e.crowdsec.set(tc.breaks)

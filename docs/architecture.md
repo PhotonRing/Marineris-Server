@@ -153,6 +153,14 @@ therefore accepts one address of that network, its gateway, which is the host
 itself. `gw_priority` would choose the network instead, but the Compose of
 Docker 24 (tried: 2.29) refuses a file that uses it.
 
+When CrowdSec cannot be used, the CrowdSec page and the Dashboard say why: it does
+not answer, takes too long, or refuses the account (`internal/api/crowdsec_health.go`).
+The Dashboard gives it two seconds. A `compose.yml` older than 0.2.6 is not a
+failure: Marineris is not told about the network (`MARINERIS_CROWDSEC_SIDE`), or
+CrowdSec's container does not mount `/run/marineris`. The page then says what to
+update, and Trusted addresses are refused, since nothing would apply them.
+Turning CrowdSec on and off goes through Caddy and works either way.
+
 Apps that are OIDC clients call the sign-in portal from `marineris-apps`, where
 Caddy answers to each portal host (ADR 0005). Docker sets such names only when
 a container joins a network, and a recreated container has lost them. While a

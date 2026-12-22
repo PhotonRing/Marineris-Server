@@ -2,6 +2,7 @@
   // CrowdSec: who is banned and why. Each tab is a component of its own that
   // reads its own data, so that one that fails leaves the others usable.
   // They get the status, null until known, and recheck, which reads it again.
+  // With an old compose.yml, a tab that needs CrowdSec shows `without` instead.
   import { onMount } from 'svelte';
   import { get, describe } from '../lib/api.js';
   import { link } from '../lib/router.js';
@@ -14,8 +15,8 @@
   import CrowdSecHelp from '../components/CrowdSecHelp.svelte';
 
   const tabs = [
-    { id: 'bans', label: 'Bans', component: CrowdSecBans },
-    { id: 'detections', label: 'Detections', component: CrowdSecDetections },
+    { id: 'bans', label: 'Bans', component: CrowdSecBans, without: 'Bans cannot be seen, made or lifted here until compose.yml is updated.' },
+    { id: 'detections', label: 'Detections', component: CrowdSecDetections, without: 'Detections cannot be seen here until compose.yml is updated.' },
     { id: 'trusted', label: 'Trusted addresses', component: CrowdSecTrusted },
   ];
 
@@ -52,7 +53,11 @@
     {/each}
   </div>
   <div id="panel-{tab.id}" class="stack" role="tabpanel" aria-labelledby="tab-{tab.id}">
-    <tab.component {status} recheck={load} />
+    {#if status?.problem === 'old_compose' && tab.without}
+      <div class="card">{tab.without}</div>
+    {:else}
+      <tab.component {status} recheck={load} />
+    {/if}
   </div>
 
   <CrowdSecHelp />

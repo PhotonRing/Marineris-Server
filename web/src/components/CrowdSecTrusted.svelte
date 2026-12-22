@@ -8,7 +8,7 @@
   import Modal from './Modal.svelte';
   import TrustAddressDialog from './TrustAddressDialog.svelte';
 
-  let { recheck = () => {} } = $props();
+  let { status = null, recheck = () => {} } = $props();
 
   let list = $state(null); // { addresses, outside, problem }
   let error = $state('');
@@ -18,6 +18,9 @@
   let confirmOpen = $state(false);
   let removeError = $state('');
   let busy = $state(false);
+
+  // CrowdSec's container cannot be given any: adding one is refused.
+  const old = $derived([status?.problem, list?.problem].includes('old_compose'));
 
   let gone = false;
   let timer;
@@ -77,13 +80,15 @@
 <div class="card">
   <div class="spread">
     <h2>Never banned</h2>
-    <button class="primary" type="button" onclick={() => (adding = {})}>Trust an address</button>
+    {#if !old}<button class="primary" type="button" onclick={() => (adding = {})}>Trust an address</button>{/if}
   </div>
   {#if error}
     <div class="alert error" role="alert">The Trusted addresses cannot be listed: {error}</div>
     <button class="mt" type="button" onclick={retry}>Try again</button>
   {:else}
-    {#if list?.problem}
+    {#if old}
+      <p class="small muted">An address can be trusted once compose.yml is updated.{list?.addresses.length ? ' Those below wait until then.' : ''}</p>
+    {:else if list?.problem}
       <div class="alert warning notice" role="status">
         CrowdSec cannot be asked which addresses it has applied: all are shown as waiting. What you change here is saved, and
         applied when CrowdSec is back.
@@ -117,7 +122,9 @@
   {/if}
 </div>
 
-{#if list?.problem}
+{#if old}
+  <p class="small muted">Addresses managed outside Marineris cannot be shown until then either.</p>
+{:else if list?.problem}
   <p class="small muted">Addresses managed outside Marineris cannot be shown while CrowdSec cannot be asked.</p>
 {:else if list?.outside.length}
   <div class="card">

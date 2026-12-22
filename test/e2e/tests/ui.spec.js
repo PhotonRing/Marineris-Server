@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { failuresOnThePage, oldComposeOnThePage } from './crowdsec-health.js';
 import { searchesOnThePage } from './crowdsec-search.js';
 import { PASSWORD, setupToken, totp, watchConsole } from './helpers.js';
 
@@ -356,6 +357,14 @@ test('Trusted addresses while CrowdSec does not answer: nothing is guessed, and 
   await page.getByRole('button', { name: 'Remove 198.51.100.7' }).click();
   await page.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(page.getByText('No address is trusted')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('the Dashboard and the CrowdSec page say why CrowdSec cannot be asked, or that compose.yml is old', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page, 1);
+  await failuresOnThePage(page);
+  await oldComposeOnThePage(page);
   expect(problems).toEqual([]);
 });
 

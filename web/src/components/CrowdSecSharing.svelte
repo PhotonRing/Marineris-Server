@@ -9,6 +9,8 @@
   // What the status says, until a choice is made here.
   let shared = $derived(status.sharing);
   let applied = $derived(status.sharing_applied);
+  // CrowdSec's container cannot be given the choice: a restart is no use.
+  const old = $derived(status.problem === 'old_compose');
   let error = $state('');
   let busy = $state(false);
 
@@ -47,13 +49,17 @@
       list you receive may be shorter. Changing it restarts CrowdSec; the Bans in force stay enforced meanwhile.
     </p>
   </div>
-  {#if busy}<p class="small" role="status">Restarting CrowdSec…</p>{/if}
+  {#if busy}<p class="small" role="status">{old ? 'Saving…' : 'Restarting CrowdSec…'}</p>{/if}
   {#if error}<div class="alert error" role="alert">{error}</div>{/if}
   {#if !applied && !busy}
     <div class="alert warning waiting" role="status">
-      <strong>Waiting</strong>: your choice is saved, but CrowdSec does not run with it yet. It takes it when its container
-      restarts.
-      <button class="small" type="button" onclick={() => choose(shared)}>Restart CrowdSec</button>
+      <strong>Waiting</strong>: your choice is saved, but CrowdSec does not run with it yet.
+      {#if old}
+        It takes it once compose.yml is updated.
+      {:else}
+        It takes it when its container restarts.
+        <button class="small" type="button" onclick={() => choose(shared)}>Restart CrowdSec</button>
+      {/if}
     </div>
   {/if}
 </section>

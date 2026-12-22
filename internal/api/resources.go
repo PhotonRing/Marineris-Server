@@ -139,6 +139,9 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 			alerts = append(alerts, alert{"error", problem + ". Marineris tries again every minute.", ""})
 		}
 	}
+	if a := s.crowdsecAlert(ctx); a != nil {
+		alerts = append(alerts, alert{a.level, a.message, "/crowdsec"})
+	}
 	enabled := 0
 	for _, rt := range routes {
 		if rt.Enabled {

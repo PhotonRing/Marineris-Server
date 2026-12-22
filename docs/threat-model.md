@@ -95,5 +95,6 @@
 - CrowdSec runs as root (upstream image) with all capabilities dropped.
 - While CrowdSec does not answer, traffic passes: a running Caddy keeps the Bans
   it knows, and one that restarts lets everyone through until CrowdSec is back.
+  The Dashboard and the CrowdSec page say so.
 - Caddy persists its configuration, which contains the DNS credentials, in its
   own volume (needed to keep serving if Marineris is down).

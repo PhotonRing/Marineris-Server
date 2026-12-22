@@ -257,7 +257,7 @@ func serve() error {
 		}
 		crowdsecAPI = client
 	} else {
-		log.Warn("the CrowdSec page needs the compose.yml of this version")
+		log.Warn("compose.yml is older than this version: the CrowdSec page shows what to update")
 	}
 
 	srv := api.New(api.Deps{

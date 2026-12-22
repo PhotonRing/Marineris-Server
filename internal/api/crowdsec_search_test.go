@@ -116,7 +116,7 @@ func TestTheSearchNeverSaysNoWithoutAnAnswer(t *testing.T) {
 		code   string
 	}{
 		{"stopped", func(f *fakeCrowdSec) { f.down = true }, func(f *fakeCrowdSec) { f.down = false }, 503, "crowdsec_not_answering"},
-		{"slow", func(f *fakeCrowdSec) { f.slow = time.Minute }, func(f *fakeCrowdSec) { f.slow = 0 }, 503, "crowdsec_not_answering"},
+		{"slow", func(f *fakeCrowdSec) { f.slow = time.Minute }, func(f *fakeCrowdSec) { f.slow = 0 }, 503, "crowdsec_slow"},
 		{"another bouncer key", func(f *fakeCrowdSec) { f.bouncerKey = "other" }, func(f *fakeCrowdSec) { f.bouncerKey = "bouncer-key" }, 502, "crowdsec_refused"},
 		{"another password", func(f *fakeCrowdSec) { f.password = "other"; clear(f.tokens) }, func(f *fakeCrowdSec) { f.password = "machine-password" }, 502, "crowdsec_refused"},
 	} {

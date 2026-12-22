@@ -22,8 +22,6 @@ import (
 // 10 seconds to stop.
 const sharingRestart = time.Minute
 
-var errOldCompose = errors.New("CrowdSec's container does not have the folder it shares with Marineris: compose.yml is older than this version") //nolint:staticcheck // CrowdSec is a name
-
 // readsSharedFolder tells whether CrowdSec's container was created with the
 // folder that holds the choice.
 func readsSharedFolder(d *docker.Detail) bool {

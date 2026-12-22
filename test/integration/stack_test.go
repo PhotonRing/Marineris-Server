@@ -459,6 +459,7 @@ networks:
 		banMadeByAnAdministrator(t, a)
 		freshStepUp(t, a, secret)
 		trustedAddressesAreApplied(t, a)
+		crowdSecStopsAndComesBack(t, a)
 		sharingIsChosen(t, a, secret)
 		bannedVisitorPage(t, a)
 		scanIsDetected(t, a)

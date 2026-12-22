@@ -159,7 +159,8 @@ func (s *Server) handleTrustedList(w http.ResponseWriter, r *http.Request, _ *re
 }
 
 // handleTrustedAdd saves a Trusted address, whether CrowdSec answers or not:
-// its container applies it as soon as it can.
+// its container applies it as soon as it can. With an old compose.yml it never
+// would.
 func (s *Server) handleTrustedAdd(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	const action = "trusted_address.add"
 	var req struct {
@@ -179,6 +180,9 @@ func (s *Server) handleTrustedAdd(w http.ResponseWriter, r *http.Request, rc *re
 	refuse := func(err error) error { return s.auditRefusal(r, rc, action, a.Address, "", err) }
 	if err := where.CheckWidth(); err != nil {
 		return refuse(fieldError("address", err.Error()))
+	}
+	if s.oldCompose(r.Context()) {
+		return refuse(errOldCompose)
 	}
 	if a.Note, err = trustedNote(req.Note); err != nil {
 		return refuse(err)
