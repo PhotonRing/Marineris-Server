@@ -146,7 +146,7 @@ func bansAreSeenAndLifted(t *testing.T, a *api) {
 	}
 	lift := func() {
 		t.Helper()
-		if r := a.must("POST", "/api/crowdsec/bans/lift", map[string]string{"address": ip}); fmt.Sprint(r["still_covered_by"]) != "[]" {
+		if r := a.must("POST", "/api/crowdsec/bans/lift", map[string]string{"address": ip}); fmt.Sprint(r["still_covered_by"]) != "[]" || r["still_banned_by"] != "" {
 			t.Errorf("lift: %v", r)
 		}
 		if got := bans(); strings.Contains(got, `"`+ip+`"`) {
@@ -168,6 +168,8 @@ func bansAreSeenAndLifted(t *testing.T, a *api) {
 	if out := docker(t, "exec", "marineris-crowdsec", "cscli", "alerts", "list", "-o", "json"); !strings.Contains(out, "integration-test") {
 		t.Error("the lift deleted the history")
 	}
+
+	refusedByAnotherKind(t, a, ip)
 
 	// CrowdSec stopped: a running Caddy keeps the Bans it knows (it asks for
 	// news every 15 seconds), one that restarts lets everyone through.

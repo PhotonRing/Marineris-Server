@@ -102,13 +102,17 @@ func (d Decision) TimeLeft() time.Duration {
 	return left
 }
 
-// IsBan tells whether the decision refuses an address or a range now. Its
-// Value may be written in any form: compare it with
-// validate.ParseAddressRange.
-func (d Decision) IsBan() bool {
-	return d.Type == "ban" && !d.Simulated && d.TimeLeft() > 0 &&
-		(strings.EqualFold(d.Scope, "ip") || strings.EqualFold(d.Scope, "range"))
+// Refuses tells whether visitors from an address or a range are refused now
+// because of the decision. Its Type does not count: Caddy's bouncer answers 429
+// to a "throttle" and 403 to any other, a "captcha" and an "allow" included. Its
+// Value may be written in any form: compare it with validate.ParseAddressRange.
+func (d Decision) Refuses() bool {
+	return !d.Simulated && d.TimeLeft() > 0 && (strings.EqualFold(d.Scope, "ip") || strings.EqualFold(d.Scope, "range"))
 }
+
+// IsBan tells whether the decision is a Ban that holds, rather than another
+// kind that Refuses too.
+func (d Decision) IsBan() bool { return d.Type == "ban" && d.Refuses() }
 
 // Downloaded tells whether the decision comes from the Community list or
 // another list CrowdSec downloads, not from this server.

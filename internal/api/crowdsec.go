@@ -136,16 +136,17 @@ type banReason struct {
 // bansIn gathers the Bans of this server among alerts, one per address or
 // range, the latest first.
 func bansIn(alerts []crowdsec.Alert, now time.Time) []*ban {
-	return gatherBans(alerts, now, func(d crowdsec.Decision) bool { return !d.Downloaded() })
+	return gatherBans(alerts, now, func(d crowdsec.Decision) bool { return d.IsBan() && !d.Downloaded() })
 }
 
-// gatherBans does it for the decisions to keep.
+// gatherBans does it for the decisions to keep, among those that refuse
+// visitors.
 func gatherBans(alerts []crowdsec.Alert, now time.Time, keep func(crowdsec.Decision) bool) []*ban {
 	byAddress := map[validate.AddressRange]*ban{}
 	out := []*ban{}
 	for _, a := range alerts {
 		for _, d := range a.Decisions {
-			if !d.IsBan() || !keep(d) {
+			if !d.Refuses() || !keep(d) {
 				continue
 			}
 			where, err := validate.ParseAddressRange(d.Value)
@@ -232,7 +233,8 @@ func auditedAddress(typed string) string {
 }
 
 // handleBanLift ends the Ban of exactly one address or range. The ranges that
-// cover it stay banned, and the answer names them.
+// cover it stay banned, and the answer names them. It also says which
+// downloaded list still bans the address.
 func (s *Server) handleBanLift(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	const action = "ban.lift"
 	var req struct {
@@ -273,7 +275,7 @@ func (s *Server) handleBanLift(w http.ResponseWriter, r *http.Request, rc *reqCt
 		return s.auditRefusal(r, rc, action, address, err.Message+": ", err)
 	}
 	s.audit(r, rc, action, address, true, "")
-	return ok(w, map[string]any{"address": address, "still_covered_by": covering})
+	return ok(w, map[string]any{"address": address, "still_covered_by": covering, "still_banned_by": s.stillBannedBy(r.Context(), where)})
 }
 
 // endDecisions deletes the decisions of a Ban by their ID. The error says how

@@ -31,11 +31,16 @@ func (s *Server) communityCount(ctx context.Context, answering bool) *int {
 	return &n
 }
 
-// Who decided a Ban found by the search. Only this server's can be lifted.
+// Who decided a Ban found by the search. Only this server's can be lifted:
+// "other" is a decision that refuses the address without being a Ban, such as a
+// captcha, whoever took it.
 const (
 	bannedByServer    = "server"
 	bannedByCommunity = "community"
 	bannedByList      = "list"
+	bannedByOther     = "other"
+	// bannedByUnknown: CrowdSec did not say.
+	bannedByUnknown = "unknown"
 )
 
 // foundBan is a Ban that covers the address searched for.
@@ -55,9 +60,10 @@ func bansOn(where validate.AddressRange, alerts []crowdsec.Alert, now time.Time)
 		name string
 		keep func(crowdsec.Decision) bool
 	}{
-		{bannedByServer, func(d crowdsec.Decision) bool { return !d.Downloaded() }},
-		{bannedByCommunity, func(d crowdsec.Decision) bool { return d.Origin == crowdsec.OriginCommunity }},
-		{bannedByList, func(d crowdsec.Decision) bool { return d.Origin == crowdsec.OriginLists }},
+		{bannedByServer, func(d crowdsec.Decision) bool { return d.IsBan() && !d.Downloaded() }},
+		{bannedByCommunity, func(d crowdsec.Decision) bool { return d.IsBan() && d.Origin == crowdsec.OriginCommunity }},
+		{bannedByList, func(d crowdsec.Decision) bool { return d.IsBan() && d.Origin == crowdsec.OriginLists }},
+		{bannedByOther, func(d crowdsec.Decision) bool { return !d.IsBan() }},
 	} {
 		first := len(out)
 		for _, b := range gatherBans(alerts, now, by.keep) {
@@ -76,6 +82,26 @@ func bansOn(where validate.AddressRange, alerts []crowdsec.Alert, now time.Time)
 		})
 	}
 	return out
+}
+
+// stillBannedBy names the downloaded list that bans an address after a lift:
+// the Community list, another one, "" for none. The lists are not looked up for
+// a range. A failure does not undo the lift: it is bannedByUnknown.
+func (s *Server) stillBannedBy(ctx context.Context, where validate.AddressRange) string {
+	if where.IsRange() {
+		return ""
+	}
+	decisions, err := s.CrowdSec.DecisionsOn(ctx, where.String())
+	if err != nil {
+		s.Log.Warn("after a lift, the downloaded lists cannot be looked up", "address", where.String(), "err", err)
+		return bannedByUnknown
+	}
+	for _, b := range bansOn(where, []crowdsec.Alert{{Decisions: decisions}}, time.Now()) {
+		if b.By == bannedByCommunity || b.By == bannedByList {
+			return b.By
+		}
+	}
+	return ""
 }
 
 // handleBanSearch tells whether an address is banned, by what and until when.

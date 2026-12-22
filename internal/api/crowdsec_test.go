@@ -129,6 +129,36 @@ func TestLiftingEndsEveryBanOfThatAddressOnly(t *testing.T) {
 	}
 }
 
+func TestALiftSaysWhichDownloadedListStillBans(t *testing.T) {
+	t.Parallel()
+	e, bob := crowdsecEnv(t)
+	cs := e.crowdsec
+	for _, a := range []string{"192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4", "192.0.2.5", "198.51.100.0/24"} {
+		cs.add(0, fakeBan{value: a, reason: "one", left: time.Hour})
+	}
+	cs.add(0, fakeBan{value: "192.0.2.1", reason: "http:scan", origin: "CAPI", left: time.Hour}, fakeBan{value: "198.51.100.0/24", reason: "http:scan", origin: "CAPI", left: time.Hour})
+	cs.add(0, fakeBan{value: "192.0.2.1", reason: "firehol", origin: "lists", left: time.Hour}, fakeBan{value: "192.0.2.2/31", reason: "firehol", origin: "lists", left: time.Hour})
+	cs.add(0, fakeBan{value: "192.0.2.4/31", reason: "range", origin: "cscli", left: time.Hour})
+	for _, tc := range []struct{ address, want string }{
+		{"192.0.2.1", "community"}, {"192.0.2.2", "list"}, {"192.0.2.4", ""}, {"198.51.100.0/24", ""},
+	} {
+		if r := lift(bob, tc.address); r.Status != 200 || r.Body["still_banned_by"] != tc.want {
+			t.Errorf("%s: %d %s, want %q", tc.address, r.Status, r.Raw, tc.want)
+		}
+	}
+	// The lift holds even when the lists cannot be looked up.
+	cs.set(func(f *fakeCrowdSec) { f.fails = "GET /v1/decisions" })
+	if r := lift(bob, "192.0.2.3"); r.Status != 200 || r.Body["still_banned_by"] != "unknown" {
+		t.Errorf("without an answer: %d %s", r.Status, r.Raw)
+	}
+	if got := e.audited("ban.lift", "%s %s %s %v %s")[0]; got != "bob ban.lift 192.0.2.3 true " {
+		t.Errorf("audit: %q", got)
+	}
+	if got := listed(t, bob); strings.Contains(got, "192.0.2.3 ") {
+		t.Errorf("listed after the lift: %s", got)
+	}
+}
+
 func TestALiftThatCannotBeDoneSaysWhy(t *testing.T) {
 	t.Parallel()
 	e, bob := crowdsecEnv(t)

@@ -53,6 +53,10 @@ func TestTheSearchSaysWhoBansAnAddressAndWhy(t *testing.T) {
 	cs.add(0, fakeBan{value: "192.0.2.60", reason: "ended", left: -time.Hour})
 	cs.add(0, fakeBan{value: "192.0.2.61", reason: "captcha", kind: "captcha", left: time.Hour})
 	cs.add(0, fakeBan{value: "192.0.2.62", reason: "trial", simulated: true, left: time.Hour})
+	cs.add(0, fakeBan{value: "192.0.2.63", reason: "slow down", kind: "throttle", origin: "cscli", left: time.Hour})
+	cs.add(0, fakeBan{value: "192.0.2.64/30", reason: "custom", kind: "mfa", origin: "lists", left: time.Hour}, fakeBan{value: "192.0.2.65", reason: "firehol", origin: "lists", left: time.Hour})
+	cs.add(0, fakeBan{value: "192.0.2.68", reason: "over", kind: "captcha", left: -time.Hour})
+	cs.add(0, fakeBan{value: "FR", reason: "country", kind: "captcha", scope: "Country", left: time.Hour})
 
 	const seven = "198.51.100.7 true; server: 198.51.100.7 range=false probing (detection), crawl (detection) 120m" +
 		"; server: 198.51.100.0/24 range=true by hand (command_line) 180m; community: 198.51.100.7 range=false http:bruteforce (community) 60m"
@@ -67,14 +71,21 @@ func TestTheSearchSaysWhoBansAnAddressAndWhy(t *testing.T) {
 		"192.0.2.50":            "192.0.2.50 true; community: 192.0.2.50 range=false http:scan (community) 1440m",
 		"192.0.2.52":            "192.0.2.52 true; list: 192.0.2.52 range=false firehol (list) 60m",
 		"192.0.2.60":            "192.0.2.60 false",
-		"192.0.2.61":            "192.0.2.61 false",
+		"192.0.2.61":            "192.0.2.61 true; other: 192.0.2.61 range=false captcha (detection) 60m",
 		"192.0.2.62":            "192.0.2.62 false",
+		"192.0.2.63":            "192.0.2.63 true; other: 192.0.2.63 range=false slow down (command_line) 60m",
+		"192.0.2.65":            "192.0.2.65 true; list: 192.0.2.65 range=false firehol (list) 60m; other: 192.0.2.64/30 range=true custom (list) 60m",
+		"192.0.2.68":            "192.0.2.68 false",
 		"192.0.2.1":             "192.0.2.1 false",
 		"2001:db9::5":           "2001:db9::5 false",
 	} {
 		if got := found(t, bob, address); got != want {
 			t.Errorf("%q:\ngot  %s\nwant %s", address, got, want)
 		}
+	}
+	// The list of Bans holds Bans only.
+	if got := listed(t, bob); strings.Contains(got, "192.0.2.6") {
+		t.Errorf("the Bans listed: %s", got)
 	}
 	// What it finds of this server can be lifted; the rest cannot.
 	if r := lift(bob, "198.51.100.7"); r.Status != 200 {
