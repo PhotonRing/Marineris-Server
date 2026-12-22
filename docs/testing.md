@@ -76,7 +76,9 @@ Go tests record their refusals in `internal/*/testdata/*refusals.golden.json`
 (rewritten with `-update-golden`), and `web/src/demo/overrides.test.js`
 (`npm run test:scripts`) compares the demo's with them. The findings of the
 stack policy work the same way, with `internal/stacks/testdata/policy.golden.json`
-and `web/src/demo/policy.test.js`.
+and `web/src/demo/policy.test.js`. Callback addresses too, with
+`internal/validate/testdata/callback_addresses.json` (written by hand) and
+`web/src/demo/oidc.test.js`.
 
 ## Operational checks (runbooks)
 

@@ -16,6 +16,7 @@
   import StackDetail from './pages/StackDetail.svelte';
   import Storage from './pages/Storage.svelte';
   import Routes from './pages/Routes.svelte';
+  import OidcClients from './pages/OidcClients.svelte';
   import Domains from './pages/Domains.svelte';
   import DNS from './pages/DNS.svelte';
   import Config from './pages/Config.svelte';
@@ -34,6 +35,7 @@
   import Layers from '@lucide/svelte/icons/layers';
   import HardDrive from '@lucide/svelte/icons/hard-drive';
   import Route from '@lucide/svelte/icons/route';
+  import KeyRound from '@lucide/svelte/icons/key-round';
   import GlobeLock from '@lucide/svelte/icons/globe-lock';
   import Network from '@lucide/svelte/icons/network';
   import FileCog from '@lucide/svelte/icons/file-cog';
@@ -54,6 +56,7 @@
     { path: '/storage', label: 'Volumes & networks', icon: HardDrive, component: Storage, admin: true },
     { section: 'Edge', admin: true },
     { path: '/routes', label: 'Routes', icon: Route, component: Routes, admin: true },
+    { path: '/oidc-clients', label: 'OIDC clients', icon: KeyRound, component: OidcClients, admin: true },
     { path: '/domains', label: 'Domains & certificates', icon: GlobeLock, component: Domains, admin: true },
     { path: '/dns', label: 'DNS profiles', icon: Network, component: DNS, admin: true },
     { section: 'System', admin: true },

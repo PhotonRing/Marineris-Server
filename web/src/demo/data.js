@@ -116,6 +116,13 @@ export function seed() {
       { id: 1, name: 'mars.example', dns_profile_id: 1, wildcard: true, created_at: ago(2995), updated_at: ago(2995) },
       { id: 2, name: 'valles.example', dns_profile_id: null, wildcard: false, created_at: ago(1600), updated_at: ago(1600) },
     ],
+    oidcClients: [
+      {
+        id: 1, client_id: 'immich', name: 'Immich', domain_id: 1, enabled: true, created_at: ago(1200), updated_at: ago(1200),
+        callback_addresses: ['https://photos.mars.example/auth/login', 'https://photos.mars.example/user-settings', 'app.immich:///oauth-callback'],
+      },
+      { id: 2, client_id: 'grafana', name: 'Grafana', domain_id: 2, enabled: false, created_at: ago(700), updated_at: ago(650), callback_addresses: ['https://grafana.valles.example/login/generic_oauth'] },
+    ],
     routes,
     sampleRoutes: routes.map(({ host, path_prefix }) => ({ host, path_prefix })), // those of configs.caddy
     // Services own their icons; the routes to them follow (no copy).
@@ -181,6 +188,8 @@ export function seed() {
     ],
     audit: [
       ['stack.create', 'home', '', 90],
+      ['oidc_client.create', 'Grafana', 'client ID grafana; domain valles.example; Callback addresses: https://grafana.valles.example/login/generic_oauth', 700],
+      ['oidc_client.create', 'Immich', 'client ID immich; domain mars.example; Callback addresses: https://photos.mars.example/auth/login, https://photos.mars.example/user-settings, app.immich:///oauth-callback', 1200],
       ['override.suspend', 'authelia', 'after: startup', 60, 'system'],
       ['override.save', 'authelia', '', 1300],
       ['override.save', 'caddy', '', 1400],

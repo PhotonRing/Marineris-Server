@@ -6,6 +6,7 @@ import { checkTarget } from './override-caddy-schema.js';
 import { seed } from './data.js';
 import { emailRoutes } from './email.js';
 import { emailError, emailShared } from './emails.js';
+import { oidcRoutes } from './oidc.js';
 import { overrides } from './override.js';
 import { parseServices, editService, topVolumes } from './compose.js';
 import { checkStack, imagesOf, isReadable, lockedVolumes } from './policy.js';
@@ -23,6 +24,8 @@ const fail = (status, code, error, details) => ({ ok: false, status, data: { cod
 const notFound = () => fail(404, 'not_found', 'not found');
 const unauthenticated = () => fail(401, 'unauthenticated', 'not signed in');
 const notInDemo = (what) => fail(400, 'demo', `${what} needs a real server: not available in the demo.`);
+// What a step-up route answers until the visitor has confirmed their identity.
+const unconfirmed = () => (Date.now() - confirmedAt > 10 * 60000 ? fail(403, 'reauth_required', 'confirm your identity to continue') : null);
 const iso = () => new Date().toISOString();
 
 function audit(action, target, details = '') {
@@ -671,6 +674,7 @@ const routes = [
     if (db.routes.some((r) => r.host === d.name || r.host.endsWith('.' + d.name))) return fail(409, 'conflict', 'routes still use this domain: delete them first');
     if (db.settings.ui_host === d.name || db.settings.ui_host.endsWith('.' + d.name)) return fail(409, 'conflict', 'the UI host is inside this domain');
     db.domains = db.domains.filter((x) => x !== d);
+    for (const c of db.oidcClients) if (c.domain_id === d.id) c.domain_id = null;
     applied(`domain ${d.name} removed`, ['caddy', 'authelia']);
     audit('domain.delete', d.name);
     return ok({ ok: true });
@@ -776,7 +780,8 @@ const routes = [
   }],
   ['POST', '/api/stacks/{name}/accept', (p, b) => {
     if (!db.session?.rights?.owner) return fail(403, 'not_allowed', 'you are not allowed to do this');
-    if (Date.now() - confirmedAt > 10 * 60000) return fail(403, 'reauth_required', 'confirm your identity to continue');
+    const stepUp = unconfirmed();
+    if (stepUp) return stepUp;
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s) return notFound();
     const { findings } = stackReview(s);
@@ -926,6 +931,7 @@ const routes = [
   ['GET', '/api/config/authelia/settings', () => ok({ settings: db.authelia, limits: AUTHELIA_LIMITS })],
   ['PUT', '/api/config/authelia/settings', (p, b) => saveAuthelia(b)],
   ...emailRoutes({ db, ok, fail, notFound, audit, applied }),
+  ...oidcRoutes({ db, ok, fail, notFound, audit, applied, unconfirmed, newID: () => nextId++ }),
   ...override.routes,
   ['GET', '/api/config/components/{component}/current', (p) => (db.configs[p.component] ? ok({ component: p.component, content: override.content(p.component) }) : notFound())],
   ['GET', '/api/config/components/{component}/history', (p) => ok(db.history.filter((v) => v.component === p.component).map(versionView))],

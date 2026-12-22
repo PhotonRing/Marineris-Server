@@ -19,7 +19,7 @@ test('every page of the demo renders, signed in, with sample data', async ({ pag
   await expect(page.getByRole('note')).toContainText('Demo');
   await expect(page.getByRole('heading', { level: 2, name: 'Marineris' })).toBeVisible();
   await expect(page.getByText('Jellyfin')).toBeVisible();
-  for (const name of ['Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'Domains & certificates', 'DNS profiles', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
+  for (const name of ['Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
     await page.getByRole('link', { name, exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
     expect(page.url()).toContain('/Marineris-Server/#/');
@@ -1300,4 +1300,113 @@ test("e-mail addresses: a shared one is flagged until it is fixed, one in use is
   await expect(shared).toHaveCount(0);
   await expect(page.locator('.badge', { hasText: 'shared' })).toHaveCount(0);
   expect(problems).toEqual([]);
+});
+
+test('an OIDC client is created, its secret is shown once, and it is deleted', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const problems = watch(page);
+  await page.goto('./#/oidc-clients');
+  // The samples, with their access and state.
+  await expect(page.getByRole('row', { name: /Immich/ })).toContainText('Any User');
+  await expect(page.getByRole('row', { name: /Immich/ }).getByText('On', { exact: true })).toBeVisible();
+  await expect(page.getByRole('row', { name: /Grafana/ }).getByText('Off', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'New client' }).click();
+  const form = page.getByRole('dialog').filter({ hasText: 'New OIDC client' });
+  const clientID = form.getByLabel('Client ID');
+  // The ID follows the name until it is edited.
+  await form.getByLabel('Name', { exact: true }).fill('Ma Médiathèque');
+  await expect(clientID).toHaveValue('ma-mediatheque');
+  await clientID.fill('grafana');
+  await form.getByLabel('Name', { exact: true }).fill('Forgejo');
+  await expect(clientID).toHaveValue('grafana');
+  await form.getByLabel('Domain').selectOption('valles.example');
+  const callback = form.getByLabel('Callback address 1');
+  await callback.fill('https://*.valles.example/callback');
+  await form.getByRole('button', { name: 'Create client' }).click();
+  await confirmIdentity(page);
+  // Refusals show next to their field, with the reason.
+  await expect(form.getByRole('group', { name: 'Callback addresses' }).getByRole('alert')).toHaveText('"https://*.valles.example/callback" must be an exact address: wildcards (*) are refused');
+  await callback.fill('https://git.valles.example/user/oauth2/marineris/callback');
+  await form.getByRole('button', { name: 'Create client' }).click();
+  await expect(form.getByRole('alert')).toHaveText('another client already has this ID');
+  await expect(clientID).toHaveAttribute('aria-invalid', 'true');
+  await clientID.fill('forgejo');
+  await form.getByRole('button', { name: 'Create client' }).click();
+
+  const setup = page.getByRole('dialog').filter({ hasText: 'Set up Forgejo' });
+  await expect(setup.getByLabel('Issuer', { exact: true })).toHaveValue('https://auth.valles.example');
+  await expect(setup.getByLabel('Client ID', { exact: true })).toHaveValue('forgejo');
+  await expect(setup).toContainText('will not be shown again');
+  await expect(setup).toContainText('unless they turn on “Remember Consent”');
+  const secret = await setup.getByLabel('Client secret', { exact: true }).inputValue();
+  expect(secret).toMatch(/^[\w-]{43}$/);
+  await setup.getByRole('button', { name: 'Copy Client secret' }).click();
+  await expect(page.getByText('Client secret copied')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(secret);
+  await setup.getByRole('button', { name: 'Done' }).click();
+
+  // Opened again: the same values, without the secret.
+  const row = page.getByRole('row', { name: /Forgejo/ });
+  await row.getByRole('button', { name: 'Instructions' }).click();
+  await expect(setup.getByLabel('Issuer', { exact: true })).toHaveValue('https://auth.valles.example');
+  await expect(setup.getByLabel('Client secret', { exact: true })).toHaveCount(0);
+  await expect(setup).toContainText('cannot be shown again');
+  await setup.getByRole('button', { name: 'Done' }).click();
+
+  let question = '';
+  page.once('dialog', (d) => {
+    question = d.message();
+    d.accept();
+  });
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await expect(row).toHaveCount(0);
+  expect(question).toContain('Delete the OIDC client Forgejo?');
+  await page.goto('./#/audit');
+  await expect(page.getByText('oidc_client.delete')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('deleting an OIDC client asks to confirm, then for a step-up', async ({ page }) => {
+  await page.goto('./#/oidc-clients');
+  const row = page.getByRole('row', { name: /Grafana/ });
+  page.once('dialog', (d) => d.dismiss());
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  page.once('dialog', (d) => d.accept());
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('dialog').filter({ hasText: "Confirm it's you" })).toBeVisible();
+  await expect(row).toBeVisible();
+  await confirmIdentity(page);
+  await expect(row).toHaveCount(0);
+});
+
+test('the OIDC clients page follows the domains and the certificate authority', async ({ page }) => {
+  page.on('dialog', (d) => d.accept());
+  await page.goto('./#/oidc-clients');
+  const staging = page.getByText(/staging CA/);
+  await expect(page.getByRole('row', { name: /Grafana/ })).toBeVisible();
+  await expect(staging).toHaveCount(0);
+  await page.goto('./#/settings');
+  await page.getByRole('checkbox', { name: /staging/ }).check();
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(page.getByText('Settings saved and applied')).toBeVisible();
+  // Grafana's domain is removed: its issuer goes with it.
+  await page.goto('./#/routes');
+  await page.getByRole('row', { name: /docs\.valles\.example/ }).getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('row', { name: /docs\.valles\.example/ })).toHaveCount(0);
+  await page.goto('./#/domains');
+  await page.getByRole('row', { name: /valles\.example/ }).getByRole('button', { name: 'Remove' }).first().click();
+  await expect(page.getByText('Domain valles.example removed')).toBeVisible();
+  await page.goto('./#/oidc-clients');
+  await expect(staging).toContainText('refuse');
+  const row = page.getByRole('row', { name: /Grafana/ });
+  await expect(row).toContainText('no domain');
+  await row.getByRole('button', { name: 'Instructions' }).click();
+  await expect(page.getByRole('dialog')).toContainText('has no issuer');
+  await page.getByRole('button', { name: 'Done' }).click();
+  // One domain left: nothing to choose.
+  await page.getByRole('button', { name: 'New client' }).click();
+  await expect(page.getByLabel('Name', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Domain')).toHaveCount(0);
 });

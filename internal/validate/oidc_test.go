@@ -1,86 +1,27 @@
 package validate
 
 import (
+	"encoding/json"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 )
 
+// The addresses accepted and refused, with the message shown.
+// web/src/demo/oidc.test.js checks the demo against them too.
 func TestCallbackAddress(t *testing.T) {
-	for _, ok := range []string{
-		"https://cloud.example.com/apps/user_oidc/code",
-		"https://cloud.example.com",
-		"https://cloud.example.com:8443/cb?provider=marineris&x=a%20b",
-		"https://192.168.1.10/cb",
-		"https://[2001:db8::1]:8443/cb",
-		"https://nas/cb",
-		"https://localhost:9000/cb",
-		"http://localhost/cb",
-		"http://localhost:8123/auth/external/callback",
-		"http://127.0.0.1:3000/cb",
-		"http://[::1]:3000/cb",
-		"app.immich:///oauth-callback",
-		"com.example.app:/oauth2redirect",
-		"homeassistant://auth-callback",
-	} {
-		if err := CallbackAddress(ok); err != nil {
-			t.Errorf("%q refused: %v", ok, err)
-		}
+	b, err := os.ReadFile("testdata/callback_addresses.json")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for bad, why := range map[string]string{
-		"":                                     "required",
-		"https://" + strings.Repeat("a", 1024): "longer",
-		"/callback":                            "whole address",
-		"cloud.example.com/callback":           "whole address",
-		"localhost:3000/callback":              "whole address",
-		"myapp:callback":                       "whole address",
-		"urn:ietf:wg:oauth:2.0:oob":            "whole address",
-		"://x/y":                               "whole address",
-		"HTTPS://cloud.example.com/cb":         "lowercase",
-		"https:///callback":                    "host",
-		"https:/callback":                      "host",
-		"https://:8443/cb":                     "host",
-		"https://-bad-.example.com/cb":         "host",
-		"https://a..b/cb":                      "host",
-		"https://[fe80::1%25eth0]/cb":          "host",
-		"https://cloud.example.com:/cb":        "port",
-		"https://cloud.example.com:0/cb":       "port",
-		"https://cloud.example.com:70000/":     "port",
-		"http://cloud.example.com/cb":          "localhost",
-		"http://localhost.example.com/cb":      "localhost",
-		"http://127.0.0.2/cb":                  "localhost",
-		"https://*.example.com/cb":             "wildcard",
-		"https://cloud.example.com/*":          "wildcard",
-		"app.immich://*":                       "wildcard",
-		"https://cloud.example.com/cb#x":       "#",
-		"https://cloud.example.com/cb#":        "#",
-		"app.immich:///cb#x":                   "#",
-		"https://user@cloud.example.com/cb":    "username",
-		"https://u:p@cloud.example.com/cb":     "username",
-		"myapp://user@host/cb":                 "username",
-		"javascript:alert(1)":                  "javascript",
-		"javascript://x/%0aalert(1)":           "javascript",
-		"data:text/html,x":                     "data",
-		"data:/text/html,x":                    "data",
-		"file:///etc/passwd":                   "file",
-		"vbscript:/x":                          "vbscript",
-		"blob:https://cloud.example.com/x":     "blob",
-		"view-source:/x":                       "view-source",
-		"intent://x/#Intent;end":               "intent",
-		"https://cloud.example.com/a b":        "character",
-		" https://cloud.example.com/":          "character",
-		"https://cloud.example.com/\ncb":       "character",
-		"https://cloud.example.com\\@evil/":    "character",
-		"https://cloud.example.com/é":          "character",
-		"https://cloud.example.com/%zz":        "%",
-		"https://cloud.example.com/%2":         "%",
-	} {
-		err := CallbackAddress(bad)
-		if err == nil {
-			t.Errorf("%q accepted", bad)
-		} else if !strings.Contains(err.Error(), why) {
-			t.Errorf("%q: %q does not say why (%s)", bad, err, why)
-		}
+	var cases titleCases
+	if err := json.Unmarshal(b, &cases); err != nil {
+		t.Fatal(err)
+	}
+	cases.check(t, CallbackAddress)
+	if err := CallbackAddress("https://" + strings.Repeat("a", 1024)); err == nil || err.Error() != "is longer than 1024 characters" {
+		t.Errorf("a long address: %v", err)
 	}
 }
 

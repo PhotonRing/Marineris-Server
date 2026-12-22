@@ -121,15 +121,18 @@ test('an invited person accepts on the portal, signs in through Authelia and see
   await expect(page.getByRole('link', { name: 'Account', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Dashboard', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Users', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'OIDC clients', exact: true })).toHaveCount(0);
   await expect(page.locator('a.tile', { hasText: /hello/i })).toBeVisible();
   await expect(page.locator('a.tile', { hasText: /ops/i })).toHaveCount(0);
   await expect(page.locator('a.tile', { hasText: /family/i })).toHaveCount(0);
   await expect(page.getByText('Memory', { exact: true })).toHaveCount(0);
 
   // An Administrators-only page is refused, and so is its API.
-  await page.goto(`${UI}/routes`);
-  await expect(page.getByRole('heading', { name: 'You are not allowed to open this page' })).toBeVisible();
-  expect(await page.evaluate(async () => (await fetch('/api/routes')).status)).toBe(403);
+  for (const refused of ['routes', 'oidc-clients']) {
+    await page.goto(`${UI}/${refused}`);
+    await expect(page.getByRole('heading', { name: 'You are not allowed to open this page' })).toBeVisible();
+    expect(await page.evaluate(async (p) => (await fetch(`/api/${p}`)).status, refused)).toBe(403);
+  }
   expect(problems).toEqual([]);
 
   // The same sign-in opens her app, not the Administrators' one.
