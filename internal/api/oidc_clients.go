@@ -107,7 +107,8 @@ func callbackAddresses(in []string) ([]string, error) {
 // both set. An option left out stays as it is. A field added here is also added
 // to applyTo, which checks it, and to oidcClientValues, for the audit log.
 type oidcClientFields struct {
-	Name     string `json:"name"`
+	Name string `json:"name"`
+	// DomainID: a new client without one gets that of its route.
 	DomainID *int64 `json:"domain_id"`
 	// RouteID is the route that serves the app; null for none. An update without
 	// it keeps the link.
@@ -169,9 +170,9 @@ func (o *optionalID) UnmarshalJSON(b []byte) error {
 	return json.Unmarshal(b, &o.id)
 }
 
-// linkedRoute is the route a request links c to: one that exists and has no
+// linkableRoute is the route a request links c to: one that exists and has no
 // other client, or none.
-func (s *Server) linkedRoute(ctx context.Context, c *store.OIDCClient, id *int64) (*store.LinkedRoute, error) {
+func (s *Server) linkableRoute(ctx context.Context, c *store.OIDCClient, id *int64) (*store.Route, error) {
 	const field = "route_id"
 	if id == nil {
 		return nil, nil
@@ -190,7 +191,7 @@ func (s *Server) linkedRoute(ctx context.Context, c *store.OIDCClient, id *int64
 	if o := linked[rt.ID]; o != nil && o.ID != c.ID {
 		return nil, fieldError(field, "this route already has a client: "+o.Name)
 	}
-	return &store.LinkedRoute{ID: rt.ID, Name: rt.Name}, nil
+	return rt, nil
 }
 
 // applyTo sets the fields on c, once checked.
@@ -199,8 +200,22 @@ func (f oidcClientFields) applyTo(ctx context.Context, s *Server, c *store.OIDCC
 	if err := validate.DisplayName(name); err != nil {
 		return fieldError("name", err.Error())
 	}
+	domainID := f.DomainID
+	if f.RouteID.given {
+		c.Route = nil
+		rt, err := s.linkableRoute(ctx, c, f.RouteID.id)
+		if err != nil {
+			return err
+		}
+		if rt != nil {
+			c.Route = &store.LinkedRoute{ID: rt.ID, Name: rt.Name}
+			if c.ID == 0 && domainID == nil {
+				domainID = domainOf(domains, rt.Host)
+			}
+		}
+	}
 	// A client whose domain was removed may stay without one.
-	if (f.DomainID != nil || c.DomainID != nil || c.ID == 0) && domainName(domains, f.DomainID) == "" {
+	if (domainID != nil || c.DomainID != nil || c.ID == 0) && domainName(domains, domainID) == "" {
 		return fieldError("domain_id", "choose one of your domains")
 	}
 	access := c.Access
@@ -213,17 +228,10 @@ func (f oidcClientFields) applyTo(ctx context.Context, s *Server, c *store.OIDCC
 			return err
 		}
 	}
-	if f.RouteID.given {
-		route, err := s.linkedRoute(ctx, c, f.RouteID.id)
-		if err != nil {
-			return err
-		}
-		c.Route = route
-	}
 	if err := f.oidcOptionFields.applyTo(c); err != nil {
 		return err
 	}
-	c.Name, c.DomainID, c.Access = name, f.DomainID, access
+	c.Name, c.DomainID, c.Access = name, domainID, access
 	return nil
 }
 
@@ -251,6 +259,16 @@ func domainName(domains []*store.Domain, id *int64) string {
 		}
 	}
 	return ""
+}
+
+// domainOf is the id of the domain a host is in, or nil.
+func domainOf(domains []*store.Domain, host string) *int64 {
+	for _, d := range domains {
+		if validate.HostInZone(host, d.Name) {
+			return &d.ID
+		}
+	}
+	return nil
 }
 
 // routeName is the name of the route c is linked to, for the audit log.

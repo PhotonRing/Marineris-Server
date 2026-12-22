@@ -115,6 +115,44 @@ func TestAnOIDCClientIsLinkedToARoute(t *testing.T) {
 	}
 }
 
+// Without a domain, a new client gets that of its route.
+func TestANewOIDCClientTakesTheDomainOfItsRoute(t *testing.T) {
+	t.Parallel()
+	_, owner, _, _, id := linkedEnv(t)
+	mustRoute(t, owner, "POST", "/api/domains", map[string]any{"name": "other.org"})
+	photos := routeBody("photos", store.AuthNone)
+	photos["host"] = "photos.other.org"
+	photosID := mustRoute(t, owner, "POST", "/api/routes", photos).Body["id"]
+	create := func(clientID string, changes map[string]any) resp {
+		b := cloudClient(0, map[string]any{"client_id": clientID, "name": clientID})
+		delete(b, "domain_id")
+		for k, v := range changes {
+			b[k] = v
+		}
+		return owner.do("POST", clientsPath, b)
+	}
+	for clientID, tc := range map[string]struct {
+		route any
+		want  string
+	}{"cloud": {id, "example.com"}, "photos": {photosID, "other.org"}} {
+		if r := create(clientID, map[string]any{"route_id": tc.route}); r.Status != 200 || r.Body["domain"] != tc.want || r.Body["issuer"] != "https://auth."+tc.want {
+			t.Errorf("%s: %d %s, want the domain %s", clientID, r.Status, r.Raw, tc.want)
+		}
+	}
+	for name, tc := range map[string]struct {
+		changes map[string]any
+		field   string
+	}{
+		"no route either": {nil, "domain_id"},
+		"no such route":   {map[string]any{"route_id": 999}, "route_id"},
+	} {
+		r := create("other", tc.changes)
+		if details, _ := r.Body["details"].(map[string]any); r.Status != 400 || details["field"] != tc.field {
+			t.Errorf("%s: %d %s", name, r.Status, r.Raw)
+		}
+	}
+}
+
 // A deletion of the route that is undone brings the link back.
 func TestARouteThatCannotBeDeletedKeepsItsOIDCClient(t *testing.T) {
 	t.Parallel()
