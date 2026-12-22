@@ -11,7 +11,7 @@ const marineris = (p) => p.getByRole('link', { name: /Marineris/ }).or(p.getByRo
 let ctx = await context(browser); let page = await ctx.newPage();
 await page.goto(`${url}/accounts/login/`); await marineris(page).click();
 await portal(page, 'tom'); await consent(page);
-await page.waitForURL((u) => u.href.startsWith(url)); await sleep(4000); await shot(page, '1-direct');
+await page.waitForURL((u) => u.origin === url); await sleep(4000); await shot(page, '1-direct');
 console.log('direct', page.url(), (await page.locator('body').innerText()).slice(0, 300).replace(/\n+/g, ' / ')); list();
 await ctx.close();
 ctx = await context(browser); page = await ctx.newPage();

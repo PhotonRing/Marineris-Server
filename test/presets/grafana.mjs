@@ -37,7 +37,7 @@ for (const who of mode === 'grafana' ? ['lea', 'tom', 'admin', 'noa', 'marc'] : 
   await go();
   const how = await portal(page, who);
   if (how === 'code') await consent(page);
-  await page.waitForURL((u) => u.href.startsWith(url), { timeout: 30_000 });
+  await page.waitForURL((u) => u.origin === url, { timeout: 30_000 });
   await sleep(3000); await shot(page, `4-${who}`);
   const status = await page.evaluate(async () => (await fetch('/api/user')).status);
   console.log(who, how || 'refused', status, status === 200 ? '' : (await page.locator('body').innerText()).slice(18, 90).replace(/\n+/g, ' / '));
@@ -47,7 +47,7 @@ for (const who of mode === 'grafana' ? ['lea', 'tom', 'admin', 'noa', 'marc'] : 
     if (mode === 'grafana') console.log(g('PATCH', `/api/org/users/${g('GET', '/api/users/lookup?loginOrEmail=lea').id}`, '{"role":"Editor"}').message);
     await ctx.clearCookies({ domain: 'grafana.mars.test' }); await up(page);
     const t = Date.now(); await go();
-    await page.waitForURL((u) => u.href.startsWith(url) && !u.pathname.startsWith('/login'), { timeout: 30_000 });
+    await page.waitForURL((u) => u.origin === url && !u.pathname.startsWith('/login'), { timeout: 30_000 });
     console.log('second sign-in', Date.now() - t, 'ms');
   }
   await ctx.close();

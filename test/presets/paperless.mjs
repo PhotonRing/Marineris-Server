@@ -35,15 +35,15 @@ for (const who of ['lea', 'noa', 'admin', 'marc']) {
   await button(page).click();
   const how = await portal(page, who);
   if (how === 'code') await consent(page).catch((e) => console.log('no consent', page.url()));
-  await page.waitForURL((u) => u.href.startsWith(url), { timeout: 30_000 }).catch(() => {});
+  await page.waitForURL((u) => u.origin === url, { timeout: 30_000 }).catch(() => {});
   await page.waitForTimeout(5000); await shot(page, `4-${who}`);
   console.log(who, how, page.url(), '|', (await page.locator('body').innerText()).slice(0, 300).replace(/\n+/g, ' / '));
   if (who === 'marc') check(how !== 'code', 'marc, off the Allow-list, is refused');
-  else if (who !== 'admin') check(page.url().startsWith(url) && !page.url().includes('/accounts/'), `${who} is signed in`);
+  else if (who !== 'admin') check(new URL(page.url()).origin === url && !page.url().includes('/accounts/'), `${who} is signed in`);
   if (who === 'lea') {
     await page.goto(`${url}/accounts/logout/`); await page.getByRole('button', { name: /sign out|log ?out/i }).click({ timeout: 4000 }).catch(() => {});
     await up(page); const t = Date.now(); await button(page).click();
-    await page.waitForURL((u) => u.href.startsWith(url) && !u.pathname.startsWith('/accounts'), { timeout: 30_000 });
+    await page.waitForURL((u) => u.origin === url && !u.pathname.startsWith('/accounts'), { timeout: 30_000 });
     console.log('second sign-in', Date.now() - t, 'ms', page.url());
   }
   await ctx.close();

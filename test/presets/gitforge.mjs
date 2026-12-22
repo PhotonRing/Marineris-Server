@@ -34,7 +34,7 @@ const fields = { ...step(steps, 'Add the authentication source'), ...(admins ? s
 await shot(p0, '3-source-empty');
 console.log('page:', (await p0.locator('form').filter({ has: p0.locator('#auth_name') }).locator('label:visible').allInnerTexts()).join(' | '));
 for (const [label, value] of Object.entries(fields)) {
-  const field = p0.locator('.field:visible, label:visible').filter({ hasText: new RegExp(`^\\s*${label.replace(/[()]/g, '\\$&')}\\s*\\*?\\s*`, 'i') }).first();
+  const field = p0.locator('.field:visible, label:visible').filter({ hasText: new RegExp(`^\\s*${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\*?\\s*`, 'i') }).first();
   if (!(await field.count())) { check(false, `the page has a field “${label}”`); continue; }
   const box = p0.locator('.field:visible:has(> label)').filter({ has: p0.locator('label', { hasText: label }) }).first(); // Forgejo has a second “Claim name providing group names…”, for quotas
   const drop = box.locator('.dropdown');
@@ -54,7 +54,7 @@ for (const who of ['lea', 'ada', 'tom', 'noa', 'marc']) {
   await start(page);
   const how = await portal(page, who);
   if (how === 'code') await consent(page).catch(() => console.log('no consent', page.url()));
-  await page.waitForURL((u) => u.href.startsWith(url), { timeout: 30_000 }).catch(() => {});
+  await page.waitForURL((u) => u.origin === url, { timeout: 30_000 }).catch(() => {});
   await sleep(2500); await shot(page, `5-${who}`);
   console.log(who, how, page.url(), '|', (await page.locator('body').innerText()).slice(0, 700).replace(/\n+/g, ' / '));
   if (who === 'marc') check(how !== 'code', 'marc, off the Allow-list, is refused');
@@ -66,7 +66,7 @@ for (const who of ['lea', 'ada', 'tom', 'noa', 'marc']) {
   if (who === 'lea' || who === 'tom') {
     await ctx.clearCookies({ domain: `${app}.mars.test` });
     const t = Date.now(); await start(page);
-    await page.waitForURL((u) => u.href.startsWith(url) && !u.pathname.startsWith('/user/'), { timeout: 30_000 }).then(() => check(true, `${who} is signed in`), () => check(false, `${who} is signed in (stuck at ${page.url()})`));
+    await page.waitForURL((u) => u.origin === url && !u.pathname.startsWith('/user/'), { timeout: 30_000 }).then(() => check(true, `${who} is signed in`), () => check(false, `${who} is signed in (stuck at ${page.url()})`));
     console.log('second sign-in', Date.now() - t, 'ms', page.url());
   }
   await ctx.close();
