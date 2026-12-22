@@ -89,6 +89,7 @@ func (e *env) emailAudit() string {
 }
 
 func TestServerEmailReachesAuthelia(t *testing.T) {
+	t.Parallel()
 	e, owner := appliedEnv(t)
 	if r := owner.do("GET", serverEmailPath, nil); r.Status != 200 || r.Body["email"] != nil {
 		t.Fatalf("without one: %d %s", r.Status, r.Raw)
@@ -141,6 +142,7 @@ func TestServerEmailReachesAuthelia(t *testing.T) {
 }
 
 func TestServerEmailFieldsAreChecked(t *testing.T) {
+	t.Parallel()
 	e, owner := appliedEnv(t)
 	for _, c := range []struct {
 		field string
@@ -167,6 +169,7 @@ func TestServerEmailFieldsAreChecked(t *testing.T) {
 
 // The saved password never goes to a server it was not typed for.
 func TestTheSavedPasswordStaysWithItsServer(t *testing.T) {
+	t.Parallel()
 	e, owner := appliedEnv(t)
 	srv := newSMTPServer(t, func(s *smtpServer) { s.implicit = true })
 	e.useSMTP(srv)
@@ -204,6 +207,7 @@ func TestTheSavedPasswordStaysWithItsServer(t *testing.T) {
 }
 
 func TestWhoMayChangeTheServerEmail(t *testing.T) {
+	t.Parallel()
 	e, owner := appliedEnv(t)
 	e.useSMTP(newSMTPServer(t, func(s *smtpServer) { s.implicit = true }))
 	e.addUser("dave", store.GroupAdmins, store.GroupProxyAdmins)
@@ -248,6 +252,7 @@ func TestWhoMayChangeTheServerEmail(t *testing.T) {
 }
 
 func TestTheSMTPPasswordIsNeverShown(t *testing.T) {
+	t.Parallel()
 	e, owner := appliedEnv(t)
 	e.saveEmail(owner, nil)
 	st, err := e.store.GetSettings(context.Background())
@@ -277,6 +282,7 @@ func TestTheSMTPPasswordIsNeverShown(t *testing.T) {
 // The general settings, open to every Administrator, neither show nor touch
 // the Server e-mail.
 func TestGeneralSettingsLeaveTheServerEmailAlone(t *testing.T) {
+	t.Parallel()
 	e, owner := appliedEnv(t)
 	if r := owner.do("POST", "/api/domains", map[string]any{"name": "example.com"}); r.Status != 200 {
 		t.Fatalf("domain: %d %s", r.Status, r.Raw)
@@ -303,6 +309,7 @@ func TestGeneralSettingsLeaveTheServerEmailAlone(t *testing.T) {
 }
 
 func TestAServerEmailThatDoesNotApplyIsNotKept(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		breakIt func(e *env)
 		status  int
@@ -340,6 +347,7 @@ func TestAServerEmailThatDoesNotApplyIsNotKept(t *testing.T) {
 }
 
 func TestARestoreKeepsTheServerEmail(t *testing.T) {
+	t.Parallel()
 	e, owner := appliedEnv(t)
 	old := e.lastVersion("authelia")
 	e.saveEmail(owner, nil)
@@ -351,6 +359,7 @@ func TestARestoreKeepsTheServerEmail(t *testing.T) {
 
 // Authelia refuses to start with the filesystem notifier and a password.
 func TestRestoringAVersionWithoutInputsEmptiesThePasswordFile(t *testing.T) {
+	t.Parallel()
 	e, owner := appliedEnv(t)
 	bundle, err := json.Marshal(map[string][]byte{"config": []byte(e.autheliaFile()), "users": []byte("users: {}\n")})
 	if err != nil {
@@ -372,6 +381,7 @@ func TestRestoringAVersionWithoutInputsEmptiesThePasswordFile(t *testing.T) {
 }
 
 func TestATestEmailIsDelivered(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		setUp    func(*smtpServer)
 		security string
@@ -423,6 +433,7 @@ func TestATestEmailIsDelivered(t *testing.T) {
 }
 
 func TestAFailedTestEmailSaysWhy(t *testing.T) {
+	t.Parallel()
 	const wrong = `wrong-"Pa55\wörd`
 	for name, tc := range map[string]struct {
 		setUp     func(*smtpServer)
@@ -462,6 +473,7 @@ func TestAFailedTestEmailSaysWhy(t *testing.T) {
 }
 
 func TestServerEmailChangesAreAudited(t *testing.T) {
+	t.Parallel()
 	e, owner := appliedEnv(t)
 	e.useSMTP(newSMTPServer(t, func(s *smtpServer) { s.implicit = true }))
 	e.saveEmail(owner, nil)

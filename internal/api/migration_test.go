@@ -65,6 +65,7 @@ func seed01x(t *testing.T, path string) (secret, cookie string) {
 }
 
 func TestUpgradeFrom01KeepsEveryoneAndTheirCredentials(t *testing.T) {
+	t.Parallel()
 	var secret, cookie string
 	e := newEnvWith(t, func(path string) { secret, cookie = seed01x(t, path) })
 	if _, err := e.store.UpdateSettings(context.Background(), func(s *store.Settings) error {
@@ -102,6 +103,7 @@ func TestUpgradeFrom01KeepsEveryoneAndTheirCredentials(t *testing.T) {
 // Upgrading from 0.2.1: every admins-only route becomes Restricted to the
 // admins Group, nothing else changes, and the same Users get in.
 func TestUpgradeTurnsAdminsOnlyRoutesIntoRestrictedToAdmins(t *testing.T) {
+	t.Parallel()
 	e := newEnvWith(t, func(path string) {
 		seed01x(t, path)
 		db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
@@ -152,6 +154,7 @@ func TestUpgradeTurnsAdminsOnlyRoutesIntoRestrictedToAdmins(t *testing.T) {
 // single byte (testdata/authelia-0.2.2.yml was rendered by 0.2.2's code), except for
 // authentication_backend.password_change, added on purpose since.
 func TestUpgradeFrom022LeavesAutheliaConfigurationUnchanged(t *testing.T) {
+	t.Parallel()
 	const old = 4
 	e := newEnvWith(t, func(path string) {
 		seed01x(t, path)

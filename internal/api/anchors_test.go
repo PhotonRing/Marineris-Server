@@ -74,6 +74,7 @@ func servedFolder(site map[string]any) string {
 }
 
 func TestEverySiteServerAndAppLoadedIntoCaddyHasAnAnchor(t *testing.T) {
+	t.Parallel()
 	e, owner := restrictedEnv(t)
 	mustRoute(t, owner, "POST", "/api/routes", routeBody("jellyfin", store.AuthAuthelia))
 	api := routeBody("photos", store.AuthNone)
@@ -91,6 +92,7 @@ func TestEverySiteServerAndAppLoadedIntoCaddyHasAnAnchor(t *testing.T) {
 }
 
 func TestSiteAnchorStaysWhenOtherRoutesChange(t *testing.T) {
+	t.Parallel()
 	e, owner := restrictedEnv(t)
 	create := func(name string) string {
 		t.Helper()
@@ -132,6 +134,7 @@ func TestSiteAnchorStaysWhenOtherRoutesChange(t *testing.T) {
 }
 
 func TestConfigSummaryListsTheAnchors(t *testing.T) {
+	t.Parallel()
 	e, owner := restrictedEnv(t)
 	// With its key, Caddy also gets the CrowdSec app.
 	key := e.srv.Config.BouncerKeyPath()

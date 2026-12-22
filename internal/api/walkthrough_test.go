@@ -26,6 +26,7 @@ func (o *okDNS) GetRecords(context.Context, string) ([]libdns.Record, error) { r
 // TestWalkthrough drives every endpoint through its main path, the way the
 // UI does, and checks the resulting state.
 func TestWalkthrough(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin, secret := e.completeSetup()
 	must := func(method, path string, body any) resp {

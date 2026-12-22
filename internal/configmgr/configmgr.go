@@ -65,13 +65,15 @@ type Manager struct {
 	AutheliaHealth func(ctx context.Context) error
 	// HealthTimeout bounds post-apply health checks.
 	HealthTimeout time.Duration
+	// UsersGap is the least time between two writes of the users file.
+	UsersGap time.Duration
 
 	mu sync.Mutex
 	// usersWrittenAt is when the users file was last written (under mu).
 	usersWrittenAt time.Time
 }
 
-// autheliaUsersGap spaces writes of the users file. Authelia 4.39 reloads it
+// autheliaUsersGap is the UsersGap of a real server: it spaces writes of the users file. Authelia 4.39 reloads it
 // on change but ignores, for good, a change within half a second of its last
 // reload (FileUserProvider.Reload): a User disabled right after being
 // re-enabled would keep signing in with their old password.
@@ -80,7 +82,7 @@ const autheliaUsersGap = time.Second
 // writeAutheliaUsers installs the users file, waiting first so that Authelia
 // reloads it. The caller holds m.mu.
 func (m *Manager) writeAutheliaUsers(ctx context.Context, users []byte) error {
-	if wait := autheliaUsersGap - time.Since(m.usersWrittenAt); !m.usersWrittenAt.IsZero() && wait > 0 {
+	if wait := m.UsersGap - time.Since(m.usersWrittenAt); !m.usersWrittenAt.IsZero() && wait > 0 {
 		t := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
@@ -98,7 +100,7 @@ func (m *Manager) writeAutheliaUsers(ctx context.Context, users []byte) error {
 
 // New returns a manager.
 func New(cfg *config.Config, st *store.Store, box *secrets.Box, cd CaddyAPI, dk DockerAPI, log *slog.Logger) *Manager {
-	m := &Manager{cfg: cfg, store: st, box: box, caddy: cd, docker: dk, log: log, HealthTimeout: 60 * time.Second}
+	m := &Manager{cfg: cfg, store: st, box: box, caddy: cd, docker: dk, log: log, HealthTimeout: 60 * time.Second, UsersGap: autheliaUsersGap}
 	m.AutheliaHealth = m.autheliaHealth
 	return m
 }

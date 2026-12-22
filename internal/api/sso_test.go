@@ -20,6 +20,7 @@ func (e *env) autheliaClient(user string) *client {
 }
 
 func TestAutheliaSignInOpensTheUI(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.completeSetup()
 	e.setAutheliaProtection(true)
@@ -55,6 +56,7 @@ func TestAutheliaSignInOpensTheUI(t *testing.T) {
 }
 
 func TestAutheliaSignInIsTheOnlySignIn(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	_, secret := e.completeSetup()
 	c := e.edgeClient()
@@ -93,6 +95,7 @@ func TestAutheliaSignInIsTheOnlySignIn(t *testing.T) {
 }
 
 func TestRemoteUserIgnoredWithoutAuthelia(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.completeSetup()
 	// Not protected by Authelia: the header proves nothing.
@@ -109,6 +112,7 @@ func TestRemoteUserIgnoredWithoutAuthelia(t *testing.T) {
 }
 
 func TestMetaPortalURL(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.completeSetup()
 	if err := e.store.CreateDomain(context.Background(), &store.Domain{Name: "example.com"}); err != nil {

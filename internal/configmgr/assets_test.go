@@ -29,6 +29,7 @@ func portalAsset(t *testing.T, m *Manager, name string) []byte {
 }
 
 func TestAutheliaAssetsFollowTheBranding(t *testing.T) {
+	t.Parallel()
 	m, st, _, _ := setup(t)
 	ctx := context.Background()
 	def, _ := fs.ReadFile(branding.Defaults, "icon-192.png")

@@ -13,6 +13,7 @@ import (
 )
 
 func TestOverrideIsStoredOnlyOnceAutheliaRunsWithIt(t *testing.T) {
+	t.Parallel()
 	m, st, _, d := setup(t)
 	ctx := context.Background()
 	if err := m.ApplyAuthelia(ctx, "admin", "first"); err != nil {
@@ -65,6 +66,7 @@ func TestOverrideIsStoredOnlyOnceAutheliaRunsWithIt(t *testing.T) {
 }
 
 func TestPreviewComparesAndStoresNothing(t *testing.T) {
+	t.Parallel()
 	m, st, _, d := setup(t)
 	ctx := context.Background()
 	light, bad := "theme: light", "regulation: {max_retries: 0}"
@@ -93,6 +95,7 @@ const helloOverride = `[{"action": "add_route", "anchor": "server:edge", "payloa
 	{"match": [{"host": ["hello.other.org"]}], "handle": [{"handler": "static_response", "body": "hello"}]}}]`
 
 func TestCaddyOverrideIsStoredOnlyOnceCaddyRunsWithIt(t *testing.T) {
+	t.Parallel()
 	m, st, c, _ := setup(t)
 	ctx := context.Background()
 	if err := m.ApplyCaddy(ctx, "admin", "first"); err != nil {
@@ -156,6 +159,7 @@ func TestCaddyOverrideIsStoredOnlyOnceCaddyRunsWithIt(t *testing.T) {
 }
 
 func TestCaddyRunsWhatIsStoredWhenAnOverrideCannotBe(t *testing.T) {
+	t.Parallel()
 	m, _, c, _ := setup(t)
 	ctx := context.Background()
 	if err := m.ApplyCaddy(ctx, "admin", "first"); err != nil {
@@ -182,6 +186,7 @@ func TestCaddyRunsWhatIsStoredWhenAnOverrideCannotBe(t *testing.T) {
 }
 
 func TestAFailedReturnToAnOverrideDoesNotQuoteIt(t *testing.T) {
+	t.Parallel()
 	m, st, c, _ := setup(t)
 	ctx := context.Background()
 	if err := m.SaveOverride(ctx, "admin", Caddy, helloOverride); err != nil {
@@ -208,6 +213,7 @@ func TestAFailedReturnToAnOverrideDoesNotQuoteIt(t *testing.T) {
 }
 
 func TestCaddyPreviewAsksCaddyNothingAndHidesCredentials(t *testing.T) {
+	t.Parallel()
 	m, st, c, _ := setup(t)
 	ctx := context.Background()
 	// Next to the DNS credentials in the generated file.
@@ -231,6 +237,7 @@ func TestCaddyPreviewAsksCaddyNothingAndHidesCredentials(t *testing.T) {
 }
 
 func TestAFailedReturnToAnAutheliaOverrideDoesNotQuoteIt(t *testing.T) {
+	t.Parallel()
 	m, st, _, _ := setup(t)
 	ctx := context.Background()
 	if err := m.SaveOverride(ctx, "admin", Authelia, "totp: {issuer: Olympus}"); err != nil {

@@ -239,6 +239,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	fc, fd, fap := &fakeCaddy{}, &fakeDocker{}, &fakeAutheliaPasskeys{}
 	cm := configmgr.New(cfg, st, box, fc, fd, log)
 	cm.HealthTimeout = time.Second
+	cm.UsersGap = 0 // no real Authelia reads the file
 	cm.AutheliaHealth = func(context.Context) error { return nil }
 	sv := setup.New(st, box, cfg.SetupTokenPath())
 	srv := New(Deps{

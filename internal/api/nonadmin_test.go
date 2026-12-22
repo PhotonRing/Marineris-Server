@@ -48,6 +48,7 @@ func hubTitles(r resp) []string {
 }
 
 func TestHubShowsANonAdministratorOnlyTheAppsTheyMayOpen(t *testing.T) {
+	t.Parallel()
 	e, owner := hubEnv(t)
 	carol := e.autheliaClient("carol")
 
@@ -77,6 +78,7 @@ func TestHubShowsANonAdministratorOnlyTheAppsTheyMayOpen(t *testing.T) {
 // A User who is not an Administrator, signed in through Authelia, manages
 // everything in their Account without anyone's help.
 func TestNonAdministratorManagesTheirAccount(t *testing.T) {
+	t.Parallel()
 	e, _ := hubEnv(t)
 	secret := e.addUser("dave", "family")
 	c := e.autheliaClient("dave")
@@ -110,6 +112,7 @@ func TestNonAdministratorManagesTheirAccount(t *testing.T) {
 // Nothing writes one-time codes to Authelia's notifier any more: the
 // Account card showing them and its endpoint are gone, for everyone.
 func TestAutheliaNotificationEndpointIsGone(t *testing.T) {
+	t.Parallel()
 	_, owner := hubEnv(t)
 	if r := owner.do("GET", "/api/authelia/notification", nil); r.Status != 404 {
 		t.Fatalf("notification endpoint: %d %s", r.Status, r.Raw)
@@ -118,6 +121,7 @@ func TestAutheliaNotificationEndpointIsGone(t *testing.T) {
 
 // An icon tells a route exists: a User gets only those of their own tiles.
 func TestHubIconOfAnAppTheUserMayNotOpenIsNotFound(t *testing.T) {
+	t.Parallel()
 	e, owner := hubEnv(t)
 	svg := "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=" // <svg xmlns=…/>
 	for _, id := range []string{"1", "2", "3", "4"} {

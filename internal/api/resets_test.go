@@ -31,6 +31,7 @@ func resetLink(t *testing.T, c *client, id int64, resets string) (resp, string) 
 // A pending Reset link signs the User out everywhere and blocks every
 // sign-in until it is used or revoked.
 func TestResetLinkBlocksSignInAndEndsSessions(t *testing.T) {
+	t.Parallel()
 	e := inviteEnv(t)
 	secret := e.addUser("erin", "family")
 	viaAuthelia := e.signedIn("erin")
@@ -132,6 +133,7 @@ func passkeysOf(t *testing.T, e *env, c *client) (marineris, authelia int) {
 }
 
 func TestPasswordResetKeepsTheSecondFactor(t *testing.T) {
+	t.Parallel()
 	e := inviteEnv(t)
 	secret, _ := resetUser(t, e)
 	_, token := resetLink(t, e.signedIn("bob"), e.userID("erin"), "password")
@@ -170,6 +172,7 @@ func TestPasswordResetKeepsTheSecondFactor(t *testing.T) {
 }
 
 func TestSecondFactorResetRemovesTheOldOnes(t *testing.T) {
+	t.Parallel()
 	e := inviteEnv(t)
 	oldSecret, recovery := resetUser(t, e)
 	_, token := resetLink(t, e.signedIn("bob"), e.userID("erin"), "second_factor")
@@ -210,6 +213,7 @@ func TestSecondFactorResetRemovesTheOldOnes(t *testing.T) {
 }
 
 func TestResettingBoth(t *testing.T) {
+	t.Parallel()
 	e := inviteEnv(t)
 	oldSecret, _ := resetUser(t, e)
 	_, token := resetLink(t, e.signedIn("bob"), e.userID("erin"), "both")
@@ -238,6 +242,7 @@ func TestResettingBoth(t *testing.T) {
 }
 
 func TestResetLinkCreateRules(t *testing.T) {
+	t.Parallel()
 	e := inviteEnv(t)
 	e.addUser("frank", store.GroupAdmins)
 	bob := e.signedIn("bob")
@@ -294,6 +299,7 @@ func TestResetLinkCreateRules(t *testing.T) {
 // Revoking the link lets the User in again with their old credentials, also
 // once it expired: an expired link keeps blocking the User.
 func TestRevokingAResetLinkRestoresOldCredentials(t *testing.T) {
+	t.Parallel()
 	e := inviteEnv(t)
 	secret := e.addUser("erin", "family")
 	bob := e.signedIn("bob")

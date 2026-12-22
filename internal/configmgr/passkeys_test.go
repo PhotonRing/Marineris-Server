@@ -69,6 +69,7 @@ func autheliaDB(t *testing.T, m *Manager) *sql.DB {
 }
 
 func TestAutheliaPasskeysBeforeAutheliaStarted(t *testing.T) {
+	t.Parallel()
 	m, _, _, _ := setup(t)
 	ctx := context.Background()
 	if list, err := m.AutheliaPasskeys(ctx, "admin"); err != nil || len(list) != 0 {
@@ -80,6 +81,7 @@ func TestAutheliaPasskeysBeforeAutheliaStarted(t *testing.T) {
 }
 
 func TestAddAutheliaPasskey(t *testing.T) {
+	t.Parallel()
 	m, _, _, fd := setup(t)
 	ctx := context.Background()
 	db := autheliaDB(t, m)
@@ -167,6 +169,7 @@ func TestAddAutheliaPasskey(t *testing.T) {
 // Deleting a User removes everything Authelia keeps for their Username, so a
 // later User with the same Username inherits no passkey or authenticator.
 func TestDeleteAutheliaUser(t *testing.T) {
+	t.Parallel()
 	m, _, _, _ := setup(t)
 	ctx := context.Background()
 	if err := m.DeleteAutheliaUser(ctx, "carol"); !errors.Is(err, ErrAutheliaNotReady) {
@@ -197,6 +200,7 @@ INSERT INTO webauthn_credentials (rpid, username, description, kid, discoverable
 // A second-factor reset removes the authenticator and passkeys, and keeps
 // the User's WebAuthn handle.
 func TestDeleteAutheliaSecondFactors(t *testing.T) {
+	t.Parallel()
 	m, _, _, _ := setup(t)
 	ctx := context.Background()
 	if err := m.DeleteAutheliaSecondFactors(ctx, "carol"); !errors.Is(err, ErrAutheliaNotReady) {

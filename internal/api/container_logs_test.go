@@ -11,6 +11,7 @@ import (
 // Caddy and Authelia may quote an Override in their logs: these are read by
 // those who may see it, whatever the container is called by.
 func TestWhoMayReadTheLogsOfCaddyAndAuthelia(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.completeSetup()
 	e.setAutheliaProtection(true)

@@ -20,6 +20,7 @@ func refusal(what string) error { return &caddy.LoadError{Status: 400, Message: 
 
 // A Caddy that refuses the Override, or is merely unavailable around it.
 func TestOnlyTheOverridesOwnFailureSuspendsCaddys(t *testing.T) {
+	t.Parallel()
 	down := errors.New("caddy: admin API unreachable")
 	for name, tc := range map[string]struct {
 		// load and unhealthy get how many loads there were, this one included.
@@ -133,6 +134,7 @@ func installed(m *Manager) string {
 }
 
 func TestOnlyTheOverridesOwnFailureSuspendsAuthelias(t *testing.T) {
+	t.Parallel()
 	const text = "totp: {issuer: Olympus}"
 	candidate := func(spec docker.RunSpec) string {
 		b, _ := os.ReadFile(filepath.Join(strings.TrimSuffix(spec.Binds[0], ":/config:ro"), autheliaConfigFile))
@@ -186,7 +188,6 @@ func TestOnlyTheOverridesOwnFailureSuspendsAuthelias(t *testing.T) {
 			if err := m.SaveOverride(ctx, "admin", Authelia, text); err != nil {
 				t.Fatal(err)
 			}
-			time.Sleep(autheliaUsersGap)
 			if _, err := st.UpdateSettings(ctx, func(s *store.Settings) error { s.AuthSubdomain = "login"; return nil }); err != nil {
 				t.Fatal(err)
 			}
@@ -226,6 +227,7 @@ func TestOnlyTheOverridesOwnFailureSuspendsAuthelias(t *testing.T) {
 
 // After an upgrade, a stored Override may be refused by stricter rules.
 func TestStartupSuspendsAnOverrideTheRulesNowRefuse(t *testing.T) {
+	t.Parallel()
 	m, st, c, d := setup(t)
 	ctx := context.Background()
 	sealed, err := m.box.Seal([]byte("totp: {skew: 9}"), overrideCtx(Authelia))
@@ -262,6 +264,7 @@ func TestStartupSuspendsAnOverrideTheRulesNowRefuse(t *testing.T) {
 
 // Its text stays with the versions made without it, for a later restore.
 func TestVersionsMadeDuringASuspensionKeepItsText(t *testing.T) {
+	t.Parallel()
 	m, st, c, _ := setup(t)
 	ctx := context.Background()
 	if err := m.SaveOverride(ctx, "admin", Caddy, helloOverride); err != nil {
@@ -289,6 +292,7 @@ func TestVersionsMadeDuringASuspensionKeepItsText(t *testing.T) {
 // Saving the Authelia settings is a change like any other for the Override;
 // when the save fails, nothing of it is left running.
 func TestSavingSettingsSuspendsAnOverrideOrLeavesEverythingAsItWas(t *testing.T) {
+	t.Parallel()
 	m, st, _, d := setup(t)
 	ctx := context.Background()
 	if err := m.SaveOverride(ctx, "admin", Authelia, "totp: {issuer: Olympus}"); err != nil {

@@ -19,6 +19,7 @@ const testCompose = `services:
 `
 
 func TestStackServices(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin, _ := e.completeSetup()
 	must := func(method, path string, body any) resp {
@@ -131,6 +132,7 @@ func TestStackServices(t *testing.T) {
 }
 
 func TestStackRenameAndRouteIcons(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin, _ := e.completeSetup()
 	must := func(method, path string, body any) resp {
@@ -276,6 +278,7 @@ func TestStackRenameAndRouteIcons(t *testing.T) {
 // A stack deployed on one of Marineris's networks by an earlier version is
 // refused from now on, but can still be opened, fixed, stopped and deleted.
 func TestAStackOnAMarinerisNetworkCanLeaveIt(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin, _ := e.completeSetup()
 	const compose = "services:\n  app:\n    image: x\n    networks: [ui]\nnetworks:\n  ui: {external: true, name: marineris_ui}\n"

@@ -54,6 +54,7 @@ func mustRoute(t *testing.T, c *client, method, path string, body map[string]any
 }
 
 func TestRestrictedRouteIsOnlyOnTheHubOfItsGroupsMembers(t *testing.T) {
+	t.Parallel()
 	e, owner := restrictedEnv(t)
 	mustRoute(t, owner, "POST", "/api/routes", routeBody("jellyfin", store.AuthRestricted, "family"))
 	mustRoute(t, owner, "POST", "/api/routes", routeBody("photos", store.AuthAuthelia))
@@ -82,6 +83,7 @@ func fmtList(s []string) string {
 }
 
 func TestHubIconOfARestrictedRouteIsOnlyForItsGroupsMembers(t *testing.T) {
+	t.Parallel()
 	e, owner := restrictedEnv(t)
 	id := int(mustRoute(t, owner, "POST", "/api/routes", routeBody("jellyfin", store.AuthRestricted, "family")).Body["id"].(float64))
 	path := "/api/routes/" + strconv.Itoa(id)
@@ -101,6 +103,7 @@ func TestHubIconOfARestrictedRouteIsOnlyForItsGroupsMembers(t *testing.T) {
 }
 
 func TestRouteAccessRefusals(t *testing.T) {
+	t.Parallel()
 	_, owner := restrictedEnv(t)
 	for name, c := range map[string]struct {
 		body  map[string]any
@@ -168,6 +171,7 @@ func (e *env) autheliaRules() []string {
 }
 
 func TestAutheliaEnforcesTheAllowList(t *testing.T) {
+	t.Parallel()
 	e, owner := restrictedEnv(t)
 	media := mustRoute(t, owner, "POST", "/api/routes", routeBody("media", store.AuthRestricted, "family", "friends"))
 	photos := routeBody("photos", store.AuthAuthelia)
@@ -208,6 +212,7 @@ func TestAutheliaEnforcesTheAllowList(t *testing.T) {
 }
 
 func TestRouteAccessChangesAreAudited(t *testing.T) {
+	t.Parallel()
 	e, owner := restrictedEnv(t)
 	r := mustRoute(t, owner, "POST", "/api/routes", routeBody("media", store.AuthAuthelia))
 	path := "/api/routes/" + strconv.Itoa(int(r.Body["id"].(float64)))
@@ -237,6 +242,7 @@ func TestRouteAccessChangesAreAudited(t *testing.T) {
 }
 
 func TestARouteAccessChangeThatFailsToApplyIsNotAudited(t *testing.T) {
+	t.Parallel()
 	e, owner := restrictedEnv(t)
 	r := mustRoute(t, owner, "POST", "/api/routes", routeBody("media", store.AuthAuthelia))
 	path := "/api/routes/" + strconv.Itoa(int(r.Body["id"].(float64)))
@@ -270,6 +276,7 @@ func withUsers(b map[string]any, ids ...int64) map[string]any {
 }
 
 func TestAUserListedDirectlyOpensARestrictedRoute(t *testing.T) {
+	t.Parallel()
 	e, owner := restrictedEnv(t)
 	e.addUser("erin")
 	dave := e.userID("dave")
@@ -309,6 +316,7 @@ func TestAUserListedDirectlyOpensARestrictedRoute(t *testing.T) {
 }
 
 func TestDeletingAUserRemovesThemFromEveryAllowList(t *testing.T) {
+	t.Parallel()
 	e, owner := restrictedEnv(t)
 	dave := e.userID("dave")
 	mustRoute(t, owner, "POST", "/api/routes", withUsers(routeBody("media", store.AuthRestricted, "family"), dave))

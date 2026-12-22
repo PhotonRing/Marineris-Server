@@ -9,6 +9,7 @@ import (
 
 // Settings that are not inputs stay as they are.
 func TestRestoreKeepsTheOtherSettings(t *testing.T) {
+	t.Parallel()
 	m, st, c, _ := setup(t)
 	ctx := context.Background()
 	if err := m.ApplyCaddy(ctx, "admin", "v1"); err != nil {

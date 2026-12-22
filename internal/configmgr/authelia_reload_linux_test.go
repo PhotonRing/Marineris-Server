@@ -96,7 +96,9 @@ func watchLikeAuthelia(t *testing.T, path string) *autheliaWatcher {
 // then a Reset link for them) must all reach Authelia: the last one decides
 // whether an old password still works.
 func TestAutheliaSeesEveryUsersChange(t *testing.T) {
+	t.Parallel()
 	m, st, _, _ := setup(t)
+	m.UsersGap = autheliaUsersGap // what this test is about
 	ctx := context.Background()
 	if err := m.EnsureAutheliaFiles(ctx); err != nil {
 		t.Fatal(err)

@@ -20,6 +20,7 @@ func rightsOf(t *testing.T, r resp) string {
 }
 
 func TestSetupMakesTheFirstUserOwnerAndAdministrator(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c, _ := e.completeSetup()
 	r := c.do("GET", "/api/auth/session", nil)
@@ -32,6 +33,7 @@ func TestSetupMakesTheFirstUserOwnerAndAdministrator(t *testing.T) {
 }
 
 func TestSessionReportsRightsFromGroups(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.completeSetup()
 	e.setAutheliaProtection(true)

@@ -52,6 +52,7 @@ func memberPath(group string, id int64) string {
 }
 
 func TestGroupsListShowsBuiltinsAndMembers(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	got := groupsOf(t, e.signedIn("bob"))
 	want := map[string]string{
@@ -65,6 +66,7 @@ func TestGroupsListShowsBuiltinsAndMembers(t *testing.T) {
 }
 
 func TestCreateGroupValidatesItsName(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	bob := e.signedIn("bob")
 	if r := bob.do("POST", "/api/groups", `{"name":"friends_2-x"}`); r.Status != 201 {
@@ -86,6 +88,7 @@ func TestCreateGroupValidatesItsName(t *testing.T) {
 }
 
 func TestRenameGroup(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	bob := e.signedIn("bob")
 	bob.do("POST", "/api/groups", `{"name":"friends"}`)
@@ -112,6 +115,7 @@ func TestRenameGroup(t *testing.T) {
 }
 
 func TestDeleteGroupKeepsItsUsers(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	bob := e.signedIn("bob")
 	if r := bob.do("DELETE", "/api/groups/family", nil); r.Status != 200 {
@@ -134,6 +138,7 @@ func TestDeleteGroupKeepsItsUsers(t *testing.T) {
 }
 
 func TestDeleteGroupNeedsStepUp(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	c := e.autheliaClient("bob")
 	c.do("GET", "/api/auth/session", nil)
@@ -143,6 +148,7 @@ func TestDeleteGroupNeedsStepUp(t *testing.T) {
 }
 
 func TestBuiltinGroupsCannotBeChangedFromTheGroupsPage(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	for _, who := range []string{testUser, "bob"} {
 		c := e.signedIn(who)
@@ -173,6 +179,7 @@ func TestBuiltinGroupsCannotBeChangedFromTheGroupsPage(t *testing.T) {
 }
 
 func TestMembersReachAutheliaAtOnce(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	bob := e.signedIn("bob")
 	e.addUser("dave")
@@ -208,6 +215,7 @@ func TestMembersReachAutheliaAtOnce(t *testing.T) {
 // Administrator who is not the Owner may do it only when no other
 // Administrator, and not the Owner, is in it.
 func TestAdministratorCannotRenameOrDeleteAGroupOfAnotherAdministrator(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	e.addUser("erin", store.GroupAdmins, "family")
 	bob := e.signedIn("bob")
@@ -249,6 +257,7 @@ func TestAdministratorCannotRenameOrDeleteAGroupOfAnotherAdministrator(t *testin
 }
 
 func TestAdministratorCannotChangeAnotherAdministratorsGroups(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	e.addUser("erin", store.GroupAdmins)
 	bob := e.signedIn("bob")

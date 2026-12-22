@@ -56,6 +56,7 @@ func usersEnv(t *testing.T) *env {
 func userPath(id int64, rest string) string { return fmt.Sprintf("/api/users/%d%s", id, rest) }
 
 func TestUsersListShowsGroupsStateAndOwner(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	r := e.signedIn("bob").do("GET", "/api/users", nil)
 	if r.Status != 200 {
@@ -79,6 +80,7 @@ func TestUsersListShowsGroupsStateAndOwner(t *testing.T) {
 }
 
 func TestAdministratorEditsDisplayNameAndEmail(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	c := e.signedIn("bob")
 	carol := e.userID("carol")
@@ -106,6 +108,7 @@ func TestAdministratorEditsDisplayNameAndEmail(t *testing.T) {
 }
 
 func TestUsernameCannotBeChanged(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	carol := e.userID("carol")
 	r := e.signedIn("bob").do("PUT", userPath(carol, ""), map[string]string{"username": "eve", "display_name": "Carol", "email": ""})
@@ -121,6 +124,7 @@ func TestUsernameCannotBeChanged(t *testing.T) {
 // refused; the Owner may act on anyone but cannot disable or delete
 // themselves.
 func TestAdministratorIsRefusedActingOnAnotherAdministratorOrOwner(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	e.addUser("dave", store.GroupAdmins)
 	bob := e.signedIn("bob")
@@ -201,6 +205,7 @@ func (e *env) autheliaUsers() map[string]autheliaUser {
 }
 
 func TestDisablingEndsSessionsAndRefusesEverySignIn(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	carolSecret := e.addUser("erin", "family")
 	carol := e.signedIn("erin")
@@ -250,6 +255,7 @@ func TestDisablingEndsSessionsAndRefusesEverySignIn(t *testing.T) {
 }
 
 func TestDeletingAUserNeedsStepUpAndRemovesEverything(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	carol := e.userID("carol")
 	carolSession := e.signedIn("carol")
@@ -285,6 +291,7 @@ func TestDeletingAUserNeedsStepUpAndRemovesEverything(t *testing.T) {
 }
 
 func TestAdministratorSetsCustomGroupsOfAUser(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	ctx := context.Background()
 	for _, g := range []string{"friends", "media"} {
@@ -340,6 +347,7 @@ func assertAudit(t *testing.T, e *env, want ...string) {
 }
 
 func TestUnknownUserIs404(t *testing.T) {
+	t.Parallel()
 	e := usersEnv(t)
 	if r := e.signedIn("bob").do("GET", userPath(999, ""), nil); r.Status != 404 {
 		t.Fatalf("unknown user: %d %s", r.Status, r.Raw)

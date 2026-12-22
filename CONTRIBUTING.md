@@ -2,13 +2,15 @@
 
 ## Development setup
 
-Requirements: Go (version in `go.mod`), Node.js 22, Docker with compose.
+Requirements: Go (version in `go.mod`), Node.js 26, Docker with compose.
 
 ```sh
+mise install                       # optional: Go, shellcheck and gitleaks, pinned (https://mise.jdx.dev)
 scripts/install-git-hooks.sh       # gitleaks + forbidden-files pre-commit hook
 make ui                            # build the web UI into internal/webui/dist
 make test                          # unit and security tests (race detector)
 make lint                          # golangci-lint (incl. gosec)
+scripts/check.sh                   # the checks to run before a push, side by side
 make e2e                           # Playwright end-to-end tests
 make integration                   # full stack with a test ACME CA (needs sudo)
 ```
@@ -51,8 +53,14 @@ cd web && npm run dev
 Releases are automatic: see the top of [CHANGELOG.md](CHANGELOG.md). After a
 release, the workflow deletes every branch whose work is already in `main`.
 
-A release that completes a Roadmap item ticks it in the README (`✅ X.Y.Z`
-in the Roadmap table) and updates the README's status note.
+The release pull request:
+
+- adds the version's section to `CHANGELOG.md`, with the upgrade steps and
+  absolute links only (the section becomes the body of the GitHub release);
+- bumps the version examples in `deploy/.env.example` and `docs/install.md`;
+- ticks the Roadmap item it completes in the README (`✅ X.Y.Z` in the
+  Roadmap table) and updates the README's status note;
+- leaves the demo alone: it reads its version from `CHANGELOG.md`.
 
 When a release changes what the hub looks like, regenerate the README's
 picture from the demo: `npm run build:demo` in `web/`, then
