@@ -6,6 +6,7 @@
   import { get, describe } from '../lib/api.js';
   import { link } from '../lib/router.js';
   import CrowdSecNotices from '../components/CrowdSecNotices.svelte';
+  import CrowdSecSharing from '../components/CrowdSecSharing.svelte';
   import CrowdSecBans from '../components/CrowdSecBans.svelte';
   import CrowdSecHelp from '../components/CrowdSecHelp.svelte';
 
@@ -33,6 +34,7 @@
   </p>
   {#if error}<div class="alert error" role="alert">{error}</div>{/if}
   {#if status}<CrowdSecNotices {status} />{/if}
+  {#if status}<CrowdSecSharing {status} />{/if}
 
   <div class="tabs" role="tablist" aria-label="CrowdSec">
     {#each tabs as t (t.id)}

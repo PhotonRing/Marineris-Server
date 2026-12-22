@@ -51,6 +51,7 @@ Generated files:
 | `data/secrets/crowdsec-bouncer.key` (0640) | CrowdSec registers it; Caddy uses it |
 | `data/secrets/crowdsec-machine.password` (0640) | password of Marineris's own account in CrowdSec, which registers it at each start: after replacing it, restart CrowdSec's container |
 | `data/crowdsec/trusted-addresses` (0640) | CrowdSec's container, which mounts the folder `data/crowdsec` read-only: the Trusted addresses in force, one per line, and nothing else. Written again when one is added, removed or ends, and at start-up |
+| `data/crowdsec/sharing` (0640) | CrowdSec's container, through the same folder: `true` or `false`, whether detected attacks are shared. Missing until an Administrator has chosen; `marineris-init` writes it again from the database |
 | `data/stacks/<name>/compose.yaml`, `.env` (0600) | Docker Compose SDK |
 
 The data directory is mounted at the **same absolute path** in the Marineris
@@ -124,6 +125,16 @@ command of CrowdSec's container (`compose.yml`) gives CrowdSec's allowlist
 `marineris` the same content, within a few seconds, and touches no other
 allowlist. Marineris reads the allowlist back through the API to tell a Trusted
 address that is applied from one that waits.
+
+Whether CrowdSec shares the attacks it detects goes through that folder too. The
+start command puts the choice into CrowdSec's own configuration
+(`config.yaml.local`, key `api.server.online_client.sharing`) before anything of
+CrowdSec runs, so new, empty volumes change nothing; CrowdSec does not start if
+that fails. Without the file, CrowdSec keeps the setting it has. A change
+restarts the container through the socket proxy. CrowdSec's API does not tell this
+setting, so Marineris calls a choice applied when the container runs, mounts the
+folder and has started since the file was written. Turned off, CrowdSec still
+sends its Central API usage figures, without any attack.
 
 Marineris is on the `crowdsec` network to call CrowdSec's API, and its listeners
 refuse the connections that arrive through it (`internal/netguard`). Docker gives
