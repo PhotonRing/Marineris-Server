@@ -71,8 +71,24 @@ _Avoid_: privileged stack, dangerous stack, trusted stack
 ## Single sign-on
 
 **OIDC client**:
-An app that signs its users in through Marineris's single sign-on instead of keeping its own passwords (e.g. Nextcloud, Immich). Any User may sign in to it unless it is Restricted to an Allow-list, as a route can be; the app also receives the User's Groups to decide what each one may do.
+An app that signs its users in through Marineris's single sign-on instead of keeping its own passwords (e.g. Nextcloud, Immich). Administrators manage them. Any User may sign in to it unless it is Restricted to an Allow-list, as a route can be; the app also receives the User's Groups to decide what each one may do. It may be linked to the route that serves the app: the Hub then shows that route only to Users both admit.
 _Avoid_: OAuth app, SSO app, integration
+
+**Public client**:
+An OIDC client that cannot keep a secret, such as a mobile app or one running in the browser. Unrelated to a Public route, which anyone may reach.
+_Avoid_: public app
+
+**Client secret**:
+The password an OIDC client proves itself with. Marineris shows it once, when it is created or replaced.
+_Avoid_: API key, token
+
+**Callback address**:
+An address of the app where a User may be sent back after signing in; any other is refused.
+_Avoid_: redirect URI (the apps' own word for it)
+
+**Consent**:
+A User's agreement that an OIDC client receives their name, e-mail and Groups. It is asked once per User and client, then remembered for a limited time.
+_Avoid_: authorization, permission
 
 **Override**:
 A patch the Owner or a Proxy & SSO Administrator writes, in the file's own format, over the configuration Marineris generates for Caddy or Authelia. It is kept whatever changes are made in the UI afterwards, and cannot touch the settings that keep the server secure. Other Administrators see that an Override exists, not what it says.
