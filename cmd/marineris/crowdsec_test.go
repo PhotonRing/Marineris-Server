@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -50,6 +51,37 @@ func TestTheSecretsSharedWithCrowdSecAreGeneratedOnce(t *testing.T) {
 	}
 	if err := prepare(cfg); err == nil {
 		t.Error("a password everyone can read is accepted")
+	}
+}
+
+// CrowdSec's container reads one folder of Marineris's, through the group, and
+// compose.yml mounts that one, read-only.
+func TestTheFolderSharedWithCrowdSec(t *testing.T) {
+	cfg, err := config.LoadFrom(func(k string) string {
+		return map[string]string{"MARINERIS_DATA_DIR": t.TempDir()}[k]
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := prepare(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(cfg.CrowdSecDir()); err != nil || !st.IsDir() || st.Mode().Perm() != 0o750 {
+		t.Errorf("the folder: %v %v", st, err)
+	}
+	raw, err := os.ReadFile("../../deploy/compose.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(cfg.DataDir, cfg.TrustedAddressesPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, file := filepath.Split(rel)
+	for _, part := range []string{"- ${MARINERIS_DATA}/" + filepath.Clean(folder) + ":/run/marineris:ro\n", "/run/marineris/" + file + " "} {
+		if !strings.Contains(string(raw), part) {
+			t.Errorf("compose.yml misses %q", part)
+		}
 	}
 }
 
