@@ -75,7 +75,7 @@ func TestBansAreListedOncePerAddress(t *testing.T) {
 192.0.2.1 range=false 60m: imported (command_line, 60m)
 2001:db8::7 range=false 60m: by hand (marineris, 60m)
 198.51.100.0/24 range=true 60m: manual 'ban' from 'localhost' (command_line, 60m)
-198.51.100.7 range=false 240m: too curious (command_line, 30m), crowdsecurity/http-probing (detection, 120m), crowdsecurity/http-crawl-non_statics (detection, 240m)`
+198.51.100.7 range=false 240m: too curious (command_line, 30m), Tried many addresses that do not exist (detection, 120m), Went through many pages very quickly (detection, 240m)`
 	if got := listed(t, bob); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}

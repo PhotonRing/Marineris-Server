@@ -29,7 +29,7 @@
 | `caddy` | Edge proxy, ACME (DNS-01/HTTP-01), CrowdSec bouncer, rate limits | custom xcaddy build, UID 65532 |
 | `authelia` | Forward-auth portal (2FA, passkeys) and OpenID Connect provider of the OIDC clients | upstream, UID 65532 |
 | `valkey` | Authelia's session store: signing in survives Authelia's restarts (configuration changes, upgrades) | upstream, UID 65532 |
-| `crowdsec` | Log analysis and ban decisions; Marineris lists, searches and lifts Bans through its API, and gives it the Trusted addresses in a file | upstream |
+| `crowdsec` | Log analysis and ban decisions; Marineris lists, searches, makes and lifts Bans through its API, and gives it the Trusted addresses in a file | upstream |
 | `socket-proxy` | Allow-list in front of the Docker API | wollomatic/socket-proxy |
 
 ## Data and source of truth

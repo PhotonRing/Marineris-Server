@@ -22,6 +22,7 @@ type CrowdSecAPI interface {
 	Alerts(ctx context.Context, f crowdsec.AlertFilter) ([]crowdsec.Alert, error)
 	DeleteDecision(ctx context.Context, id int64) error
 	Allowlists(ctx context.Context) ([]crowdsec.Allowlist, error)
+	Ban(ctx context.Context, b crowdsec.NewBan) error
 	// DecisionsOn and CommunityCount: see crowdsec_search.go.
 	DecisionsOn(ctx context.Context, address string) ([]crowdsec.Decision, error)
 	CommunityCount(ctx context.Context) (int, error)
@@ -38,6 +39,7 @@ func (noCrowdSec) DeleteDecision(context.Context, int64) error { return crowdsec
 func (noCrowdSec) Allowlists(context.Context) ([]crowdsec.Allowlist, error) {
 	return nil, crowdsec.ErrNotAnswering
 }
+func (noCrowdSec) Ban(context.Context, crowdsec.NewBan) error { return crowdsec.ErrNotAnswering }
 
 // crowdsecError is the API's answer to a failed call to CrowdSec.
 func crowdsecError(err error) *Error {
@@ -146,7 +148,7 @@ func gatherBans(alerts []crowdsec.Alert, now time.Time, keep func(crowdsec.Decis
 			if until.After(b.Until) {
 				b.Until = until
 			}
-			b.addReason(banReason{Reason: d.Scenario, Source: banSource(d.Origin), Until: until})
+			b.addReason(banReason{Reason: reasonOf(d), Source: banSource(d.Origin), Until: until})
 		}
 	}
 	slices.SortStableFunc(out, func(a, b *ban) int {

@@ -18,7 +18,7 @@ test('the search says by what an address is banned, why, and lifts only what thi
   const found = card(page).locator('.found');
   await expect(found).toHaveCount(3);
   await expect(found.nth(0)).toContainText('By this server');
-  await expect(found.nth(0)).toContainText('Why: crowdsecurity/http-probing');
+  await expect(found.nth(0)).toContainText('Why: Tried many addresses that do not exist');
   await expect(found.nth(0)).toContainText('Ends in 4 hours');
   await expect(found.nth(1)).toContainText('By this server, with the range 198.51.100.0/24');
   await expect(found.nth(2)).toContainText('By the Community list');

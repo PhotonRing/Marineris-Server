@@ -4,6 +4,7 @@
   import { onMount } from 'svelte';
   import { get, describe } from '../lib/api.js';
   import { fromNow } from '../lib/fromnow.js';
+  import BanAddress from './BanAddress.svelte';
   import CrowdSecSearch from './CrowdSecSearch.svelte';
   import LiftBanDialog from './LiftBanDialog.svelte';
 
@@ -40,6 +41,7 @@
 </script>
 
 <CrowdSecSearch bind:this={search} {status} onlift={(address) => (lifting = address)} />
+<BanAddress onbanned={changed} />
 
 <div class="card">
   <h2>Banned by this server</h2>

@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -31,6 +32,9 @@ import (
 //     filter found it by, so the Community list comes in full;
 //   - values stay as they were written (host bits, IPv4 as IPv6);
 //   - without a limit, a list stops at 100 alerts;
+//   - alerts come newest first, with all their events, the date of creation
+//     without its fraction; created_before is a duration, compared with the
+//     whole date;
 //   - a sign-in with a User-Agent that is not "name/version" is refused;
 //   - deleting an unknown decision answers 500;
 //   - a restart forgets every token.
@@ -49,6 +53,8 @@ type fakeCrowdSec struct {
 	down        bool          // closes connections without an answer
 	slow        time.Duration // waits before each answer
 	failDeletes map[int64]bool
+	fails       string // "METHOD path" answered with an error
+	silent      string // "METHOD path" done, but never answered
 }
 
 type fakeAlert struct {
@@ -57,6 +63,11 @@ type fakeAlert struct {
 	scenario  string
 	created   time.Time
 	decisions []*fakeDecision
+	// kind is "crowdsec" or "cscli", empty for an alert posted without one.
+	kind   string
+	source map[string]any
+	events []any
+	count  int
 }
 
 type fakeDecision struct {
@@ -89,6 +100,8 @@ func newFakeCrowdSec(t *testing.T) *fakeCrowdSec {
 		f.mu.Lock()
 		f.calls = append(f.calls, r.Method+" "+r.URL.Path)
 		down, slow := f.down, f.slow
+		call := r.Method + " " + r.URL.Path
+		fails, silent := f.fails == call, f.silent == call
 		f.mu.Unlock()
 		if down {
 			panic(http.ErrAbortHandler)
@@ -100,7 +113,15 @@ func newFakeCrowdSec(t *testing.T) *fakeCrowdSec {
 		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		mux.ServeHTTP(w, r)
+		switch {
+		case fails:
+			lapiMessage(w, http.StatusInternalServerError, "database is locked")
+		case silent:
+			mux.ServeHTTP(httptest.NewRecorder(), r)
+			panic(http.ErrAbortHandler)
+		default:
+			mux.ServeHTTP(w, r)
+		}
 	}))
 	t.Cleanup(f.Close)
 	return f
@@ -142,7 +163,11 @@ func (f *fakeCrowdSec) add(ago time.Duration, bans ...fakeBan) []int64 {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lastID++
-	a := &fakeAlert{id: f.lastID, machine: "localhost", created: time.Now().Add(-ago), scenario: bans[0].reason}
+	a := &fakeAlert{id: f.lastID, machine: "localhost", created: time.Now().Add(-ago), scenario: bans[0].reason, kind: "crowdsec", count: 1,
+		source: map[string]any{"scope": "Ip", "value": bans[0].value}}
+	if bans[0].origin != "" && bans[0].origin != crowdsec.OriginDetection {
+		a.kind = "cscli"
+	}
 	var ids []int64
 	for _, b := range bans {
 		d := &fakeDecision{origin: b.origin, kind: b.kind, scope: b.scope, value: b.value, scenario: b.reason, until: time.Now().Add(b.left), simulated: b.simulated}
@@ -247,9 +272,22 @@ func (f *fakeCrowdSec) listAlerts(w http.ResponseWriter, r *http.Request) {
 	if v := q.Get("limit"); v != "" {
 		limit, _ = strconv.Atoi(v)
 	}
+	latest := time.Now()
+	if v := q.Get("created_before"); v != "" {
+		ago, err := time.ParseDuration(v)
+		if err != nil {
+			lapiMessage(w, http.StatusInternalServerError, "while parsing duration: "+err.Error())
+			return
+		}
+		latest = latest.Add(-ago)
+	}
+	newestFirst := slices.Clone(f.alerts)
+	slices.SortStableFunc(newestFirst, func(a, b *fakeAlert) int { return cmp.Or(b.created.Compare(a.created), cmp.Compare(b.id, a.id)) })
 	out := []any{}
-	for i := len(f.alerts) - 1; i >= 0; i-- {
-		a := f.alerts[i]
+	for _, a := range newestFirst {
+		if a.created.After(latest) {
+			continue
+		}
 		active, downloaded, at := false, false, q.Get("ip") == ""
 		decisions := []any{}
 		for _, d := range a.decisions {
@@ -262,7 +300,7 @@ func (f *fakeCrowdSec) listAlerts(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		out = append(out, map[string]any{"id": a.id, "machine_id": a.machine, "scenario": a.scenario, "created_at": a.created.UTC().Format(time.RFC3339),
-			"events": nil, "events_count": 1, "decisions": decisions})
+			"kind": a.kind, "source": a.source, "events": a.events, "events_count": a.count, "decisions": decisions})
 		if limit > 0 && len(out) == limit {
 			break
 		}
@@ -272,8 +310,10 @@ func (f *fakeCrowdSec) listAlerts(w http.ResponseWriter, r *http.Request) {
 
 func (f *fakeCrowdSec) postAlerts(w http.ResponseWriter, r *http.Request) {
 	var req []struct {
-		Scenario  string    `json:"scenario"`
-		StartAt   time.Time `json:"start_at"`
+		Scenario  string         `json:"scenario"`
+		StartAt   time.Time      `json:"start_at"`
+		Kind      string         `json:"kind"`
+		Source    map[string]any `json:"source"`
 		Decisions []struct {
 			Origin   string `json:"origin"`
 			Type     string `json:"type"`
@@ -290,7 +330,7 @@ func (f *fakeCrowdSec) postAlerts(w http.ResponseWriter, r *http.Request) {
 	ids := []string{}
 	for _, in := range req {
 		f.lastID++
-		a := &fakeAlert{id: f.lastID, machine: "marineris", created: time.Now(), scenario: in.Scenario}
+		a := &fakeAlert{id: f.lastID, machine: "marineris", created: time.Now(), scenario: in.Scenario, kind: in.Kind, source: in.Source}
 		for _, d := range in.Decisions {
 			length, err := time.ParseDuration(d.Duration)
 			if err != nil {

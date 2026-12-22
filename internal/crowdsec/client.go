@@ -96,6 +96,11 @@ func (c *Client) Check(ctx context.Context) error {
 
 // call makes a signed-in request, and decodes its answer into out unless nil.
 func (c *Client) call(ctx context.Context, method, path string, query url.Values, out any) error {
+	return c.callWith(ctx, method, path, query, nil, out)
+}
+
+// callWith is call with a JSON body.
+func (c *Client) callWith(ctx context.Context, method, path string, query url.Values, body []byte, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
 	if len(query) > 0 {
@@ -105,7 +110,7 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 	if err != nil {
 		return err
 	}
-	err = c.send(ctx, method, path, tok, nil, out)
+	err = c.send(ctx, method, path, tok, body, out)
 	if !errors.Is(err, errToken) {
 		return err
 	}
@@ -113,7 +118,7 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 	if tok, err = c.token(ctx, tok); err != nil {
 		return err
 	}
-	if err = c.send(ctx, method, path, tok, nil, out); errors.Is(err, errToken) {
+	if err = c.send(ctx, method, path, tok, body, out); errors.Is(err, errToken) {
 		return fmt.Errorf("%w: a new token is not accepted", ErrRefused)
 	}
 	return err

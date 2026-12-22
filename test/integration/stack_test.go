@@ -456,9 +456,11 @@ networks:
 			t.Fatal("the CrowdSec handler is not in the Caddy configuration")
 		}
 		bansAreSeenAndLifted(t, a)
+		banMadeByAnAdministrator(t, a)
 		freshStepUp(t, a, secret)
 		trustedAddressesAreApplied(t, a)
 		bannedVisitorPage(t, a)
+		scanIsDetected(t, a)
 		crowdSecIsTurnedOffAndOn(t, a)
 	}
 
