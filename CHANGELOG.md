@@ -18,6 +18,91 @@ the list of commits and the image digests — then deletes merged branches.
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-22
+
+Security release for stacks. An Administrator could take control of the
+server, or of Marineris itself, with a stack: upgrade now if anyone else is
+an Administrator of your server. From this version, only the Owner accepts
+what can give a stack control of the server, setting by setting.
+
+**Upgrading from 0.2.3:** in `.env`, set `MARINERIS_IMAGE` and
+`MARINERIS_CADDY_IMAGE` to the `0.2.4` tags, then
+`docker compose pull && docker compose up -d` (see the
+[upgrade runbook](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/runbooks/upgrade.md)).
+`compose.yml` is unchanged. On start:
+
+- **No stack is stopped.** The new rules apply at a stack's next deployment.
+- **The Owner opens the Stacks page and accepts each stack marked "to
+  accept"** before that. The former "Allow unsafe settings" box is gone, and
+  what it allowed is not carried over: check each setting, and the image that
+  gets it.
+- Stacks marked "refused" keep running and can be started, restarted and
+  edited. Their page says what to change. Stopping one removes its containers,
+  and it then needs a deployment.
+- The Hub title, the brand name and the titles of routes are cleaned of the
+  characters that are no longer allowed.
+
+These stacks deployed before and no longer do as they are:
+
+- To accept by the Owner: `annotations`, logging drivers that connect to
+  another machine (syslog, gelf...), sysctls that are not the container's own,
+  shared mount propagation, a few more capabilities, storage and network
+  drivers or options Marineris does not know, and the folder of another stack.
+- Refused: `volumes_from`; a service name, container name, hostname or network
+  alias that is, or whose first label is, `marineris`, `authelia`, `crowdsec`
+  or `marineris-...`; a mount that holds Marineris's data folder or the folder
+  of its `compose.yml` (all of `/srv` when Marineris is in `/srv/marineris`,
+  for example); a stack named `marineris`; a setting Marineris does not know.
+
+### Security
+
+- The stack policy only knew the settings that are dangerous, and let the
+  others through: hooks run before a service, volumes backed by a disk or a
+  folder of the host, newer Compose settings. Every setting is now known as
+  allowed, unsafe or refused, and an unknown one is refused.
+- A stack could use the volumes and the data of Marineris, enter its
+  containers, answer to the name of its sign-in on a shared network, or carry
+  the name of its Compose project. All of this is now refused, for the Owner
+  too, and so are the files Marineris starts from.
+- "Allow unsafe settings" was one switch for the whole stack, open to every
+  Administrator, and it covered whatever was added later. The Owner now accepts
+  each setting with its value, after confirming their identity. One that is
+  added or changed, through `.env` too, waits for the Owner again.
+- Once a setting is accepted, only the Owner edits, renames or deletes the
+  stack, or deletes its volumes. Other Administrators still start, stop,
+  restart and deploy it as it is, and update its images. Another stack that
+  uses one of its volumes waits for the Owner.
+- The Hub title and the brand name, which every User sees and e-mails carry,
+  can no longer form a link or an address.
+
+### Added
+
+- **Accepting an unsafe stack**: any Administrator can write and save one; it
+  waits for the Owner, who sees the images, the settings, their values and what
+  they allow, then accepts and deploys in one go. If the file changed since the
+  page showed it, nothing is accepted. Each acceptance is in the audit log.
+- **Access to Docker** for apps such as container managers, once the server
+  allows it (`/var/run/docker.sock` in `MARINERIS_ALLOWED_BIND_ROOTS`) and the
+  Owner accepts it. Such a container controls the whole server: read
+  [Access to Docker](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/install.md#6-access-to-docker)
+  first.
+- The list of stacks marks those to accept and those refused.
+- The Proxy & SSO page says how to let someone else manage it.
+
+### Changed
+
+- Settings that cannot work here (`pre_start`, `post_start`, `pre_stop`,
+  `provider`, `models`, `credential_spec`) are refused with the reason, instead
+  of failing during the deployment.
+- On the page of a stack, text you have not saved stays when someone else
+  changes the file, with a notice and the stored file next to it.
+
+### Fixed
+
+- The page of a stack fits the width of a phone.
+- Only Marineris's own containers are protected from being stopped: a label
+  carried by an image no longer counts.
+
 ## [0.2.3] - 2026-12-22
 
 Proxy & SSO editing: change how Authelia signs people in, connect an e-mail
@@ -659,7 +744,8 @@ First public version: Phase 1.
   the real stack with a test ACME CA, gitleaks, govulncheck, Trivy, CodeQL,
   OWASP ZAP; multi-arch signed images with SBOM and provenance.
 
-[Unreleased]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.0...v0.2.1
