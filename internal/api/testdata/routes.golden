@@ -123,6 +123,7 @@ PUT    /api/groups/admins/members/{id}            stepup  owner  both
 PUT    /api/groups/proxy-admins/members/{id}      stepup  owner  both
 PUT    /api/groups/{name}                         authed  admin  both
 PUT    /api/groups/{name}/members/{id}            authed  admin  both
+PUT    /api/oidc-clients/{id}                     authed  admin  both
 PUT    /api/routes/{id}                           authed  admin  both
 PUT    /api/routes/{id}/icon                      authed  admin  both
 PUT    /api/settings                              stepup  admin  both

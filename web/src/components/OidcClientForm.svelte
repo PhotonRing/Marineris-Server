@@ -4,20 +4,25 @@
   // Mounted while it is open.
   import { untrack } from 'svelte';
   import { post } from '../lib/api.js';
+  import { accessBody, accessForm } from '../lib/access.js';
   import { formError } from '../lib/formerror.svelte.js';
   import Modal from './Modal.svelte';
+  import OidcAccessFields from './OidcAccessFields.svelte';
   import OidcCallbackFields from './OidcCallbackFields.svelte';
   import OidcIdentityFields from './OidcIdentityFields.svelte';
 
   // oncreated receives the answer, the only one with the Client secret.
-  let { domains, oncreated, onclose } = $props();
+  let { domains, groups, users, oncreated, onclose } = $props();
 
   let open = $state(true);
   let busy = $state(false);
   const error = formError();
-  let form = $state(untrack(() => ({ name: '', client_id: '', domain_id: domains[0].id, callback_addresses: [''] })));
+  let form = $state(untrack(() => ({ name: '', client_id: '', domain_id: domains[0].id, callback_addresses: [''], ...accessForm() })));
 
-  const body = () => ({ ...form, callback_addresses: form.callback_addresses.filter((a) => a.trim()) });
+  const body = () => {
+    const { auth, allow_list, ...rest } = form;
+    return { ...rest, ...accessBody({ auth, allow_list }), callback_addresses: form.callback_addresses.filter((a) => a.trim()) };
+  };
 
   async function save(e) {
     e.preventDefault();
@@ -39,6 +44,7 @@
     {#if error.general}<div class="alert error" role="alert">{error.general}</div>{/if}
     <OidcIdentityFields {form} {domains} {error} />
     <OidcCallbackFields {form} {error} />
+    <OidcAccessFields {form} {groups} {users} {error} />
   </form>
   {#snippet actions()}
     <button type="button" onclick={() => (open = false)}>Cancel</button>

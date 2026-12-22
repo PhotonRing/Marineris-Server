@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/validate"
@@ -122,22 +121,15 @@ func (s *Server) handleGroupDelete(w http.ResponseWriter, r *http.Request, rc *r
 	if err := s.Store.DeleteGroup(r.Context(), g.Name); err != nil {
 		return err
 	}
-	names := make([]string, 0, len(g.Routes))
-	for _, rt := range g.Routes {
-		names = append(names, rt.Name)
+	names := func(of []store.GroupAccess) (out []string) {
+		for _, a := range of {
+			out = append(out, a.Name)
+		}
+		return out
 	}
-	s.audit(r, rc, "group.delete", g.Name, true, allowListsLeft(names))
+	s.audit(r, rc, "group.delete", g.Name, true, allowListsLeft(names(g.Routes), names(g.Clients)))
 	s.applyAsync(rc.actor(), "group "+g.Name+" deleted", true, false)
 	return ok(w, map[string]bool{"ok": true})
-}
-
-// allowListsLeft is the audit detail of a deleted Group or User: the
-// Allow-lists (of the routes named) it was removed from.
-func allowListsLeft(routes []string) string {
-	if len(routes) == 0 {
-		return ""
-	}
-	return "removed from the Allow-list of " + strings.Join(routes, ", ")
 }
 
 // handleGroupMember adds (add) or removes the User {id} to or from the

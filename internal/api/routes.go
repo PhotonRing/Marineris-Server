@@ -208,6 +208,7 @@ func (s *Server) table() []Route {
 		{G, "/api/oidc-clients", Authed, Administrator, false, s.handleOIDCClientList},
 		{P, "/api/oidc-clients", StepUp, Administrator, false, s.handleOIDCClientCreate},
 		{G, "/api/oidc-clients/{id}", Authed, Administrator, false, s.handleOIDCClientGet},
+		{U, "/api/oidc-clients/{id}", Authed, Administrator, false, s.handleOIDCClientUpdate},
 		{D, "/api/oidc-clients/{id}", StepUp, Administrator, false, s.handleOIDCClientDelete},
 
 		// Containers

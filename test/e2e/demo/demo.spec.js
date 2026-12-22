@@ -1326,9 +1326,10 @@ test('an OIDC client is created, its secret is shown once, and it is deleted', a
   const problems = watch(page);
   await page.goto('./#/oidc-clients');
   // The samples, with their access and state.
-  await expect(page.getByRole('row', { name: /Immich/ })).toContainText('Any User');
+  await expect(page.getByRole('row', { name: /Immich/ })).toContainText('Restricted family, admin');
   await expect(page.getByRole('row', { name: /Immich/ }).getByText('On', { exact: true })).toBeVisible();
   await expect(page.getByRole('row', { name: /Grafana/ }).getByText('Off', { exact: true })).toBeVisible();
+  await expect(page.getByRole('row', { name: /Grafana/ })).toContainText('Any User');
 
   await page.getByRole('button', { name: 'New client' }).click();
   const form = page.getByRole('dialog').filter({ hasText: 'New OIDC client' });
@@ -1383,6 +1384,71 @@ test('an OIDC client is created, its secret is shown once, and it is deleted', a
   expect(question).toContain('Delete the OIDC client Forgejo?');
   await page.goto('./#/audit');
   await expect(page.getByText('oidc_client.delete')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('an OIDC client is Restricted to Users and Groups, whose pages list it', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/oidc-clients');
+  await page.getByRole('button', { name: 'New client' }).click();
+  const form = page.getByRole('dialog').filter({ hasText: 'New OIDC client' });
+  await form.getByLabel('Name', { exact: true }).fill('Paperless');
+  await form.getByLabel('Callback address 1').fill('https://paper.mars.example/callback');
+  const allow = page.getByRole('group', { name: 'Allow-list' });
+  await expect(allow).toHaveCount(0);
+  await form.getByLabel('Who may sign in').selectOption('restricted');
+  // With no one, it is refused, next to the field.
+  await form.getByRole('button', { name: 'Create client' }).click();
+  await confirmIdentity(page);
+  await expect(allow.getByRole('alert')).toHaveText('a Restricted client admits at least one User or Group');
+  const search = allow.getByRole('combobox', { name: 'Allow-list' });
+  await search.fill('fri');
+  await allow.getByRole('option', { name: 'Group friends' }).click();
+  await form.getByRole('button', { name: 'Create client' }).click();
+  await page.getByRole('dialog').filter({ hasText: 'Set up Paperless' }).getByRole('button', { name: 'Done' }).click();
+  const row = page.getByRole('row', { name: /Paperless/ });
+  await expect(row).toContainText('Restricted friends');
+
+  // Léa is added, then the change shows in the audit log and in Authelia's configuration.
+  await row.getByRole('button', { name: 'Access' }).click();
+  const access = page.getByRole('dialog').filter({ hasText: 'Access to Paperless' });
+  await expect(allow.getByRole('button', { name: 'Remove friends' })).toBeVisible();
+  await search.fill('lea');
+  await allow.getByRole('option', { name: /^User Léa/ }).click();
+  await access.getByRole('button', { name: 'Save' }).click();
+  await expect(row).toContainText('Restricted friends, lea');
+  await page.goto('./#/audit');
+  await expect(page.getByText('from Restricted to friends to Restricted to friends, lea')).toBeVisible();
+
+  // The pages of a User and of a Group.
+  await page.goto('./#/users/2');
+  const clients = page.locator('.card', { has: page.getByRole('heading', { name: 'OIDC clients' }) });
+  await expect(clients.locator('p', { hasText: 'Paperless' })).toContainText('directly');
+  await expect(clients.locator('p', { hasText: 'Immich' })).toContainText('through family');
+  await expect(clients.locator('p', { hasText: 'Grafana' })).toContainText('open to any User');
+  await page.goto('./#/groups');
+  const card = page.locator('.card', { has: page.getByRole('heading', { name: 'friends', exact: true }) });
+  await expect(card).toContainText('May sign in to Paperless');
+
+  // Without its last entry, it admits nobody and is flagged.
+  await page.goto('./#/oidc-clients');
+  await row.getByRole('button', { name: 'Access' }).click();
+  await allow.getByRole('button', { name: /^Remove Léa/ }).click();
+  await access.getByRole('button', { name: 'Save' }).click();
+  await expect(row).not.toContainText('lea');
+  await page.goto('./#/groups');
+  page.once('dialog', (d) => d.accept());
+  await card.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('Group friends deleted')).toBeVisible();
+  await page.goto('./#/oidc-clients');
+  await expect(row.getByText('Restricted', { exact: true })).toBeVisible();
+  await expect(row.getByText('empty Allow-list')).toBeVisible();
+
+  // Open to any User again.
+  await row.getByRole('button', { name: 'Access' }).click();
+  await access.getByLabel('Who may sign in').selectOption('authelia');
+  await access.getByRole('button', { name: 'Save' }).click();
+  await expect(row).toContainText('Any User');
   expect(problems).toEqual([]);
 });
 

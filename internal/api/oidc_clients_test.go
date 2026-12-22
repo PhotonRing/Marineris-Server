@@ -89,7 +89,7 @@ func oidcEnv(t *testing.T) (*env, *client, int64) {
 
 // cloudClient is a valid creation with changes.
 func cloudClient(domain int64, changes map[string]any) map[string]any {
-	b := map[string]any{"client_id": "nextcloud", "name": "Family cloud", "domain_id": domain,
+	b := map[string]any{"client_id": "nextcloud", "name": "Family cloud", "domain_id": domain, "auth": "authelia",
 		"callback_addresses": []string{"https://cloud.example.com/apps/user_oidc/code", "app.cloud:///callback"}}
 	for k, v := range changes {
 		b[k] = v
@@ -204,7 +204,7 @@ func TestAnOIDCClientReachesAuthelia(t *testing.T) {
 
 	log := e.audited("oidc_client.", "%[1]s %[2]s %[3]s %[4]v %[5]s")
 	slices.Reverse(log)
-	if want := "bob oidc_client.create Family cloud true client ID nextcloud; domain example.com; Callback addresses: https://cloud.example.com/apps/user_oidc/code, app.cloud:///callback"; log[0] != want {
+	if want := "bob oidc_client.create Family cloud true client ID nextcloud; domain example.com; Callback addresses: https://cloud.example.com/apps/user_oidc/code, app.cloud:///callback; access: any User"; log[0] != want {
 		t.Errorf("audit:\n got  %s\n want %s", log[0], want)
 	}
 	if want := "bob oidc_client.delete Family cloud true client ID nextcloud"; log[2] != want {

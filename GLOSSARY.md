@@ -56,7 +56,7 @@ Who may reach a route: **Public** (anyone), **Signed-in** (any User, after a two
 _Avoid_: auth, protection, policy
 
 **Allow-list**:
-The Users and Groups a Restricted route admits, and nobody else: the Owner and Administrators get no implicit access (see `docs/adr/0002-allow-list-is-the-only-rule.md`). "Administrators only" is the Allow-list holding the `admins` Group.
+The Users and Groups a Restricted route or OIDC client admits, and nobody else: the Owner and Administrators get no implicit access (see `docs/adr/0002-allow-list-is-the-only-rule.md`). "Administrators only" is the Allow-list holding the `admins` Group.
 
 ## Stacks
 

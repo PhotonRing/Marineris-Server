@@ -25,6 +25,30 @@ type Client struct {
 	// SecretHash is made by HashClientSecret.
 	SecretHash string
 	Callbacks  []string
+	// Restricted: only its Subjects ("group:family", "user:lea") sign in; with
+	// none, nobody does. Otherwise any User does.
+	Restricted bool
+	Subjects   []string
+}
+
+// policy is the name of the client's authorization policy. That of a Restricted
+// one is its own: the prefix keeps it apart from Authelia's ("two_factor").
+func (c Client) policy() string {
+	if c.Restricted {
+		return "client_" + c.ID
+	}
+	return "two_factor"
+}
+
+// policyDoc is the policy of a Restricted client: refused by default, two
+// factors for its subjects. Authelia wants at least one rule: with no subject,
+// it refuses every network.
+func (c Client) policyDoc() m {
+	rule := m{"policy": "two_factor", "subject": slices.Clone(c.Subjects)}
+	if len(c.Subjects) == 0 {
+		rule = m{"policy": "deny", "networks": []string{"0.0.0.0/0", "::/0"}}
+	}
+	return m{"default_policy": "deny", "rules": []m{rule}}
 }
 
 // consentDuration is how long a User's Consent is remembered.
@@ -48,6 +72,11 @@ func validateClient(c Client) error {
 			return fmt.Errorf("OIDC client %q: the Callback address %q %w", c.ID, a, err)
 		}
 	}
+	for _, sub := range c.Subjects {
+		if err := validSubject(sub); err != nil {
+			return fmt.Errorf("OIDC client %q: subject %q: %w", c.ID, sub, err)
+		}
+	}
 	return nil
 }
 
@@ -56,13 +85,17 @@ func validateClient(c Client) error {
 // (OIDCFile).
 func oidcDoc(clients []Client) m {
 	var list []m
+	policies := m{}
 	for _, c := range clients {
+		if c.Restricted {
+			policies[c.policy()] = c.policyDoc()
+		}
 		list = append(list, m{
 			"client_id":                       c.ID,
 			"client_name":                     c.Name,
 			"client_secret":                   c.SecretHash,
 			"public":                          false,
-			"authorization_policy":            "two_factor",
+			"authorization_policy":            c.policy(),
 			"consent_mode":                    "pre-configured",
 			"pre_configured_consent_duration": consentDuration,
 			"require_pkce":                    true,
@@ -74,7 +107,11 @@ func oidcDoc(clients []Client) m {
 			"token_endpoint_auth_method":      "client_secret_basic",
 		})
 	}
-	return m{"clients": list}
+	doc := m{"clients": list}
+	if len(policies) > 0 {
+		doc["authorization_policies"] = policies
+	}
+	return doc
 }
 
 // UsesOIDC reports whether a rendered configuration has OIDC clients, and so

@@ -105,3 +105,21 @@ export async function openSignIn(page, url) {
   await waitServed(page, url, async (p) =>
     p.url().startsWith(PORTAL) && p.getByRole('textbox', { name: 'Username' }).waitFor({ timeout: 10_000 }).then(() => true, () => false));
 }
+
+// A new User, arranged with an Invite made by call (the Owner's API client,
+// after a step-up) and accepted on the portal. Returns their authenticator's
+// secret.
+export async function newUser(browser, call, { username, password, groups = [] }) {
+  const { url } = await call('POST', '/api/invites', { username, groups });
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await waitServed(page, url, (p) => p.getByLabel('Choose a password').waitFor({ timeout: 10_000 }).then(() => true, () => false));
+  await page.getByLabel('Choose a password').fill(password);
+  await page.getByLabel('Type it again').fill(password);
+  const secret = (await page.locator('#secret').textContent()).trim();
+  await page.getByLabel('Code').fill(await freshCode(secret));
+  await page.getByRole('button', { name: /^Join / }).click();
+  await page.waitForURL((u) => !u.pathname.startsWith('/marineris-link'), { timeout: 60_000 });
+  await context.close();
+  return secret;
+}

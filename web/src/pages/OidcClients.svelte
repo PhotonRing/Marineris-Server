@@ -4,22 +4,29 @@
   import { get, del, describe } from '../lib/api.js';
   import { toast } from '../lib/state.svelte.js';
   import { link } from '../lib/router.js';
+  import OidcAccessDialog from '../components/OidcAccessDialog.svelte';
   import OidcClientForm from '../components/OidcClientForm.svelte';
   import OidcInstructions from '../components/OidcInstructions.svelte';
+  import RestrictedTo from '../components/RestrictedTo.svelte';
 
   let clients = $state([]);
   let domains = $state([]);
+  let groups = $state([]);
+  let users = $state([]);
   let staging = $state(false);
   let loaded = $state(false);
   let error = $state('');
   let busy = $state(false);
   let creating = $state(false);
+  let access = $state(null); // the client whose access is being changed
   let shown = $state(null); // the instructions on screen: { client, secret }
 
   async function load() {
     try {
       let settings;
-      [clients, domains, settings] = await Promise.all([get('/api/oidc-clients'), get('/api/domains'), get('/api/settings')]);
+      [clients, domains, settings, groups, users] = await Promise.all(
+        ['oidc-clients', 'domains', 'settings', 'groups', 'users'].map((what) => get(`/api/${what}`)),
+      );
       // Another certificate authority of one's own replaces the staging CA.
       staging = settings.acme_staging && !settings.acme_directory;
       loaded = true;
@@ -34,6 +41,12 @@
     creating = false;
     shown = { client, secret };
     toast(`OIDC client ${client.name} created`);
+    load();
+  }
+
+  function accessSaved(client) {
+    access = null;
+    toast(`Access to ${client.name} saved`);
     load();
   }
 
@@ -86,11 +99,15 @@
               <td><strong>{c.name}</strong></td>
               <td class="mono small">{c.client_id}</td>
               <td class="mono small">{#if c.domain}{c.domain}{:else}<span class="badge warn" title="Its domain was removed: it has no issuer">no domain</span>{/if}</td>
-              <td><span class="badge ok" title="Any User, with two factors">Any User</span></td>
+              <td>
+                {#if c.auth === 'restricted'}<RestrictedTo list={c.allow_list} />
+                {:else}<span class="badge ok" title="Any User, with two factors">Any User</span>{/if}
+              </td>
               <td>{#if c.enabled}<span class="badge ok">On</span>{:else}<span class="badge" title="Nobody can sign in to the app through Marineris">Off</span>{/if}</td>
               <td>
                 <div class="row end">
                   <button class="small" onclick={() => (shown = { client: c, secret: '' })}>Instructions</button>
+                  <button class="small" onclick={() => (access = c)} disabled={busy}>Access</button>
                   <button class="small danger" onclick={() => remove(c)} disabled={busy}>Delete</button>
                 </div>
               </td>
@@ -102,7 +119,8 @@
   {/if}
 </div>
 
-{#if creating}<OidcClientForm {domains} oncreated={created} onclose={() => (creating = false)} />{/if}
+{#if creating}<OidcClientForm {domains} {groups} {users} oncreated={created} onclose={() => (creating = false)} />{/if}
+{#if access}<OidcAccessDialog client={access} {groups} {users} onsaved={accessSaved} onclose={() => (access = null)} />{/if}
 {#if shown}<OidcInstructions client={shown.client} secret={shown.secret} onclose={() => (shown = null)} />{/if}
 
 <style>

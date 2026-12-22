@@ -96,12 +96,35 @@ func callbackAddresses(in []string) ([]string, error) {
 	return out, nil
 }
 
+// oidcAccessRequest is who may sign in to a client: any User ("authelia"), or
+// "restricted" to an Allow-list, as for a route.
+type oidcAccessRequest struct {
+	Auth      string            `json:"auth"`
+	AllowList *allowListRequest `json:"allow_list"`
+}
+
+func (s *Server) clientAccess(ctx context.Context, req oidcAccessRequest) (store.Access, error) {
+	if !store.UsesAuthelia(req.Auth) {
+		return store.Access{}, fieldError("auth", "must be authelia (any User) or restricted")
+	}
+	return s.resolveAccess(ctx, "client", req.Auth, req.AllowList)
+}
+
+// clientAccessText is accessText in the words used for clients.
+func clientAccessText(a store.Access) string {
+	if a.Auth == store.AuthAuthelia {
+		return "any User"
+	}
+	return accessText(a)
+}
+
 func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	var req struct {
 		ClientID  string   `json:"client_id"`
 		Name      string   `json:"name"`
 		DomainID  int64    `json:"domain_id"`
 		Callbacks []string `json:"callback_addresses"`
+		oidcAccessRequest
 	}
 	if err := decode(r, &req); err != nil {
 		return err
@@ -125,6 +148,9 @@ func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, 
 	if err != nil {
 		return err
 	}
+	if c.Access, err = s.clientAccess(ctx, req.oidcAccessRequest); err != nil {
+		return err
+	}
 	secret, hash, err := authelia.NewClientSecret()
 	if err != nil {
 		return err
@@ -139,7 +165,7 @@ func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, 
 		return append(slices.Clone(all), c), nil
 	}, func(ctx context.Context) error { return s.Store.CreateOIDCClient(ctx, c) })
 	s.audit(r, rc, "oidc_client.create", c.Name, err == nil,
-		"client ID "+c.ClientID+"; domain "+domain.Name+"; Callback addresses: "+strings.Join(c.Callbacks, ", "))
+		"client ID "+c.ClientID+"; domain "+domain.Name+"; Callback addresses: "+strings.Join(c.Callbacks, ", ")+"; access: "+clientAccessText(c.Access))
 	if err != nil {
 		return err
 	}
@@ -152,6 +178,45 @@ func (s *Server) handleOIDCClientCreate(w http.ResponseWriter, r *http.Request, 
 		// ClientSecret is shown this once.
 		ClientSecret string `json:"client_secret"`
 	}{views[0], secret})
+}
+
+// handleOIDCClientUpdate changes who may sign in to a client.
+func (s *Server) handleOIDCClientUpdate(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	id, err := idParam(r)
+	if err != nil {
+		return err
+	}
+	var req oidcAccessRequest
+	if err := decode(r, &req); err != nil {
+		return err
+	}
+	ctx := context.WithoutCancel(r.Context())
+	c, err := s.Store.GetOIDCClient(ctx, id)
+	if err != nil {
+		return err
+	}
+	access, err := s.clientAccess(ctx, req)
+	if err != nil {
+		return err
+	}
+	if from := c.Access; !from.Equal(access) {
+		err = s.Configs.ChangeOIDCClients(ctx, rc.actor(), "access of the OIDC client "+c.Name+" changed", func(all []*store.OIDCClient) ([]*store.OIDCClient, error) {
+			i := slices.IndexFunc(all, func(o *store.OIDCClient) bool { return o.ID == id })
+			if i < 0 {
+				return nil, store.ErrNotFound
+			}
+			next := *all[i]
+			from, next.Access = next.Access, access
+			all = slices.Clone(all)
+			all[i] = &next
+			return all, nil
+		}, func(ctx context.Context) error { return s.Store.SetOIDCClientAccess(ctx, id, access) })
+		s.audit(r, rc, "oidc_client.access", c.Name, err == nil, "from "+clientAccessText(from)+" to "+clientAccessText(access))
+		if err != nil {
+			return err
+		}
+	}
+	return s.handleOIDCClientGet(w, r, rc)
 }
 
 func (s *Server) handleOIDCClientDelete(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {

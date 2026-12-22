@@ -21,19 +21,21 @@ type OIDCClient struct {
 	Callbacks  []string `json:"callback_addresses"`
 	// DomainID is the domain whose portal the app signs in at; nil once that
 	// domain is removed.
-	DomainID  *int64    `json:"domain_id"`
+	DomainID *int64 `json:"domain_id"`
+	// Access is who may sign in to the app: any User, or Restricted.
+	Access
 	Enabled   bool      `json:"enabled"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-const oidcCols = `id, client_id, name, secret_hash, callbacks, domain_id, enabled, created_at, updated_at`
+const oidcCols = `id, client_id, name, secret_hash, callbacks, domain_id, auth, enabled, created_at, updated_at`
 
 func scanOIDCClient(row interface{ Scan(...any) error }) (*OIDCClient, error) {
 	var c OIDCClient
 	var callbacks string
 	var domain sql.NullInt64
-	if err := row.Scan(&c.ID, &c.ClientID, &c.Name, &c.SecretHash, &callbacks, &domain, &c.Enabled, &c.CreatedAt, &c.UpdatedAt); err != nil {
+	if err := row.Scan(&c.ID, &c.ClientID, &c.Name, &c.SecretHash, &callbacks, &domain, &c.Auth, &c.Enabled, &c.CreatedAt, &c.UpdatedAt); err != nil {
 		return nil, notFound(err)
 	}
 	if domain.Valid {
@@ -43,32 +45,65 @@ func scanOIDCClient(row interface{ Scan(...any) error }) (*OIDCClient, error) {
 }
 
 // CreateOIDCClient inserts a client; ErrConflict when its client ID is taken,
-// ErrNotFound when its domain does not exist.
+// ErrNotFound when its domain, or a User or Group it admits, does not exist.
 func (s *Store) CreateOIDCClient(ctx context.Context, c *OIDCClient) error {
 	callbacks, err := json.Marshal(c.Callbacks)
 	if err != nil {
 		return err
 	}
 	now := s.now()
-	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO oidc_clients(client_id, name, secret_hash, callbacks, domain_id, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		c.ClientID, c.Name, c.SecretHash, string(callbacks), c.DomainID, c.Enabled, now, now)
-	switch {
-	case isUnique(err):
-		return ErrConflict
-	case err != nil && strings.Contains(err.Error(), "FOREIGN KEY"):
-		return ErrNotFound
-	case err != nil:
-		return err
-	}
-	c.CreatedAt, c.UpdatedAt = now, now
-	c.ID, err = res.LastInsertId()
-	return err
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx,
+			`INSERT INTO oidc_clients(client_id, name, secret_hash, callbacks, domain_id, auth, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			c.ClientID, c.Name, c.SecretHash, string(callbacks), c.DomainID, c.Auth, c.Enabled, now, now)
+		switch {
+		case isUnique(err):
+			return ErrConflict
+		case err != nil && strings.Contains(err.Error(), "FOREIGN KEY"):
+			return ErrNotFound
+		case err != nil:
+			return err
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		if err := clientAllow.write(ctx, tx, id, c.AllowList); err != nil {
+			return err
+		}
+		c.ID, c.CreatedAt, c.UpdatedAt = id, now, now
+		return nil
+	})
+}
+
+// SetOIDCClientAccess replaces who may sign in to a client.
+func (s *Store) SetOIDCClientAccess(ctx context.Context, id int64, a Access) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE oidc_clients SET auth = ?, updated_at = ? WHERE id = ?`, a.Auth, s.now(), id)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return ErrNotFound
+		}
+		return clientAllow.write(ctx, tx, id, a.AllowList)
+	})
 }
 
 // GetOIDCClient returns a client by ID.
 func (s *Store) GetOIDCClient(ctx context.Context, id int64) (*OIDCClient, error) {
-	return scanOIDCClient(s.db.QueryRowContext(ctx, `SELECT `+oidcCols+` FROM oidc_clients WHERE id = ?`, id))
+	c, err := scanOIDCClient(s.db.QueryRowContext(ctx, `SELECT `+oidcCols+` FROM oidc_clients WHERE id = ?`, id))
+	if err != nil {
+		return nil, err
+	}
+	lists, err := s.allowLists(ctx, clientAllow, id)
+	if err != nil {
+		return nil, err
+	}
+	c.AllowList = lists.of(id)
+	return c, nil
 }
 
 // ListOIDCClients returns all clients, by name.
@@ -86,7 +121,17 @@ func (s *Store) ListOIDCClients(ctx context.Context) ([]*OIDCClient, error) {
 		}
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	lists, err := s.allowLists(ctx, clientAllow, 0)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range out {
+		c.AllowList = lists.of(c.ID)
+	}
+	return out, nil
 }
 
 // DeleteOIDCClient deletes a client.
