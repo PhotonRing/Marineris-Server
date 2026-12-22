@@ -94,6 +94,17 @@ func (e *env) grants(db *sql.DB) string {
 	return first
 }
 
+// subjects lists the Users Authelia has an OIDC subject for.
+func (e *env) subjects(db *sql.DB) string {
+	e.t.Helper()
+	e.srv.Wait()
+	var got string
+	if err := db.QueryRow(`SELECT COALESCE(group_concat(username, ' '), '') FROM (SELECT username FROM user_opaque_identifier ORDER BY username)`).Scan(&got); err != nil {
+		e.t.Fatal(err)
+	}
+	return got
+}
+
 // lostAccess lists the audited deletions, oldest first.
 func (e *env) lostAccess() string {
 	e.t.Helper()
@@ -246,6 +257,34 @@ func TestHousekeepingEndsWhatWasIssuedDuringTheChange(t *testing.T) {
 	}
 }
 
+// A later User with the same Username must not get the OIDC subject of a deleted
+// one, even when a sign-in under way made it again.
+func TestTheOIDCSubjectOfADeletedUserGoes(t *testing.T) {
+	t.Parallel()
+	e, owner, db, _, _ := lostAccessEnv(t)
+	mustRoute(t, owner, "POST", userPath(e.userID("dave"), "/disable"), nil)
+	mustRoute(t, owner, "DELETE", userPath(e.userID("carol"), ""), nil)
+	if got := e.subjects(db); got != "admin dave" { // a Disabled User may come back
+		t.Fatalf("after the changes: %q", got)
+	}
+	pass := func(step, grants, subjects string) {
+		t.Helper()
+		e.configs.EndLostAccess(context.Background())
+		if g, s := e.grants(db), e.subjects(db); g != grants || s != subjects {
+			t.Errorf("%s: grants %q, subjects %q; want %q, %q", step, g, s, grants, subjects)
+		}
+	}
+	e.grant(db, "carol", "photos")
+	// While something of theirs cannot be deleted, it stays known as theirs.
+	e.exec(db, `CREATE TRIGGER stuck BEFORE DELETE ON oauth2_consent_session BEGIN SELECT RAISE(ABORT, 'stuck'); END`)
+	pass("a deletion that fails", "photos/admin photos/carol", "admin carol dave")
+	e.exec(db, `DROP TRIGGER stuck`)
+	pass("the next pass", "photos/admin", "admin dave")
+	// A subject alone, as a sign-in that stops at the Consent leaves it.
+	e.exec(db, `INSERT INTO user_opaque_identifier (service, sector_id, username, identifier) VALUES ('openid', '', 'carol', 'x')`)
+	pass("a subject alone", "photos/admin", "admin dave")
+}
+
 // A User or client that cannot be read must cost nobody their tokens.
 func TestUnreadableUsersOrClientsKeepEveryToken(t *testing.T) {
 	t.Parallel()
@@ -261,12 +300,16 @@ func TestUnreadableUsersOrClientsKeepEveryToken(t *testing.T) {
 			t.Parallel()
 			e, _, db, _, _ := lostAccessEnv(t)
 			e.srv.Wait()
+			e.exec(db, `INSERT INTO user_opaque_identifier (service, sector_id, username, identifier) VALUES ('openid', '', 'erased', 'x')`)
 			e.exec(e.openDB(), damage)
 			for range 2 { // the same failure is logged once
 				e.configs.EndLostAccess(context.Background())
 			}
 			if got := e.grants(db); got != allGrants {
 				t.Errorf("left: %q", got)
+			}
+			if got := e.subjects(db); got != "admin carol dave erased" {
+				t.Errorf("subjects left: %q", got)
 			}
 			if n := strings.Count(e.log.String(), "not all deleted yet"); n != 1 {
 				t.Errorf("logged %d times:\n%s", n, e.log)
