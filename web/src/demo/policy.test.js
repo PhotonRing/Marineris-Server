@@ -1,0 +1,35 @@
+// The demo reports the findings the server reports, in the same words: the Go
+// tests record them (go test ./internal/stacks -update-golden).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { checkStack } from './policy.js';
+import { parseYaml } from './yaml.js';
+
+const recorded = JSON.parse(readFileSync(new URL('../../../internal/stacks/testdata/policy.golden.json', import.meta.url), 'utf8'));
+// The server of the Go tests.
+const server = {
+  roots: ['/srv', '/mnt'],
+  networks: [{ id: 'beefc0ffee00112233', name: 'marineris_ui', system: true }, { id: '1', name: 'marineris-apps', system: true }],
+  containers: [{ name: 'marineris', system: true }, { name: 'vpn', system: false }],
+};
+
+test('the stack policy: every finding of the server, in its words', () => {
+  assert.ok(recorded.length > 100);
+  for (const { compose, findings } of recorded) {
+    assert.deepEqual(checkStack({ name: 's', compose, ...server }), findings || [], compose);
+  }
+});
+
+test('values are read after interpolation, and hooks reported once', () => {
+  const compose = 'services:\n  a:\n    image: x\n    privileged: ${P}\n    pre_start:\n      - command: x\n        privileged: true\n        cap_add:\n        - ${C:-SYS_ADMIN}\n';
+  assert.deepEqual(checkStack({ name: 's', compose, env: 'P=true', ...server }).map((f) => [f.setting, f.value]), [['privileged', 'true'], ['pre_start.cap_add', 'SYS_ADMIN']]);
+});
+
+test('the YAML the demo reads', () => {
+  assert.deepEqual(parseYaml('a: "x # y" # note\nb:\n- 1:2\n- c: d\n  e: [f, {g: "h, i"}]\n-\n  - j\nk: |\n  one\n  two\nl: {m: ,\n  n: https://o}\n'), {
+    a: 'x # y', b: ['1:2', { c: 'd', e: ['f', { g: 'h, i' }] }, ['j']], k: 'one\ntwo\n', l: { m: null, n: 'https://o' },
+  });
+  for (const bad of ['a: *b', 'a: &b c', 'a: [b', 'a: 1\n---\nb: 1', 'a: b\n c: d']) assert.throws(() => parseYaml(bad), Error, bad);
+  assert.throws(() => parseYaml('a: 1\na: 2'), /already defined/);
+});

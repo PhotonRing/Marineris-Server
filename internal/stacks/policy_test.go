@@ -153,7 +153,7 @@ func TestStacksCannotShareTheNetworkOfAMarinerisContainer(t *testing.T) {
 	}
 	// Any other container stays a choice of the administrator.
 	vs, err := m.Check(context.Background(), "s", []byte("services: {a: {image: x, network_mode: 'container:vpn'}}"), nil)
-	if err != nil || len(vs) != 1 || !vs[0].Overridable {
+	if err != nil || len(vs) != 1 || vs[0].Level != Unsafe {
 		t.Errorf("container:vpn: %+v %v", vs, err)
 	}
 }
@@ -227,53 +227,6 @@ services:
 	}
 }
 
-func TestDangerousStacksAreFlagged(t *testing.T) {
-	cases := map[string]struct {
-		yaml        string
-		rule        string
-		overridable bool
-	}{
-		"privileged":    {"services: {a: {image: x, privileged: true}}", "privileged", true},
-		"host network":  {"services: {a: {image: x, network_mode: host}}", "network_mode", true},
-		"host pid":      {"services: {a: {image: x, pid: host}}", "pid", true},
-		"sys_admin":     {"services: {a: {image: x, cap_add: [SYS_ADMIN]}}", "cap_add", true},
-		"cap_all":       {"services: {a: {image: x, cap_add: [ALL]}}", "cap_add", true},
-		"devices":       {"services: {a: {image: x, devices: ['/dev/sda:/dev/sda']}}", "devices", true},
-		"unconfined":    {"services: {a: {image: x, security_opt: ['seccomp:unconfined']}}", "security_opt", true},
-		"docker socket": {"services: {a: {image: x, volumes: ['/var/run/docker.sock:/var/run/docker.sock']}}", "bind_mount", false},
-		"root bind":     {"services: {a: {image: x, volumes: ['/:/host']}}", "bind_mount", false},
-		"etc bind":      {"services: {a: {image: x, volumes: ['/etc:/etc']}}", "bind_mount", false},
-		"outside roots": {"services: {a: {image: x, volumes: ['/opt/other:/data']}}", "bind_mount", false},
-		"traversal":     {"services: {a: {image: x, volumes: ['./../../secrets:/s']}}", "bind_mount", false},
-		"marineris dir": {"services: {a: {image: x, volumes: ['/opt/marineris/data:/d']}}", "bind_mount", false},
-		"build":         {"services: {a: {build: .}}", "build", false},
-		"reserved name": {"services: {a: {image: x, container_name: marineris}}", "container_name", false},
-		"volumes_from":  {"services: {a: {image: x}, b: {image: x, volumes_from: [a]}}", "volumes_from", true},
-		"system label":  {"services: {a: {image: x, labels: {io.marineris.system: 'true'}}}", "label", false},
-		"system volume": {"services: {a: {image: x}}\nvolumes: {v: {labels: [io.marineris.system=true]}}", "label", false},
-	}
-	m := manager(t)
-	for name, c := range cases {
-		_, vs, err := m.Load(context.Background(), "s", []byte(c.yaml), nil)
-		if err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
-		}
-		found := false
-		for _, v := range vs {
-			if v.Rule == c.rule {
-				found = true
-				if v.Overridable != c.overridable {
-					t.Errorf("%s: overridable=%v, want %v", name, v.Overridable, c.overridable)
-				}
-			}
-		}
-		if !found {
-			t.Errorf("%s: expected rule %s, got %+v", name, c.rule, vs)
-		}
-	}
-}
-
 func TestPreScanBlocksFileReadsOutsideStack(t *testing.T) {
 	m := manager(t)
 	for name, y := range map[string]string{
@@ -285,7 +238,11 @@ func TestPreScanBlocksFileReadsOutsideStack(t *testing.T) {
 		"env_file var":    "services: {a: {image: x, env_file: ${HOME}/.env}}",
 		"secret file":     "services: {a: {image: x}}\nsecrets: {s: {file: /etc/shadow}}",
 		"config file":     "services: {a: {image: x}}\nconfigs: {c: {file: ../x}}",
-		"unknown key":     "services: {a: {image: x}}\nmodels: {}",
+		"hook env_file":   "services: {a: {image: x, pre_start: [{command: [x], env_file: [/etc/shadow]}]}}",
+		"hook label_file": "services: {a: {image: x, pre_start: [{command: [x], label_file: ../x}]}}",
+		"second document": "services: {a: {image: x}}\n---\nservices: {a: {env_file: /etc/shadow}}",
+		"jobs":            "services: {a: {image: x}}\njobs: {j: {image: x}}",
+		"unknown key":     "services: {a: {image: x}}\nunknown: {}",
 		"no services":     "volumes: {}",
 		"not yaml":        "{{{",
 	} {
@@ -297,9 +254,9 @@ func TestPreScanBlocksFileReadsOutsideStack(t *testing.T) {
 }
 
 func TestBlocking(t *testing.T) {
-	vs := []Violation{{Rule: "privileged", Overridable: true}, {Rule: "bind_mount"}}
+	vs := []Violation{{Setting: "privileged", Level: Unsafe}, {Setting: "volumes", Level: Refused}}
 	if len(Blocking(vs, false)) != 2 || len(Blocking(vs, true)) != 1 {
-		t.Fatal("unsafe ack must only lift overridable findings")
+		t.Fatal("unsafe ack must only lift unsafe findings")
 	}
 }
 

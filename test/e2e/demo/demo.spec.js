@@ -650,6 +650,30 @@ test('a service: labels with suggestions, typed mounts', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test('both stack editors show each policy finding with its level', async ({ page }) => {
+  const problems = watch(page);
+  const compose = 'services:\n  app:\n    image: alpine:3\n    cap_add: [NET_ADMIN]\n    pre_start:\n      - command: ["true"]\n        volumes:\n          - /etc:/host\n';
+  const findings = page.getByRole('list', { name: 'Policy findings' }).getByRole('listitem');
+  const shown = async () => {
+    await page.getByRole('button', { name: 'Check policy' }).click();
+    await expect(findings).toHaveCount(2);
+    await expect(findings.nth(0)).toContainText(/unsafe\s*app\s*cap_add: NET_ADMIN\s*capability NET_ADMIN .*the Owner can accept it/);
+    await expect(findings.nth(1)).toContainText(/refused\s*app\s*pre_start\.volumes: \/etc:\/host:rw\s*bind mount of \/etc .*nobody can accept it/);
+  };
+  await page.goto('./#/stacks/media');
+  await page.getByRole('button', { name: /compose\.yaml/ }).click();
+  await page.getByRole('button', { name: 'Check policy' }).click();
+  await expect(page.getByText('No policy findings.')).toBeVisible();
+  await page.getByLabel('compose.yaml').fill(compose);
+  await shown();
+  await page.goto('./#/stacks');
+  await page.getByRole('button', { name: 'New stack' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('app');
+  await page.getByLabel('compose.yaml').fill(compose);
+  await shown();
+  expect(problems).toEqual([]);
+});
+
 test('stack buttons fit the state and explain themselves; rename', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/stacks/media');

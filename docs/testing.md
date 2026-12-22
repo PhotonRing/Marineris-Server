@@ -73,7 +73,9 @@ run in the CI with the other end-to-end tests.
 The demo must refuse the Overrides the server refuses, in the same words. The
 Go tests record their refusals in `internal/*/testdata/*refusals.golden.json`
 (rewritten with `-update-golden`), and `web/src/demo/overrides.test.js`
-(`npm run test:scripts`) compares the demo's with them.
+(`npm run test:scripts`) compares the demo's with them. The findings of the
+stack policy work the same way, with `internal/stacks/testdata/policy.golden.json`
+and `web/src/demo/policy.test.js`.
 
 ## Operational checks (runbooks)
 

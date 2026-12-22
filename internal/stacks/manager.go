@@ -32,11 +32,13 @@ type PolicyError struct{ Violations []Violation }
 func (e *PolicyError) Error() string {
 	msgs := make([]string, 0, len(e.Violations))
 	for _, v := range e.Violations {
-		if v.Service != "" {
-			msgs = append(msgs, v.Service+": "+v.Message)
-		} else {
-			msgs = append(msgs, v.Message)
+		var parts []string
+		for _, p := range []string{v.Service, v.Setting, v.Message} {
+			if p != "" {
+				parts = append(parts, p)
+			}
 		}
+		msgs = append(msgs, strings.Join(parts, ": "))
 	}
 	return "stack refused by policy: " + strings.Join(msgs, "; ")
 }
@@ -134,7 +136,7 @@ func (m *Manager) Load(ctx context.Context, name string, composeYAML, env []byte
 	project, lerr := loadFromDetails(ctx, cd, name)
 	if lerr != nil {
 		// An invalid document is a finding for the user, not a server error.
-		return nil, []Violation{{Rule: "syntax", Message: lerr.Error()}}, nil //nolint:nilerr // reported as a violation
+		return nil, []Violation{{Message: lerr.Error(), Level: Refused}}, nil //nolint:nilerr // reported as a violation
 	}
 	for svcName, s := range project.Services {
 		s.CustomLabels = map[string]string{
@@ -151,7 +153,7 @@ func (m *Manager) Load(ctx context.Context, name string, composeYAML, env []byte
 	var derr error
 	if pol.Containers, pol.Networks, derr = m.existing(ctx); derr != nil {
 		// Refuse rather than deploy unchecked; the stack can still be saved.
-		return project, append(Check(project, pol), Violation{Rule: "networks", Message: "Docker does not answer: the networks of this stack could not be checked"}), nil //nolint:nilerr // reported as a violation
+		return project, append(Check(project, pol), Violation{Setting: "networks", Level: Refused, Message: "Docker does not answer: the networks of this stack could not be checked"}), nil //nolint:nilerr // reported as a violation
 	}
 	return project, Check(project, pol), nil
 }
@@ -201,7 +203,7 @@ func (m *Manager) compose() (api.Compose, error) {
 }
 
 // Deploy loads, checks and starts (or updates) a stack. unsafeAck accepts
-// overridable violations.
+// the unsafe settings.
 func (m *Manager) Deploy(ctx context.Context, name string, composeYAML, env []byte, unsafeAck bool) error {
 	project, vs, err := m.Load(ctx, name, composeYAML, env)
 	if err != nil {

@@ -7,6 +7,9 @@ import { seed } from './data.js';
 import { emailRoutes } from './email.js';
 import { overrides } from './override.js';
 import { parseServices, editService, topVolumes } from './compose.js';
+import { checkStack } from './policy.js';
+
+const BIND_ROOTS = ['/srv', '/mnt', '/media'];
 
 const db = seed();
 let nextId = 100;
@@ -189,18 +192,9 @@ function hub() {
   };
 }
 
-function stackCheck(compose, ack) {
-  const v = [];
-  const service = (compose.match(/^ {2}([a-z0-9_-]+):/m) || [])[1] || 'service';
-  const add = (rule, message, overridable) => v.push({ service, rule, message, overridable });
-  if (/privileged:\s*true/.test(compose)) add('privileged', 'privileged mode gives the container full control of the host', true);
-  if (/docker\.sock/.test(compose)) add('bind_mount', 'mounting the Docker socket is never allowed', false);
-  if (/network_mode:\s*["']?host/.test(compose)) add('host_network', "the host network bypasses Marineris' isolation", true);
-  if (/pid:\s*["']?host/.test(compose)) add('host_pid', 'the host PID namespace exposes every process of the host', true);
-  if (/cap_add:[\s\S]*SYS_ADMIN/.test(compose)) add('capability', 'SYS_ADMIN is almost equivalent to root on the host', true);
-  if (/-\s*\/(etc|proc|sys|boot|root)(\/|:)/.test(compose)) add('bind_mount', 'host system folders cannot be mounted', false);
-  if (/io\.marineris\.system/.test(compose)) add('label', 'the io.marineris.system label is reserved for the containers of Marineris itself', false);
-  return { violations: v, blocking: v.filter((x) => !(ack && x.overridable)) };
+function stackCheck({ name, compose, env }, ack) {
+  const violations = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers });
+  return { violations, blocking: violations.filter((x) => x.level !== 'unsafe' || !ack) };
 }
 
 // The Authelia settings: same ranges and messages as internal/authelia/settings.go.
@@ -372,7 +366,7 @@ function stackServices(s) {
   let state = containersState(services.flatMap((v) => v.containers));
   if ((state === 'running' || state === 'starting') && services.some((v) => !v.containers.length)) state = 'partial';
   const pending = !!s.deployed_at && s.updated_at > s.deployed_at;
-  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: ['/srv', '/mnt', '/media'], pending_changes: pending };
+  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pending };
 }
 
 function stackView(s) {
@@ -690,12 +684,12 @@ const routes = [
   }],
 
   ['GET', '/api/stacks', () => ok(db.stacks.map(stackView))],
-  ['POST', '/api/stacks/check', (p, b) => ok(stackCheck(b.compose || '', b.unsafe_ack))],
+  ['POST', '/api/stacks/check', (p, b) => ok(stackCheck(b, b.unsafe_ack))],
   ['POST', '/api/stacks', (p, b) => {
     if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(b.name || '')) return fail(400, 'invalid', 'name: lowercase letters, digits, "-" and "_"', { field: 'name' });
     if (db.stacks.some((s) => s.name === b.name)) return fail(409, 'conflict', `a stack named "${b.name}" already exists`);
     if (!/^services:/m.test(b.compose || '')) return fail(400, 'bad_request', 'compose: the file must define services');
-    const { blocking } = stackCheck(b.compose, b.unsafe_ack);
+    const { blocking } = stackCheck(b, b.unsafe_ack);
     if (blocking.length) return fail(422, 'policy', 'the stack violates the security policy', blocking);
     const s = { name: b.name, compose: b.compose, env: b.env || '', unsafe_ack: !!b.unsafe_ack, created_at: iso(), updated_at: iso(), deployed_at: null };
     db.stacks.push(s);
@@ -706,7 +700,7 @@ const routes = [
   ['PUT', '/api/stacks/{name}', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s) return notFound();
-    const { blocking } = stackCheck(b.compose || '', b.unsafe_ack);
+    const { blocking } = stackCheck({ ...b, name: s.name }, b.unsafe_ack);
     if (blocking.length) return fail(422, 'policy', 'the stack violates the security policy', blocking);
     Object.assign(s, { compose: b.compose, env: b.env || '', unsafe_ack: !!b.unsafe_ack, updated_at: iso() });
     audit('stack.update', s.name);
@@ -766,7 +760,7 @@ const routes = [
     } catch (err) {
       return fail(400, 'bad_request', err.message);
     }
-    const { blocking } = stackCheck(compose, s.unsafe_ack);
+    const { blocking } = stackCheck({ ...s, compose }, s.unsafe_ack);
     if (blocking.length) return fail(422, 'policy', 'the stack violates the security policy', blocking);
     Object.assign(s, { compose, updated_at: iso() });
     audit('stack.service.update', `${s.name}/${p.service}`);

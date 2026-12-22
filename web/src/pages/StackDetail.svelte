@@ -22,6 +22,7 @@
   import ListEditor from '../components/ListEditor.svelte';
   import EnvEditor from '../components/EnvEditor.svelte';
   import MountsEditor from '../components/MountsEditor.svelte';
+  import PolicyFindings from '../components/PolicyFindings.svelte';
 
   const name = decodeURIComponent($path.split('/')[2] || '');
   const base = `/api/stacks/${encodeURIComponent(name)}`;
@@ -374,19 +375,7 @@
           </div>
           <label class="check"><input type="checkbox" bind:checked={unsafeAck} /> Allow unsafe settings (privileged, host namespaces, dangerous capabilities, devices) — requires confirming your identity</label>
           <div class="help small muted mt">Labels: <code>io.marineris.main: "true"</code> picks the service whose icon represents the stack; <code>io.marineris.icon: jellyfin</code> (a <a href="https://dashboardicons.com" target="_blank" rel="noopener noreferrer">dashboard-icons</a> name or an https URL) sets a service's icon.</div>
-          {#if check}
-            {#if check.error}
-              <div class="alert error mt">{check.error}</div>
-            {:else if check.violations.length === 0}
-              <div class="alert ok mt">No policy findings.</div>
-            {:else}
-              <div class="alert mt {check.blocking.length ? 'error' : 'warning'}">
-                {#each check.violations as v, i (i)}
-                  <div>• {v.service ? v.service + ': ' : ''}{v.message} {v.overridable ? '(can be allowed)' : '(never allowed)'}</div>
-                {/each}
-              </div>
-            {/if}
-          {/if}
+          <PolicyFindings {check} />
           <div class="row end mt">
             <button onclick={runCheck} title="Check the file against the security policy without saving it">Check policy</button>
             <button onclick={() => saveCompose(false)} disabled={!!busy} title="Save the file; running containers are not changed until you apply">Save</button>

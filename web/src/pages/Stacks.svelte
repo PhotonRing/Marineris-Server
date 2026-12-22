@@ -5,6 +5,7 @@
   import Modal from '../components/Modal.svelte';
   import AppIcon from '../components/AppIcon.svelte';
   import StateBadge from '../components/StateBadge.svelte';
+  import PolicyFindings from '../components/PolicyFindings.svelte';
   import { link, navigate } from '../lib/router.js';
 
   const template = `services:
@@ -168,19 +169,7 @@
     <textarea id="se" class="code" bind:value={envText} spellcheck="false" placeholder="TZ=Europe/Paris"></textarea>
   </div>
   <label class="check"><input type="checkbox" bind:checked={unsafeAck} /> Allow unsafe settings (privileged, host namespaces, dangerous capabilities, devices) — requires confirming your identity</label>
-  {#if check}
-    {#if check.error}
-      <div class="alert error">{check.error}</div>
-    {:else if check.violations.length === 0}
-      <div class="alert ok">No policy findings.</div>
-    {:else}
-      <div class="alert {check.blocking.length ? 'error' : 'warning'}">
-        {#each check.violations as v}
-          <div>• {v.service ? v.service + ': ' : ''}{v.message} {v.overridable ? '(can be allowed)' : '(never allowed)'}</div>
-        {/each}
-      </div>
-    {/if}
-  {/if}
+  <PolicyFindings {check} />
   {#snippet actions()}
     <button onclick={runCheck}>Check policy</button>
     <button onclick={() => save(false)} disabled={busy || !name}>Save</button>
