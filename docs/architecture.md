@@ -27,7 +27,7 @@
 | `marineris` | API, web UI, configuration engine. Single static Go binary. | distroless, UID 65532 |
 | `marineris-init` | One-shot: data directory layout and generated secrets | same image |
 | `caddy` | Edge proxy, ACME (DNS-01/HTTP-01), CrowdSec bouncer, rate limits | custom xcaddy build, UID 65532 |
-| `authelia` | Forward-auth portal (2FA, passkeys) | upstream, UID 65532 |
+| `authelia` | Forward-auth portal (2FA, passkeys) and OpenID Connect provider of the OIDC clients | upstream, UID 65532 |
 | `valkey` | Authelia's session store: signing in survives Authelia's restarts (configuration changes, upgrades) | upstream, UID 65532 |
 | `crowdsec` | Log analysis and ban decisions | upstream |
 | `socket-proxy` | Allow-list in front of the Docker API | wollomatic/socket-proxy |
