@@ -129,6 +129,9 @@ func textOf(check func(string) error) rule {
 
 func anyName(string) error { return nil }
 
+// plain is for values checked further on, or compared with a known list:
+// what Caddy itself would refuse has its own rule, because Caddy writes a
+// refused value to its log.
 var plain = textOf(anyName)
 
 func oneOf(values ...string) rule {
@@ -233,13 +236,14 @@ func headerFields() map[string]rule {
 // --- Matchers and handlers
 
 func matcherFields() map[string]rule {
-	ranges := object(map[string]rule{"ranges": list(plain)}, "ranges")
-	re := object(map[string]rule{"name": plain, "pattern": pattern}, "pattern")
+	ranges := object(map[string]rule{"ranges": list(textOf(validate.IPRange))}, "ranges")
+	re := object(map[string]rule{"name": textOf(validate.MatcherName), "pattern": pattern}, "pattern")
 	return map[string]rule{
-		"host": list(plain), "path": list(text), "path_regexp": re, "method": list(plain),
+		"host": list(textOf(validate.MatchedHost)), "path": list(text), "path_regexp": re, "method": list(textOf(validate.HTTPMethod)),
 		"header": dict(validate.HeaderName, list(text)), "header_regexp": dict(validate.HeaderName, re),
-		"query":    dict(anyName, list(text)),
-		"protocol": plain, "remote_ip": ranges, "client_ip": ranges,
+		"query":     dict(anyName, list(text)),
+		"protocol":  oneOf("http", "https", "grpc", "http/1.0", "http/1.0+", "http/1.1", "http/1.1+", "http/2", "http/2+", "http/3", "http/3+"),
+		"remote_ip": ranges, "client_ip": ranges,
 		"not": func(in Input, at string, v any) error { return matcherSets(in, at, v) },
 	}
 }
@@ -299,7 +303,7 @@ func fileName(s string) error {
 // check does not see (invoke, intercept).
 func handlerFields() map[string]handlerSpec {
 	rewrite := map[string]rule{
-		"method": plain, "uri": text, "strip_path_prefix": text, "strip_path_suffix": text,
+		"method": textOf(validate.HTTPMethod), "uri": text, "strip_path_prefix": text, "strip_path_suffix": text,
 		"uri_substring": list(object(map[string]rule{"find": text, "replace": text, "limit": number(0, 1000)}, "find")),
 		"path_regexp":   list(object(map[string]rule{"find": pattern, "replace": text}, "find")),
 	}
@@ -322,8 +326,8 @@ func handlerFields() map[string]handlerSpec {
 		"crowdsec": {fields: map[string]rule{}},
 		"authentication": {fields: map[string]rule{"providers": object(map[string]rule{
 			"http_basic": object(map[string]rule{
-				"accounts": list(object(map[string]rule{"username": plain, "password": textOf(validate.BcryptHash)}, "username", "password")),
-				"realm":    plain,
+				"accounts": list(object(map[string]rule{"username": textOf(validate.AccountName), "password": textOf(validate.BcryptHash)}, "username", "password")),
+				"realm":    textOf(validate.CommonName),
 			}, "accounts"),
 		}, "http_basic")}, required: []string{"providers"}},
 		"subroute":    {fields: map[string]rule{"routes": list(routeRule)}, required: []string{"routes"}},
@@ -338,7 +342,7 @@ func handlerFields() map[string]handlerSpec {
 			"transport": object(map[string]rule{
 				"protocol": oneOf("http"), "dial_timeout": duration, "response_header_timeout": duration, "read_timeout": duration, "write_timeout": duration,
 				"versions": list(oneOf("1.1", "2", "h2c")),
-				"tls":      object(map[string]rule{"server_name": plain, "insecure_skip_verify": boolean, "handshake_timeout": duration}),
+				"tls":      object(map[string]rule{"server_name": textOf(validate.ServerName), "insecure_skip_verify": boolean, "handshake_timeout": duration}),
 			}, "protocol"),
 		}, required: []string{"upstreams"}},
 	}
@@ -354,8 +358,9 @@ func upstreams(in Input, at string, v any) error {
 	return nil
 }
 
-// dialAddress accepts what the target of an external route may be, never one
-// of Marineris's own services.
+// dialAddress accepts what the target of an external route may be, but not
+// one of Marineris's own services by name or by ID. The IP address of a
+// container is not recognised (docs/threat-model.md).
 func dialAddress(in Input, s string) error {
 	dial, _, err := validate.UpstreamURL("http://" + s)
 	if err != nil {
@@ -364,10 +369,7 @@ func dialAddress(in Input, s string) error {
 	if dial != s {
 		return errors.New("must be host:port")
 	}
-	if in.Env.OwnService(hostOf(dial)) {
-		return errors.New("is one of Marineris's own services")
-	}
-	return nil
+	return in.Env.checkTarget(hostOf(dial))
 }
 
 func staticFolder(in Input, s string) error {
@@ -414,9 +416,9 @@ func issuerRule(in Input, at string, v any) error {
 		return object(map[string]rule{"module": plain, "ca": textOf(validate.CAName), "lifetime": duration})(in, at, v)
 	case "acme":
 		return object(map[string]rule{
-			"module": plain, "ca": textOf(httpsURL), "profile": plain,
+			"module": plain, "ca": textOf(httpsURL), "profile": textOf(validate.CAName),
 			"email":            textOf(validate.Email),
-			"preferred_chains": object(map[string]rule{"smallest": boolean, "root_common_name": list(plain), "any_common_name": list(plain)}),
+			"preferred_chains": object(map[string]rule{"smallest": boolean, "root_common_name": list(textOf(validate.CommonName)), "any_common_name": list(textOf(validate.CommonName))}),
 			"challenges":       object(map[string]rule{"http": off, "tls-alpn": off}),
 		})(in, at, v)
 	}
@@ -432,7 +434,7 @@ func httpsURL(s string) error {
 
 func pkiRule(in Input, at string, v any) error {
 	return object(map[string]rule{"certificate_authorities": dict(validate.CAName, object(map[string]rule{
-		"name": plain, "root_common_name": plain, "intermediate_common_name": plain, "intermediate_lifetime": duration,
+		"name": textOf(validate.CommonName), "root_common_name": textOf(validate.CommonName), "intermediate_common_name": textOf(validate.CommonName), "intermediate_lifetime": duration,
 		"install_trust": func(_ Input, at string, v any) error {
 			if v != false {
 				return refuse(at, "must be false: Caddy's container has no trust store to install it in")

@@ -56,6 +56,13 @@ async function finish(event) {
     }
     const res = await call('finish', body);
     $('form').hidden = true;
+    if (!res.ready) {
+      $('what').textContent = '';
+      status(`${reset ? 'Done.' : "You're in."} The sign-in is still getting ready: this can take a few minutes. If it refuses you, try again a little later.`, 'ok');
+      $('signin').href = res.redirect_url;
+      $('later').hidden = false;
+      return;
+    }
     status(reset ? 'Done. On to the sign-in…' : "You're in. On to the sign-in…", 'ok');
     location.replace(res.redirect_url);
   } catch (err) {

@@ -72,6 +72,30 @@ func TestRenderRefusesABadServerEmail(t *testing.T) {
 	}
 }
 
+// A Server e-mail stored under older rules does not keep every other change
+// from being applied; saving one follows today's.
+func TestAStoredServerEmailStillRenders(t *testing.T) {
+	for field, change := range map[string]func(*store.ServerEmail){
+		"username": func(e *store.ServerEmail) { e.Username = "a:b" },
+		"sender":   func(e *store.ServerEmail) { e.Sender = `"{Home}" <server@example.com>` },
+	} {
+		in := emailInput(change)
+		if _, _, err := Render(in); err != nil {
+			t.Errorf("%s: %v", field, err)
+		}
+		var se *SettingsError
+		if err := ValidateServerEmail(*in.Settings.Email); !errors.As(err, &se) || se.Field != field {
+			t.Errorf("%s saved: %v", field, err)
+		}
+	}
+	accented := emailInput(func(e *store.ServerEmail) {
+		e.Username, e.Sender = "josé@example.com", "=?utf-8?q?Th=C3=A9o=E2=80=99s_server?= <server@example.com>"
+	})
+	if err := ValidateServerEmail(*accented.Settings.Email); err != nil {
+		t.Error(err)
+	}
+}
+
 // The SMTP password file exists from the start, empty; nothing overwrites
 // one that holds a password.
 func TestEnsureSecretsKeepsTheSMTPPassword(t *testing.T) {

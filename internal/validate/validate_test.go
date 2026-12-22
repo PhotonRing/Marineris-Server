@@ -332,3 +332,40 @@ func FuzzUpstreamURL(f *testing.F) {
 		}
 	})
 }
+
+func TestServerEmailNames(t *testing.T) {
+	checkAll(t, "AccountName", AccountName,
+		[]string{"apikey", "server@example.com", "postmaster+a@mg.example.com", `LAN\jose`, "josé", "First Last", "AKIA/abc=", "a", strings.Repeat("a", 256)},
+		[]string{"", " a", "a ", "a\nb", "a:b", "{{ env }}", "$HOME", `a"b`, strings.Repeat("a", 257)})
+	checkAll(t, "SenderName", SenderName,
+		[]string{"Marineris", "Théo’s server", "José O'Neil", "Home & Co, Ltd.", "NAS (cave)", "家のサーバー", "R2-D2 | home"},
+		[]string{"", " a", "a ", "a\r\nBcc: b", `a"b`, "<a>", "{a}", "-a", strings.Repeat("a", 101)})
+	for host, want := range map[string]bool{
+		"0123456789ab": true, "0123456789AB": true, strings.Repeat("a1", 32): true,
+		"0123456789a": false, "0123456789abc": false, "0123456789xy": false, "0123456789ab.lan": false, "nas": false,
+	} {
+		if ContainerID(host) != want {
+			t.Errorf("ContainerID(%q) = %v", host, !want)
+		}
+	}
+}
+
+func FuzzAccountName(f *testing.F) {
+	f.Add("server@example.com")
+	f.Add("a\nb")
+	f.Fuzz(func(t *testing.T, s string) {
+		if AccountName(s) == nil {
+			assertName(t, s, ` @%#!\`)
+		}
+	})
+}
+
+func FuzzSenderName(f *testing.F) {
+	f.Add("Théo’s server")
+	f.Add("a\r\nBcc: b@example.com")
+	f.Fuzz(func(t *testing.T, s string) {
+		if SenderName(s) == nil {
+			assertName(t, s, " '&,!:#@|")
+		}
+	})
+}

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/photonring/marineris-server/internal/authelia"
+	"github.com/photonring/marineris-server/internal/caddy"
 	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/store"
 )
@@ -30,14 +31,24 @@ func (s *Server) overrideStates(ctx context.Context) (map[string]overrideState, 
 	return out, err
 }
 
-// hideOverrides replaces the errors of versions made with an Override for an
-// Administrator who may not see it.
-func hideOverrides(seesOverrides bool, vs ...*store.ConfigVersion) {
+// seesOverrides tells whether the signed-in User may see what Overrides say.
+func (s *Server) seesOverrides(ctx context.Context, rc *reqCtx) (bool, error) {
+	return s.allowed(ctx, rc.user, ProxyAdmin)
+}
+
+// hideOverrides replaces the errors of versions made with an Override when the
+// signed-in User may not see it. It returns seesOverrides.
+func (s *Server) hideOverrides(ctx context.Context, rc *reqCtx, vs ...*store.ConfigVersion) (bool, error) {
+	sees, err := s.seesOverrides(ctx, rc)
+	if err != nil {
+		return false, err
+	}
 	for _, v := range vs {
-		if !seesOverrides && v.Overridden && v.Error != "" {
+		if !sees && v.Overridden && v.Error != "" {
 			v.Error = "refused or not healthy; it includes an Override, so only the Owner and Proxy & SSO Administrators see why"
 		}
 	}
+	return sees, nil
 }
 
 func (s *Server) handleOverrideGet(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -73,7 +84,7 @@ func (s *Server) handleOverridePut(w http.ResponseWriter, r *http.Request, rc *r
 	if err := decode(r, &in); err != nil {
 		return err
 	}
-	if err := notEmpty(in.Text); err != nil {
+	if err := notEmpty(c, in.Text); err != nil {
 		return saveError(err)
 	}
 	err = s.Configs.SaveOverride(context.WithoutCancel(r.Context()), rc.actor(), c, in.Text)
@@ -84,11 +95,15 @@ func (s *Server) handleOverridePut(w http.ResponseWriter, r *http.Request, rc *r
 	return s.answerOverride(w, r, c)
 }
 
-func notEmpty(text string) error {
-	if strings.TrimSpace(text) == "" {
-		return &authelia.OverrideError{Reason: "the Override is empty: delete it instead"}
+func notEmpty(component, text string) error {
+	const reason = "the Override is empty: delete it instead"
+	switch {
+	case strings.TrimSpace(text) != "":
+		return nil
+	case component == configmgr.Caddy:
+		return &caddy.OverrideError{Reason: reason}
 	}
-	return nil
+	return &authelia.OverrideError{Reason: reason}
 }
 
 func (s *Server) handleOverrideDelete(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -128,7 +143,7 @@ func (s *Server) handleConfigPreview(w http.ResponseWriter, r *http.Request, rc 
 		return badRequest("only Authelia has settings to preview")
 	}
 	if in.Override != nil {
-		if err := notEmpty(*in.Override); err != nil {
+		if err := notEmpty(c, *in.Override); err != nil {
 			return ok(w, configmgr.Preview{Errors: []string{err.Error()}})
 		}
 	}

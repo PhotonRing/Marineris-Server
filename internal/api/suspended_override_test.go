@@ -55,18 +55,7 @@ func (e *env) routeID(name string) string {
 
 // overrideAudit is the audit log of Overrides, newest first.
 func (e *env) overrideAudit() string {
-	e.t.Helper()
-	entries, err := e.store.ListAudit(context.Background(), 200)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	var out []string
-	for _, a := range entries {
-		if strings.HasPrefix(a.Action, "override.") {
-			out = append(out, fmt.Sprintf("%s %s %s: %s", a.Actor, a.Action, a.Target, a.Details))
-		}
-	}
-	return strings.Join(out, "\n")
+	return strings.Join(e.audited("override.", "%[1]s %[2]s %[3]s: %[5]s"), "\n")
 }
 
 func TestRemovingTheSiteOfAnOverrideSuspendsIt(t *testing.T) {

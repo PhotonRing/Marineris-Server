@@ -3,7 +3,6 @@ package configmgr
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 
 	"github.com/photonring/marineris-server/internal/authelia"
@@ -22,6 +21,9 @@ type applyMode struct {
 	saving bool
 	// retrying: a failure was recorded already and is not recorded again.
 	retrying bool
+	// reverting: a failed apply has just put the files back itself. If they
+	// are the wanted ones, trying them again would fail the same way.
+	reverting bool
 }
 
 // refusedError: Authelia's own validation ran and refused a configuration.
@@ -75,35 +77,38 @@ func overrideFault(ctx context.Context, err error) (reason string, certain bool)
 
 // regenerate applies a component's configuration for a change that is not a
 // save of its Override. When the Override makes it fail, the change goes
-// through without the Override, which is suspended.
+// through without the Override, which is suspended; the first result says so.
 //
 // Something being down for a moment must never suspend an Override. So the
 // failure has to follow the Override: the configuration fails with it, runs
 // without it, then fails with it again. The caller holds m.mu.
-func (m *Manager) regenerate(ctx context.Context, component, actor, reason string, from Inputs, mode applyMode, apply func(Inputs, applyMode) error) error {
-	err := apply(from, mode)
+func (m *Manager) regenerate(ctx context.Context, component, actor, reason string, from Inputs, mode applyMode, apply func(Inputs, applyMode) error) (suspended bool, err error) {
+	err = apply(from, mode)
 	if err == nil || from.Overrides[component] == "" {
-		return err
+		return false, err
 	}
 	why, certain := overrideFault(ctx, err)
 	if why == "" {
-		return err
+		return false, err
 	}
 	if err := apply(from.without(component), applyMode{saving: true}); err != nil {
-		return err // not the Override's fault, and this error cannot quote it
+		return false, err // not the Override's fault, and this error cannot quote it
 	}
 	if !certain {
 		err := apply(from, applyMode{saving: true, retrying: true})
 		if err == nil {
-			return nil
+			return false, nil
 		}
 		why, _ = overrideFault(ctx, err)
 		var ae *ApplyError
 		if why == "" || errors.As(err, &ae) && ae.Stage == "health" && !ae.RolledBack {
-			return err
+			return false, err
 		}
 	}
-	return m.suspend(ctx, component, actor, reason, why)
+	if err := m.suspend(ctx, component, actor, reason, why); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 const maxSuspendedReason = 1000 // characters
@@ -158,30 +163,15 @@ func (m *Manager) SuspendedOverrides(ctx context.Context) (map[string]string, er
 	return out, nil
 }
 
-// ReinstateOverrides undoes the suspensions made since before (from
-// SuspendedOverrides) by a change that did not happen after all. The caller
-// then applies the previous configuration, with these Overrides again.
-func (m *Manager) ReinstateOverrides(ctx context.Context, actor string, before map[string]string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.reinstateLocked(ctx, actor, before)
-}
-
-func (m *Manager) reinstateLocked(ctx context.Context, actor string, before map[string]string) error {
-	now, err := m.SuspendedOverrides(ctx)
-	if err != nil {
-		return err
+// reinstateLocked undoes the suspension that a change made, when that change
+// did not happen after all. The caller then applies the previous
+// configuration, with the Override again.
+func (m *Manager) reinstateLocked(ctx context.Context, actor, component string) {
+	if err := m.store.ReinstateOverride(ctx, component); err != nil {
+		m.log.Error("change not stored, and its suspension not undone", "component", component, "err", err)
+		return
 	}
-	for component := range now {
-		if _, was := before[component]; was {
-			continue
-		}
-		if err := m.store.ReinstateOverride(ctx, component); err != nil {
-			return fmt.Errorf("reinstating the %s Override: %w", component, err)
-		}
-		m.audit(ctx, actor, "override.unsuspend", component, "the change was undone")
-	}
-	return nil
+	m.audit(ctx, actor, "override.unsuspend", component, "the change was undone")
 }
 
 // without is in with a component's Override suspended.

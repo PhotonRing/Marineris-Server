@@ -231,20 +231,7 @@ func TestLosingTheRoleEndsThePowerAtOnce(t *testing.T) {
 }
 
 // autheliaAudit returns the audit entries of the settings, newest first.
-func (e *env) autheliaAudit() []string {
-	e.t.Helper()
-	entries, err := e.store.ListAudit(context.Background(), 100)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	out := []string{}
-	for _, a := range entries {
-		if a.Action == "authelia.settings" {
-			out = append(out, fmt.Sprintf("%s %v %s", a.Actor, a.Success, a.Details))
-		}
-	}
-	return out
-}
+func (e *env) autheliaAudit() []string { return e.audited("authelia.settings", "%[1]s %[4]v %[5]s") }
 
 func TestAutheliaSettingsChangesAreAudited(t *testing.T) {
 	e := usersEnv(t)

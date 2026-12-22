@@ -116,7 +116,7 @@ func Validate(in Input) error {
 		return errors.New("invalid auth subdomain")
 	}
 	if in.Settings.Email != nil {
-		if err := ValidateServerEmail(*in.Settings.Email); err != nil {
+		if err := checkServerEmail(*in.Settings.Email); err != nil {
 			return err
 		}
 	}

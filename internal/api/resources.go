@@ -52,41 +52,12 @@ func (s *Server) precheck(ctx context.Context, mutate func(*caddy.Input)) error 
 // commit applies the configurations affected by a saved change. When
 // applying fails, undo restores the previous database state and the
 // previous configuration is re-applied, so the database never drifts from
-// what is actually running. An Override suspended by the change is reinstated
-// with it.
+// what is actually running.
 func (s *Server) commit(ctx context.Context, rc *reqCtx, reason string, a affects, undo func(context.Context) error) error {
 	if s.Configs == nil {
 		return nil
 	}
-	ctx = context.WithoutCancel(ctx)
-	suspended, err := s.Configs.SuspendedOverrides(ctx)
-	if err == nil && a.authelia {
-		err = s.Configs.ApplyAuthelia(ctx, rc.actor(), reason)
-	}
-	if err == nil && a.caddy {
-		err = s.Configs.ApplyCaddy(ctx, rc.actor(), reason)
-	}
-	if err == nil {
-		return nil
-	}
-	if undo != nil {
-		if uerr := undo(ctx); uerr != nil {
-			s.Log.Error("undo after failed apply", "reason", reason, "err", uerr)
-			return err
-		}
-		if suspended != nil {
-			if rerr := s.Configs.ReinstateOverrides(ctx, rc.actor(), suspended); rerr != nil {
-				s.Log.Error("undo of a suspension", "reason", reason, "err", rerr)
-			}
-		}
-		if a.authelia {
-			_ = s.Configs.ApplyAuthelia(ctx, rc.actor(), "revert: "+reason)
-		}
-		if a.caddy {
-			_ = s.Configs.ApplyCaddy(ctx, rc.actor(), "revert: "+reason)
-		}
-	}
-	return err
+	return s.Configs.Change(context.WithoutCancel(ctx), rc.actor(), reason, a.authelia, a.caddy, undo)
 }
 
 // --- Overview, settings, audit ---------------------------------------------
@@ -143,13 +114,11 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 			alerts = append(alerts, alert{"error", "DNS profile \"" + p.Name + "\" failed its last test.", "/dns"})
 		}
 	}
-	seesOverrides, err := s.allowed(ctx, rc.user, ProxyAdmin)
-	if err != nil {
-		return err
-	}
 	for _, comp := range []string{configmgr.Caddy, configmgr.Authelia} {
 		if vs, err := s.Store.ListConfigVersions(ctx, comp, 1); err == nil && len(vs) == 1 && vs[0].Status != store.ConfigApplied {
-			hideOverrides(seesOverrides, vs...)
+			if _, err := s.hideOverrides(ctx, rc, vs...); err != nil {
+				return err
+			}
 			alerts = append(alerts, alert{"error", "The last " + comp + " configuration change failed: " + vs[0].Error, "/config"})
 		}
 	}
@@ -846,9 +815,9 @@ func (s *Server) prepareRoute(ctx context.Context, req *routeRequest, rt *store.
 	if err := caddy.ValidateRoute(rt); err != nil {
 		return &Error{Status: http.StatusBadRequest, Code: "invalid", Message: err.Error()}
 	}
-	own := false
+	var own error
 	err := s.precheck(ctx, func(in *caddy.Input) {
-		own = in.Env.TargetsOwnService(rt)
+		own = in.Env.CheckRouteTarget(rt)
 		var keep []*store.Route
 		for _, x := range in.Routes {
 			if x.ID != replaceID {
@@ -857,8 +826,8 @@ func (s *Server) prepareRoute(ctx context.Context, req *routeRequest, rt *store.
 		}
 		in.Routes = append(keep, rt)
 	})
-	if own {
-		return fieldError("target", "is one of Marineris's own containers, which routes cannot expose")
+	if own != nil {
+		return fieldError("target", own.Error())
 	}
 	if err != nil {
 		return err
@@ -992,7 +961,7 @@ func (s *Server) handleConfigCurrent(w http.ResponseWriter, r *http.Request, rc 
 		return err
 	}
 	ctx := r.Context()
-	seesOverrides, err := s.allowed(ctx, rc.user, ProxyAdmin)
+	seesOverrides, err := s.seesOverrides(ctx, rc)
 	if err != nil {
 		return err
 	}
@@ -1032,11 +1001,9 @@ func (s *Server) handleConfigHistory(w http.ResponseWriter, r *http.Request, rc 
 	if vs == nil {
 		vs = []*store.ConfigVersion{}
 	}
-	seesOverrides, err := s.allowed(r.Context(), rc.user, ProxyAdmin)
-	if err != nil {
+	if _, err := s.hideOverrides(r.Context(), rc, vs...); err != nil {
 		return err
 	}
-	hideOverrides(seesOverrides, vs...)
 	return ok(w, vs)
 }
 
@@ -1050,7 +1017,7 @@ func (s *Server) handleConfigVersion(w http.ResponseWriter, r *http.Request, rc 
 	if err != nil {
 		return err
 	}
-	seesOverrides, err := s.allowed(ctx, rc.user, ProxyAdmin)
+	seesOverrides, err := s.hideOverrides(ctx, rc, v)
 	if err != nil {
 		return err
 	}
@@ -1058,7 +1025,6 @@ func (s *Server) handleConfigVersion(w http.ResponseWriter, r *http.Request, rc 
 	if err != nil {
 		return err
 	}
-	hideOverrides(seesOverrides, v)
 	return ok(w, map[string]any{"version": v, "content": string(s.Configs.Redact(ctx, content))})
 }
 

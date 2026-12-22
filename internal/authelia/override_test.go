@@ -7,10 +7,13 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/photonring/marineris-server/internal/golden"
 )
 
 // Every way we know to reach a setting that keeps the server secure.
 func TestAutheliaOverrideRefusesWhatKeepsTheServerSecure(t *testing.T) {
+	var refusals golden.Refusals
 	for _, tc := range []struct{ override, key string }{
 		// The spec's list.
 		{"access_control: {default_policy: bypass}", "access_control.default_policy"},
@@ -31,6 +34,32 @@ func TestAutheliaOverrideRefusesWhatKeepsTheServerSecure(t *testing.T) {
 		{"identity_providers: {oidc: {authorization_policies: {a: {default_policy: One_Factor}}}}", "identity_providers.oidc.authorization_policies.a.default_policy"},
 		{"identity_providers: {oidc: {authorization_policies: {a: {rules: [{policy: bypass}]}}}}", "identity_providers.oidc.authorization_policies.a.rules.0.policy"},
 		{"identity_providers: {oidc: {clients: [{client_secret: x}]}}", "identity_providers.oidc.clients.0.client_secret"},
+
+		// The same in blocks, the only YAML the demo reads.
+		{"identity_providers:\n  oidc:\n    authorization_policies:\n      a:\n        default_policy: one_factor", "identity_providers.oidc.authorization_policies.a.default_policy"},
+		{"identity_providers:\n  oidc:\n    authorization_policies:\n      a:\n        default_policy: 'Bypass'", "identity_providers.oidc.authorization_policies.a.default_policy"},
+		{"identity_providers:\n  oidc:\n    authorization_policies:\n      a:\n        default_policy:", "identity_providers.oidc.authorization_policies.a.default_policy"},
+		{"identity_providers:\n  oidc:\n    hmac_secret: x", "identity_providers.oidc.hmac_secret"},
+		{"definitions:\n  network:\n    password: x", "definitions.network.password"},
+		{"theme: light\nsession:\n  name: x\n  domain: y", "session.domain"},
+		{"regulation:\n  max_retries: 0", "regulation.max_retries"},
+		{"totp:\n  disable: true\nwebauthn:\n  disable: True", "webauthn.disable"},
+		{"totp:\n  disable: yes", "totp.disable"},
+		{"totp:\n  disable: 'true'", "totp.disable"},
+		{"totp:\n  disable_reuse_security_policy: true", "totp.disable_reuse_security_policy"},
+		{"totp:\n  skew: '2'", "totp.skew"},
+		{"totp:\n  period: 86400", "totp.period"},
+		{"totp:\n  allowed_periods: 30", "totp.allowed_periods"},
+		{"totp:\n  Skew: 1", "totp.Skew"},
+		{"totp:\n  skew: 1\n  skew: 500", ""},
+		{"totp:\n  skew:", "totp.skew"},
+		{"totp:", "totp"},
+		{"totp: 5", "totp"},
+		{"webauthn:\n  selection_criteria: required", "webauthn.selection_criteria"},
+		{"webauthn:\n  selection_criteria:\n    user_verification: discouraged", "webauthn.selection_criteria.user_verification"},
+		{"webauthn:\n  user_verification: discouraged", "webauthn.user_verification"},
+		{"log:\n  level: debug", "log.level"},
+		{"log:\n  file_path: /data/db.sqlite3", "log.file_path"},
 
 		// The same goals by another path.
 		{"regulation: {max_retries: 0}", "regulation.max_retries"},
@@ -99,7 +128,9 @@ func TestAutheliaOverrideRefusesWhatKeepsTheServerSecure(t *testing.T) {
 		if !errors.As(err, &oe) || oe.Key != tc.key || oe.Reason == "" || cfg != nil {
 			t.Errorf("%.80q: %v", tc.override, err)
 		}
+		refusals.Add(tc.override, err)
 	}
+	refusals.Compare(t, "testdata/override-refusals.golden.json")
 }
 
 // Whatever is accepted leaves Marineris's own sections as generated.

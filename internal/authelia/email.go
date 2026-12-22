@@ -12,9 +12,27 @@ import (
 	"github.com/photonring/marineris-server/internal/validate"
 )
 
-// ValidateServerEmail checks the Server e-mail, without its password. Like
-// ValidateSettings, it is the only place that does.
+// ValidateServerEmail checks a Server e-mail before it is saved or tested,
+// without its password.
 func ValidateServerEmail(e store.ServerEmail) error {
+	if err := checkServerEmail(e); err != nil {
+		return err
+	}
+	if err := validate.AccountName(e.Username); err != nil {
+		return &SettingsError{"username", err.Error()}
+	}
+	if a, err := mail.ParseAddress(e.Sender); err == nil && a.Name != "" {
+		if err := validate.SenderName(a.Name); err != nil {
+			return &SettingsError{"sender", err.Error()}
+		}
+	}
+	return nil
+}
+
+// checkServerEmail is what a stored Server e-mail must respect to be written
+// to Authelia's configuration. Narrower rules for new ones go above: a stored
+// one must not block every other change.
+func checkServerEmail(e store.ServerEmail) error {
 	if err := validate.Hostname(e.Host); err != nil {
 		return &SettingsError{"host", err.Error()}
 	}

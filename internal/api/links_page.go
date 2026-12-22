@@ -272,8 +272,8 @@ func (s *Server) finishInvite(w http.ResponseWriter, r *http.Request, rc *reqCtx
 	rc.user = u
 	s.audit(r, rc, "invite.accept", u.Username, true, "")
 	s.auditLinkPasskey(r, rc, sf)
-	s.applyNow(u.Username, "invite accepted by "+u.Username)
-	return ok(w, map[string]string{"redirect_url": s.signInURL(ctx, rc.settings)})
+	ready := s.applyNow(u.Username, "invite accepted by "+u.Username)
+	return s.linkDoneAnswer(ctx, w, rc.settings, ready)
 }
 
 // finishReset sets only what the Reset link resets; the rest of the User
@@ -340,8 +340,8 @@ func (s *Server) finishReset(w http.ResponseWriter, r *http.Request, rc *reqCtx,
 	rc.user = u
 	s.audit(r, rc, "reset.use", u.Username, true, l.Resets)
 	s.auditLinkPasskey(r, rc, sf)
-	s.applyNow(u.Username, "reset link used by "+u.Username)
-	return ok(w, map[string]string{"redirect_url": s.signInURL(ctx, rc.settings)})
+	ready := s.applyNow(u.Username, "reset link used by "+u.Username)
+	return s.linkDoneAnswer(ctx, w, rc.settings, ready)
 }
 
 func (s *Server) deleteAutheliaSecondFactors(ctx context.Context, username string) error {
@@ -357,17 +357,35 @@ func (s *Server) deleteAutheliaSecondFactors(ctx context.Context, username strin
 
 // applyNow applies Authelia's configuration before answering, so the User
 // the page sends to the sign-in is known to Authelia, with their
-// authenticator. A failure is retried in the background.
-func (s *Server) applyNow(actor, reason string) {
+// authenticator. ready is false when that takes too long, or fails: the apply
+// goes on in the background, never cut in the middle, and a failure is
+// retried there.
+func (s *Server) applyNow(actor, reason string) (ready bool) {
 	if s.Configs == nil {
-		return
+		return true
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	if err := s.Configs.ApplyAuthelia(ctx, actor, reason); err != nil {
-		s.Log.Error("authelia apply failed; retrying in the background", "reason", reason, "err", err)
-		s.applyAsync(actor, reason, true, false)
+	done := make(chan bool, 1)
+	s.bg.Go(func() {
+		ok := s.applyInBackground(actor, reason, true, false)
+		done <- ok
+		if !ok {
+			s.applyInBackground(actor, reason, true, false)
+		}
+	})
+	t := time.NewTimer(s.linkWait)
+	defer t.Stop()
+	select {
+	case ready = <-done:
+		return ready
+	case <-t.C:
+		return false
 	}
+}
+
+// linkDoneAnswer sends the person to the sign-in; when it does not know them
+// yet, the page says so first.
+func (s *Server) linkDoneAnswer(ctx context.Context, w http.ResponseWriter, st store.Settings, ready bool) error {
+	return ok(w, map[string]any{"redirect_url": s.signInURL(ctx, st), "ready": ready})
 }
 
 // signInURL is where a link's page sends the person once done: the Authelia

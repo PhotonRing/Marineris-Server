@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,18 +61,7 @@ func (e *env) inactivity() int {
 
 // rollbackAudit is the audit log of restores, newest first.
 func (e *env) rollbackAudit() string {
-	e.t.Helper()
-	entries, err := e.store.ListAudit(context.Background(), 200)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	var out []string
-	for _, a := range entries {
-		if a.Action == "config.rollback" {
-			out = append(out, fmt.Sprintf("%s %s %v: %s", a.Actor, a.Target, a.Success, a.Details))
-		}
-	}
-	return strings.Join(out, "\n")
+	return strings.Join(e.audited("config.rollback", "%[1]s %[3]s %[4]v: %[5]s"), "\n")
 }
 
 func TestARestoredAutheliaVersionLasts(t *testing.T) {
@@ -443,11 +431,7 @@ func TestARestoreThatCannotBeStoredIsUndone(t *testing.T) {
 
 			// The Authelia settings are written after the Override: neither
 			// may be stored alone.
-			db, err := sql.Open("sqlite", "file:"+e.srv.Config.DBPath()+"?_pragma=busy_timeout(5000)")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer db.Close()
+			db := e.openDB()
 			table := map[string]string{"caddy": "overrides", "authelia": "settings"}[component]
 			for _, on := range []string{"INSERT", "UPDATE"} {
 				if _, err := db.Exec("CREATE TRIGGER full_" + on + " BEFORE " + on + " ON " + table + " BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {

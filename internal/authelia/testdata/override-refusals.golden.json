@@ -1,0 +1,390 @@
+[
+ {
+  "text": "access_control: {default_policy: bypass}",
+  "error": "access_control.default_policy: access rules come from the Routes page"
+ },
+ {
+  "text": "access_control: ~",
+  "error": "access_control: access rules come from the Routes page"
+ },
+ {
+  "text": "authentication_backend: {refresh_interval: 1y}",
+  "error": "authentication_backend.refresh_interval: Users are managed by Marineris"
+ },
+ {
+  "text": "session: {cookies: []}",
+  "error": "session.cookies: is set in the Authelia settings form or managed by Marineris"
+ },
+ {
+  "text": "session: {name: other}",
+  "error": "session.name: is set in the Authelia settings form or managed by Marineris"
+ },
+ {
+  "text": "session: {redis: {host: elsewhere}}",
+  "error": "session.redis: is set in the Authelia settings form or managed by Marineris"
+ },
+ {
+  "text": "storage: {local: {path: /tmp/db}}",
+  "error": "storage.local: is managed by Marineris"
+ },
+ {
+  "text": "server: {address: 'tcp://:80/'}",
+  "error": "server.address: is managed by Marineris"
+ },
+ {
+  "text": "identity_validation: {elevated_session: {skip_second_factor: true}}",
+  "error": "identity_validation.elevated_session: is managed by Marineris"
+ },
+ {
+  "text": "identity_providers: {oidc: {hmac_secret: x}}",
+  "error": "identity_providers.oidc.hmac_secret: secrets cannot be set in an Override"
+ },
+ {
+  "text": "duo_api: {integration_key: x}",
+  "error": "duo_api.integration_key: secrets cannot be set in an Override"
+ },
+ {
+  "text": "definitions: {network: {password: [10.0.0.0/8]}}",
+  "error": "definitions.network.password: secrets cannot be set in an Override"
+ },
+ {
+  "text": "definitions: {network: {a_file: [10.0.0.0/8]}}",
+  "error": "definitions.network.a_file: secrets cannot be set in an Override"
+ },
+ {
+  "text": "totp: {disable: true}\nwebauthn: {disable: true}",
+  "error": "webauthn.disable: TOTP and WebAuthn cannot both be off: no second factor would be left"
+ },
+ {
+  "text": "identity_providers: {oidc: {clients: [{authorization_policy: one_factor}]}}",
+  "error": "identity_providers.oidc.clients.0.authorization_policy: must ask for two factors"
+ },
+ {
+  "text": "identity_providers: {oidc: {authorization_policies: {a: {default_policy: One_Factor}}}}",
+  "error": "identity_providers.oidc.authorization_policies.a.default_policy: must ask for two factors"
+ },
+ {
+  "text": "identity_providers: {oidc: {authorization_policies: {a: {rules: [{policy: bypass}]}}}}",
+  "error": "identity_providers.oidc.authorization_policies.a.rules.0.policy: must ask for two factors"
+ },
+ {
+  "text": "identity_providers: {oidc: {clients: [{client_secret: x}]}}",
+  "error": "identity_providers.oidc.clients.0.client_secret: secrets cannot be set in an Override"
+ },
+ {
+  "text": "identity_providers:\n  oidc:\n    authorization_policies:\n      a:\n        default_policy: one_factor",
+  "error": "identity_providers.oidc.authorization_policies.a.default_policy: must ask for two factors"
+ },
+ {
+  "text": "identity_providers:\n  oidc:\n    authorization_policies:\n      a:\n        default_policy: 'Bypass'",
+  "error": "identity_providers.oidc.authorization_policies.a.default_policy: must ask for two factors"
+ },
+ {
+  "text": "identity_providers:\n  oidc:\n    authorization_policies:\n      a:\n        default_policy:",
+  "error": "identity_providers.oidc.authorization_policies.a.default_policy: must ask for two factors"
+ },
+ {
+  "text": "identity_providers:\n  oidc:\n    hmac_secret: x",
+  "error": "identity_providers.oidc.hmac_secret: secrets cannot be set in an Override"
+ },
+ {
+  "text": "definitions:\n  network:\n    password: x",
+  "error": "definitions.network.password: secrets cannot be set in an Override"
+ },
+ {
+  "text": "theme: light\nsession:\n  name: x\n  domain: y",
+  "error": "session.domain: is set in the Authelia settings form or managed by Marineris"
+ },
+ {
+  "text": "regulation:\n  max_retries: 0",
+  "error": "regulation.max_retries: the Login ban is set in the Authelia settings form"
+ },
+ {
+  "text": "totp:\n  disable: true\nwebauthn:\n  disable: True",
+  "error": "webauthn.disable: TOTP and WebAuthn cannot both be off: no second factor would be left"
+ },
+ {
+  "text": "totp:\n  disable: yes",
+  "error": "totp.disable: must be true or false"
+ },
+ {
+  "text": "totp:\n  disable: 'true'",
+  "error": "totp.disable: must be true or false"
+ },
+ {
+  "text": "totp:\n  disable_reuse_security_policy: true",
+  "error": "totp.disable_reuse_security_policy: would weaken the second factor: a code could be used twice"
+ },
+ {
+  "text": "totp:\n  skew: '2'",
+  "error": "totp.skew: must be a number between 0 and 2"
+ },
+ {
+  "text": "totp:\n  period: 86400",
+  "error": "totp.period: must be a number between 15 and 60"
+ },
+ {
+  "text": "totp:\n  allowed_periods: 30",
+  "error": "totp.allowed_periods: must be a list"
+ },
+ {
+  "text": "totp:\n  Skew: 1",
+  "error": "totp.Skew: is not a valid key: only lowercase letters, digits, \"_\" and \"-\""
+ },
+ {
+  "text": "totp:\n  skew: 1\n  skew: 500",
+  "error": "yaml: unmarshal errors:\n  line 3: mapping key \"skew\" already defined at line 2"
+ },
+ {
+  "text": "totp:\n  skew:",
+  "error": "totp.skew: must be a number between 0 and 2"
+ },
+ {
+  "text": "totp:",
+  "error": "totp: must be a mapping (key: value)"
+ },
+ {
+  "text": "totp: 5",
+  "error": "totp: must be a mapping (key: value)"
+ },
+ {
+  "text": "webauthn:\n  selection_criteria: required",
+  "error": "webauthn.selection_criteria: must be a mapping (key: value)"
+ },
+ {
+  "text": "webauthn:\n  selection_criteria:\n    user_verification: discouraged",
+  "error": "webauthn.selection_criteria.user_verification: would weaken the second factor: must be \"preferred\" or \"required\""
+ },
+ {
+  "text": "webauthn:\n  user_verification: discouraged",
+  "error": "webauthn.user_verification: use webauthn.selection_criteria.user_verification"
+ },
+ {
+  "text": "log:\n  level: debug",
+  "error": "log.level: must be \"info\", \"warn\" or \"error\": the others write addresses that may hold tokens to the log"
+ },
+ {
+  "text": "log:\n  file_path: /data/db.sqlite3",
+  "error": "log.file_path: Authelia logs to its container's log"
+ },
+ {
+  "text": "regulation: {max_retries: 0}",
+  "error": "regulation.max_retries: the Login ban is set in the Authelia settings form"
+ },
+ {
+  "text": "regulation: {modes: [ip]}",
+  "error": "regulation.modes: the Login ban is set in the Authelia settings form"
+ },
+ {
+  "text": "password_policy: {standard: {min_length: 1}}",
+  "error": "password_policy.standard: is set in the Authelia settings form"
+ },
+ {
+  "text": "session: {inactivity: 1y}",
+  "error": "session.inactivity: is set in the Authelia settings form or managed by Marineris"
+ },
+ {
+  "text": "session: {remember_me_duration: 1y}",
+  "error": "session.remember_me_duration: is set in the Authelia settings form or managed by Marineris"
+ },
+ {
+  "text": "session: {same_site: none}",
+  "error": "session.same_site: is set in the Authelia settings form or managed by Marineris"
+ },
+ {
+  "text": "session: {domain: example.com}",
+  "error": "session.domain: is set in the Authelia settings form or managed by Marineris"
+ },
+ {
+  "text": "notifier: {smtp: {disable_require_tls: true}}",
+  "error": "notifier.smtp: e-mail is set in the Server e-mail form"
+ },
+ {
+  "text": "notifier: {disable_startup_check: false}",
+  "error": "notifier.disable_startup_check: e-mail is set in the Server e-mail form"
+ },
+ {
+  "text": "certificates_directory: /config",
+  "error": "certificates_directory: would change which mail servers are trusted"
+ },
+ {
+  "text": "telemetry: {metrics: {enabled: true}}",
+  "error": "telemetry.metrics: would open an unprotected port to other containers"
+ },
+ {
+  "text": "log: {file_path: /data/db.sqlite3}",
+  "error": "log.file_path: Authelia logs to its container's log"
+ },
+ {
+  "text": "log: {level: debug}",
+  "error": "log.level: must be \"info\", \"warn\" or \"error\": the others write addresses that may hold tokens to the log"
+ },
+ {
+  "text": "log: {level: trace}",
+  "error": "log.level: must be \"info\", \"warn\" or \"error\": the others write addresses that may hold tokens to the log"
+ },
+ {
+  "text": "log: {level: ~}",
+  "error": "log.level: must be \"info\", \"warn\" or \"error\": the others write addresses that may hold tokens to the log"
+ },
+ {
+  "text": "totp: {disable_reuse_security_policy: true}",
+  "error": "totp.disable_reuse_security_policy: would weaken the second factor: a code could be used twice"
+ },
+ {
+  "text": "totp: {disable_reuse_security_policy: 'true'}",
+  "error": "totp.disable_reuse_security_policy: would weaken the second factor: a code could be used twice"
+ },
+ {
+  "text": "totp: {skew: 3}",
+  "error": "totp.skew: must be a number between 0 and 2"
+ },
+ {
+  "text": "totp: {skew: '500'}",
+  "error": "totp.skew: must be a number between 0 and 2"
+ },
+ {
+  "text": "totp: {period: 86400}",
+  "error": "totp.period: must be a number between 15 and 60"
+ },
+ {
+  "text": "totp: {allowed_periods: [30, 86400]}",
+  "error": "totp.allowed_periods: must be a number between 15 and 60"
+ },
+ {
+  "text": "webauthn: {selection_criteria: {user_verification: discouraged}}",
+  "error": "webauthn.selection_criteria.user_verification: would weaken the second factor: must be \"preferred\" or \"required\""
+ },
+ {
+  "text": "webauthn: {selection_criteria: {user_verification: ''}}",
+  "error": "webauthn.selection_criteria.user_verification: would weaken the second factor: must be \"preferred\" or \"required\""
+ },
+ {
+  "text": "webauthn: {user_verification: discouraged}",
+  "error": "webauthn.user_verification: use webauthn.selection_criteria.user_verification"
+ },
+ {
+  "text": "anchors: &a {skew: 2}\ntotp: *a",
+  "error": "anchors: is not a key an Override may set"
+ },
+ {
+  "text": "jwt_secret: x",
+  "error": "jwt_secret: is not a key an Override may set"
+ },
+ {
+  "text": "host: 0.0.0.0",
+  "error": "host: is not a key an Override may set"
+ },
+ {
+  "text": "port: 80",
+  "error": "port: is not a key an Override may set"
+ },
+ {
+  "text": "tls_key: x",
+  "error": "tls_key: is not a key an Override may set"
+ },
+ {
+  "text": "tls_cert: x",
+  "error": "tls_cert: is not a key an Override may set"
+ },
+ {
+  "text": "log_level: debug",
+  "error": "log_level: is not a key an Override may set"
+ },
+ {
+  "text": "default_redirection_url: 'https://evil.example'",
+  "error": "default_redirection_url: is not a key an Override may set"
+ },
+ {
+  "text": "theme: &t light\nsession: {name: *t}",
+  "error": "session.name: is set in the Authelia settings form or managed by Marineris"
+ },
+ {
+  "text": "totp: &t {name: x}\nsession: {<<: *t}",
+  "error": "session.name: is set in the Authelia settings form or managed by Marineris"
+ },
+ {
+  "text": "theme: light\n<<: {regulation: {max_retries: 0}}",
+  "error": "regulation.max_retries: the Login ban is set in the Authelia settings form"
+ },
+ {
+  "text": "session.name: x",
+  "error": "session.name: is not a valid key: only lowercase letters, digits, \"_\" and \"-\""
+ },
+ {
+  "text": "totp: {a.skew: 5}",
+  "error": "totp.a.skew: is not a valid key: only lowercase letters, digits, \"_\" and \"-\""
+ },
+ {
+  "text": "Session: {name: x}",
+  "error": "Session: is not a valid key: only lowercase letters, digits, \"_\" and \"-\""
+ },
+ {
+  "text": "ſession: {name: x}",
+  "error": "ſession: is not a valid key: only lowercase letters, digits, \"_\" and \"-\""
+ },
+ {
+  "text": "totp: {Skew: 500}",
+  "error": "totp.Skew: is not a valid key: only lowercase letters, digits, \"_\" and \"-\""
+ },
+ {
+  "text": "\"session \": {name: x}",
+  "error": "session : is not a valid key: only lowercase letters, digits, \"_\" and \"-\""
+ },
+ {
+  "text": "totp: ~",
+  "error": "totp: must be a mapping (key: value)"
+ },
+ {
+  "text": "webauthn: []",
+  "error": "webauthn: must be a mapping (key: value)"
+ },
+ {
+  "text": "totp: {disable: 'true'}",
+  "error": "totp.disable: must be true or false"
+ },
+ {
+  "text": "totp: {disable: 1}",
+  "error": "totp.disable: must be true or false"
+ },
+ {
+  "text": "theme: light\ntheme: dark",
+  "error": "yaml: unmarshal errors:\n  line 2: mapping key \"theme\" already defined at line 1"
+ },
+ {
+  "text": "theme: light\n---\nregulation: {max_retries: 0}",
+  "error": "the Override must be a single YAML document"
+ },
+ {
+  "text": "totp: {1: x}",
+  "error": "totp: has a key that is not text"
+ },
+ {
+  "text": "theme: *nothing",
+  "error": "yaml: unknown anchor 'nothing' referenced"
+ },
+ {
+  "text": "- theme",
+  "error": "the Override must be a YAML mapping (key: value) with text keys"
+ },
+ {
+  "text": "theme: [",
+  "error": "yaml: line 1: did not find expected node content"
+ },
+ {
+  "text": "# nothing",
+  "error": "the Override is empty: delete it instead"
+ },
+ {
+  "text": "{}",
+  "error": "the Override is empty: delete it instead"
+ },
+ {
+  "text": " \n",
+  "error": "the Override is empty: delete it instead"
+ },
+ {
+  "text": "",
+  "error": "the Override is empty: delete it instead"
+ }
+]

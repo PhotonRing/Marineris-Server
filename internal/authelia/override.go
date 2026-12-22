@@ -96,7 +96,7 @@ var overrideKeys = []string{
 }
 
 const (
-	reasonForm    = "is set in the Sign-in settings form"
+	reasonForm    = "is set in the Authelia settings form"
 	reasonOwn     = "is managed by Marineris"
 	reasonFactors = "would weaken the second factor"
 )

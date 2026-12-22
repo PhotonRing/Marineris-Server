@@ -69,7 +69,7 @@ A patch the Owner or a Proxy & SSO Administrator writes, in the file's own forma
 _Avoid_: raw config, custom config, manual edit
 
 **Suspended Override**:
-An Override that no longer fits the generated configuration after a later change (it targets a site that was removed, or the result fails validation). The change goes through, the configuration is applied without the Override, and the Owner and Proxy & SSO Administrators are told until someone fixes or deletes it.
+An Override that no longer fits the generated configuration after a later change (it targets a site that was removed, the result fails validation, or the component is not healthy with it while it is without). The change goes through, the configuration is applied without the Override, and the Owner and Proxy & SSO Administrators are told until someone fixes or deletes it.
 _Avoid_: broken override, disabled override
 
 **Login ban**:

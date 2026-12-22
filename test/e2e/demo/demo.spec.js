@@ -376,11 +376,11 @@ test('proxy & SSO: switching tabs before the first answer shows the file of the 
   await expect(page.locator('pre')).toContainText('access_control:');
 });
 
-test('sign-in settings: an out-of-range value is refused, a valid one is applied', async ({ page }) => {
+test('Authelia settings: an out-of-range value is refused, a valid one is applied', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/proxy');
   await page.getByRole('button', { name: /Authelia/ }).click();
-  const form = page.getByRole('form', { name: 'Sign-in settings' });
+  const form = page.getByRole('form', { name: 'Authelia settings' });
   const inactivity = form.getByLabel('Longest inactivity', { exact: true });
   await expect(inactivity).toHaveValue('30');
   await expect(form.getByText('5 minutes to 1 day')).toBeVisible();
@@ -444,9 +444,13 @@ test('Authelia Override: previewed, refused, applied and deleted; hidden from ot
   // What keeps the server secure is refused, by name.
   await text.fill('regulation:\n  max_retries: 0');
   await form.getByRole('button', { name: 'Preview' }).click();
-  await expect(form.getByRole('status')).toContainText('regulation.max_retries: the Login ban is set in the Sign-in settings form');
+  await expect(form.getByRole('status')).toContainText('regulation.max_retries: the Login ban is set in the Authelia settings form');
   await form.getByRole('button', { name: 'Apply' }).click();
   await expect(form.getByRole('alert')).toContainText('regulation.max_retries');
+
+  await text.fill('identity_providers:\n  oidc:\n    authorization_policies:\n      family:\n        default_policy: one_factor');
+  await form.getByRole('button', { name: 'Preview' }).click();
+  await expect(form.getByRole('status')).toContainText('identity_providers.oidc.authorization_policies.family.default_policy: must ask for two factors');
 
   await text.fill('totp:\n  issuer: Mars server');
   await form.getByRole('button', { name: 'Apply' }).click();
@@ -761,7 +765,11 @@ test('Caddy Override: the sample, Preview, refusals, delete; hidden from other A
     [op('add_handlers', 'marineris-ui', []), 'operation 1 (add_handlers on marineris-ui): the Marineris web interface cannot be changed'],
     [site('*.olympus.example'), 'without wildcard'],
     [site('nas.mars.example'), 'is used by the route "nas"'],
-    [op('add_handlers', 'site:gone.mars.example', [{ handler: 'encode' }]), 'no such site'],
+    [op('add_handlers', 'site:nas.mars.example', [{ handler: 'static_response', body: '{env.HOME}' }]), 'the placeholder {env.HOME} is refused'],
+    [op('add_handlers', 'site:nas.mars.example', [{ handler: 'reverse_proxy', upstreams: [{ dial: 'authelia:9091' }] }]), "is one of Marineris's own services"],
+    [op('add_handlers', 'site:nas.mars.example', [{ handler: 'file_server', root: '/' }]), 'must be a static folder'],
+    [op('merge', 'app:tls', { automation: { policies: [{ subjects: ['nas.mars.example'] }] } }), 'is used by the route "nas"'],
+    [op('add_handlers', 'site:gone.mars.example', [{ handler: 'encode', encodings: { gzip: {} } }]), 'no such site'],
   ]) {
     await text.fill(value);
     await preview();
@@ -796,6 +804,14 @@ test('Caddy Override: the sample, Preview, refusals, delete; hidden from other A
   await show('Generated file');
   await expect(file).toContainText('nas.mars.example');
   await expect(page.locator('body')).not.toContainText('olympus.example');
+
+  // Nor may admin read the logs of Caddy and Authelia, which may quote it.
+  await page.goto('./#/containers');
+  const logs = (name) => page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) }).getByRole('button', { name: 'Logs' });
+  await expect(logs('jellyfin')).toHaveCount(1);
+  await expect(logs('marineris-crowdsec')).toHaveCount(1);
+  await expect(logs('marineris-caddy')).toHaveCount(0);
+  await expect(logs('marineris-authelia')).toHaveCount(0);
   expect(problems).toEqual([]);
 });
 

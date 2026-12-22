@@ -109,7 +109,7 @@
                   <button class="small" disabled={!!busy} onclick={() => act(c, 'start')}>Start</button>
                   {#if !c.system}<button class="small danger" onclick={() => remove(c)}>Remove</button>{/if}
                 {/if}
-                <button class="small" onclick={() => showLogs(c)}>Logs</button>
+                {#if !c.logs_hidden}<button class="small" onclick={() => showLogs(c)}>Logs</button>{/if}
               </div>
             </td>
           </tr>

@@ -2,6 +2,7 @@
 // sample data kept in memory (lost on reload), mimicking the real server:
 // same response shapes, validation of the main inputs, configuration
 // history and audit log. Nothing leaves the browser.
+import { checkTarget } from './override-caddy-schema.js';
 import { seed } from './data.js';
 import { emailRoutes } from './email.js';
 import { overrides } from './override.js';
@@ -83,6 +84,10 @@ function validateRoute(b, self) {
   if (b.kind === 'external' && !/^https?:\/\/[^/]+/.test(b.target?.url || '')) errors.push(`route "${b.name}": the upstream must be an http(s) URL`);
   if (b.kind === 'external' && /\/\/(127\.|localhost|\[::1\])/.test(b.target?.url || '')) errors.push(`route "${b.name}": the upstream must not target localhost`);
   if (b.kind === 'static' && (!b.target?.folder || b.target.folder.includes('..'))) errors.push(`route "${b.name}": the folder must be inside the static directory`);
+  // Its own services, as in internal/caddy/own.go.
+  const target = b.kind === 'container' ? b.target?.container : b.kind === 'external' && URL.canParse(b.target?.url) ? new URL(b.target.url).hostname : '';
+  const own = checkTarget(target || '');
+  if (own) return fail(400, 'invalid', `target: ${own}`, { field: 'target' });
   if (errors.length) return fail(400, 'invalid_config', 'the change would produce an invalid configuration', errors);
   return null;
 }
@@ -411,6 +416,9 @@ function containerDetail(c) {
   };
 }
 
+// As logMayQuoteOverride in internal/api/docker_handlers.go.
+const logsHidden = (c) => ['marineris-caddy', 'marineris-authelia'].includes(c.name) && !override.mayEdit();
+
 function logs(c) {
   const t = (s) => new Date(Date.now() - s * 1000).toISOString();
   if (c.name === 'marineris') {
@@ -655,9 +663,13 @@ const routes = [
     return ok({ ok: true });
   }],
 
-  ['GET', '/api/containers', () => ok(db.containers)],
+  ['GET', '/api/containers', () => ok(db.containers.map((c) => (logsHidden(c) ? { ...c, logs_hidden: true } : c)))],
   ['GET', '/api/containers/{id}', (p) => { const c = db.containers.find((x) => x.name === p.id); return c ? ok(containerDetail(c)) : notFound(); }],
-  ['GET', '/api/containers/{id}/logs', (p) => { const c = db.containers.find((x) => x.name === p.id); return c ? ok({ logs: logs(c) }) : notFound(); }],
+  ['GET', '/api/containers/{id}/logs', (p) => { const c = db.containers.find((x) => x.name === p.id); 
+    if (!c) return notFound();
+    if (logsHidden(c)) return fail(403, 'not_allowed', 'the logs of Caddy and Authelia may quote an Override: only the Owner and Proxy & SSO Administrators read them');
+    return ok({ logs: logs(c) });
+  }],
   ['POST', '/api/containers/{id}/{action}', (p) => {
     const c = db.containers.find((x) => x.name === p.id);
     if (!c) return notFound();

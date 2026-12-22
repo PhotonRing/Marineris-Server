@@ -83,13 +83,13 @@ type StacksAPI interface {
 type Applier interface {
 	ApplyCaddy(ctx context.Context, actor, reason string) error
 	ApplyAuthelia(ctx context.Context, actor, reason string) error
+	Change(ctx context.Context, actor, reason string, authelia, caddy bool, undo func(context.Context) error) error
 	SaveAutheliaSettings(ctx context.Context, actor, reason string, next store.AutheliaSettings) error
 	SaveServerEmail(ctx context.Context, actor, reason string, next *store.ServerEmail) error
 	Override(ctx context.Context, component string) (*store.Override, string, error)
 	SaveOverride(ctx context.Context, actor, component, text string) error
 	DeleteOverride(ctx context.Context, actor, component string) error
 	SuspendedOverrides(ctx context.Context) (map[string]string, error)
-	ReinstateOverrides(ctx context.Context, actor string, before map[string]string) error
 	Preview(ctx context.Context, component string, c configmgr.Candidate) (*configmgr.Preview, error)
 	Restore(ctx context.Context, actor string, versionID int64) (configmgr.Restored, error)
 	CaddyInput(ctx context.Context) (caddy.Input, error)
@@ -149,6 +149,10 @@ type Server struct {
 	// ID (links_passkey.go).
 	linkPasskey map[int64]*linkPasskeyPending
 
+	// linkWait is how long the page of an Invite or Reset link waits for
+	// Authelia before it answers (applyNow).
+	linkWait time.Duration
+
 	// bg tracks background applies (see applyAsync).
 	bg sync.WaitGroup
 }
@@ -159,7 +163,7 @@ func (s *Server) Wait() { s.bg.Wait() }
 // New creates the API server.
 func New(d Deps) *Server {
 	s := &Server{Deps: d, mfa: map[string]*mfaPending{}, totpEnrol: map[int64]*totpPending{}, tickets: map[string]*portalTicket{},
-		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}}
+		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second}
 	s.routes = s.table()
 	mustValidRoutes(s.routes)
 	return s

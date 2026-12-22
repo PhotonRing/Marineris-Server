@@ -95,7 +95,7 @@ func TestInviteAcceptedThenSignsInThroughAuthelia(t *testing.T) {
 	}
 
 	r, secret := e.accept(token, invitedPassword)
-	if r.Status != 200 || r.Body["redirect_url"] != "https://auth.example.com/?rd=https%3A%2F%2Fmarineris.example.com%2F" {
+	if r.Status != 200 || r.Body["ready"] != true || r.Body["redirect_url"] != "https://auth.example.com/?rd=https%3A%2F%2Fmarineris.example.com%2F" {
 		t.Fatalf("finish: %d %s", r.Status, r.Raw)
 	}
 
@@ -375,5 +375,49 @@ func TestLinkPageIsThrottledAndOnlyForThePortal(t *testing.T) {
 	page.header["X-Forwarded-For"] = "192.0.2.9"
 	if r := page.do("POST", "/marineris-link/api/read", nil); r.Status != 200 {
 		t.Fatalf("other client: %d %s", r.Status, r.Raw)
+	}
+}
+
+// Authelia takes longer than the page waits: the person is told, and the
+// apply goes on to its end.
+func TestAnInviteAcceptedWhileAutheliaIsSlow(t *testing.T) {
+	e := inviteEnv(t)
+	_, token := invite(t, e.signedIn("bob"), map[string]any{"username": "dave"})
+	e.srv.Wait()
+	e.srv.linkWait = 50 * time.Millisecond
+	release := make(chan struct{})
+	e.docker.mu.Lock()
+	e.docker.onRun = func() { <-release }
+	e.docker.mu.Unlock()
+	r, _ := e.accept(token, invitedPassword)
+	if r.Status != 200 || r.Body["ready"] != false || r.Body["redirect_url"] == "" {
+		t.Errorf("finish: %d %s", r.Status, r.Raw)
+	}
+	close(release)
+	e.srv.Wait()
+	if _, found := e.autheliaUsers()["dave"]; !found {
+		t.Error("the apply was cut")
+	}
+
+	// In time, but refused once: retried after the answer.
+	e.srv.linkWait = 10 * time.Second
+	_, token = invite(t, e.signedIn("bob"), map[string]any{"username": "erin"})
+	e.srv.Wait()
+	failed := false
+	e.docker.mu.Lock()
+	e.docker.onRun = func() {
+		e.docker.mu.Lock()
+		defer e.docker.mu.Unlock()
+		if e.docker.invalid = ""; !failed {
+			failed, e.docker.invalid = true, "x  - busy"
+		}
+	}
+	e.docker.mu.Unlock()
+	if r, _ := e.accept(token, invitedPassword); r.Status != 200 || r.Body["ready"] != false {
+		t.Errorf("finish: %d %s", r.Status, r.Raw)
+	}
+	e.srv.Wait()
+	if _, found := e.autheliaUsers()["erin"]; !found {
+		t.Error("not retried")
 	}
 }

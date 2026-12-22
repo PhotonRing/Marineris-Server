@@ -396,7 +396,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request, rc *reqCt
 		"expires_at":      rc.session.ExpiresAt,
 		"step_up_ok":      s.Sessions.RecentlyAuthenticated(rc.session, StepUpWindow),
 	}
-	seesOverrides, err := s.allowed(r.Context(), rc.user, ProxyAdmin)
+	seesOverrides, err := s.seesOverrides(r.Context(), rc)
 	if err != nil {
 		return err
 	}
@@ -625,31 +625,36 @@ func (s *Server) handleRevokeOthers(w http.ResponseWriter, r *http.Request, rc *
 	return ok(w, map[string]bool{"ok": true})
 }
 
+// applyTimeout is enough for the health checks of an Override that gets
+// suspended: less could cut an apply that would have gone through.
+const applyTimeout = 10 * time.Minute
+
 // applyAsync applies configurations in the background (used after actions
 // whose HTTP response must not wait for an Authelia restart).
 func (s *Server) applyAsync(actor, reason string, authelia, caddy bool) {
 	if s.Configs == nil {
 		return
 	}
-	s.bg.Add(1)
-	go func() {
-		defer s.bg.Done()
-		// Enough for the health checks of an Override that gets suspended:
-		// cut in the middle, Authelia would stay on a file it does not start
-		// with.
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		defer cancel()
-		if authelia {
-			if err := s.Configs.ApplyAuthelia(ctx, actor, reason); err != nil {
-				s.Log.Error("authelia apply failed", "reason", reason, "err", err)
-			}
+	s.bg.Go(func() { s.applyInBackground(actor, reason, authelia, caddy) })
+}
+
+func (s *Server) applyInBackground(actor, reason string, authelia, caddy bool) (ok bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), applyTimeout)
+	defer cancel()
+	ok = true
+	if authelia {
+		if err := s.Configs.ApplyAuthelia(ctx, actor, reason); err != nil {
+			s.Log.Error("authelia apply failed", "reason", reason, "err", err)
+			ok = false
 		}
-		if caddy {
-			if err := s.Configs.ApplyCaddy(ctx, actor, reason); err != nil {
-				s.Log.Error("caddy apply failed", "reason", reason, "err", err)
-			}
+	}
+	if caddy {
+		if err := s.Configs.ApplyCaddy(ctx, actor, reason); err != nil {
+			s.Log.Error("caddy apply failed", "reason", reason, "err", err)
+			ok = false
 		}
-	}()
+	}
+	return ok
 }
 
 func readAll(r *http.Request) ([]byte, error) {

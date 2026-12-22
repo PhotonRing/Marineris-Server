@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -71,11 +72,21 @@ type fakeDocker struct {
 	invalid string
 	// refuses limits invalid to the configurations containing all of it.
 	refuses []string
+	// onRun, when set, is called at the start of every validation.
+	onRun func()
+	// system are the containers of Marineris itself, when a test has them.
+	system []docker.Container
 	// lastRun is the last helper container started.
 	lastRun docker.RunSpec
 }
 
 func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string, error) {
+	f.mu.Lock()
+	onRun := f.onRun
+	f.mu.Unlock()
+	if onRun != nil {
+		onRun()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lastRun = spec
@@ -105,19 +116,26 @@ func (f *fakeDocker) Action(_ context.Context, ref, action string) error {
 }
 func (f *fakeDocker) Ping(context.Context) error { return nil }
 func (f *fakeDocker) List(context.Context) ([]docker.Container, error) {
-	return []docker.Container{
+	return append([]docker.Container{
 		{ID: "abc", Name: "web", State: "running", Ports: []int{80}, Networks: []string{}},
 		{ID: "def", Name: "media-jellyfin-1", Stack: "media", Service: "jellyfin", State: "running", Health: "healthy", Ports: []int{8096}, Networks: []string{}},
 		{ID: "ghi", Name: "media-helper-1", Stack: "media", Service: "helper", State: "exited", Ports: []int{}, Networks: []string{}},
 		{ID: "jkl", Name: "tools-app-1", Stack: "tools", Service: "app", State: "running", Ports: []int{80}, Networks: []string{}},
-	}, nil
+	}, f.system...), nil
 }
 func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, error) {
+	for _, c := range f.system {
+		if ref == c.Name || strings.HasPrefix(c.ID, ref) {
+			return &docker.Detail{Container: c}, nil
+		}
+	}
 	return &docker.Detail{Container: docker.Container{ID: "abc", Name: ref}}, nil
 }
-func (f *fakeDocker) Remove(context.Context, string) error              { return nil }
-func (f *fakeDocker) Logs(context.Context, string, int) (string, error) { return "log line", nil }
-func (f *fakeDocker) ConnectToApps(context.Context, string) error       { return nil }
+func (f *fakeDocker) Remove(context.Context, string) error { return nil }
+func (f *fakeDocker) Logs(_ context.Context, ref string, _ int) (string, error) {
+	return "log line of " + ref, nil
+}
+func (f *fakeDocker) ConnectToApps(context.Context, string) error { return nil }
 func (f *fakeDocker) Networks(context.Context) ([]docker.Network, error) {
 	return []docker.Network{}, nil
 }
@@ -387,6 +405,35 @@ func (e *env) freshCode(secret string) string {
 	return e.unusedCode(testUser, secret)
 }
 
+// openDB is a second connection to the server's database.
+func (e *env) openDB() *sql.DB {
+	e.t.Helper()
+	db, err := sql.Open("sqlite", "file:"+e.srv.Config.DBPath()+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { db.Close() })
+	return db
+}
+
+// lastApplied is the id of the applied version of a component.
+func (e *env) lastApplied(component string) int64 {
+	e.t.Helper()
+	v, err := e.store.LastAppliedConfig(context.Background(), component)
+	if err != nil {
+		e.t.Fatalf("no applied %s version: %v", component, err)
+	}
+	return v.ID
+}
+
+// forgetInputs makes a version look like one made before 0.2.3.
+func (e *env) forgetInputs(id int64) {
+	e.t.Helper()
+	if _, err := e.openDB().Exec("UPDATE config_history SET inputs = '', overridden = 0 WHERE id = ?", id); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 // unusedCode returns a TOTP code that user's replay protection accepts.
 func (e *env) unusedCode(user, secret string) string {
 	e.t.Helper()
@@ -399,12 +446,7 @@ func (e *env) unusedCode(user, secret string) string {
 	if step <= u.TOTPLastStep {
 		// Pretend the last code was used long ago, so tests do not have
 		// to wait 30 s for the next window.
-		db, err := sql.Open("sqlite", "file:"+e.srv.Config.DBPath()+"?_pragma=busy_timeout(5000)")
-		if err != nil {
-			e.t.Fatal(err)
-		}
-		defer db.Close()
-		if _, err := db.ExecContext(ctx, "UPDATE users SET totp_last_step = ? WHERE id = ?", step-2, u.ID); err != nil {
+		if _, err := e.openDB().ExecContext(ctx, "UPDATE users SET totp_last_step = ? WHERE id = ?", step-2, u.ID); err != nil {
 			e.t.Fatal(err)
 		}
 	}
@@ -433,4 +475,32 @@ func (e *env) autheliaRefuses(problem string, parts ...string) {
 	if problem != "" {
 		e.docker.invalid = "2026-12-21T10:00:00Z  - " + problem
 	}
+}
+
+// appliedEnv is usersEnv with Authelia's configuration applied once.
+func appliedEnv(t *testing.T) (*env, *client) {
+	t.Helper()
+	e := usersEnv(t)
+	owner := e.signedIn(testUser)
+	if r := owner.do("POST", "/api/config/apply", nil); r.Status != 200 {
+		t.Fatalf("first apply: %d %s", r.Status, r.Raw)
+	}
+	return e, owner
+}
+
+// audited lists the audit entries whose action starts with prefix, newest
+// first. The format takes the actor, action, target, success and details.
+func (e *env) audited(prefix, format string) []string {
+	e.t.Helper()
+	entries, err := e.store.ListAudit(context.Background(), 200)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var out []string
+	for _, a := range entries {
+		if strings.HasPrefix(a.Action, prefix) {
+			out = append(out, fmt.Sprintf(format, a.Actor, a.Action, a.Target, a.Success, a.Details))
+		}
+	}
+	return out
 }
