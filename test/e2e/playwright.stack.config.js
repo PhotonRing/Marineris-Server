@@ -20,6 +20,10 @@ export default defineConfig({
     baseURL: 'http://localhost:8081',
     // Certificates come from Caddy's local CA.
     ignoreHTTPSErrors: true,
+    // Chromium drops what it is loading when a container restarts. Without
+    // these limits, the next step waits for the whole timeout of the test.
+    actionTimeout: 30_000,
+    navigationTimeout: 60_000,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
