@@ -15,7 +15,7 @@
     <div class="alert error">The domain of this client was removed: it has no issuer, and the app cannot be set up with it.</div>
   {/if}
   {#if secret}
-    <div class="alert">Copy the Client secret now: it will not be shown again.</div>
+    <div class="alert warning">Copy the Client secret now: it will not be shown again.</div>
   {/if}
   <div>
     {#if client.issuer}

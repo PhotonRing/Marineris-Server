@@ -62,7 +62,7 @@
     <div class="alert">Add a domain first on the <a href="/domains" use:link>Domains</a> page.</div>
   {/if}
   {#if staging}
-    <div class="alert">
+    <div class="alert warning">
       Certificates come from the Let's Encrypt staging CA: apps refuse the portal's certificate, so signing in to them fails.
       Switch to production in the <a href="/settings" use:link>Settings</a>.
     </div>

@@ -503,8 +503,21 @@ test('Authelia Override: previewed, refused, applied and deleted; hidden from ot
   await form.getByRole('button', { name: 'Preview' }).click();
   await expect(form.getByRole('status')).toContainText('identity_providers.oidc.authorization_policies: who may sign in to a client is set on the OIDC clients page');
 
-  // Token lifetimes are accepted, and wait for a client.
-  await text.fill('identity_providers:\n  oidc:\n    lifespans:\n      access_token: 2h');
+  // Token lifetimes apply while a client is enabled (the Immich sample), and
+  // wait for one otherwise.
+  const lifetimes = 'identity_providers:\n  oidc:\n    lifespans:\n      access_token: 2h';
+  await text.fill(lifetimes);
+  await form.getByRole('button', { name: 'Preview' }).click();
+  await expect(diff).toContainText('+            access_token: 2h');
+  await expect(form.getByRole('status')).not.toContainText('is left out');
+  await page.goto('./#/oidc-clients');
+  const immich = page.getByRole('row', { name: /Immich/ });
+  await immich.getByRole('button', { name: 'Delete' }).click();
+  await confirmIdentity(page);
+  await expect(immich).toHaveCount(0);
+  await page.goto('./#/proxy');
+  await page.getByRole('button', { name: /Authelia/ }).click();
+  await text.fill(lifetimes);
   await form.getByRole('button', { name: 'Preview' }).click();
   await expect(form.getByRole('status')).toContainText('Valid. It changes nothing.');
   await expect(form.getByRole('status')).toContainText('identity_providers.oidc is left out while no OIDC client is enabled');
