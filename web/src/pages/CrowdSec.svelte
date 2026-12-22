@@ -8,9 +8,13 @@
   import CrowdSecNotices from '../components/CrowdSecNotices.svelte';
   import CrowdSecSwitch from '../components/CrowdSecSwitch.svelte';
   import CrowdSecBans from '../components/CrowdSecBans.svelte';
+  import CrowdSecDetections from '../components/CrowdSecDetections.svelte';
   import CrowdSecHelp from '../components/CrowdSecHelp.svelte';
 
-  const tabs = [{ id: 'bans', label: 'Bans', component: CrowdSecBans }];
+  const tabs = [
+    { id: 'bans', label: 'Bans', component: CrowdSecBans },
+    { id: 'detections', label: 'Detections', component: CrowdSecDetections },
+  ];
 
   let status = $state(null);
   let error = $state('');

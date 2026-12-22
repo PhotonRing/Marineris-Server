@@ -7,10 +7,10 @@ test('the CrowdSec page lists the Bans of this server, says why, and lifts one',
   const problems = watch(page);
   await page.goto('./');
   await page.getByRole('link', { name: 'CrowdSec', exact: true }).click();
-  await expect(page.getByRole('tab')).toHaveText(['Bans']);
+  await expect(page.getByRole('tab')).toHaveText(['Bans', 'Detections']);
   await expect(page.getByRole('button', { name: /^Lift the Ban of/ })).toHaveCount(4);
-  await expect(line(page, '198.51.100.23')).toContainText('crowdsecurity/http-probing after a Detection');
-  await expect(line(page, '198.51.100.23')).toContainText('crowdsecurity/http-sensitive-files after a Detection');
+  await expect(line(page, '198.51.100.23')).toContainText('Tried many addresses that do not exist after a Detection');
+  await expect(line(page, '198.51.100.23')).toContainText('Looked for files that should stay private after a Detection');
   await expect(line(page, '198.51.100.23')).toContainText('in 4 hours');
   await expect(line(page, '198.51.100.0/24')).toContainText('Scans from this hosting company on the command line');
   await expect(line(page, '2001:db8:bad:1::/64')).toContainText('by an Administrator');

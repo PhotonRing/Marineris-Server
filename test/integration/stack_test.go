@@ -459,6 +459,7 @@ networks:
 		freshStepUp(t, a, secret)
 		trustedAddressesAreApplied(t, a)
 		bannedVisitorPage(t, a)
+		scanIsDetected(t, a)
 		crowdSecIsTurnedOffAndOn(t, a)
 	}
 
