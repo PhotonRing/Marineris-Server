@@ -39,7 +39,8 @@ var refusedSchemes = []string{
 // CallbackAddress validates a Callback address of an OIDC client: a whole
 // https address, one with the app's own scheme (app.immich:///callback), or
 // http on the User's own computer. Authelia accepts more, wildcards included;
-// a User must only ever be sent back to the exact addresses of the app.
+// a User must only ever be sent back to the exact addresses of the app. It also
+// accepts any port for http://127.0.0.1 and http://[::1] (RFC 8252).
 func CallbackAddress(raw string) error {
 	const whole = "must be a whole address, like https://app.example.com/callback"
 	switch {
