@@ -54,13 +54,16 @@ func (s *Server) failedCrowdSec(err error) *Error {
 }
 
 // handleCrowdSecStatus says whether Bans are enforced and CrowdSec answers.
-// "problem" is the code of what is wrong, empty when it answers.
+// "problem" is the code of what is wrong, empty when it answers. "sharing" is
+// the choice about detected attacks, "sharing_applied" whether CrowdSec runs
+// with it.
 func (s *Server) handleCrowdSecStatus(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	problem := ""
 	if err := s.CrowdSec.Check(r.Context()); err != nil {
 		problem = s.failedCrowdSec(err).Code
 	}
-	return ok(w, map[string]any{"enabled": rc.settings.CrowdSecEnabled, "answering": problem == "", "problem": problem})
+	return ok(w, map[string]any{"enabled": rc.settings.CrowdSecEnabled, "answering": problem == "", "problem": problem,
+		"sharing": rc.settings.SharesDetections(), "sharing_applied": s.sharingApplied(r.Context(), rc.settings)})
 }
 
 // Where a Ban comes from.

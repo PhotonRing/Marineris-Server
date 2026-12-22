@@ -456,6 +456,7 @@ networks:
 		bansAreSeenAndLifted(t, a)
 		freshStepUp(t, a, secret)
 		trustedAddressesAreApplied(t, a)
+		sharingIsChosen(t, a, secret)
 		bannedVisitorPage(t, a)
 	}
 

@@ -219,6 +219,7 @@ func (s *Server) table() []Route {
 
 		// CrowdSec: Bans of this server, Trusted addresses
 		{G, "/api/crowdsec/status", Authed, Administrator, false, s.handleCrowdSecStatus},
+		{P, "/api/crowdsec/sharing", Authed, Administrator, false, s.handleSharingSet},
 		{G, "/api/crowdsec/bans", Authed, Administrator, false, s.handleBanList},
 		{P, "/api/crowdsec/bans/lift", Authed, Administrator, false, s.handleBanLift},
 		{G, "/api/crowdsec/trusted-addresses", Authed, Administrator, false, s.handleTrustedList},

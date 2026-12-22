@@ -162,22 +162,23 @@ func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request, rc *r
 	return ok(w, settingsView(rc.settings))
 }
 
-// settingsView leaves out the Authelia settings and the Server e-mail: they
-// are read and changed through their own endpoints (authelia_settings.go,
-// server_email.go).
+// settingsView leaves out the Authelia settings, the Server e-mail and the
+// choice about sharing detected attacks: they are read and changed through
+// their own endpoints (authelia_settings.go, server_email.go, sharing.go).
 func settingsView(st store.Settings) any {
 	return struct {
 		store.Settings
 		Authelia *struct{} `json:"authelia,omitempty"`
 		Email    *struct{} `json:"email,omitempty"`
+		Sharing  *struct{} `json:"crowdsec_sharing,omitempty"`
 	}{Settings: st}
 }
 
-// putSettings stores the general settings, leaving the Authelia settings and
-// the Server e-mail as they are: a Proxy & SSO Administrator may be changing them meanwhile.
+// putSettings stores the general settings, leaving those settingsView leaves
+// out as they are: someone else may be changing them meanwhile.
 func (s *Server) putSettings(ctx context.Context, next store.Settings) error {
 	_, err := s.Store.UpdateSettings(ctx, func(st *store.Settings) error {
-		next.Authelia, next.Email = st.Authelia, st.Email
+		next.Authelia, next.Email, next.CrowdSecSharing = st.Authelia, st.Email, st.CrowdSecSharing
 		*st = next
 		return nil
 	})
