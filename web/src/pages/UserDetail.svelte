@@ -6,7 +6,7 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import { onMount } from 'svelte';
   import { get, post, put, del, describe } from '../lib/api.js';
-  import { admittedText, namesOf, stillSignedIn } from '../lib/access.js';
+  import { APP_SESSION, admittedText, namesOf, stillSignedIn } from '../lib/access.js';
   import { path, navigate, link } from '../lib/router.js';
   import { app, toast, loadSession } from '../lib/state.svelte.js';
   import Modal from '../components/Modal.svelte';
@@ -286,8 +286,7 @@
         <p class="small muted">None admits them.</p>
       {/each}
       <p class="small muted">
-        When they lose access, they are refused at their next sign-in. The app itself may keep them signed in until its own
-        session ends.
+        When they lose access, they are refused at their next sign-in. {APP_SESSION}
       </p>
     </div>
 
@@ -375,7 +374,7 @@
 <Modal bind:open={deleteOpen} title="Delete {user?.username}">
   <p>Their passkeys, authenticator, Group memberships and sessions are removed. This cannot be undone.</p>
   <!-- One line: an alert keeps line breaks. -->
-  <div class="alert warning">The account they have in each app stays there, and a later User with the same Username or e-mail could inherit it: delete it in the app too. {#if user?.clients?.length}OIDC clients that admit them: <strong>{namesOf(user.clients)}</strong>. The app itself may keep them signed in until its own session ends.{/if}</div>
+  <div class="alert warning">The account they have in each app stays there, and a later User with the same Username or e-mail could inherit it: delete it in the app too. {#if user?.clients?.length}OIDC clients that admit them: <strong>{namesOf(user.clients)}</strong>. {APP_SESSION}{/if}</div>
   <div class="field">
     <label for="dc">Type the Username to confirm</label>
     <input id="dc" bind:value={deleteConfirm} autocomplete="off" />

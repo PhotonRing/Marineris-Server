@@ -2,6 +2,8 @@
   // The apps that sign their users in through Marineris.
   import { onMount } from 'svelte';
   import { get, post, del, describe } from '../lib/api.js';
+  import { APP_SESSION } from '../lib/access.js';
+  import { warningValues } from '../lib/clientwarnings.js';
   import { toast } from '../lib/state.svelte.js';
   import { link, navigate, path } from '../lib/router.js';
   import OidcClientForm from '../components/OidcClientForm.svelte';
@@ -55,9 +57,8 @@
     forgetRoute();
   }
 
-  const about = (c, code) => c.warnings.find((w) => w.code === code)?.values;
-  const mismatch = (c) => about(c, 'address_mismatch');
-  const withoutEmail = (c) => about(c, 'no_email');
+  const mismatch = (c) => warningValues(c, 'address_mismatch');
+  const withoutEmail = (c) => warningValues(c, 'no_email');
 
   function created({ client_secret: secret, ...client }) {
     closeNew();
@@ -77,7 +78,7 @@
     }
   }
 
-  const NOBODY = 'Nobody will be able to sign in to the app through Marineris any more. The app itself may keep people signed in until its own session ends.';
+  const NOBODY = `Nobody will be able to sign in to the app through Marineris any more. ${APP_SESSION}`;
 
   function setEnabled(c, on) {
     if (!on && !confirm(`Turn off the OIDC client ${c.name}? ${NOBODY} You can turn it on again: its setup and its secret are kept.`)) return;
@@ -145,9 +146,9 @@
                 {#if withoutEmail(c)}<span class="badge warn" title="The app needs an e-mail address, and gets none for: {withoutEmail(c).join(', ')}">e-mail missing</span>{/if}
               </td>
               <td class="mono small">{c.client_id}</td>
-              <td class="mono small">{#if about(c, 'no_domain')}<span class="badge warn" title="Its domain was removed: it has no issuer">no domain</span>{:else}{c.domain}{/if}</td>
+              <td class="mono small">{#if warningValues(c, 'no_domain')}<span class="badge warn" title="Its domain was removed: it has no issuer">no domain</span>{:else}{c.domain}{/if}</td>
               <td>
-                {#if c.auth === 'restricted'}<RestrictedTo list={c.allow_list} empty={!!about(c, 'empty_allow_list')} />
+                {#if c.auth === 'restricted'}<RestrictedTo list={c.allow_list} empty={!!warningValues(c, 'empty_allow_list')} />
                 {:else}<span class="badge ok" title="Any User, with two factors">Any User</span>{/if}
               </td>
               <td>{#if c.enabled}<span class="badge ok">On</span>{:else}<span class="badge" title="Nobody can sign in to the app through Marineris">Off</span>{/if}</td>

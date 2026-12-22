@@ -10,10 +10,13 @@ export function allowText(list) {
 // Every name of routes or clients, for a warning before a change.
 export const namesOf = (items) => items.map((x) => x.name).join(', ');
 
-// Before cutting someone's access: the apps that may keep them signed in, among
-// the clients that admit them; '' without any.
+// What Marineris cannot do when someone loses access to an app.
+export const APP_SESSION = 'The app itself may keep people signed in until its own session ends.';
+
+// Before cutting someone's access: the same, with the clients that admit them;
+// '' without any.
 export const stillSignedIn = (clients) =>
-  clients?.length ? ` The app itself may keep them signed in until its own session ends: ${namesOf(clients)}.` : '';
+  clients?.length ? ` OIDC clients that admit them: ${namesOf(clients)}. ${APP_SESSION}` : '';
 
 // The same list as the forms edit it and the API takes it: Group names and User ids.
 export const allowChoice = (list) => ({

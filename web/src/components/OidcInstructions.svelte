@@ -1,6 +1,7 @@
 <script>
   // What to paste into the app of an OIDC client: the steps of its preset, or
   // the values that any app asks for. Mounted while it is open.
+  import { warningValues } from '../lib/clientwarnings.js';
   import CopyField from './CopyField.svelte';
   import Modal from './Modal.svelte';
   import OidcEmailNote from './OidcEmailNote.svelte';
@@ -13,7 +14,7 @@
   let open = $state(true);
   // Without an issuer, there is nothing to set up.
   let guided = $derived(preset && client.issuer);
-  let withoutEmail = $derived(client.warnings.find((w) => w.code === 'no_email')?.values);
+  let withoutEmail = $derived(warningValues(client, 'no_email'));
 </script>
 
 {#snippet lostSecret()}
@@ -77,7 +78,7 @@
   {:else}
     {@render values()}
   {/if}
-  {#if client.warnings.some((w) => w.code === 'route_access')}<OidcPortalNote />{/if}
+  {#if warningValues(client, 'route_access')}<OidcPortalNote />{/if}
   <p class="small muted">
     {#if client.refresh_tokens}
       At each sign-in to the app, the portal asks its Users for their Consent to give it their name, e-mail and Groups, and to

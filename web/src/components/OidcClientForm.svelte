@@ -4,8 +4,9 @@
   // Mounted while it is open.
   import { untrack } from 'svelte';
   import { post, put } from '../lib/api.js';
-  import { accessBody, accessChange, accessForm } from '../lib/access.js';
+  import { APP_SESSION, accessBody, accessChange, accessForm } from '../lib/access.js';
   import { proposed, reproposed } from '../lib/clientroute.js';
+  import { warningValues } from '../lib/clientwarnings.js';
   import { formError } from '../lib/formerror.svelte.js';
   import { toast } from '../lib/state.svelte.js';
   import Modal from './Modal.svelte';
@@ -40,11 +41,11 @@
   let free = $derived(routes.filter((r) => !r.client || r.client.id === client?.id));
   let route = $derived(routes.find((r) => r.id === form.route_id) ?? null);
   // The server judged the saved addresses against the saved route.
-  let elsewhere = $derived((form.route_id === client?.route?.id && client?.warnings.find((w) => w.code === 'address_mismatch')?.values) || []);
+  let elsewhere = $derived((form.route_id === client?.route?.id && warningValues(client, 'address_mismatch')) || []);
 
   let preset = $derived(presets.find((p) => p.id === form.preset) ?? null);
   let address = $state(''); // of an app without a route, typed for the preset
-  let withoutEmail = $derived(client?.warnings.find((w) => w.code === 'no_email')?.values);
+  let withoutEmail = $derived(warningValues(client, 'no_email'));
 
   // Another preset, route or address fills the form in again.
   function choose(change) {
@@ -121,8 +122,7 @@
     {#if withoutEmail}<OidcEmailNote users={withoutEmail} />{/if}
     {#if client}
       <p class="small muted">
-        Someone who loses access is refused at their next sign-in. The app itself may keep them signed in until its own
-        session ends.
+        Someone who loses access is refused at their next sign-in. {APP_SESSION}
       </p>
     {/if}
     <OidcOptionFields {form} {error} existing={!!client} />

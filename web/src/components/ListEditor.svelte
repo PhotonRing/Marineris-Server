@@ -1,6 +1,6 @@
 <script>
   import X from '@lucide/svelte/icons/x';
-  // Editable list of strings (volumes, ports, networks).
+  // Editable list of strings (volumes, ports, networks, Callback addresses).
   let { items = $bindable([]), placeholder = '', addLabel = 'Add', disabled = false, suggestions = [], id = '', itemLabel = '' } = $props();
   const listId = `list-${Math.random().toString(36).slice(2)}`;
 </script>
