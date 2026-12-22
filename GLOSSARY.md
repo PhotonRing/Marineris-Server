@@ -87,7 +87,7 @@ An address of the app where a User may be sent back after signing in; any other 
 _Avoid_: redirect URI (the apps' own word for it)
 
 **Consent**:
-A User's agreement that an OIDC client receives their name, e-mail and Groups. It is asked once per User and client, then remembered for a limited time.
+A User's agreement that an OIDC client receives their name, e-mail and Groups. It is asked at each sign-in, unless the User turns on "Remember Consent": it is then remembered for a year. It cannot be remembered for a client that keeps Users signed in.
 _Avoid_: authorization, permission
 
 **Override**:
