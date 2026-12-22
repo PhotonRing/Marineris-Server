@@ -61,7 +61,7 @@
           password_min_score: f.password_min_score,
         }),
       );
-      toast('Sign-in settings saved and applied');
+      toast('Authelia settings saved and applied');
       await loadSession(); // carries the password policy
       onsaved();
     } catch (err) {
@@ -81,7 +81,7 @@
   {#if error}<div class="alert error">{error}</div>{/if}
 {:else if !canEdit}
   <div class="card">
-    <h2>Sign-in settings</h2>
+    <h2>Authelia settings</h2>
     <p class="small muted">Only the Owner and Proxy &amp; SSO Administrators can change them.</p>
     <table>
       <tbody>
@@ -95,7 +95,7 @@
 {:else}
   <!-- novalidate: the server says what is out of range, next to the field. -->
   <form class="card" onsubmit={save} novalidate aria-labelledby="as-title">
-    <h2 id="as-title">Sign-in settings</h2>
+    <h2 id="as-title">Authelia settings</h2>
     <p class="small muted">Saving restarts Authelia for a few seconds; nobody is signed out by the restart.</p>
 
     <h3>Sessions</h3>

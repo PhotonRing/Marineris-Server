@@ -1,11 +1,12 @@
 // The Overrides in the static demo: same answers as internal/api/overrides.go
 // (override-caddy.js has Caddy's rules). There is no YAML library here: the
 // demo reads the Authelia Override as `key: value` lines, nested by
-// indentation, and refuses the same main keys as internal/authelia/override.go.
+// indentation, and refuses the same settings as internal/authelia/override.go
+// (overrides.test.js compares both on the refusals the Go tests record).
 import { generatedCaddy, mergeCaddy } from './override-caddy.js';
 
 const ALLOWED = ['default_2fa_method', 'definitions', 'duo_api', 'identity_providers', 'log', 'ntp', 'privacy_policy', 'theme', 'totp', 'webauthn'];
-const FORM = 'is set in the Sign-in settings form';
+const FORM = 'is set in the Authelia settings form';
 const REFUSED = {
   access_control: 'access rules come from the Routes page',
   authentication_backend: 'Users are managed by Marineris',
@@ -19,44 +20,100 @@ const REFUSED = {
   certificates_directory: 'would change which mail servers are trusted',
   telemetry: 'would open an unprotected port to other containers',
 };
-const between = (lo, hi) => (v) => (/^\d+$/.test(v) && +v >= lo && +v <= hi ? '' : `must be a number between ${lo} and ${hi}`);
+const FACTORS = 'would weaken the second factor';
+const DEMO_ONLY = 'the demo only reads "key: value" lines, nested by indentation';
+// A value is { text, quoted }, or null when the line has none.
+const isBool = (v) => (v && !v.quoted && /^(true|True|TRUE|false|False|FALSE)$/.test(v.text) ? '' : 'must be true or false');
+const isOn = (v) => !!v && !isBool(v) && v.text.toLowerCase() === 'true';
+const between = (lo, hi) => (v) => (v && !v.quoted && /^\d+$/.test(v.text) && +v.text >= lo && +v.text <= hi ? '' : `must be a number between ${lo} and ${hi}`);
 const VALUES = {
+  'totp.disable': isBool,
+  'webauthn.disable': isBool,
   'totp.skew': between(0, 2),
   'totp.period': between(15, 60),
-  'totp.disable_reuse_security_policy': (v) => (v === 'false' ? '' : 'would weaken the second factor: a code could be used twice'),
-  'log.level': (v) => (['info', 'warn', 'error'].includes(v) ? '' : 'must be "info", "warn" or "error": the others write addresses that may hold tokens to the log'),
+  'totp.allowed_periods': () => 'must be a list',
+  'totp.disable_reuse_security_policy': (v) => (!isBool(v) && !isOn(v) ? '' : `${FACTORS}: a code could be used twice`),
+  'log.level': (v) => (['info', 'warn', 'error'].includes(v?.text) ? '' : 'must be "info", "warn" or "error": the others write addresses that may hold tokens to the log'),
   'log.file_path': () => "Authelia logs to its container's log",
-  'webauthn.selection_criteria.user_verification': (v) => (['preferred', 'required'].includes(v) ? '' : 'would weaken the second factor: must be "preferred" or "required"'),
+  'webauthn.selection_criteria.user_verification': (v) => (['preferred', 'required'].includes(v?.text) ? '' : `${FACTORS}: must be "preferred" or "required"`),
+  'webauthn.user_verification': () => 'use webauthn.selection_criteria.user_verification',
 };
+const POLICIES = ['policy', 'default_policy', 'authorization_policy'];
 
-// The settings of a text, as [path, value] pairs; throws { key, why }.
+// The text as nested Maps, whose other values are { text, quoted } or null;
+// throws { key, why }.
 function parse(text) {
-  const out = [];
-  const open = []; // the sections the line is in: { indent, key }
-  for (const line of text.split('\n')) {
-    if (!line.trim() || line.trim().startsWith('#')) continue;
+  if (new TextEncoder().encode(text).length > 64 << 10) throw { key: '', why: 'the Override is longer than 64 KiB' };
+  const root = new Map();
+  const open = [{ indent: 0, map: root, lines: new Map() }]; // the sections the line is in
+  let parent = null; // { map, key, indent } of a line that ends with ":"
+  text.split('\n').forEach((line, n) => {
+    if (!line.trim() || line.trim().startsWith('#')) return;
     const m = line.match(/^( *)([^\s:]+):(?:\s+(.*?))?\s*$/);
-    if (!m) throw { key: '', why: 'the demo only reads "key: value" lines, nested by indentation' };
+    if (!m) throw { key: '', why: DEMO_ONLY };
     const indent = m[1].length;
-    while (open.length && open.at(-1).indent >= indent) open.pop();
-    const path = [...open.map((s) => s.key), m[2]];
-    const key = path.join('.');
-    const value = (m[3] ?? '').replace(/\s+#.*$/, '');
-    // Inline maps, lists, anchors and text blocks: the server reads them.
-    if (/^[{[&*!|>]/.test(value)) throw { key: '', why: 'the demo only reads "key: value" lines, nested by indentation' };
-    if (!/^[a-z0-9_-]+$/.test(m[2])) throw { key, why: 'is not a valid key: only lowercase letters, digits, "_" and "-"' };
-    if (path.length === 1 && !ALLOWED.includes(m[2]) && !REFUSED[m[2]]) throw { key, why: 'is not a key an Override may set' };
-    if (!value) {
-      open.push({ indent, key: m[2] });
-      continue;
+    if (parent && indent > parent.indent) {
+      const map = new Map();
+      parent.map.set(parent.key, map);
+      open.push({ indent, map, lines: new Map() });
     }
-    const why = REFUSED[path[0]] || (/(secret|key|password|_file)$/.test(m[2]) ? 'secrets cannot be set in an Override' : VALUES[key]?.(value));
-    if (why) throw { key, why };
-    out.push([path, value]);
+    while (open.length > 1 && open.at(-1).indent > indent) open.pop();
+    const { map, lines, indent: expected } = open.at(-1);
+    const [, , key, raw = ''] = m;
+    const value = raw.replace(/(^|\s+)#.*$/, '');
+    // Lists, inline maps, anchors, escapes...: the server reads them.
+    const quoted = value.match(/^'([^']*)'$|^"([^"\\]*)"$/);
+    if (indent !== expected || /^["'?-]/.test(key) || key === '<<' || (!quoted && /^[{[&*!|>"'%@`-]|: /.test(value) && !/^-\d+$/.test(value))) throw { key: '', why: DEMO_ONLY };
+    if (lines.has(key)) throw { key: '', why: `yaml: unmarshal errors:\n  line ${n + 1}: mapping key "${key}" already defined at line ${lines.get(key)}` };
+    lines.set(key, n + 1);
+    map.set(key, value && !/^(~|null|Null|NULL)$/.test(value) ? { text: quoted ? (quoted[1] ?? quoted[2]) : value, quoted: !!quoted } : null);
+    parent = value ? null : { map, key, indent };
+  });
+  if (!root.size) throw { key: '', why: 'the Override is empty: delete it instead' };
+  return root;
+}
+
+const sortedKeys = (map) => [...map.keys()].sort();
+
+// Like checkOverride in internal/authelia/override.go.
+function check(map, path = []) {
+  for (const k of sortedKeys(map)) {
+    const v = map.get(k);
+    const at = [...path, k];
+    const key = at.join('.');
+    const refuse = (why, name = key) => {
+      throw { key: name, why };
+    };
+    if (!/^[a-z0-9_-]+$/.test(k)) refuse('is not a valid key: only lowercase letters, digits, "_" and "-"');
+    if (!path.length && !ALLOWED.includes(k)) {
+      if (!Object.hasOwn(REFUSED, k)) refuse('is not a key an Override may set');
+      refuse(REFUSED[k], v instanceof Map ? `${k}.${sortedKeys(v)[0]}` : k);
+    }
+    if (/(secret|key|password|_file)$/.test(k)) refuse('secrets cannot be set in an Override');
+    if (POLICIES.includes(k) && (!v?.text || /^(one_factor|bypass)$/i.test(v.text))) refuse('must ask for two factors');
+    const why = Object.hasOwn(VALUES, key) && VALUES[key](v);
+    if (why) refuse(why);
+    if (v instanceof Map) check(v, at);
   }
-  const on = (k) => out.some(([p, v]) => p.join('.') === k && v === 'true');
-  if (on('totp.disable') && on('webauthn.disable')) throw { key: 'webauthn.disable', why: 'TOTP and WebAuthn cannot both be off: no second factor would be left' };
-  if (!out.length) throw { key: '', why: 'the Override is empty: delete it instead' };
+}
+
+// The settings of a text, as [path, value] pairs. isSection tells whether the
+// generated file has a mapping at a path.
+function settings(text, isSection) {
+  const patch = parse(text);
+  check(patch);
+  const out = [];
+  const walk = (map, path) => {
+    for (const k of sortedKeys(map)) {
+      const v = map.get(k);
+      const at = [...path, k];
+      if (v instanceof Map) walk(v, at);
+      else if (isSection(at)) throw { key: at.join('.'), why: 'must be a mapping (key: value)' };
+      else out.push([at, v === null ? 'null' : v.quoted ? `'${v.text}'` : v.text]);
+    }
+  };
+  walk(patch, []);
+  if (isOn(patch.get('totp')?.get?.('disable')) && isOn(patch.get('webauthn')?.get?.('disable'))) throw { key: 'webauthn.disable', why: 'TOTP and WebAuthn cannot both be off: no second factor would be left' };
   return out;
 }
 
@@ -83,9 +140,19 @@ function set(lines, path, value) {
   });
 }
 
-function merge(generated, text) {
+export function mergeAuthelia(generated, text) {
   const lines = generated.split('\n');
-  for (const [path, value] of parse(text)) set(lines, path, value);
+  // A mapping has no value on its own line, and deeper lines below it.
+  const isSection = (path) => {
+    let at = -1;
+    for (const [depth, key] of path.entries()) {
+      const pad = '    '.repeat(depth);
+      at = lines.findIndex((l, i) => i > at && l.startsWith(`${pad}${key}:`));
+      if (at < 0 || lines.slice(0, at).lastIndexOf('---') >= 0) return false;
+    }
+    return /:$/.test(lines[at]) && /^ +[a-z0-9_-]+:/.test(lines[at + 1]);
+  };
+  for (const [path, value] of settings(text, isSection)) set(lines, path, value);
   return lines.join('\n');
 }
 
@@ -126,7 +193,7 @@ export function overrides({ db, ok, fail, notFound, audit, applied }) {
   // The configuration of a component, with its Override for those who may
   // see it.
   const generated = (component) => (component === 'caddy' ? generatedCaddy(db) : db.configs[component]);
-  const merged = (component, text) => (component === 'caddy' ? mergeCaddy(db, text) : merge(db.configs.authelia, text));
+  const merged = (component, text) => (component === 'caddy' ? mergeCaddy(db, text) : mergeAuthelia(db.configs.authelia, text));
   const content = (component) => {
     const o = db.overrides[component];
     if (!o || o.suspended || !mayEdit()) return generated(component);
@@ -139,7 +206,7 @@ export function overrides({ db, ok, fail, notFound, audit, applied }) {
 
   // Like configmgr/suspend.go: after a change, an Override that no longer
   // fits is suspended, and stays so until it is saved again or deleted.
-  const check = (component, reason) => {
+  const recheck = (component, reason) => {
     const o = db.overrides[component];
     if (!o || o.suspended) return;
     try {
@@ -206,5 +273,5 @@ export function overrides({ db, ok, fail, notFound, audit, applied }) {
       }
     })],
   ];
-  return { routes, content, check, suspended, mayEdit, refusal, recorded, restore, states: () => ({ caddy: state('caddy'), authelia: state('authelia') }) };
+  return { routes, content, check: recheck, suspended, mayEdit, refusal, recorded, restore, states: () => ({ caddy: state('caddy'), authelia: state('authelia') }) };
 }

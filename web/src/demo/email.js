@@ -1,7 +1,10 @@
 // The Server e-mail in the static demo: same fields and messages as
 // internal/authelia/email.go and internal/api/server_email.go. Nothing is
 // sent: a test succeeds, unless the username contains "wrong".
+import { accountName } from './override-caddy-schema.js';
+
 const HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
+const SENDER = /^[\p{L}\p{N}]([\p{L}\p{M}\p{N} ._()'’&,+!:/#@|-]{0,98}[\p{L}\p{M}\p{N}._()'’&,+!:/#@|-])?$/u;
 const ADDRESS = /^[A-Za-z0-9_+.-]+@([A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]*$/;
 
 export function emailRoutes({ db, ok, fail, notFound, audit, applied }) {
@@ -16,8 +19,10 @@ export function emailRoutes({ db, ok, fail, notFound, audit, applied }) {
     if (!(next.port >= 1 && next.port <= 65535)) return refuse('port', 'must be between 1 and 65535');
     if (!['tls', 'starttls'].includes(next.security)) return refuse('security', 'must be "tls" or "starttls"');
     if (!next.username) return refuse('username', 'is required');
+    if (accountName(next.username)) return refuse('username', accountName(next.username));
     const named = next.sender.match(/^"?([^"<>]*?)"?\s*<([^<>]+)>$/);
     if (!ADDRESS.test(named ? named[2] : next.sender)) return refuse('sender', 'must be an address like name@example.com or Name <name@example.com>');
+    if (named?.[1] && !SENDER.test(named[1])) return refuse('sender', 'must have a name of 1-100 characters: letters, digits, spaces, apostrophes or any of . _ ( ) & , + ! : / # @ | -, starting with a letter or digit');
     if (named?.[1]) next.sender = `"${named[1]}" <${named[2]}>`;
     if (!b.password) {
       if (!db.email) return refuse('password', 'is required');

@@ -376,11 +376,11 @@ test('proxy & SSO: switching tabs before the first answer shows the file of the 
   await expect(page.locator('pre')).toContainText('access_control:');
 });
 
-test('sign-in settings: an out-of-range value is refused, a valid one is applied', async ({ page }) => {
+test('Authelia settings: an out-of-range value is refused, a valid one is applied', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/proxy');
   await page.getByRole('button', { name: /Authelia/ }).click();
-  const form = page.getByRole('form', { name: 'Sign-in settings' });
+  const form = page.getByRole('form', { name: 'Authelia settings' });
   const inactivity = form.getByLabel('Longest inactivity', { exact: true });
   await expect(inactivity).toHaveValue('30');
   await expect(form.getByText('5 minutes to 1 day')).toBeVisible();
@@ -444,7 +444,7 @@ test('Authelia Override: previewed, refused, applied and deleted; hidden from ot
   // What keeps the server secure is refused, by name.
   await text.fill('regulation:\n  max_retries: 0');
   await form.getByRole('button', { name: 'Preview' }).click();
-  await expect(form.getByRole('status')).toContainText('regulation.max_retries: the Login ban is set in the Sign-in settings form');
+  await expect(form.getByRole('status')).toContainText('regulation.max_retries: the Login ban is set in the Authelia settings form');
   await form.getByRole('button', { name: 'Apply' }).click();
   await expect(form.getByRole('alert')).toContainText('regulation.max_retries');
 
