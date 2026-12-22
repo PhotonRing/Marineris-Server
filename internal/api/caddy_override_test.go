@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/photonring/marineris-server/internal/caddy"
+	"github.com/photonring/marineris-server/internal/golden"
 	"github.com/photonring/marineris-server/internal/store"
 )
 
@@ -219,6 +220,9 @@ func TestARefusedCaddyOverrideSaysWhereAndWhy(t *testing.T) {
 	nested := func(h string) string {
 		return handlers(`{"handler": "subroute", "routes": [{"handle": [` + h + `]}]}`)
 	}
+	nestedMatch := func(m string) string {
+		return handlers(`{"handler": "subroute", "routes": [{"match": [` + m + `], "handle": [{"handler": "error"}]}]}`)
+	}
 	proxy := func(dial, more string) string {
 		return handlers(fmt.Sprintf(`{"handler": "reverse_proxy", "upstreams": [{"dial": %q}]%s}`, dial, more))
 	}
@@ -234,6 +238,7 @@ func TestARefusedCaddyOverrideSaysWhereAndWhy(t *testing.T) {
 		return ops(op("merge", "app:pki", `{"certificate_authorities": {"home": `+ca+`}}`))
 	}
 
+	var refusals golden.Refusals
 	for _, c := range []struct{ text, want string }{
 		// The text.
 		{`{}`, "must be a JSON list"},
@@ -262,6 +267,14 @@ func TestARefusedCaddyOverrideSaysWhereAndWhy(t *testing.T) {
 		{ops(op("replace", "site:docs.example.com", `[]`)), "not allowed"},
 		{ops(op("add_handlers", "site:gone.example.com", `[{"handler": "error"}]`)), "no such site"},
 		{ops(op("add_handlers", "site:off.example.com", `[{"handler": "error"}]`)), "no such site"},
+
+		// What Caddy would refuse, and write to its log.
+		{nestedMatch(`{"client_ip": {"ranges": ["10.0.0.0/33"]}}`), "client_ip.ranges[0]: must be an IP address or a range"},
+		{nestedMatch(`{"remote_ip": {"ranges": ["private"]}}`), "remote_ip.ranges[0]: must be an IP address or a range"},
+		{nestedMatch(`{"host": ["*"]}`), "host[0]: "},
+		{nestedMatch(`{"method": ["get"]}`), "method[0]: must be a method in capitals"},
+		{nestedMatch(`{"protocol": "gopher"}`), "protocol: must be one of"},
+		{nestedMatch(`{"path_regexp": {"name": "a.b", "pattern": "a"}}`), "path_regexp.name: must be"},
 
 		// Hosts and ports.
 		{route(`[]`), "payload.match: is required"},
@@ -311,6 +324,7 @@ func TestARefusedCaddyOverrideSaysWhereAndWhy(t *testing.T) {
 		{handlers(`{"handler": "headers", "request": {"delete": ["Remote-*"]}}`), "not a header name"},
 		{handlers(`{"handler": "headers", "request": {"delete": ["*"]}}`), "not a header name"},
 		{proxy("api:80", `, "headers": {"request": {"set": {"Remote-Email": ["x"]}}}`), "set by the sign-in only"},
+		{proxy("0123456789ab:8080", ""), "looks like the ID of a container"},
 		{proxy("marineris:8080", ""), "one of Marineris's own services"},
 		{proxy("marineris-authelia:9091", ""), "one of Marineris's own services"},
 		{proxy("socket-proxy:2375", ""), "one of Marineris's own services"},
@@ -362,7 +376,9 @@ func TestARefusedCaddyOverrideSaysWhereAndWhy(t *testing.T) {
 		if r.Status != 400 || r.code() != "override_refused" || !strings.Contains(problem(r), c.want) {
 			t.Errorf("%.200s\n  want %q, got %d %s", c.text, c.want, r.Status, problem(r))
 		}
+		refusals.Add(c.text, errors.New(problem(r)))
 	}
+	refusals.Compare(t, "testdata/caddy-override-refusals.golden.json")
 	twice := strings.TrimSuffix(server(`[":8443"]`, "a.other.org"), "]") + "," + strings.TrimPrefix(server(`[":8443"]`, "b.other.org"), "[")
 	if r := owner.do("PUT", caddyOverridePath, text(twice)); r.Status != 400 || !strings.Contains(problem(r), "operation 2 (add_server on app:http): payload.listen") {
 		t.Errorf("same port twice: %d %s", r.Status, r.Raw)

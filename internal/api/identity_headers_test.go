@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/photonring/marineris-server/internal/store"
@@ -100,6 +101,8 @@ func TestRoutesCannotTargetMarinerisItself(t *testing.T) {
 		container("marineris-socket-proxy"), container("marineris-valkey"),
 		url("http://marineris:8080"), url("http://authelia:9091"), url("http://socket-proxy:2375"), url("http://crowdsec:8080"),
 		url("http://marineris-caddy.marineris-apps"),
+		// Docker also resolves the ID of a container.
+		container("0123456789ab"), container(strings.Repeat("0a", 32)), container("0123456789ab.marineris_ui"), url("http://0123456789ab:8080"),
 	} {
 		for method, path := range map[string]string{"POST": "/api/routes", "PUT": fmt.Sprintf("/api/routes/%v", id)} {
 			r := bob.do(method, path, body)
@@ -113,6 +116,7 @@ func TestRoutesCannotTargetMarinerisItself(t *testing.T) {
 		t.Errorf("%d configurations loaded", n-loads)
 	}
 	// Names that only look alike.
+	mustRoute(t, bob, "POST", "/api/routes", routeTo("three", "external", map[string]any{"url": "http://0123456789ab.lan"}))
 	mustRoute(t, bob, "POST", "/api/routes", routeTo("one", "container", map[string]any{"container": "marineris-backup", "port": 80}))
 	mustRoute(t, bob, "POST", "/api/routes", routeTo("two", "external", map[string]any{"url": "https://marineris.example.org"}))
 }

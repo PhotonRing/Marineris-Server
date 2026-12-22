@@ -1,12 +1,14 @@
 package caddy
 
 import (
+	"errors"
 	"net"
 	"net/url"
 	"slices"
 	"strings"
 
 	"github.com/photonring/marineris-server/internal/store"
+	"github.com/photonring/marineris-server/internal/validate"
 )
 
 // ownServices are the services of the Marineris stack (deploy/compose.yml).
@@ -35,13 +37,29 @@ func hostOf(hostport string) string {
 	return h
 }
 
-// TargetsOwnService tells whether a route leads to one of Marineris's own
+// checkTarget refuses a host that is, or may be, one of Marineris's own
+// containers. An IP address passes: it says nothing of what is behind it.
+func (env Env) checkTarget(host string) error {
+	if env.OwnService(host) {
+		return errors.New("is one of Marineris's own services")
+	}
+	name, network, _ := strings.Cut(strings.TrimPrefix(host, "/"), ".")
+	if validate.ContainerID(name) && (network == "" || strings.HasPrefix(network, "marineris")) {
+		return errors.New("looks like the ID of a container: give its name")
+	}
+	return nil
+}
+
+// CheckRouteTarget refuses a route that leads to one of Marineris's own
 // services. Checked when a route is saved, not by Validate: a route saved by
 // an earlier version must not block every other change.
-func (env Env) TargetsOwnService(r *store.Route) bool {
+func (env Env) CheckRouteTarget(r *store.Route) error {
+	host := r.Target.Container
 	if r.Kind == store.RouteExternal {
-		u, err := url.Parse(r.Target.URL)
-		return err == nil && env.OwnService(u.Hostname())
+		host = ""
+		if u, err := url.Parse(r.Target.URL); err == nil { // or refused by Validate
+			host = u.Hostname()
+		}
 	}
-	return env.OwnService(r.Target.Container)
+	return env.checkTarget(host)
 }

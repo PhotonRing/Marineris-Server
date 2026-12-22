@@ -167,9 +167,9 @@ func TestServerEmailFieldsAreChecked(t *testing.T) {
 		{"host", ""}, {"host", "smtp"}, {"host", "10.0.0.1"}, {"host", "smtp.example.com/x"},
 		{"port", 0}, {"port", 65536},
 		{"security", ""}, {"security", "none"}, {"security", "plain"},
-		{"username", ""}, {"username", "a\nb"},
+		{"username", ""}, {"username", "a\nb"}, {"username", "{{ env }}"},
 		{"password", ""}, {"password", "a\nb"},
-		{"sender", ""}, {"sender", "nobody"}, {"sender", "a@example.com\r\nBcc: b@example.com"},
+		{"sender", ""}, {"sender", "nobody"}, {"sender", "a@example.com\r\nBcc: b@example.com"}, {"sender", "{a} <a@example.com>"},
 	} {
 		body := serverEmail(map[string]any{c.field: c.value})
 		for _, call := range [][2]string{{"PUT", serverEmailPath}, {"POST", serverEmailPath + "/test"}} {
