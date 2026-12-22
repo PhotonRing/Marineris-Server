@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/photonring/marineris-server/internal/authelia"
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/store"
@@ -220,18 +219,10 @@ func TestAnInterruptedOIDCClientLeavesNothingBehind(t *testing.T) {
 		t.Fatal(err)
 	}
 	good := installed(m)
-	_, hash, err := authelia.NewClientSecret()
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := &store.OIDCClient{ClientID: "cloud", Name: "Cloud", SecretHash: hash,
-		OIDCClientOptions: store.OIDCClientOptions{PKCE: true, SecretMethod: authelia.SecretMethods[0]},
-		Callbacks:         []string{"https://cloud.example.com/cb"}, Enabled: true}
+	client := cloudClient(t)
 	m.AutheliaHealth = func(context.Context) error { die(); return nil }
 	m = killed(t, m, func(m *Manager) {
-		_ = m.ChangeOIDCClients(ctx, "admin", "client", func([]*store.OIDCClient) ([]*store.OIDCClient, error) {
-			return []*store.OIDCClient{client}, nil
-		}, func(ctx context.Context) error { return st.CreateOIDCClient(ctx, client) })
+		_ = addClient(ctx, m, st, client)
 	})
 	if !strings.Contains(installed(m), "cloud.example.com") || len(must(os.ReadFile(m.oidcFilePath()))) == 0 {
 		t.Fatal("precondition: the client's files are installed")

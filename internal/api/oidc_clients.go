@@ -227,7 +227,7 @@ func (s *Server) applyClientFields(ctx context.Context, c *store.OIDCClient, f o
 			return err
 		}
 	}
-	if err := f.oidcOptionFields.applyTo(c); err != nil {
+	if err := f.applyTo(c); err != nil {
 		return err
 	}
 	c.Name, c.DomainID, c.Access = name, domainID, access
