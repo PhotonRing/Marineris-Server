@@ -274,9 +274,10 @@ func (m *Manager) DeleteAutheliaUser(ctx context.Context, username string) error
 	}
 	defer db.Close()
 	// What they granted to apps goes first: it refers to their OIDC subject.
-	tables, err := grantTables(ctx, db)
-	if err != nil {
-		return err
+	// Not being able to delete it is no reason to keep the rest.
+	tables, unknown := grantTables(ctx, db)
+	if unknown != nil {
+		tables = nil
 	}
 	var grants []grant
 	if err := inTx(ctx, db, func(tx *sql.Tx) (err error) {
@@ -295,7 +296,7 @@ func (m *Manager) DeleteAutheliaUser(ctx context.Context, username string) error
 		return err
 	}
 	if len(grants) == 0 {
-		return nil
+		return unknown
 	}
 	clients, err := m.store.ListOIDCClients(ctx) // for their names only
 	if err != nil {

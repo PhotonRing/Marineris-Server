@@ -193,10 +193,12 @@ test('a Restricted client signs in the Users on its Allow-list only', async ({ b
   await expectRefused(browser, 'admin', PASSWORD);
 
   // The Owner added as a User, next to the Group: either is enough.
+  // Their remembered Consent went with their access: they are asked again.
   const { user } = await call('GET', '/api/auth/session');
   await restrict({ groups: ['crew'], users: [user.id] });
   const mine = await (await browser.newContext()).newPage();
   await signIn(mine);
+  await mine.getByRole('button', { name: 'Accept' }).click();
   await mine.waitForURL(`${APP}/`);
   expect((await whoami(mine)).user.preferred_username).toBe('admin');
   await mine.context().close();

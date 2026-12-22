@@ -332,6 +332,14 @@ func TestTablesAutheliaDoesNotHaveAreSkipped(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM oauth2_refresh_token_session`).Scan(&n); err != nil || n != 1 {
 		t.Errorf("without the table of subjects: %d left, %v", n, err)
 	}
+	// Deleting a User says so, and deletes the rest all the same.
+	e.exec(db, `INSERT INTO totp_configurations (username, secret) VALUES ('carol', x'01')`)
+	if r := owner.do("DELETE", userPath(e.userID("carol"), ""), nil); r.Status != 200 || r.Body["warning"] == nil {
+		t.Errorf("deletion without the table of subjects: %d %s", r.Status, r.Raw)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM totp_configurations`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("authenticators left: %d %v", n, err)
+	}
 }
 
 // Authelia writes to its database all the time: its lock is waited for.
