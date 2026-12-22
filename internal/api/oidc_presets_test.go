@@ -145,6 +145,14 @@ func TestAClientWhoseAppNeedsAnEmailNamesTheUsersWithoutOne(t *testing.T) {
 	if got := clientWarnings(owner.do("GET", path, nil)); fmt.Sprint(got) != "[no_email [carol dave frank grace]]" {
 		t.Errorf("warnings: %v", got)
 	}
+	// Those who cannot sign in anyway are not named.
+	mustRoute(t, owner, "POST", userPath(e.userID("dave"), "/disable"), nil)
+	if r, _ := resetLink(t, owner, e.userID("frank"), "password"); r.Status != 200 {
+		t.Fatalf("reset: %d %s", r.Status, r.Raw)
+	}
+	if got := clientWarnings(owner.do("GET", path, nil)); fmt.Sprint(got) != "[no_email [carol grace]]" {
+		t.Errorf("warnings with a Disabled User and a Reset link: %v", got)
+	}
 	if r := owner.do("PUT", path, map[string]any{"name": "Photos", "domain_id": domain, "auth": store.AuthRestricted, "allow_list": map[string]any{"users": []int64{e.userID("erin")}}}); len(clientWarnings(r)) != 0 {
 		t.Errorf("open to a User with an e-mail: %s", r.Raw)
 	}

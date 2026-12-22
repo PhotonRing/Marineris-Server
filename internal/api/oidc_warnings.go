@@ -14,6 +14,11 @@ import (
 // code here and a case in one of the methods oidcWarner.of calls.
 
 const (
+	// warnNoDomain: its domain was removed, so the app has no portal to go to
+	// until another is chosen.
+	warnNoDomain = "no_domain"
+	// warnEmptyAllowList: it is Restricted to nobody any more.
+	warnEmptyAllowList = "empty_allow_list"
 	// warnAddressMismatch: these Callback addresses are not at the address of the
 	// linked route, which may have moved.
 	warnAddressMismatch = "address_mismatch"
@@ -21,7 +26,8 @@ const (
 	// before the app's own sign-in, and its mobile and desktop apps usually cannot.
 	warnRouteAccess = "route_access"
 	// warnNoEmail: the app needs an e-mail address, and it gets none for these
-	// admitted Users: they have none, or share it with another User.
+	// admitted Users: they have none, or share it with another User. Those who
+	// cannot sign in anyway are left out.
 	warnNoEmail = "no_email"
 )
 
@@ -55,19 +61,35 @@ func (s *Server) newOIDCWarner(ctx context.Context) (*oidcWarner, error) {
 
 // of lists the warnings about c.
 func (w *oidcWarner) of(c *store.OIDCClient) []oidcWarning {
-	return append(w.ofRoute(c), w.ofEmails(c)...)
+	out := []oidcWarning{} // never null in the answer
+	for _, list := range [][]oidcWarning{w.ofClient(c), w.ofRoute(c), w.ofEmails(c)} {
+		out = append(out, list...)
+	}
+	return out
+}
+
+// ofClient lists those about its own settings.
+func (w *oidcWarner) ofClient(c *store.OIDCClient) []oidcWarning {
+	var out []oidcWarning
+	if c.DomainID == nil {
+		out = append(out, oidcWarning{warnNoDomain, []string{}})
+	}
+	if c.Auth == store.AuthRestricted && len(c.AllowList.Names()) == 0 {
+		out = append(out, oidcWarning{warnEmptyAllowList, []string{}})
+	}
+	return out
 }
 
 // ofRoute lists those about the linked route.
 func (w *oidcWarner) ofRoute(c *store.OIDCClient) []oidcWarning {
-	out := []oidcWarning{}
 	if c.Route == nil {
-		return out
+		return nil
 	}
 	rt := w.routes[c.Route.ID]
 	if rt == nil { // deleted meanwhile
-		return out
+		return nil
 	}
+	var out []oidcWarning
 	var elsewhere []string
 	for _, a := range c.Callbacks {
 		if !atRoute(rt, a) {
@@ -90,7 +112,7 @@ func (w *oidcWarner) ofEmails(c *store.OIDCClient) []oidcWarning {
 	}
 	var without []string
 	for _, u := range w.users {
-		if u.AppEmail() == "" && c.Admits(u) {
+		if u.AppEmail() == "" && signInRefused(u) == nil && c.Admits(u) {
 			without = append(without, u.Username)
 		}
 	}

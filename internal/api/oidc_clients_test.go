@@ -481,6 +481,9 @@ func TestDeletingTheDomainOfAnOIDCClient(t *testing.T) {
 	if b := owner.do("GET", path, nil).Body; b["domain"] != "" || b["domain_id"] != nil || b["issuer"] != "" || b["enabled"] != true {
 		t.Errorf("after the deletion: %v", b)
 	}
+	if got := clientWarnings(owner.do("GET", path, nil)); !slices.Equal(got, []string{"no_domain []"}) {
+		t.Errorf("warnings: %q", got)
+	}
 	if !hasNextcloud(e.autheliaFile()) {
 		t.Error("the client is gone from Authelia")
 	}

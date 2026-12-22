@@ -98,6 +98,12 @@ func TestARestrictedOIDCClientHasItsOwnPolicy(t *testing.T) {
 	if got := fmt.Sprint(r.Body["auth"], " ", r.Body["allow_list"]); got != "restricted map[groups:[] users:[]]" {
 		t.Errorf("empty Allow-list: %s", got)
 	}
+	if got := clientWarnings(r); !slices.Equal(got, []string{"empty_allow_list []"}) {
+		t.Errorf("warnings with an empty Allow-list: %q", got)
+	}
+	if r := mustRoute(t, owner, "PUT", path, updateWith(domain, anyUser())); len(clientWarnings(r)) != 0 {
+		t.Errorf("warnings once open to any User: %q", clientWarnings(r))
+	}
 	log := strings.Join(append(e.audited("group.delete", "%[5]s"), e.audited("user.delete", "%[5]s")...), "\n")
 	if want := "removed from the Allow-list of the OIDC client Family cloud"; log != want+"\n"+want {
 		t.Errorf("audit: %s", log)
