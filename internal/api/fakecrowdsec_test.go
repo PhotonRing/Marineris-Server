@@ -45,6 +45,8 @@ type fakeCrowdSec struct {
 	down        bool          // closes connections without an answer
 	slow        time.Duration // waits before each answer
 	failDeletes map[int64]bool
+	fails       string // "METHOD path" answered with an error
+	silent      string // "METHOD path" done, but never answered
 }
 
 type fakeAlert struct {
@@ -85,6 +87,8 @@ func newFakeCrowdSec(t *testing.T) *fakeCrowdSec {
 		f.mu.Lock()
 		f.calls = append(f.calls, r.Method+" "+r.URL.Path)
 		down, slow := f.down, f.slow
+		call := r.Method + " " + r.URL.Path
+		fails, silent := f.fails == call, f.silent == call
 		f.mu.Unlock()
 		if down {
 			panic(http.ErrAbortHandler)
@@ -96,7 +100,15 @@ func newFakeCrowdSec(t *testing.T) *fakeCrowdSec {
 		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		mux.ServeHTTP(w, r)
+		switch {
+		case fails:
+			lapiMessage(w, http.StatusInternalServerError, "database is locked")
+		case silent:
+			mux.ServeHTTP(httptest.NewRecorder(), r)
+			panic(http.ErrAbortHandler)
+		default:
+			mux.ServeHTTP(w, r)
+		}
 	}))
 	t.Cleanup(f.Close)
 	return f

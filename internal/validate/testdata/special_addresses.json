@@ -1,0 +1,32 @@
+{
+  "special": {
+    "10.1.2.3": "10.0.0.0/8 (private networks)",
+    "172.31.0.0/16": "172.16.0.0/12 (private networks)",
+    "192.168.1.0/24": "192.168.0.0/16 (private networks)",
+    "::ffff:192.168.1.7": "192.168.0.0/16 (private networks)",
+    "::ffff:c0a8:107": "192.168.0.0/16 (private networks)",
+    "127.0.0.1": "127.0.0.0/8 (this server itself)",
+    "::ffff:127.0.0.1": "127.0.0.0/8 (this server itself)",
+    "169.254.169.254": "169.254.0.0/16 (link-local addresses)",
+    "100.64.0.1": "100.64.0.0/10 (networks shared behind a provider or a VPN)",
+    "0.0.0.0": "0.0.0.0/8 (addresses without a host)",
+    "192.0.0.0/16": "192.0.0.0/24 (protocol assignments)",
+    "198.18.0.0/16": "198.18.0.0/15 (network tests)",
+    "224.0.0.251": "224.0.0.0/4 (multicast)",
+    "255.255.255.255": "240.0.0.0/4 (reserved addresses)",
+    "::": "::/128 (addresses without a host)",
+    "::1": "::1/128 (this server itself)",
+    "fd12:3456::/48": "fc00::/7 (private networks)",
+    "fe80::1": "fe80::/10 (link-local addresses)",
+    "ff02::1": "ff00::/8 (multicast)",
+    "::7f00:1": "::/3 (addresses not used on the internet)",
+    "64:ff9b::a00:1": "::/3 (addresses not used on the internet)",
+    "4000::/32": "4000::/2 (addresses not used on the internet)",
+    "8000::1": "8000::/1 (addresses not used on the internet)"
+  },
+  "public": [
+    "1.1.1.1", "9.255.255.255", "11.0.0.0/16", "100.63.255.255", "100.128.0.0/16", "126.255.255.255", "128.0.0.1",
+    "172.15.255.255", "172.32.0.0/16", "192.167.255.255", "192.169.0.0/16", "198.17.0.0/16", "198.20.0.0/16", "223.255.255.255",
+    "192.0.2.0/24", "198.51.100.7", "203.0.113.24", "::ffff:203.0.113.24", "2000::/32", "2001:db8::/32", "2606:4700::1111", "3fff:ffff::/32"
+  ]
+}
