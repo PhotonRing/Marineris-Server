@@ -798,3 +798,78 @@ test('Caddy Override: the sample, Preview, refusals, delete; hidden from other A
   await expect(page.locator('body')).not.toContainText('olympus.example');
   expect(problems).toEqual([]);
 });
+
+test('restoring a version: its Override and Authelia settings come back and stay; what cannot be is refused', async ({ page }) => {
+  const problems = watch(page);
+  let asked = '';
+  page.on('dialog', (d) => {
+    asked = d.message();
+    d.accept();
+  });
+  await page.goto('./#/proxy');
+  const show = (name) => page.getByRole('button', { name, exact: true }).click();
+  const nav = (name) => page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
+  const row = (id) => page.getByRole('row', { name: new RegExp(`^${id} `) });
+  const restore = (id) => row(id).getByRole('button', { name: 'Restore' }).click();
+  const toast = (id) => page.locator('.toast', { hasText: `Version #${id} restored` });
+  const caddy = page.getByRole('button', { name: /^Caddy —/ });
+  const authelia = page.getByRole('button', { name: /^Authelia —/ });
+  const alert = page.getByRole('alert').filter({ hasText: 'was not restored' });
+
+  // Caddy: without its Override, then with it, also after another change.
+  await expect(caddy).toContainText('Override');
+  await show('History');
+  await expect(row(2).getByRole('button', { name: 'Restore' })).toHaveCount(0); // it never ran
+  await restore(6);
+  await expect(toast(6)).toBeVisible();
+  expect(asked).toContain('Restore Caddy version #6');
+  expect(asked).toContain('or is removed if there was none. Routes, Domains, Users, Groups and other settings stay as they are now.');
+  await expect(caddy).not.toContainText('Override');
+  await restore(7);
+  await expect(toast(7)).toBeVisible();
+  await expect(caddy).toContainText('Override');
+  await expect(page.getByRole('row', { name: /rollback to version 7 applied/ })).toBeVisible();
+  await nav('Routes');
+  await page.getByRole('row', { name: /docs\.valles\.example/ }).getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('row', { name: /docs\.valles\.example/ })).toHaveCount(0);
+  await nav('Proxy & SSO');
+  await show('Generated file');
+  await expect(page.locator('pre')).toContainText('status.olympus.example');
+
+  // Made before versions recorded what they were made from.
+  await show('History');
+  await restore(3);
+  await expect(toast(3)).toBeVisible();
+  expect(asked).toContain('made before 0.2.3: its file is put back exactly as it was, and the next change replaces it');
+
+  // Its site is gone: refused, and the reason stays on the page.
+  await nav('Routes');
+  await page.getByRole('row', { name: /nas\.mars\.example/ }).getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('row', { name: /nas\.mars\.example/ })).toHaveCount(0);
+  await nav('Proxy & SSO');
+  await expect(caddy).toContainText('Override suspended');
+  await show('History');
+  await restore(7);
+  await expect(alert).toContainText('Version #7 was not restored: operation 1 (add_handlers on site:nas.mars.example): no such site');
+  await expect(caddy).toContainText('Override suspended');
+
+  // Authelia: settings and Override together.
+  await authelia.click();
+  await expect(alert).toHaveCount(0);
+  await restore(8); // today's rules refuse its Override
+  await expect(alert).toContainText('totp.skew: must be a number between 0 and 2');
+  await restore(4);
+  await expect(toast(4)).toBeVisible();
+  expect(asked).toContain('The Authelia settings (sessions, Login ban, passwords) and the Authelia Override go back');
+  await expect(authelia).not.toContainText('Override');
+  await restore(9); // it was suspended then
+  await expect(toast(9)).toContainText('Its Override is still suspended: save it again to use it.');
+  await expect(page.getByRole('status', { name: 'Suspended Overrides' })).toContainText('it was already suspended in version 9, which was restored');
+  await restore(4);
+  await expect(authelia).not.toContainText('Override');
+  await show('Generated file');
+  await expect(page.locator('pre')).toContainText('inactivity: 1h');
+  await nav('Audit log');
+  await expect(page.getByRole('row', { name: /config\.rollback authelia version 4; inactivity: 30m → 1h; Override removed/ }).first()).toBeVisible();
+  expect(problems).toEqual([]);
+});

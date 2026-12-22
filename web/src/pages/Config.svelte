@@ -58,15 +58,31 @@
     }
   }
 
-  async function rollback(v) {
-    if (!confirm(`Restore ${v.component} configuration #${v.id} from ${new Date(v.created_at).toLocaleString()}?`)) return;
-    try {
-      await post(`/api/config/versions/${v.id}/rollback`);
-      toast('Previous configuration restored');
-      await load();
-    } catch (err) {
-      toast(describe(err), 'error');
+  const NAMES = { caddy: 'Caddy', authelia: 'Authelia' };
+  // What restoring v does, before anyone agrees to it.
+  function restoreText(v) {
+    const what = `Restore ${NAMES[v.component]} version #${v.id} from ${new Date(v.created_at).toLocaleString()}?`;
+    if (!v.has_inputs) {
+      return `${what}\n\nIt was made before 0.2.3: its file is put back exactly as it was, and the next change replaces it. Until then, ${
+        v.component === 'caddy' ? 'routes changed since and later security fixes are not in it' : 'it has the access rules and Users of that time: someone disabled or removed since could sign in again'
+      }. Your settings and Override are kept.`;
     }
+    return v.component === 'caddy'
+      ? `${what}\n\nThe Caddy Override goes back to what it was then, or is removed if there was none. Routes, Domains, Users, Groups and other settings stay as they are now.`
+      : `${what}\n\nThe Authelia settings (sessions, Login ban, passwords) and the Authelia Override go back to what they were then; the Override is removed if there was none. Routes, Users, Groups, the Server e-mail and other settings stay as they are now.`;
+  }
+
+  async function rollback(v) {
+    if (!confirm(restoreText(v))) return;
+    let failed = '';
+    try {
+      const done = await post(`/api/config/versions/${v.id}/rollback`);
+      toast(`Version #${v.id} restored${done.override === 'suspended' ? '. Its Override is still suspended: save it again to use it.' : ''}`);
+    } catch (err) {
+      failed = `Version #${v.id} was not restored: ${describe(err)}`;
+    }
+    await load(); // a failed attempt may be in the history too
+    if (failed) error = failed;
   }
 
   async function applyNow() {
@@ -124,7 +140,7 @@
     <button class:active={view === 'history'} onclick={() => (view = 'history')}>History</button>
     <button class:active={view === 'raw'} onclick={() => (view = 'raw')}>Generated file</button>
   </div>
-  {#if error}<div class="alert error">{error}</div>{/if}
+  {#if error}<div class="alert error" role="alert">{error}</div>{/if}
 
   {#if view === 'overview' && summary}
     {#if component === 'caddy'}
@@ -264,7 +280,8 @@
     {/if}
   {:else if view === 'history'}
     <div class="card">
-      <p class="small muted">Every attempt is recorded (encrypted). Failed changes never replace the running configuration.</p>
+      <p class="small muted">Every attempt is recorded (encrypted). Failed changes never replace the running configuration.
+        Restoring a version brings back {component === 'caddy' ? 'the Caddy Override' : 'the Authelia settings and Override'} it was made with, not the Routes, Users or Groups of that time.</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th>#</th><th>When</th><th>By</th><th>Reason</th><th>Status</th><th></th></tr></thead>
@@ -282,7 +299,7 @@
                 <td>
                   <div class="row end">
                     <button class="small" onclick={() => show(v)}>View</button>
-                    {#if v.status === 'superseded'}<button class="small" onclick={() => rollback(v)}>Restore</button>{/if}
+                    {#if canEdit && v.status === 'superseded'}<button class="small" onclick={() => rollback(v)}>Restore</button>{/if}
                   </div>
                 </td>
               </tr>

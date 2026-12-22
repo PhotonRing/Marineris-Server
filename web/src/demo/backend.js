@@ -23,11 +23,13 @@ function audit(action, target, details = '') {
 
 // Every change goes through "validate, snapshot, apply" on the real server:
 // record it in the configuration history.
-function applied(reason, components = ['caddy']) {
+function applied(reason, components = ['caddy'], hasInputs = true) {
   for (const component of components) {
     for (const v of db.history) if (v.component === component && v.status === 'applied') v.status = 'superseded';
-    db.history.unshift({ id: nextId++, component, created_at: iso(), actor: 'admin', reason, status: 'applied', error: '' });
+    const v = { id: nextId++, component, created_at: iso(), actor: 'admin', reason, status: 'applied', error: '' };
+    db.history.unshift(v);
     override.check(component, reason);
+    if (hasInputs) v.inputs = { override: override.recorded(component), authelia: { ...db.authelia } };
   }
 }
 
@@ -211,7 +213,7 @@ const AUTHELIA_LIMITS = {
 const short = (s) => { const [n, u] = [[86400, 'd'], [3600, 'h'], [60, 'm'], [1, 's']].find(([size]) => s % size === 0); return s / n + u; };
 const autheliaValue = (k, v) => (AUTHELIA_LIMITS[k].off && !v ? 'off' : AUTHELIA_LIMITS[k].duration ? short(v) : String(v));
 
-function saveAuthelia(b) {
+function refusedAuthelia(b) {
   const refuse = (field, why) => fail(400, 'invalid', `${field}: ${why}`, { field });
   for (const [k, l] of Object.entries(AUTHELIA_LIMITS)) {
     const show = l.duration ? short : String;
@@ -219,22 +221,64 @@ function saveAuthelia(b) {
   }
   if (b.expiration < b.inactivity) return refuse('expiration', `must be at least the inactivity (${short(b.inactivity)})`);
   if (b.ban_time < b.ban_window) return refuse('ban_time', `must be at least the window failed sign-ins are counted in (${short(b.ban_window)})`);
-  const changed = Object.keys(AUTHELIA_LIMITS).filter((k) => b[k] !== db.authelia[k]);
-  if (changed.length) {
-    audit('authelia.settings', '', changed.map((k) => `${k}: ${autheliaValue(k, db.authelia[k])} → ${autheliaValue(k, b[k])}`).join('; '));
-    db.authelia = { ...b };
-    if (db.session) db.session.password_policy = { min_length: b.password_min_length, min_score: b.password_min_score };
-    const set = (key, v) => { db.configs.authelia = db.configs.authelia.replace(new RegExp(`^(    ${key}: ).*$`, 'm'), `$1${v}`); };
-    set('inactivity', short(b.inactivity));
-    set('expiration', short(b.expiration));
-    set('remember_me', b.remember_me ? short(b.remember_me) : -1);
-    set('max_retries', b.ban_retries);
-    set('find_time', short(b.ban_window));
-    set('ban_time', short(b.ban_time));
-    const policy = b.password_min_score
-      ? `    zxcvbn:\n        enabled: true\n        min_score: ${b.password_min_score}\n`
-      : `    standard:\n        enabled: true\n        max_length: 256\n        min_length: ${b.password_min_length}\n`;
-    db.configs.authelia = db.configs.authelia.replace(/^password_policy:\n(?: .*\n)+/m, `password_policy:\n${policy}`);
+  return null;
+}
+
+// What changes from the present settings to b, for the audit log.
+const autheliaDiff = (b) => Object.keys(AUTHELIA_LIMITS).filter((k) => b[k] !== db.authelia[k]).map((k) => `${k}: ${autheliaValue(k, db.authelia[k])} → ${autheliaValue(k, b[k])}`).join('; ');
+
+function setAuthelia(b) {
+  db.authelia = { ...b };
+  if (db.session) db.session.password_policy = { min_length: b.password_min_length, min_score: b.password_min_score };
+  const set = (key, v) => { db.configs.authelia = db.configs.authelia.replace(new RegExp(`^(    ${key}: ).*$`, 'm'), `$1${v}`); };
+  set('inactivity', short(b.inactivity));
+  set('expiration', short(b.expiration));
+  set('remember_me', b.remember_me ? short(b.remember_me) : -1);
+  set('max_retries', b.ban_retries);
+  set('find_time', short(b.ban_window));
+  set('ban_time', short(b.ban_time));
+  const policy = b.password_min_score
+    ? `    zxcvbn:\n        enabled: true\n        min_score: ${b.password_min_score}\n`
+    : `    standard:\n        enabled: true\n        max_length: 256\n        min_length: ${b.password_min_length}\n`;
+  db.configs.authelia = db.configs.authelia.replace(/^password_policy:\n(?: .*\n)+/m, `password_policy:\n${policy}`);
+}
+
+const versionView = ({ inputs, ...v }) => ({ ...v, has_inputs: !!inputs });
+
+// Like Restore in internal/configmgr/restore.go: the version's own inputs come
+// back, everything else stays.
+function rollback(id) {
+  if (!override.mayEdit()) return fail(403, 'not_allowed', 'you are not allowed to do this');
+  const v = db.history.find((x) => x.id === id);
+  if (!v) return notFound();
+  const done = (how, details, settingsChanged = false) => {
+    applied(`rollback to version ${id}`, [v.component], !!v.inputs);
+    audit('config.rollback', v.component, `version ${id}${details}`);
+    return ok({ ok: true, override: how, settings_changed: settingsChanged });
+  };
+  if (!v.inputs) return done('unchanged', ', made before 0.2.3: settings and Override kept');
+  const settings = v.component === 'authelia' ? v.inputs.authelia : db.authelia;
+  const refused = refusedAuthelia(settings);
+  if (refused) return refused;
+  let how;
+  try {
+    how = override.restore(v.component, v.inputs.override, id);
+  } catch (err) {
+    db.audit.unshift({ id: nextId++, at: iso(), actor: 'admin', ip: '203.0.113.24', action: 'config.rollback', target: v.component, success: false, details: `version ${id}` });
+    return fail(400, 'override_refused', override.refusal(err), { key: err.key });
+  }
+  const diff = autheliaDiff(settings);
+  if (diff) setAuthelia(settings);
+  return done(how, `${diff && `; ${diff}`}; Override ${how === 'suspended' ? 'restored, suspended as it was then' : how}`, !!diff);
+}
+
+function saveAuthelia(b) {
+  const refused = refusedAuthelia(b);
+  if (refused) return refused;
+  const diff = autheliaDiff(b);
+  if (diff) {
+    audit('authelia.settings', '', diff);
+    setAuthelia(b);
     applied('Authelia settings changed', ['authelia']);
   }
   return ok({ settings: db.authelia, limits: AUTHELIA_LIMITS });
@@ -773,15 +817,9 @@ const routes = [
   ...emailRoutes({ db, ok, fail, notFound, audit, applied }),
   ...override.routes,
   ['GET', '/api/config/components/{component}/current', (p) => (db.configs[p.component] ? ok({ component: p.component, content: override.content(p.component) }) : notFound())],
-  ['GET', '/api/config/components/{component}/history', (p) => ok(db.history.filter((v) => v.component === p.component))],
-  ['GET', '/api/config/versions/{id}', (p) => { const v = db.history.find((x) => x.id === +p.id); return v ? ok({ version: v, content: override.content(v.component) }) : notFound(); }],
-  ['POST', '/api/config/versions/{id}/rollback', (p) => {
-    const v = db.history.find((x) => x.id === +p.id);
-    if (!v) return notFound();
-    applied(`rollback to version ${v.id}`, [v.component]);
-    audit('config.rollback', v.component, `version ${v.id}`);
-    return ok({ ok: true });
-  }],
+  ['GET', '/api/config/components/{component}/history', (p) => ok(db.history.filter((v) => v.component === p.component).map(versionView))],
+  ['GET', '/api/config/versions/{id}', (p) => { const v = db.history.find((x) => x.id === +p.id); return v ? ok({ version: versionView(v), content: override.content(v.component) }) : notFound(); }],
+  ['POST', '/api/config/versions/{id}/rollback', (p) => rollback(+p.id)],
   ['POST', '/api/config/apply', () => { applied('manual apply', ['caddy', 'authelia']); return ok({ ok: true, at: iso() }); }],
 
   // Users (the demo visitor is the Owner, user 1).
