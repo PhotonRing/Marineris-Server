@@ -6,12 +6,14 @@
                 ┌────────▼─────────┐   access log    ┌──────────────┐
                 │      Caddy       │────────────────▶│   CrowdSec   │
                 │ TLS, routing,    │◀── decisions ───│   (LAPI)     │
-                │ bouncer, limits  │                 └──────────────┘
-                └─┬──────┬───────┬─┘
-     forward-auth │      │ ui    │ apps network (internal)
-          ┌───────▼──┐ ┌─▼──────────────┐   ┌──────────────────┐
-          │ Authelia │ │   Marineris    │   │ your containers  │
-          └──────────┘ │ API + web UI   │   └──────────────────┘
+                │ bouncer, limits  │                 └────────▲─────┘
+                └─┬──────┬───────┬─┘                          │ Bans,
+     forward-auth │      │ ui    │ apps network               │ Detections
+                  │      │       │ (internal)                 │
+          ┌───────▼──┐ ┌─▼──────────────┐ ┌─────────────────┐ │
+          │ Authelia │ │   Marineris    │ │ your containers │ │
+          └──────────┘ │ API + web UI   │ └─────────────────┘ │
+                       │                ├─────────────────────┘ crowdsec network
                        └─┬──────┬───────┘
           admin socket   │      │ docker-api network (internal)
           (unix, volume) │   ┌──▼───────────┐     ┌────────────────┐

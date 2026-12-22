@@ -118,7 +118,7 @@ _Avoid_: decision (CrowdSec's own word), block, blacklist
 
 **Detection**:
 Suspicious behaviour of an address that CrowdSec recognised in the server's traffic, whether or not a Ban followed.
-_Avoid_: alert (an Alert is a notice to the Administrators), attack, event
+_Avoid_: alert (an Alert is a notice to the Administrators), attack (except in the setting “Share detected attacks”), event
 
 **Trusted address**:
 An IP address or a range that is never banned. Every other protection still applies to it: the rate limit, the sign-in and the Login ban.

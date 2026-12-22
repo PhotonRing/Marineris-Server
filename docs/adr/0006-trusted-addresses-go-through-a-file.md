@@ -1,6 +1,6 @@
 # Trusted addresses go through a file
 
-Marineris writes the Trusted addresses to a file, and the CrowdSec container applies it to CrowdSec's own allowlist with `cscli`. Everything else on the CrowdSec page (Bans, Detections) uses CrowdSec's local API.
+Marineris writes the Trusted addresses to a file, and the CrowdSec container applies it to CrowdSec's own allowlist with `cscli`. Bans and Detections use CrowdSec's local API. The page's two other controls do not: sharing detected attacks goes through a file too, read when the container restarts, and turning CrowdSec on or off changes Caddy's configuration.
 
 That API only reads allowlists; `cscli`, inside the container, is the one way to change them. Running it from Marineris would mean opening Docker's `exec` through the socket proxy, which would let Marineris run commands in every container. Exempting the addresses in Caddy instead would stop the refusals only: CrowdSec would still ban them and report them to its community.
 
