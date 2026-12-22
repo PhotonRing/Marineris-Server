@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,13 +26,16 @@ import (
 
 // Labels used by Marineris.
 const (
-	// SystemLabel marks the containers of the Marineris stack itself. They
-	// can be restarted but never stopped or removed from the UI, so the
-	// admin cannot lock themselves out.
+	// SystemLabel marks the containers and volumes of the Marineris stack
+	// itself. On a container it is not enough: an image can carry it (own).
 	SystemLabel  = "io.marineris.system"
 	HelperLabel  = "io.marineris.helper"
 	ProjectLabel = "com.docker.compose.project"
 	ServiceLabel = "com.docker.compose.service"
+	// Where Compose read the project of a container, on the host.
+	projectDirLabel   = "com.docker.compose.project.working_dir"
+	projectFilesLabel = "com.docker.compose.project.config_files"
+	projectEnvLabel   = "com.docker.compose.project.environment_file"
 )
 
 // ErrProtected is returned for forbidden actions on system containers.
@@ -41,15 +45,17 @@ var ErrProtected = errors.New("docker: this is a Marineris system container; onl
 type Client struct {
 	api         *client.Client
 	appsNetwork string
+	ownNames    []string
 }
 
 // New returns a client for the given Docker host (e.g. tcp://socket-proxy:2375).
-func New(host, appsNetwork string) (*Client, error) {
+// ownNames are the names of Marineris's containers, which no stack can take.
+func New(host, appsNetwork string, ownNames []string) (*Client, error) {
 	api, err := client.New(client.WithHost(host), client.WithTimeout(5*time.Minute))
 	if err != nil {
 		return nil, err
 	}
-	return &Client{api: api, appsNetwork: appsNetwork}, nil
+	return &Client{api: api, appsNetwork: appsNetwork, ownNames: ownNames}, nil
 }
 
 // API exposes the underlying client.
@@ -74,11 +80,18 @@ type Container struct {
 	Stack    string   `json:"stack,omitempty"`
 	Service  string   `json:"service,omitempty"` // compose service
 	Networks []string `json:"networks"`
-	System   bool     `json:"system"`
+	// System is set for the containers of Marineris itself (own). They can be
+	// restarted but never stopped or removed from the UI, so the admin cannot
+	// lock themselves out.
+	System bool `json:"system"`
 	// Helper marks the short-lived containers of Run.
 	Helper bool `json:"-"`
 	// Mounts are the folders and files of the host bound into the container.
 	Mounts []Mount `json:"-"`
+	// ProjectDir is the folder of its Compose project on the host, and
+	// ProjectFiles the compose and environment files it was started with.
+	ProjectDir   string   `json:"-"`
+	ProjectFiles []string `json:"-"`
 	// Routable is true when Caddy can reach the container (it is attached
 	// to the apps network).
 	Routable bool `json:"routable"`
@@ -87,27 +100,83 @@ type Container struct {
 // Mount is a folder or file of the host bound into a container.
 type Mount struct{ Source, Destination string }
 
+// labelled tells whether a container says it is one of Marineris's.
+func labelled(labels map[string]string) bool { return labels[SystemLabel] == "true" }
+
+// ownProjects returns the Compose projects of the containers that have the
+// label and one of Marineris's names.
+func (c *Client) ownProjects(items []container.Summary) map[string]bool {
+	projects := map[string]bool{}
+	for _, s := range items {
+		if p := s.Labels[ProjectLabel]; p != "" && labelled(s.Labels) && slices.Contains(c.ownNames, nameOf(s.Names)) {
+			projects[p] = true
+		}
+	}
+	return projects
+}
+
+// own is the one answer to "is this container Marineris's?". The label can come
+// from an image, so it counts together with what no stack can have: one of
+// Marineris's names, or its Compose project. The project is for the short time
+// Compose gives a container another name, while it replaces it.
+func (c *Client) own(name string, labels map[string]string, projects map[string]bool) bool {
+	return labelled(labels) && (slices.Contains(c.ownNames, name) || projects[labels[ProjectLabel]])
+}
+
+// inspectedOwn is own for a container that was inspected.
+func (c *Client) inspectedOwn(ctx context.Context, in container.InspectResponse) (bool, error) {
+	if in.Config == nil || !labelled(in.Config.Labels) {
+		return false, nil
+	}
+	name := strings.TrimPrefix(in.Name, "/")
+	if c.own(name, in.Config.Labels, nil) {
+		return true, nil
+	}
+	res, err := c.api.ContainerList(ctx, client.ContainerListOptions{All: true})
+	if err != nil {
+		return false, err
+	}
+	return c.own(name, in.Config.Labels, c.ownProjects(res.Items)), nil
+}
+
+// nameOf returns the name of a container among those Docker lists, which can
+// also be links from other containers ("/other/alias").
+func nameOf(names []string) string {
+	for _, n := range names {
+		if n = strings.TrimPrefix(n, "/"); !strings.Contains(n, "/") {
+			return n
+		}
+	}
+	return ""
+}
+
+func projectFiles(labels map[string]string) []string {
+	return strings.FieldsFunc(labels[projectFilesLabel]+","+labels[projectEnvLabel], func(r rune) bool { return r == ',' })
+}
+
 // List returns every container, running or not.
 func (c *Client) List(ctx context.Context) ([]Container, error) {
 	res, err := c.api.ContainerList(ctx, client.ContainerListOptions{All: true})
 	if err != nil {
 		return nil, err
 	}
+	projects := c.ownProjects(res.Items)
 	out := make([]Container, 0, len(res.Items))
 	for _, s := range res.Items {
+		name := nameOf(s.Names)
 		ct := Container{
-			ID:      s.ID,
-			Image:   s.Image,
-			State:   string(s.State),
-			Status:  s.Status,
-			Created: s.Created,
-			Stack:   s.Labels[ProjectLabel],
-			Service: s.Labels[ServiceLabel],
-			System:  s.Labels[SystemLabel] == "true",
-			Helper:  s.Labels[HelperLabel] == "true",
-		}
-		if len(s.Names) > 0 {
-			ct.Name = strings.TrimPrefix(s.Names[0], "/")
+			ID:           s.ID,
+			Name:         name,
+			Image:        s.Image,
+			State:        string(s.State),
+			Status:       s.Status,
+			Created:      s.Created,
+			Stack:        s.Labels[ProjectLabel],
+			Service:      s.Labels[ServiceLabel],
+			System:       c.own(name, s.Labels, projects),
+			Helper:       s.Labels[HelperLabel] == "true",
+			ProjectDir:   s.Labels[projectDirLabel],
+			ProjectFiles: projectFiles(s.Labels),
 		}
 		if s.Health != nil {
 			ct.Health = string(s.Health.Status)
@@ -196,7 +265,9 @@ func (c *Client) Inspect(ctx context.Context, ref string) (*Detail, error) {
 		d.Labels = in.Config.Labels
 		d.Stack = in.Config.Labels[ProjectLabel]
 		d.Service = in.Config.Labels[ServiceLabel]
-		d.System = in.Config.Labels[SystemLabel] == "true"
+		if d.System, err = c.inspectedOwn(ctx, in); err != nil {
+			return nil, err
+		}
 		d.Helper = in.Config.Labels[HelperLabel] == "true"
 		d.Command = append(append(d.Command, in.Config.Entrypoint...), in.Config.Cmd...)
 		for _, e := range in.Config.Env {
@@ -246,7 +317,7 @@ func (c *Client) system(ctx context.Context, ref string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return res.Container.Config != nil && res.Container.Config.Labels[SystemLabel] == "true", nil
+	return c.inspectedOwn(ctx, res.Container)
 }
 
 // Action performs start, stop or restart on a container.
@@ -372,7 +443,9 @@ type Volume struct {
 	Mountpoint string `json:"mountpoint"`
 	CreatedAt  string `json:"created_at"`
 	Stack      string `json:"stack,omitempty"`
-	System     bool   `json:"system"`
+	// System is set by the label: unlike a container, a volume has no label
+	// from an image.
+	System bool `json:"system"`
 	// Options are those of the driver; they may hold a password (CIFS).
 	Options map[string]string `json:"-"`
 }

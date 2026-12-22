@@ -41,7 +41,8 @@ import (
 // version is set at build time with -ldflags "-X main.version=…".
 var version = "dev"
 
-// systemContainers are the containers of the Marineris stack itself.
+// systemContainers are the containers of the Marineris stack itself: they are
+// recognised by these names, together with their label.
 var systemContainers = []string{
 	"marineris", "marineris-init", "marineris-caddy", "marineris-authelia",
 	"marineris-valkey", "marineris-crowdsec", "marineris-socket-proxy",
@@ -189,7 +190,8 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	dk, err := docker.New(a.cfg.DockerHost, a.cfg.AppsNetwork)
+	ownContainers := append([]string{a.cfg.AutheliaContainer}, systemContainers...)
+	dk, err := docker.New(a.cfg.DockerHost, a.cfg.AppsNetwork, ownContainers)
 	if err != nil {
 		return err
 	}
@@ -198,7 +200,7 @@ func serve() error {
 		return err
 	}
 	bindRoots := splitList(os.Getenv("MARINERIS_ALLOWED_BIND_ROOTS"), "/srv,/mnt,/media")
-	stk := stacks.NewManager(a.cfg.StacksDir(), a.cfg.DockerHost, bindRoots, systemContainers, dk, a.cfg.AppsNetwork)
+	stk := stacks.NewManager(a.cfg.StacksDir(), a.cfg.DockerHost, bindRoots, ownContainers, dk, a.cfg.AppsNetwork)
 
 	tok, err := a.setup.EnsureToken(ctx)
 	if err != nil {
