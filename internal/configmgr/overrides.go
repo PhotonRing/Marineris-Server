@@ -189,6 +189,9 @@ type overrideChange struct {
 func (m *Manager) changeOverride(ctx context.Context, c overrideChange) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if c.component == Authelia {
+		defer m.endLostAccessLocked(ctx)
+	}
 	from, err := m.storedInputs(ctx)
 	if err != nil {
 		return err

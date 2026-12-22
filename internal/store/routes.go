@@ -167,7 +167,7 @@ func (s *Store) GetRoute(ctx context.Context, id int64) (*Route, error) {
 	if err != nil {
 		return nil, err
 	}
-	lists, err := s.allowLists(ctx, routeAllow, id)
+	lists, err := routeAllow.allowLists(ctx, s.db, id)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +193,7 @@ func (s *Store) ListRoutes(ctx context.Context) ([]*Route, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	lists, err := s.allowLists(ctx, routeAllow, 0)
+	lists, err := routeAllow.allowLists(ctx, s.db, 0)
 	if err != nil {
 		return nil, err
 	}

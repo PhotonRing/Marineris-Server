@@ -148,7 +148,7 @@ func (s *Store) GetOIDCClient(ctx context.Context, id int64) (*OIDCClient, error
 	if err != nil {
 		return nil, err
 	}
-	lists, err := s.allowLists(ctx, clientAllow, id)
+	lists, err := clientAllow.allowLists(ctx, s.db, id)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +158,11 @@ func (s *Store) GetOIDCClient(ctx context.Context, id int64) (*OIDCClient, error
 
 // ListOIDCClients returns all clients, by name.
 func (s *Store) ListOIDCClients(ctx context.Context) ([]*OIDCClient, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+oidcCols+` FROM oidc_clients ORDER BY name COLLATE NOCASE, client_id`)
+	return listOIDCClients(ctx, s.db)
+}
+
+func listOIDCClients(ctx context.Context, q querier) ([]*OIDCClient, error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+oidcCols+` FROM oidc_clients ORDER BY name COLLATE NOCASE, client_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +178,7 @@ func (s *Store) ListOIDCClients(ctx context.Context) ([]*OIDCClient, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	lists, err := s.allowLists(ctx, clientAllow, 0)
+	lists, err := clientAllow.allowLists(ctx, q, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -182,6 +186,23 @@ func (s *Store) ListOIDCClients(ctx context.Context) ([]*OIDCClient, error) {
 		c.AllowList = lists.of(c.ID)
 	}
 	return out, nil
+}
+
+// UsersAndClients returns all Users and all OIDC clients as they are at one
+// moment: read one after the other, a Group renamed in between would belong to
+// a User under one name and to an Allow-list under the other.
+func (s *Store) UsersAndClients(ctx context.Context) (users []*User, clients []*OIDCClient, err error) {
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		if users, err = listUsers(ctx, tx); err != nil {
+			return err
+		}
+		clients, err = listOIDCClients(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return users, clients, nil
 }
 
 // DeleteOIDCClient deletes a client.

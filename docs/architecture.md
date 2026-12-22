@@ -79,6 +79,11 @@ only answers when the new HTTP app is running; Authelia through `/api/health`
 after a restart. Authelia's users file is hot-reloaded, so a password change
 does not restart it.
 
+Authelia keeps the tokens, codes and Consent of OIDC clients in its own
+database. After each Authelia apply, and every minute, Marineris compares them
+with who is admitted now and deletes those of whoever lost access (`internal/configmgr/lostaccess.go`).
+A failure is logged and left to the next pass; it never undoes the change.
+
 ## Listeners
 
 | Listener | Reachable from | Serves |

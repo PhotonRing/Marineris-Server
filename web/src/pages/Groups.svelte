@@ -128,7 +128,7 @@
     const routes = g.routes || [];
     if (routes.length) q += `\n\nIt leaves the Allow-list of: ${namesOf(routes)}.`;
     const clients = g.clients || [];
-    if (clients.length) q += `\n\nIt leaves the Allow-list of the OIDC client${clients.length === 1 ? '' : 's'}: ${namesOf(clients)}. Members admitted only through it can no longer sign in there.`;
+    if (clients.length) q += `\n\nIt leaves the Allow-list of the OIDC client${clients.length === 1 ? '' : 's'}: ${namesOf(clients)}. Members admitted only through it can no longer sign in there. The app itself may keep them signed in until its own session ends.`;
     const last = [...routes, ...clients].filter((x) => x.last).map((x) => x.name);
     if (last.length) q += `\n\n${last.join(', ')} will refuse everyone until ${last.length === 1 ? 'it gets' : 'they get'} another Allow-list.`;
     return q;
@@ -215,7 +215,8 @@
       {#if g.clients?.length}
         <p class="small">
           May sign in to
-          {#each g.clients as c, i (c.id)}{i ? ', ' : ' '}<a href="/oidc-clients" use:link>{c.name}</a>{/each}
+          {#each g.clients as c, i (c.id)}{i ? ', ' : ' '}<a href="/oidc-clients" use:link>{c.name}</a>{/each}.
+          <span class="muted">Someone who leaves the Group may stay signed in until the app's own session ends.</span>
         </p>
       {/if}
       {#if !editable(g)}<p class="small muted">Managed by the Owner.</p>{/if}

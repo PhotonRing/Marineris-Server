@@ -43,6 +43,9 @@ func (m *Manager) Restore(ctx context.Context, actor string, versionID int64) (R
 	if err != nil {
 		return Restored{}, err
 	}
+	if v.Component == Authelia {
+		defer m.endLostAccessLocked(ctx)
+	}
 	was, err := m.versionInputs(v)
 	if err != nil {
 		return Restored{}, fmt.Errorf("cannot read what version %d was made from: %w", versionID, err)

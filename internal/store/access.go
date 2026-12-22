@@ -163,8 +163,8 @@ func (l allowLists) of(id int64) AllowList {
 
 // allowLists returns the Allow-list of one route or client, or of all when id
 // is 0, sorted by name.
-func (s *Store) allowLists(ctx context.Context, t allowTable, id int64) (allowLists, error) {
-	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`SELECT a.%[2]s, COALESCE(g.id, 0), COALESCE(g.name, ''), COALESCE(u.id, 0), COALESCE(u.username, ''), COALESCE(u.display_name, '')
+func (t allowTable) allowLists(ctx context.Context, q querier, id int64) (allowLists, error) {
+	rows, err := q.QueryContext(ctx, fmt.Sprintf(`SELECT a.%[2]s, COALESCE(g.id, 0), COALESCE(g.name, ''), COALESCE(u.id, 0), COALESCE(u.username, ''), COALESCE(u.display_name, '')
 		FROM %[1]s a LEFT JOIN groups g ON g.id = a.group_id LEFT JOIN users u ON u.id = a.user_id
 		WHERE ? = 0 OR a.%[2]s = ?
 		ORDER BY a.%[2]s, g.name, u.username`, t.table, t.owner), id, id)

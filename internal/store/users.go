@@ -230,8 +230,10 @@ func (s *Store) GetUserByWebAuthnID(ctx context.Context, handle []byte) (*User, 
 }
 
 // ListUsers returns all users.
-func (s *Store) ListUsers(ctx context.Context) ([]*User, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+userCols+` FROM users ORDER BY id`)
+func (s *Store) ListUsers(ctx context.Context) ([]*User, error) { return listUsers(ctx, s.db) }
+
+func listUsers(ctx context.Context, q querier) ([]*User, error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+userCols+` FROM users ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}

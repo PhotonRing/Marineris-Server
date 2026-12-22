@@ -81,6 +81,9 @@ type Manager struct {
 	usersWrittenAt time.Time
 	// aliasesProblem is what PortalAliasesProblem returns.
 	aliasesProblem atomic.Pointer[string]
+	// lostAccessProblem is why the last pass of endLostAccessLocked failed
+	// (under mu).
+	lostAccessProblem string
 }
 
 // autheliaUsersGap is the UsersGap of a real server: it spaces writes of the users file. Authelia 4.39 reloads it
@@ -538,6 +541,7 @@ type autheliaBundle struct {
 func (m *Manager) ApplyAuthelia(ctx context.Context, actor, reason string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer m.endLostAccessLocked(ctx)
 	_, err := m.applyStoredAutheliaLocked(ctx, actor, reason, applyMode{})
 	return err
 }
@@ -597,6 +601,7 @@ type autheliaChange struct {
 func (m *Manager) saveAuthelia(ctx context.Context, actor, reason string, change autheliaChange, save func(context.Context) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer m.endLostAccessLocked(ctx)
 	st, err := m.store.GetSettings(ctx)
 	if err != nil {
 		return err
@@ -668,6 +673,9 @@ func (m *Manager) logRevert(component string, err error) {
 func (m *Manager) Change(ctx context.Context, actor, reason string, authelia, caddy bool, undo func(context.Context) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if authelia {
+		defer m.endLostAccessLocked(ctx)
+	}
 	var suspended []string
 	apply := func(component, reason string, mode applyMode) error {
 		run := m.applyStoredCaddyLocked

@@ -332,15 +332,19 @@ func (a *app) housekeeping(ctx context.Context) {
 	// container has been recreated, and no route to a container works while
 	// Caddy could not rejoin the apps network. At once too, because the
 	// startup apply does not get there when Authelia fails.
-	aliases := time.NewTicker(time.Minute)
-	defer aliases.Stop()
+	// The tokens of whoever lost access to an app as well: a token issued during
+	// the change, or a deletion that failed, is dealt with within a minute. When
+	// there is nothing to delete, it only reads.
+	often := time.NewTicker(time.Minute)
+	defer often.Stop()
 	a.cmgr.CheckPortalAliases(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-aliases.C:
+		case <-often.C:
 			a.cmgr.CheckPortalAliases(ctx)
+			a.cmgr.EndLostAccess(ctx)
 		case <-t.C:
 			if n, err := a.store.PurgeExpiredSessions(ctx, time.Now().UTC(), a.cfg.SessionIdle); err == nil && n > 0 {
 				a.log.Info("purged expired sessions", "count", n)

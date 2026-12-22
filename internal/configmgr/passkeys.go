@@ -27,8 +27,9 @@ import (
 // on the portal's host, then imports the credential with Authelia's own
 // command ("storage user webauthn import", which encrypts the public key with
 // Authelia's storage key). Marineris only reads Authelia's database, except
-// for two rows Authelia's command cannot write: the user handle of a user's
-// first passkey, and deleting a passkey.
+// for what Authelia's command cannot write: the user handle of a user's first
+// passkey, deleting a passkey, and deleting what is left of someone who lost
+// access (DeleteAutheliaUser, lostaccess.go).
 
 // ErrAutheliaNotReady: Authelia has not created its database yet.
 var ErrAutheliaNotReady = errors.New("authelia has not started yet")
@@ -66,8 +67,10 @@ func (m *Manager) autheliaDB() (*sql.DB, error) {
 	if _, err := os.Stat(p); errors.Is(err, os.ErrNotExist) {
 		return nil, ErrAutheliaNotReady
 	}
-	// Authelia writes the same file: wait for its locks rather than fail.
-	return sql.Open("sqlite", "file:"+p+"?_pragma=busy_timeout(5000)")
+	// Authelia writes the same file: wait for its locks rather than fail. A
+	// transaction takes the lock when it starts: one that has read already could
+	// not wait for it.
+	return sql.Open("sqlite", "file:"+p+"?_pragma=busy_timeout(5000)&_txlock=immediate")
 }
 
 // AutheliaPasskeys lists the passkeys of username, on every portal host.
@@ -265,34 +268,68 @@ var autheliaSecondFactorTables = []string{"totp_configurations", "totp_history",
 // a later User with the same Username inherits nothing. Tables this version
 // of Authelia does not have are skipped.
 func (m *Manager) DeleteAutheliaUser(ctx context.Context, username string) error {
-	return m.deleteAutheliaRows(ctx, username, autheliaUserTables)
-}
-
-// DeleteAutheliaSecondFactors removes a User's authenticator and passkeys
-// from Authelia, so that a lost device no longer signs in.
-func (m *Manager) DeleteAutheliaSecondFactors(ctx context.Context, username string) error {
-	return m.deleteAutheliaRows(ctx, username, autheliaSecondFactorTables)
-}
-
-// deleteAutheliaRows removes username's rows from the given tables, in one
-// transaction; tables this version of Authelia does not have are skipped.
-func (m *Manager) deleteAutheliaRows(ctx context.Context, username string, tables []string) error {
 	db, err := m.autheliaDB()
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	tx, err := db.BeginTx(ctx, nil)
+	// What they granted to apps goes first: it refers to their OIDC subject.
+	tables, err := grantTables(ctx, db)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback() }()
+	var grants []grant
+	if err := inTx(ctx, db, func(tx *sql.Tx) (err error) {
+		if len(tables) > 0 {
+			if grants, err = grantsIn(ctx, tx, tables, username); err != nil {
+				return err
+			}
+		}
+		for _, g := range grants {
+			if _, err := deleteGrant(ctx, tx, tables, g); err != nil {
+				return err
+			}
+		}
+		return deleteAutheliaRows(ctx, tx, username, autheliaUserTables)
+	}); err != nil {
+		return err
+	}
+	if len(grants) == 0 {
+		return nil
+	}
+	clients, err := m.store.ListOIDCClients(ctx) // for their names only
+	if err != nil {
+		m.log.Warn("the names of the OIDC clients could not be read", "err", err)
+	}
+	named := newAdmissions(nil, clients)
+	for _, g := range grants {
+		m.auditLostAccess(ctx, named, g, "the User was deleted")
+	}
+	return nil
+}
+
+// DeleteAutheliaSecondFactors removes a User's authenticator and passkeys
+// from Authelia, so that a lost device no longer signs in.
+func (m *Manager) DeleteAutheliaSecondFactors(ctx context.Context, username string) error {
+	db, err := m.autheliaDB()
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	return inTx(ctx, db, func(tx *sql.Tx) error {
+		return deleteAutheliaRows(ctx, tx, username, autheliaSecondFactorTables)
+	})
+}
+
+// deleteAutheliaRows removes username's rows from the given tables; those this
+// version of Authelia does not have are skipped.
+func deleteAutheliaRows(ctx context.Context, tx *sql.Tx, username string, tables []string) error {
 	for _, table := range tables {
-		var n int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = 'username'`, table).Scan(&n); err != nil {
+		has, err := hasColumns(ctx, tx, table, "username")
+		if err != nil {
 			return err
 		}
-		if n == 0 {
+		if !has {
 			continue
 		}
 		// table comes from the fixed lists above, never from a request.
@@ -300,7 +337,7 @@ func (m *Manager) deleteAutheliaRows(ctx context.Context, username string, table
 			return fmt.Errorf("removing %s from Authelia's %s: %w", username, table, err)
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func randomHex(n int) string {

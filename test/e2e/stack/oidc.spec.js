@@ -26,6 +26,7 @@ let client;
 let publicClient;
 let domain;
 let route;
+let lea; // the secret of LEA's authenticator
 let before;
 
 const reauth = async (call) => call('POST', '/api/auth/reauth', { password: PASSWORD, code: await freshCode(owner.secret) });
@@ -179,7 +180,7 @@ test('a Restricted client signs in the Users on its Allow-list only', async ({ b
   const { ctx, call } = await ownerAPI();
   await call('POST', '/api/groups', { name: 'crew' });
   await reauth(call);
-  const lea = await newUser(browser, call, LEA);
+  lea = await newUser(browser, call, LEA);
 
   // Through a Group; the Owner is not on the list, and gets no implicit access.
   await restrict({ groups: ['crew'] });
@@ -248,5 +249,71 @@ test('a Public client signs in with PKCE only, and keeps its User signed in', as
   await page.waitForURL((url) => url.href.startsWith(`${APP}/callback`));
   await expect(page.locator('body')).toContainText('error=invalid_request');
   await expect(page.locator('body')).toContainText('code_challenge');
+  await page.context().close();
+});
+
+// Until Marineris says that the tokens of a User for a client are deleted.
+async function accessEnded(call, username) {
+  await expect.poll(async () => (await call('GET', '/api/audit')).filter((a) => a.action === 'oidc_client.access_ended').map((a) => a.details).join('\n'), { timeout: 60_000 })
+    .toContain(`client ID e2e-public; tokens and Consent of User ${username} deleted`);
+}
+
+test('a disabled User is refused, and the app cannot renew their access', async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage();
+  const mine = await (await browser.newContext()).newPage();
+  for (const [p, ...who] of [[page, LEA.username, LEA.password, lea], [mine]]) {
+    await signIn(p, ...who);
+    await p.getByRole('button', { name: 'Accept' }).click();
+    await p.waitForURL(`${APP}/`);
+    await p.goto(`${APP}/refresh`);
+    expect((await whoami(p)).refreshable).toBe(true);
+  }
+
+  const { ctx, call } = await ownerAPI();
+  const { id } = (await call('GET', '/api/users')).find((u) => u.username === LEA.username);
+  await call('POST', `/api/users/${id}/disable`);
+  await accessEnded(call, LEA.username);
+  await page.goto(`${APP}/refresh`);
+  await expect(page.locator('body')).toContainText('HTTP 400');
+  await expect(page.locator('body')).toContainText('invalid_grant');
+
+  // Their open session on the portal is worth nothing either: back to the
+  // password, which is refused.
+  await openSignIn(page, `${APP}/login`);
+  await autheliaFirstFactor(page, LEA.username, LEA.password);
+  await expect(page.getByText('Incorrect username or password')).toBeVisible();
+
+  // Nobody else loses anything.
+  await mine.goto(`${APP}/refresh`);
+  expect((await whoami(mine)).user.preferred_username).toBe('admin');
+
+  await ctx.dispose();
+  await page.context().close();
+  await mine.context().close();
+});
+
+test('nobody signs in through a client that is off', async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage();
+  await signIn(page);
+  await page.getByRole('button', { name: 'Accept' }).click();
+  await page.waitForURL(`${APP}/`);
+
+  const { ctx, call } = await ownerAPI();
+  await call('POST', `/api/oidc-clients/${publicClient.id}/disable`);
+  await page.goto(`${APP}/refresh`);
+  await expect(page.locator('body')).toContainText('invalid_client');
+  await page.goto(`${APP}/login`);
+  expect(page.url().startsWith(PORTAL)).toBe(true);
+  await expect(page.locator('body')).toContainText('invalid_client');
+
+  // On again, sign-ins work, but the token from before is gone.
+  await call('POST', `/api/oidc-clients/${publicClient.id}/enable`);
+  await ctx.dispose();
+  await page.goto(`${APP}/refresh`);
+  await expect(page.locator('body')).toContainText('invalid_grant');
+  await page.goto(`${APP}/login`);
+  await page.getByRole('button', { name: 'Accept' }).click();
+  await page.waitForURL(`${APP}/`);
+  expect((await whoami(page)).user.preferred_username).toBe('admin');
   await page.context().close();
 });

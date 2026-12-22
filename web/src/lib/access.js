@@ -10,6 +10,11 @@ export function allowText(list) {
 // Every name of routes or clients, for a warning before a change.
 export const namesOf = (items) => items.map((x) => x.name).join(', ');
 
+// Before cutting someone's access: the apps that may keep them signed in, among
+// the clients that admit them; '' without any.
+export const stillSignedIn = (clients) =>
+  clients?.length ? ` The app itself may keep them signed in until its own session ends: ${namesOf(clients)}.` : '';
+
 // The same list as the forms edit it and the API takes it: Group names and User ids.
 export const allowChoice = (list) => ({
   groups: (list?.groups || []).map((g) => g.name),
