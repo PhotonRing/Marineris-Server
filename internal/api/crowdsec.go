@@ -21,6 +21,7 @@ type CrowdSecAPI interface {
 	Check(ctx context.Context) error
 	Alerts(ctx context.Context, f crowdsec.AlertFilter) ([]crowdsec.Alert, error)
 	DeleteDecision(ctx context.Context, id int64) error
+	Allowlists(ctx context.Context) ([]crowdsec.Allowlist, error)
 }
 
 // noCrowdSec stands for CrowdSec when Marineris is not on its network.
@@ -31,6 +32,9 @@ func (noCrowdSec) Alerts(context.Context, crowdsec.AlertFilter) ([]crowdsec.Aler
 	return nil, crowdsec.ErrNotAnswering
 }
 func (noCrowdSec) DeleteDecision(context.Context, int64) error { return crowdsec.ErrNotAnswering }
+func (noCrowdSec) Allowlists(context.Context) ([]crowdsec.Allowlist, error) {
+	return nil, crowdsec.ErrNotAnswering
+}
 
 // crowdsecError is the API's answer to a failed call to CrowdSec.
 func crowdsecError(err error) *Error {

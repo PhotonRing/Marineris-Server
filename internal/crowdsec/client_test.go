@@ -92,3 +92,14 @@ func TestTimeLeft(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAllowlistItemHoldsUntilItEnds(t *testing.T) {
+	for _, tc := range []struct {
+		ends time.Time
+		want bool
+	}{{time.Time{}, true}, {time.Now().Add(time.Hour), true}, {time.Now().Add(-time.Hour), false}} {
+		if got := (AllowlistItem{Expiration: tc.ends}).Holds(); got != tc.want {
+			t.Errorf("ending %s: %v", tc.ends, got)
+		}
+	}
+}

@@ -179,6 +179,10 @@ type Server struct {
 	// detections holds what CrowdSec noticed lately (detections.go).
 	detections *detectionCache
 
+	// trustedMu orders the writes of the file of Trusted addresses
+	// (trusted.go): the last one holds what the database holds.
+	trustedMu sync.Mutex
+
 	// bg tracks background applies (see applyAsync).
 	bg sync.WaitGroup
 }

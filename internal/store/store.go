@@ -351,6 +351,18 @@ CREATE UNIQUE INDEX oidc_clients_route ON oidc_clients(route_id);
 	`
 ALTER TABLE oidc_clients ADD COLUMN preset TEXT NOT NULL DEFAULT '';
 `,
+	// 17: Trusted addresses, which CrowdSec never bans.
+	`
+CREATE TABLE trusted_addresses (
+	id         INTEGER PRIMARY KEY,
+	address    TEXT NOT NULL UNIQUE,
+	note       TEXT NOT NULL,
+	ends_at    TIMESTAMP,
+	created_by TEXT NOT NULL,
+	created_at TIMESTAMP NOT NULL,
+	updated_at TIMESTAMP NOT NULL
+);
+`,
 }
 
 // migrationSteps are the parts of migrations, by number, that SQL cannot
