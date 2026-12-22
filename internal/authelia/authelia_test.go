@@ -259,7 +259,11 @@ func TestAutheliaValidateConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	withClient.Clients = []Client{{ID: "nextcloud", Name: "Family cloud (home)", SecretHash: hash,
-		Callbacks: []string{"https://cloud.example.com/apps/user_oidc/code?a=b%20c", "http://localhost:8080/", "app.cloud:///callback"}}}
+		Callbacks: []string{"https://cloud.example.com/apps/user_oidc/code?a=b%20c", "http://localhost:8080/", "app.cloud:///callback"}},
+		// A dot separates the keys of Authelia's configuration.
+		{ID: "photos.example.com", Name: "Photos", SecretHash: hash, Callbacks: []string{"https://photos.example.com/cb"},
+			Restricted: true, Subjects: []string{"group:family", "user:lea"}},
+		{ID: "nobody", Name: "Nobody", SecretHash: hash, Callbacks: []string{"https://nobody.example.com/cb"}, Restricted: true}}
 	// What an Override may set.
 	const override = `theme: auto
 default_2fa_method: totp
