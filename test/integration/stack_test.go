@@ -283,9 +283,11 @@ func TestStack(t *testing.T) {
 	a.must("POST", "/api/domains", map[string]any{"name": zone})
 
 	// The policy refuses dangerous stacks before anything reaches Docker.
-	c, body, _ := a.do("POST", "/api/stacks/check", map[string]any{"name": "evil", "compose": "services:\n  x:\n    image: alpine:3\n    volumes: ['/var/run/docker.sock:/var/run/docker.sock']\n"})
-	if c != 200 || body["policy"] != "refused" {
-		t.Fatalf("docker.sock mount not flagged: %v", body)
+	for _, access := range []string{"volumes: ['/var/run/docker.sock:/var/run/docker.sock']", "use_api_socket: true"} {
+		c, body, raw := a.do("POST", "/api/stacks/check", map[string]any{"name": "manager", "compose": "services:\n  x:\n    image: alpine:3\n    " + access + "\n"})
+		if c != 200 || body["policy"] != "refused" || !strings.Contains(string(raw), "MARINERIS_ALLOWED_BIND_ROOTS=/srv,/mnt,/media,/var/run/docker.sock ") {
+			t.Fatalf("access to Docker with %s: HTTP %d: %s", access, c, raw)
+		}
 	}
 	a.must("POST", "/api/stacks", map[string]any{"name": "names", "compose": "services:\n  authelia:\n    image: alpine:3\n    command: [sleep, infinity]\n"})
 	if c, _, raw := a.do("POST", "/api/stacks/names/deploy", nil); c == 200 || !strings.Contains(string(raw), "reserved for Marineris itself") {

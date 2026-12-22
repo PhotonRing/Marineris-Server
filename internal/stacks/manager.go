@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -86,8 +87,10 @@ func NewManager(root, dockerHost string, bindRoots, reservedNames []string, dk D
 }
 
 // BindRoots returns the host directories bind mounts may come from (besides
-// the stack's own directory).
-func (m *Manager) BindRoots() []string { return append([]string(nil), m.bindRoots...) }
+// the stack's own directory). The Docker socket is not one.
+func (m *Manager) BindRoots() []string {
+	return slices.DeleteFunc(slices.Clone(m.bindRoots), func(root string) bool { return root == dockerSocket })
+}
 
 // Dir returns the directory of a stack.
 func (m *Manager) Dir(name string) string { return filepath.Join(m.root, name) }

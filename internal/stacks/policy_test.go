@@ -57,6 +57,7 @@ func installation(t *testing.T, project, apps string) fakeDocker {
 			{Name: "by-label", Driver: "local", System: true},
 			{Name: "cloud", Driver: "rclone"},
 			{Name: "s_disk", Driver: "local", Stack: "s", Options: map[string]string{"type": "ext4", "device": "/dev/sdb1"}},
+			{Name: "s_docker", Driver: "local", Stack: "s", Options: map[string]string{"type": "none", "o": "bind", "device": "/var/run/docker.sock"}},
 			{Name: "s_etc", Driver: "local", Stack: "s", Options: map[string]string{"type": "none", "o": "bind", "device": "/etc"}},
 			{Name: "s_media", Driver: "local", Stack: "s", Options: map[string]string{"type": "none", "o": "bind", "device": "/srv/media"}},
 			{Name: "s_nas", Driver: "local", Stack: "s", Options: map[string]string{"type": "nfs", "o": "addr=192.168.1.2,rw", "device": ":/media"}},

@@ -45,6 +45,9 @@ type Violation struct {
 	Level   Level  `json:"level"`
 	// Accepted: the Owner accepted this unsafe setting (NewReview).
 	Accepted bool `json:"accepted,omitempty"`
+	// DockerAccess: accepting this unsafe setting gives the container Docker,
+	// and with it the whole server.
+	DockerAccess bool `json:"docker_access,omitempty"`
 }
 
 // Policy configures the checks.
@@ -285,7 +288,10 @@ func checkBind(src string, pol Policy) (Level, string) {
 		}
 	}
 	if strings.HasSuffix(clean, "docker.sock") || strings.Contains(clean, "/docker.sock") {
-		return Refused, noDockerSocket
+		if src != dockerSocket {
+			return Refused, fmt.Sprintf("the Docker socket is only accepted under its usual path: write %s instead of %s", dockerSocket, src)
+		}
+		return judgeDockerAccess(pol)
 	}
 	if within(clean, pol.StackDir) {
 		return "", ""
@@ -302,6 +308,25 @@ func checkBind(src string, pol Policy) (Level, string) {
 		}
 	}
 	return Refused, fmt.Sprintf("bind mount %s is outside the stack directory and the allowed roots (%s)", clean, strings.Join(pol.AllowedBindRoots, ", "))
+}
+
+// dockerSocket is the one path that leads a stack to Docker. Compose mounts it
+// for use_api_socket.
+const dockerSocket = "/var/run/docker.sock"
+
+const controlsDocker = "gives access to Docker: the container will control the whole server, Marineris included"
+
+// judgeDockerAccess lets the Owner accept access to Docker once the server
+// allows it: the socket itself is among the allowed roots, not a folder that
+// holds it. The socket proxy has the same list.
+func judgeDockerAccess(pol Policy) (Level, string) {
+	if slices.Contains(pol.AllowedBindRoots, dockerSocket) {
+		return Unsafe, controlsDocker
+	}
+	// deploy/compose.yml adds the folder of the stacks to the list of .env.
+	roots := slices.DeleteFunc(slices.Clone(pol.AllowedBindRoots), func(root string) bool { return root == pol.StacksDir })
+	return Refused, fmt.Sprintf("access to Docker is not allowed on this server. To let the Owner accept it, put this line in Marineris's .env: %s=%s and run 'docker compose up -d' again",
+		"MARINERIS_ALLOWED_BIND_ROOTS", strings.Join(append(roots, dockerSocket), ","))
 }
 
 // reachesOwnPath tells whether a folder is one of Marineris's, is inside one,

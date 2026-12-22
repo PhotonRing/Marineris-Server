@@ -13,6 +13,7 @@
   let accepted = false; // closing is not a cancellation
   let base = $derived(`/api/stacks/${encodeURIComponent(name)}`);
   let settings = $derived(stack?.findings.filter((f) => f.level === 'unsafe') ?? []);
+  let docker = $derived([...new Set(settings.filter((f) => f.docker_access).map((f) => f.service))]);
 
   $effect(() => {
     if (open) load();
@@ -58,6 +59,16 @@
       The stack <strong>{name}</strong> has settings that can give its containers control of the server. Accept them only if you trust its images
       and know why it needs them. If one is added or changes later, the stack waits for you again.
     </p>
+    {#if docker.length}
+      <div class="alert error" role="alert">
+        <strong>Access to Docker: full control of the whole server, Marineris included.</strong>
+        <p>
+          {#if docker.includes('')}Any container of this stack that uses the volume below{:else}The containers of <strong>{docker.join(', ')}</strong>{/if}
+          will be able to read and change every file, secret and stack on the server, and to start, stop or replace any container. None of
+          Marineris's rules hold them back. Accept only an app made to manage Docker, whose authors you trust as much as yourself.
+        </p>
+      </div>
+    {/if}
     <div class="table-wrap">
       <table aria-label="Unsafe settings">
         <thead><tr><th>Service</th><th>Setting</th><th>Value</th><th>Consequence</th></tr></thead>
@@ -83,6 +94,12 @@
 </Modal>
 
 <style>
+  .alert {
+    white-space: normal;
+  }
+  .alert p {
+    margin: 0.4rem 0 0;
+  }
   .value {
     overflow-wrap: anywhere;
   }
