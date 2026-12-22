@@ -266,7 +266,7 @@
       },
       {
         "title": "Accounts",
-        "text": "A new account has no permissions: give it some in Paperless-ngx, under Users & Groups. Someone who already has an account signs in to it as before, then connects it to Marineris from My Profile. Paperless-ngx's own sign-up is off unless PAPERLESS_ACCOUNT_ALLOW_SIGNUPS is set."
+        "text": "A new account has no permissions, and sees “Error loading settings”: give it some in Paperless-ngx, under Users & Groups. Someone who already has an account signs in to it as before, then connects it to Marineris from My Profile. They do this before their first sign-in with Marineris: otherwise Paperless-ngx creates a second account, or shows a form that asks for a username, to be left empty. Paperless-ngx's own sign-up is off unless PAPERLESS_ACCOUNT_ALLOW_SIGNUPS is set."
       }
     ]
   },
@@ -344,18 +344,31 @@
         ]
       },
       {
-        "title": "Optional: administrators from Marineris",
-        "text": "With this variable, the Administrators of Marineris are administrators of Grafana and everyone else is a Viewer, at each sign-in. Without it, new accounts are Viewers and you change their role in Grafana.",
+        "title": "Choose who gives the roles",
+        "text": "Add one of these two variables. The first leaves the roles to Grafana: new accounts are Viewers, and you change their role there. With the second, the Administrators of Marineris are administrators of Grafana and everyone else is a Viewer, set again at each sign-in. Without either, everyone is a Viewer and Grafana refuses to change it.",
         "fields": [
           {
+            "label": "GF_AUTH_GENERIC_OAUTH_SKIP_ORG_ROLE_SYNC",
+            "value": "true",
+            "help": "Roles given in Grafana"
+          },
+          {
             "label": "GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH",
-            "value": "contains(groups[], 'admins') && 'Admin' || 'Viewer'"
+            "value": "contains(groups[], 'admins') && 'Admin' || 'Viewer'",
+            "help": "Roles from Marineris. In a compose file, put it between double quotes"
           }
         ]
       },
       {
         "title": "Accounts",
-        "text": "Grafana creates an account at the first sign-in. Its own sign-up is off unless GF_USERS_ALLOW_SIGN_UP is set."
+        "text": "Grafana creates an account at the first sign-in; its own sign-up is off unless GF_USERS_ALLOW_SIGN_UP is set. It refuses a User whose name or e-mail address an account already has, such as its own “admin”. To sign in to that account instead, give it the User's e-mail address in Grafana, then add this variable: it links accounts by e-mail address, for every User of Marineris.",
+        "fields": [
+          {
+            "label": "GF_AUTH_OAUTH_ALLOW_INSECURE_EMAIL_LOOKUP",
+            "value": "true",
+            "help": "Only for accounts that exist already"
+          }
+        ]
       }
     ]
   },
@@ -445,7 +458,8 @@
         "fields": [
           {
             "label": "Claim name providing group names for this source",
-            "value": "groups"
+            "value": "groups",
+            "help": "The first field of that name, not the later one about quotas"
           },
           {
             "label": "Group claim value for administrator users",
@@ -603,7 +617,7 @@
       },
       {
         "title": "Sign in",
-        "text": "On the sign-in page, enter an e-mail address and choose “Use single sign-on”. Vaultwarden still asks for a master password, which protects the vault and which Marineris never sees: it cannot be recovered. An existing account is linked to the User who has the same e-mail address."
+        "text": "On the sign-in page, enter an e-mail address (any will do: the account is that of the User who signs in) and choose “Use single sign-on”. Vaultwarden still asks for a master password, which protects the vault and which Marineris never sees: it cannot be recovered. At the first sign-in it is chosen on a page named “Join organization”. An existing account is linked to the User who has the same e-mail address."
       },
       {
         "title": "Optional: only this sign-in",
