@@ -98,6 +98,14 @@ func (s *Server) handleBanSearch(w http.ResponseWriter, r *http.Request, _ *reqC
 	if err != nil {
 		return s.failedCrowdSec(err)
 	}
-	bans := bansOn(where, append(alerts, crowdsec.Alert{Decisions: decisions}), time.Now())
+	// What the list holds is known better there: its alert says who took it.
+	listed := map[int64]bool{}
+	for _, a := range alerts {
+		for _, d := range a.Decisions {
+			listed[d.ID] = true
+		}
+	}
+	others := slices.DeleteFunc(decisions, func(d crowdsec.Decision) bool { return listed[d.ID] })
+	bans := bansOn(where, append(alerts, crowdsec.Alert{Decisions: others}), time.Now())
 	return ok(w, map[string]any{"address": where.String(), "banned": len(bans) > 0, "bans": bans})
 }

@@ -154,6 +154,7 @@ func (f *fakeCrowdSec) called(prefix string) int {
 // range, unless said otherwise.
 type fakeBan struct {
 	value, reason, origin, kind, scope string
+	machine                            string // the account that posted it, CrowdSec's own by default
 	left                               time.Duration
 	simulated                          bool
 }
@@ -163,7 +164,7 @@ func (f *fakeCrowdSec) add(ago time.Duration, bans ...fakeBan) []int64 {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lastID++
-	a := &fakeAlert{id: f.lastID, machine: "localhost", created: time.Now().Add(-ago), scenario: bans[0].reason, kind: "crowdsec", count: 1,
+	a := &fakeAlert{id: f.lastID, machine: or(bans[0].machine, "localhost"), created: time.Now().Add(-ago), scenario: bans[0].reason, kind: "crowdsec", count: 1,
 		source: map[string]any{"scope": "Ip", "value": bans[0].value}}
 	if bans[0].origin != "" && bans[0].origin != crowdsec.OriginDetection {
 		a.kind = "cscli"
@@ -449,7 +450,7 @@ func TestTheFakeCrowdSecBehavesAsObserved(t *testing.T) {
 	}
 
 	f.set(func(f *fakeCrowdSec) { f.allowlists = []fakeAllowlist{{"mine", []string{"192.0.2.7"}}} })
-	post := fmt.Sprintf(`[{"scenario":"s","start_at":%q,"decisions":[{"origin":"marineris","type":"ban","scope":"Ip","value":"192.0.2.7","scenario":"s","duration":"1h"}]}]`,
+	post := fmt.Sprintf(`[{"scenario":"s","start_at":%q,"decisions":[{"origin":"cscli","type":"ban","scope":"Ip","value":"192.0.2.7","scenario":"s","duration":"1h"}]}]`,
 		time.Now().Add(-30*time.Minute).Format(time.RFC3339))
 	if code, _ := machine("POST", "/v1/alerts", post); code != 201 || f.active() != "192.0.2.7" {
 		t.Errorf("a posted decision on an allowlisted address: %d, active: %s", code, f.active())

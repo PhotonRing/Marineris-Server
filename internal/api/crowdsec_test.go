@@ -61,7 +61,7 @@ func TestBansAreListedOncePerAddress(t *testing.T) {
 	cs.add(2*time.Hour, fakeBan{value: "198.51.100.7", reason: "crowdsecurity/http-probing", left: 2 * time.Hour})
 	cs.add(time.Hour, fakeBan{value: "::ffff:198.51.100.7", reason: "too curious", origin: "cscli", left: 30 * time.Minute})
 	cs.add(50*time.Minute, fakeBan{value: "198.51.100.77/24", reason: "manual 'ban' from 'localhost'", origin: "cscli", left: time.Hour})
-	cs.add(40*time.Minute, fakeBan{value: "2001:DB8::7", reason: "by hand", origin: "marineris", left: time.Hour})
+	cs.add(40*time.Minute, fakeBan{value: "2001:DB8::7", reason: "by hand", origin: "cscli", machine: "marineris", left: time.Hour})
 	cs.add(30*time.Minute, fakeBan{value: "192.0.2.1", reason: "imported", origin: "cscli-import", left: time.Hour})
 	cs.add(20*time.Minute, fakeBan{value: "192.0.2.2", reason: "console", origin: "console", left: time.Hour})
 	// None of these is a Ban decided on this server.

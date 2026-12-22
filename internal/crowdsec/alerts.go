@@ -16,14 +16,14 @@ const (
 	OriginImport      = "cscli-import"
 	OriginCommunity   = "CAPI"
 	OriginLists       = "lists"
-	// OriginMarineris marks the decisions posted by Marineris.
-	OriginMarineris = "marineris"
 )
 
 // Alert is what CrowdSec noticed, or a manual decision, with the decisions
 // taken: those that ended or were deleted are still there, with no time left.
 type Alert struct {
-	ID        int64      `json:"id"`
+	ID int64 `json:"id"`
+	// Machine is the account that posted it: Account for Marineris.
+	Machine   string     `json:"machine_id"`
 	CreatedAt time.Time  `json:"created_at"`
 	Scenario  string     `json:"scenario"`
 	Decisions []Decision `json:"decisions"`
@@ -107,6 +107,12 @@ func (d Decision) IsBan() bool {
 // Downloaded tells whether the decision comes from the Community list or
 // another list CrowdSec downloads, not from this server.
 func (d Decision) Downloaded() bool { return d.Origin == OriginCommunity || d.Origin == OriginLists }
+
+// ByMarineris tells whether an Administrator took this decision of the alert in
+// Marineris, rather than on the command line: see Ban for its origin.
+func (a Alert) ByMarineris(d Decision) bool {
+	return a.Machine == Account && d.Origin == OriginCommandLine
+}
 
 // AlertFilter narrows Alerts. Those of the downloaded lists are never
 // returned: a single one holds the whole list.

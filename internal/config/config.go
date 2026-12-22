@@ -143,6 +143,10 @@ func (c *Config) TrustedAddressesPath() string {
 	return filepath.Join(c.CrowdSecDir(), "trusted-addresses")
 }
 
+// CrowdSecSharingPath is the file CrowdSec's container takes the choice of
+// sharing detected attacks from; missing until an Administrator has chosen.
+func (c *Config) CrowdSecSharingPath() string { return filepath.Join(c.CrowdSecDir(), "sharing") }
+
 func (c *Config) AutheliaDir() string     { return filepath.Join(c.DataDir, "authelia") }
 func (c *Config) AutheliaSecrets() string { return filepath.Join(c.SecretsDir(), "authelia") }
 func (c *Config) AutheliaDataDir() string { return filepath.Join(c.DataDir, "authelia-data") }

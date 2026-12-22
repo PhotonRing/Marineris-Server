@@ -179,6 +179,16 @@ func initData() error {
 	if err := cmgr.EnsureAutheliaFiles(ctx); err != nil {
 		return err
 	}
+	// CrowdSec's container starts once this is done, and reads the choice then.
+	st, err := a.store.GetSettings(ctx)
+	if err != nil {
+		return err
+	}
+	if st.CrowdSecSharing != nil {
+		if err := crowdsec.WriteSharing(a.cfg.CrowdSecSharingPath(), *st.CrowdSecSharing); err != nil {
+			return fmt.Errorf("the choice about sharing detected attacks: %w", err)
+		}
+	}
 	tok, err := a.setup.EnsureToken(ctx)
 	if err != nil {
 		return err

@@ -183,6 +183,9 @@ type Server struct {
 	// (trusted.go): the last one holds what the database holds.
 	trustedMu sync.Mutex
 
+	// sharingMu orders the choices about sharing detected attacks (sharing.go).
+	sharingMu sync.Mutex
+
 	// bg tracks background applies (see applyAsync).
 	bg sync.WaitGroup
 }

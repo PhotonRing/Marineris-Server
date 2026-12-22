@@ -5,6 +5,7 @@ import { demoBanAdd } from './ban.js';
 import { demoBans } from './bans.js';
 import { demoDetections } from './detections.js';
 import { COMMUNITY_COUNT, demoSearch } from './search.js';
+import { demoSharing } from './sharing.js';
 import { demoSwitch } from './switch.js';
 import { demoTrusted } from './trusted.js';
 
@@ -23,10 +24,12 @@ export function crowdsec({ db, ok, fail, audit, applied, unconfirmed }) {
   const search = demoSearch({ ok, fail, bans });
   const trusted = demoTrusted({ ok, fail, audit, refused, unconfirmed, bans, visitor: VISITOR, elsewhere });
   const ban = demoBanAdd({ bans, visitor: VISITOR, trusted: trusted.current, elsewhere: () => elsewhere, ok, fail, audit, refused });
+  const sharing = demoSharing({ ok, fail, audit, refused });
   const onOff = demoSwitch({ db, ok, fail, audit, applied, unconfirmed });
   const routes = [
-    ['GET', '/api/crowdsec/status', () => ok({ enabled: db.settings.crowdsec_enabled, answering: true, problem: '', community_count: COMMUNITY_COUNT })],
+    ['GET', '/api/crowdsec/status', () => ok({ enabled: db.settings.crowdsec_enabled, answering: true, problem: '', community_count: COMMUNITY_COUNT, ...sharing.view() })],
     ...onOff.routes,
+    ...sharing.routes,
     ...bans.routes,
     ...search.routes,
     ...ban.routes,

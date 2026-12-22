@@ -287,9 +287,23 @@ services:
     # loop, which runs beside CrowdSec, gives CrowdSec's allowlist "marineris"
     # the same content. It compares them when the file changes, after a failure
     # and once a minute. Without the file, it changes nothing.
+    #
+    # Sharing: Marineris writes "true" or "false" once an Administrator has
+    # chosen. It goes into CrowdSec's own configuration before anything of
+    # CrowdSec runs, so that nothing is sent first, new volumes included. If
+    # that fails, CrowdSec does not start: it would not respect the choice.
+    # Without a choice that can be read, sharing stays as it is.
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
+        sharing=$$(cat /run/marineris/sharing 2> /dev/null)
+        if [ "$$sharing" = true ] || [ "$$sharing" = false ]; then
+          own=/etc/crowdsec/config.yaml.local
+          touch "$$own" && yq -i ".api.server.online_client.sharing = $$sharing" "$$own" ||
+            { echo "Marineris: the choice about sharing detected attacks could not be set" >&2; exit 1; }
+          echo "Marineris: sharing detected attacks: $$sharing"
+        fi
+
         apply_trusted_addresses() {
           # This one fails until CrowdSec answers.
           lists=$$(cscli allowlists list -o json 2> /dev/null) || return

@@ -4,12 +4,15 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/photonring/marineris-server/internal/config"
+	"github.com/photonring/marineris-server/internal/crowdsec"
+	"github.com/photonring/marineris-server/internal/store"
 )
 
 // CrowdSec's secrets are generated once, for CrowdSec's container to read
@@ -82,6 +85,52 @@ func TestTheFolderSharedWithCrowdSec(t *testing.T) {
 		if !strings.Contains(string(raw), part) {
 			t.Errorf("compose.yml misses %q", part)
 		}
+	}
+}
+
+// marineris-init, which ends before CrowdSec's container starts, gives it the
+// choice about sharing the database holds, and nothing while nobody has chosen.
+func TestInitGivesTheChoiceAboutSharing(t *testing.T) {
+	t.Setenv("MARINERIS_DATA_DIR", t.TempDir())
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := cfg.CrowdSecSharingPath()
+	if err := initData(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("a file before anyone has chosen: %v", err)
+	}
+	for _, share := range []bool{false, true} {
+		st, err := store.Open(t.Context(), cfg.DBPath())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = st.UpdateSettings(t.Context(), func(s *store.Settings) error { s.CrowdSecSharing = &share; return nil })
+		st.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := initData(); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(path); err != nil || string(b) != strconv.FormatBool(share)+"\n" {
+			t.Errorf("%v: %q %v", share, b, err)
+		}
+	}
+	raw, err := os.ReadFile("../../deploy/compose.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := string(raw)
+	read, start := strings.Index(command, crowdsec.Folder+"/"+filepath.Base(path)+" "), strings.Index(command, "exec /bin/bash /docker_start.sh")
+	if read < 0 || start < read {
+		t.Errorf("compose.yml reads the choice at %d and starts CrowdSec at %d", read, start)
+	}
+	if !strings.Contains(command, "container_name: "+crowdsec.Container+"\n") {
+		t.Errorf("no container named %s in compose.yml", crowdsec.Container)
 	}
 }
 

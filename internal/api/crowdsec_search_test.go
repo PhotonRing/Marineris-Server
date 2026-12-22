@@ -46,7 +46,7 @@ func TestTheSearchSaysWhoBansAnAddressAndWhy(t *testing.T) {
 	cs.add(time.Hour, fakeBan{value: "198.51.100.7", reason: "probing", left: time.Hour}, fakeBan{value: "198.51.100.7", reason: "crawl", left: 2 * time.Hour})
 	cs.add(0, fakeBan{value: "198.51.100.77/24", reason: "by hand", origin: "cscli", left: 3 * time.Hour})
 	cs.add(0, fakeBan{value: "::ffff:203.0.113.0/120", reason: "typed as IPv6", origin: "cscli", left: time.Hour})
-	cs.add(0, fakeBan{value: "2001:db8::/32", reason: "six", origin: "marineris", left: time.Hour})
+	cs.add(0, fakeBan{value: "2001:db8::/32", reason: "six", origin: "cscli", machine: "marineris", left: time.Hour})
 	cs.add(0, fakeBan{value: "192.0.2.50", reason: "http:scan", origin: "CAPI", left: 24 * time.Hour}, fakeBan{value: "192.0.2.51", reason: "http:scan", origin: "CAPI", left: time.Hour},
 		fakeBan{value: "198.51.100.7", reason: "http:bruteforce", origin: "CAPI", left: time.Hour})
 	cs.add(0, fakeBan{value: "192.0.2.52", reason: "firehol", origin: "lists", left: time.Hour})

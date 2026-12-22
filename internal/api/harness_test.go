@@ -98,6 +98,10 @@ type fakeDocker struct {
 	autheliaCommand []string
 	// inspectErr fails the inspection of a container.
 	inspectErr error
+	// crowdsec is CrowdSec's container; a restart changes when it started.
+	crowdsec docker.Detail
+	// actionErr fails the actions on containers.
+	actionErr error
 }
 
 func (f *fakeDocker) AppsEndpoint(_ context.Context, ref string) (docker.AppsEndpoint, error) {
@@ -177,6 +181,8 @@ func newFakeDocker() *fakeDocker {
 	return &fakeDocker{
 		caddyAt:         docker.AppsEndpoint{Joined: true, Aliases: []string{"marineris-caddy", "caddy"}},
 		autheliaCommand: []string{"/bin/sh", "-c", "X_AUTHELIA_CONFIG=/config/configuration.yml,/secrets/oidc.yml"},
+		crowdsec: docker.Detail{Container: docker.Container{ID: "cs", Name: "marineris-crowdsec", State: "running"},
+			Mounts: []string{"/data/crowdsec:/run/marineris (bind)"}, StartedAt: time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano)},
 	}
 }
 
@@ -190,6 +196,12 @@ func (f *fakeDocker) Action(_ context.Context, ref, action string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.actions = append(f.actions, action+":"+ref)
+	if f.actionErr != nil {
+		return f.actionErr
+	}
+	if ref == f.crowdsec.Name && action != "stop" {
+		f.crowdsec.State, f.crowdsec.StartedAt = "running", time.Now().UTC().Format(time.RFC3339Nano)
+	}
 	return nil
 }
 func (f *fakeDocker) Ping(context.Context) error { return nil }
@@ -213,6 +225,12 @@ func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, err
 		if ref == c.Name || strings.HasPrefix(c.ID, ref) {
 			return &docker.Detail{Container: c}, nil
 		}
+	}
+	if ref == f.crowdsec.Name {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		d := f.crowdsec
+		return &d, nil
 	}
 	d := &docker.Detail{Container: docker.Container{ID: "abc", Name: ref}}
 	if ref == "marineris-authelia" {

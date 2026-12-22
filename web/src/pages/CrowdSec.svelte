@@ -7,6 +7,7 @@
   import { link } from '../lib/router.js';
   import CrowdSecNotices from '../components/CrowdSecNotices.svelte';
   import CrowdSecSwitch from '../components/CrowdSecSwitch.svelte';
+  import CrowdSecSharing from '../components/CrowdSecSharing.svelte';
   import CrowdSecBans from '../components/CrowdSecBans.svelte';
   import CrowdSecDetections from '../components/CrowdSecDetections.svelte';
   import CrowdSecTrusted from '../components/CrowdSecTrusted.svelte';
@@ -42,6 +43,7 @@
   {#if status}
     <CrowdSecNotices {status} />
     <CrowdSecSwitch enabled={status.enabled} onchanged={load} />
+    <CrowdSecSharing {status} />
   {/if}
 
   <div class="tabs" role="tablist" aria-label="CrowdSec">

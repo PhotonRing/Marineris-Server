@@ -59,14 +59,17 @@ func (s *Server) failedCrowdSec(err error) *Error {
 }
 
 // handleCrowdSecStatus says whether Bans are enforced and CrowdSec answers.
-// "problem" is the code of what is wrong, empty when it answers.
+// "problem" is the code of what is wrong, empty when it answers. "sharing" is
+// the choice about detected attacks, "sharing_applied" whether CrowdSec runs
+// with it.
 func (s *Server) handleCrowdSecStatus(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	problem := ""
 	if err := s.CrowdSec.Check(r.Context()); err != nil {
 		problem = s.failedCrowdSec(err).Code
 	}
 	return ok(w, map[string]any{"enabled": rc.settings.CrowdSecEnabled, "answering": problem == "", "problem": problem,
-		"community_count": s.communityCount(r.Context(), problem == "")})
+		"community_count": s.communityCount(r.Context(), problem == ""),
+		"sharing":         rc.settings.SharesDetections(), "sharing_applied": s.sharingApplied(r.Context(), rc.settings)})
 }
 
 // Where a Ban comes from.
@@ -79,12 +82,13 @@ const (
 	banFromElsewhere   = "other"
 )
 
-func banSource(origin string) string {
-	switch origin {
+func banSource(a crowdsec.Alert, d crowdsec.Decision) string {
+	if a.ByMarineris(d) {
+		return banFromMarineris
+	}
+	switch d.Origin {
 	case crowdsec.OriginDetection:
 		return banFromDetection
-	case crowdsec.OriginMarineris:
-		return banFromMarineris
 	case crowdsec.OriginCommandLine, crowdsec.OriginImport:
 		return banFromCommandLine
 	case crowdsec.OriginCommunity:
@@ -148,7 +152,7 @@ func gatherBans(alerts []crowdsec.Alert, now time.Time, keep func(crowdsec.Decis
 			if until.After(b.Until) {
 				b.Until = until
 			}
-			b.addReason(banReason{Reason: reasonOf(d), Source: banSource(d.Origin), Until: until})
+			b.addReason(banReason{Reason: reasonOf(d), Source: banSource(a, d), Until: until})
 		}
 	}
 	slices.SortStableFunc(out, func(a, b *ban) int {
