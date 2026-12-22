@@ -452,9 +452,9 @@ func (s *Store) CreateStack(ctx context.Context, st *Stack) error {
 const asRead = ` WHERE name = ? AND compose = ? AND env = ? AND acceptances = ?`
 
 // updateAsRead sets columns of a stack, unless it is no longer read: it is gone
-// (ErrNotFound) or was changed (ErrStackChanged).
+// (ErrNotFound) or was changed (ErrStackChanged). set is a constant of the caller.
 func updateAsRead(ctx context.Context, tx *sql.Tx, read *Stack, set string, args ...any) error {
-	res, err := tx.ExecContext(ctx, `UPDATE stacks SET `+set+asRead, append(args, read.Name, read.Compose, read.Env, read.Acceptances)...)
+	res, err := tx.ExecContext(ctx, `UPDATE stacks SET `+set+asRead, append(args, read.Name, read.Compose, read.Env, read.Acceptances)...) //nolint:gosec // constants only, values are bound
 	if isUnique(err) {
 		return ErrConflict
 	}
