@@ -7,6 +7,8 @@
   import StateBadge from '../components/StateBadge.svelte';
   import PolicyFindings from '../components/PolicyFindings.svelte';
   import AcceptDialog from '../components/AcceptDialog.svelte';
+  import UpdateProblem from '../components/UpdateProblem.svelte';
+  import { updatingTitle } from '../lib/stackupdate.js';
   import { link, navigate } from '../lib/router.js';
 
   const template = `services:
@@ -47,6 +49,14 @@
     }
   }
   onMount(load);
+
+  // The buttons come back once the Updates are over.
+  let updating = $derived(list.some((s) => s.update_running));
+  $effect(() => {
+    if (!updating) return;
+    const timer = setInterval(() => !document.hidden && load(), 5000);
+    return () => clearInterval(timer);
+  });
 
   function newStack() {
     editing = null;
@@ -154,6 +164,7 @@
     <button class="primary" onclick={newStack} title="Import or write a docker-compose file">New stack</button>
   </div>
   {#if error}<div class="alert error">{error}</div>{/if}
+  <UpdateProblem problem={list[0]?.update_problem} />
   <div class="card table-wrap">
     <table>
       <thead><tr><th>Name</th><th>Status</th><th>Containers</th><th>Deployed</th><th></th></tr></thead>
@@ -169,6 +180,7 @@
               {:else if s.policy === 'waiting'}<span class="badge warn" title="Its unsafe settings have to be accepted by the Owner before its next deployment: open it to see them">to accept</span>
               {:else if s.policy === 'refused'}<span class="badge error" title="It cannot be deployed as it is: open it to see why. Its containers are left as they are">refused</span>{/if}
               {#if s.update_available}<span class="badge info" title="The registry has a newer image under the tag a service follows: open the stack to see which">Update available</span>{/if}
+              {#if s.update_running}<span class="badge" title={updatingTitle}>updating</span>{/if}
             </td>
             <td><StateBadge state={s.state} /></td>
             <td>{s.running} / {s.containers} running</td>
@@ -179,12 +191,12 @@
                 {#if s.reserved}
                   <!-- Its name is Marineris's: nothing else is possible. -->
                 {:else if s.state === 'not_deployed' || !s.containers}
-                  <button class="small" onclick={() => action(s, 'deploy')} title="Create and start the containers described in compose.yaml">Deploy</button>
+                  <button class="small" disabled={s.update_running} onclick={() => action(s, 'deploy')} title="Create and start the containers described in compose.yaml">Deploy</button>
                 {:else}
-                  {#if s.pending_changes}<button class="small" onclick={() => action(s, 'deploy')} title="compose.yaml changed since the last deployment: recreate the services whose definition changed">Apply changes</button>{/if}
-                  <button class="small" onclick={() => action(s, 'down')} title={`Stop and remove the containers. Volumes, files and settings are kept${blocked(s) ? '. It can then not be deployed again as it is' : ''}`}>Stop</button>
+                  {#if s.pending_changes}<button class="small" disabled={s.update_running} onclick={() => action(s, 'deploy')} title="compose.yaml changed since the last deployment: recreate the services whose definition changed">Apply changes</button>{/if}
+                  <button class="small" disabled={s.update_running} onclick={() => action(s, 'down')} title={`Stop and remove the containers. Volumes, files and settings are kept${blocked(s) ? '. It can then not be deployed again as it is' : ''}`}>Stop</button>
                 {/if}
-                <button class="small danger" disabled={s.locked && !isOwner} onclick={() => askDelete(s)} title={s.locked && !isOwner ? 'Only the Owner can delete this stack: they accepted unsafe settings of it' : s.reserved ? 'Remove the entry and the files of this stack; containers and volumes are not touched' : 'Remove the containers and files of the stack (volumes only if you choose so)'}>Delete</button>
+                <button class="small danger" disabled={s.update_running || (s.locked && !isOwner)} onclick={() => askDelete(s)} title={s.locked && !isOwner ? 'Only the Owner can delete this stack: they accepted unsafe settings of it' : s.reserved ? 'Remove the entry and the files of this stack; containers and volumes are not touched' : 'Remove the containers and files of the stack (volumes only if you choose so)'}>Delete</button>
               </div>
             </td>
           </tr>
@@ -224,7 +236,7 @@
     <p>This removes <strong>{deleteName}</strong> from the list and deletes its files. No container or volume is touched.</p>
   {:else}
     <p>This stops and removes the containers of <strong>{deleteName}</strong> and deletes its files.</p>
-    <label class="check"><input type="checkbox" bind:checked={deleteVolumes} /> Also delete its named volumes (data loss)</label>
+    <label class="check"><input type="checkbox" bind:checked={deleteVolumes} /> Also delete its volumes (data loss)</label>
   {/if}
   <div class="field">
     <label for="dc">Type the stack name to confirm</label>

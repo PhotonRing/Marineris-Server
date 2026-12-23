@@ -44,8 +44,9 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - Authelia restarted with a Server e-mail and without it.
 - A stack deployed through the socket proxy.
 - An Unsafe stack that waits for the Owner, is accepted, then deploys.
-- A file written in a volume without a name, still there after "Recreate" and after
-  "Apply changes".
+- A file written in a volume without a name, still there after "Recreate", after
+  "Apply changes", after a rename, and after "Stop" then "Deploy"; the same for a named volume,
+  also when the stack is renamed while stopped.
 - CrowdSec's container refused by both listeners, also once Docker has given
   Marineris a new address.
 - A Ban listed, found by the search through its range too, enforced at the edge
@@ -73,6 +74,8 @@ One line per behaviour: a new test adds its own line, next to its subject.
   answered, nothing detected.
 - An Update of one service, and one that fails: the image it ran before comes back
   and stays after "Recreate" and "Apply changes".
+- With the socket proxy of 0.2.7's `compose.yml`, an Update is refused before any
+  download; with this version's, it is accepted without a restart of Marineris.
 - The socket proxy's deny list, and images tagged or deleted by their full ID only.
 - Runtime hardening of every container.
 

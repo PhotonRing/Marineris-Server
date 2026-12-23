@@ -13,6 +13,7 @@ import { parseServices, editService, topVolumes } from './compose.js';
 import { checkStack, imagesOf, isReadable, lockedVolumes } from './policy.js';
 import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from './acceptance.js';
 import { askRegistry, checkState, imageToRun } from './updatecheck.js';
+import { isUpdating } from '../lib/stackupdate.js';
 import { sharedText, titleError, visibleTextError } from '../lib/titles.js';
 
 const BIND_ROOTS = ['/srv', '/mnt', '/media'];
@@ -486,6 +487,8 @@ function containersState(cs) {
   return running < cs.length ? 'partial' : 'running';
 }
 
+const pendingChanges = (s) => !!s.deployed_at && s.updated_at > s.deployed_at;
+
 function stackServices(s) {
   const defs = parseServices(s.compose);
   let routed = '';
@@ -502,8 +505,7 @@ function stackServices(s) {
   let state = containersState(services.flatMap((v) => v.containers));
   if ((state === 'running' || state === 'starting') && services.some((v) => !v.containers.length)) state = 'partial';
   const available = services.some((v) => v.update_check?.state === 'update_available');
-  const pending = !!s.deployed_at && s.updated_at > s.deployed_at;
-  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pending, update: s.update || null, update_available: available, last_check: { ...db.lastCheck } };
+  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pendingChanges(s), update: s.update || null, update_available: available, last_check: { ...db.lastCheck } };
 }
 
 // The name of Marineris's own Compose project: same rule and message as
@@ -518,8 +520,18 @@ function stackView(s) {
   return {
     name: s.name, containers: own.length, running: own.filter((c) => c.state === 'running').length, created_at: s.created_at, updated_at: s.updated_at, deployed_at: s.deployed_at,
     state: sum.state, main: sum.main, icon: sum.icon, services: sum.services.length, pending_changes: sum.pending_changes, update_available: sum.update_available,
-    reserved: s.name === OWN_PROJECT, policy: stackReview(s).policy, locked: !!s.acceptances.length,
+    update_running: isUpdating(s), reserved: s.name === OWN_PROJECT, policy: stackReview(s).policy, locked: !!s.acceptances.length,
   };
+}
+
+// While a stack is updated, everything that would change it is refused: same
+// answers as internal/api/stack_refusals_test.go lists.
+function crossesUpdate(method, pattern, p) {
+  if (method === 'GET' || pattern.includes('/icons/')) return;
+  let name;
+  if (pattern.startsWith('/api/stacks/{name}')) name = p.name;
+  else if (pattern.startsWith('/api/containers/{id}')) name = db.containers.find((c) => c.name === p.id)?.stack;
+  if (isUpdating(db.stacks.find((s) => s.name === name))) return fail(409, 'update_running', 'an update of this stack is running: it cannot be changed until the update is over');
 }
 
 // Plays the Update of a service, which goes on once the answer is given.
@@ -529,14 +541,15 @@ function startUpdate(s, service) {
   then(1000, { step: 'starting' });
   then(1500, { step: 'watching' });
   setTimeout(() => {
-    converge(s, [service], true);
+    converge(s, [service], { applied: false, pull: true });
     s.update = { ...s.update, step: undefined, outcome: 'updated', ended_at: iso() };
   }, 3000);
 }
 
 // Creates or refreshes the containers of a stack's services (deploy), from newly
-// downloaded images with pull.
-function converge(s, only, pull = false) {
+// downloaded images with pull. applied: no change of the file is left to apply
+// afterwards.
+function converge(s, only, { applied = true, pull = false } = {}) {
   const defs = parseServices(s.compose);
   db.containers = db.containers.filter((c) => c.stack !== s.name || defs.some((d) => d.name === c.service));
   for (const d of defs) {
@@ -552,7 +565,7 @@ function converge(s, only, pull = false) {
     });
     c.routable = c.networks.includes('marineris-apps');
   }
-  s.deployed_at = iso();
+  if (applied || !s.deployed_at) s.deployed_at = iso();
 }
 
 // Asks the registries about every deployed stack; one check at a time.
@@ -844,7 +857,7 @@ const routes = [
     return ok({ ok: true, ...(client ? { unlinked_client: client.name } : {}) });
   }],
 
-  ['GET', '/api/containers', () => ok(db.containers.map((c) => (logsHidden(c) ? { ...c, logs_hidden: true } : c)))],
+  ['GET', '/api/containers', () => ok(db.containers.map((c) => ({ ...c, ...(logsHidden(c) && { logs_hidden: true }), ...(isUpdating(db.stacks.find((s) => s.name === c.stack)) && { update_running: true }) })))],
   ['GET', '/api/containers/{id}', (p) => { const c = db.containers.find((x) => x.name === p.id); return c ? ok(containerDetail(c)) : notFound(); }],
   ['GET', '/api/containers/{id}/logs', (p) => { const c = db.containers.find((x) => x.name === p.id); 
     if (!c) return notFound();
@@ -949,7 +962,7 @@ const routes = [
     }
     if (p.action === 'down') db.containers = db.containers.filter((c) => c.stack !== s.name);
     else if (p.action === 'restart' || p.action === 'start') for (const c of db.containers.filter((x) => x.stack === s.name)) Object.assign(c, { state: 'running', status: 'Up less than a second' });
-    else converge(s, null, p.action === 'pull');
+    else converge(s, null, { pull: p.action === 'pull' });
     audit(`stack.${p.action === 'pull' ? 'update' : p.action}`, s.name);
     return ok({ ok: true });
   }],
@@ -980,10 +993,11 @@ const routes = [
     }
     const refused = stackFindings({ ...s, compose }).filter((f) => f.level !== 'unsafe');
     if (refused.length) return stackBlocked(refused);
+    const pending = pendingChanges(s); // besides this one
     saveStack(s, { compose });
     audit('stack.service.update', `${s.name}/${p.service}`);
     const deployed = !!deploy && !stackBlocked(stackReview(s).findings);
-    if (deployed) converge(s, [p.service]);
+    if (deployed) converge(s, [p.service], { applied: !pending || parseServices(s.compose).length === 1 });
     return ok({ ...stackDetail(s), deployed });
   }],
   ['POST', '/api/stacks/{name}/services/{service}/{action}', (p) => {
@@ -993,13 +1007,15 @@ const routes = [
     const blocked = p.action === 'recreate' || p.action === 'update' ? stackBlocked(stackReview(s).findings) : undefined;
     if (blocked) return blocked;
     if (p.action === 'update') {
-      if (!own.length) return fail(409, 'not_deployed', 'the service has no container: deploy the stack first');
-      if (s.update?.step) return fail(409, 'update_running', 'an update of this stack is running');
+      const notDeployed = () => fail(409, 'not_deployed', 'the service has no container: deploy the stack first');
+      if (!db.containers.some((c) => c.stack === s.name)) return notDeployed();
+      if (pendingChanges(s)) return fail(409, 'changes_not_applied', 'compose.yaml was saved but not applied: apply the changes first, an update never does it');
+      if (!own.length) return notDeployed();
       startUpdate(s, p.service);
       audit('stack.update', `${s.name}/${p.service}`);
       return { ok: true, status: 202, data: { update: s.update } };
     }
-    if (p.action === 'recreate') converge(s, [p.service]);
+    if (p.action === 'recreate') converge(s, [p.service], { applied: !pendingChanges(s) || parseServices(s.compose).length === 1 });
     else if (!['start', 'stop', 'restart'].includes(p.action)) return notFound();
     else if (!own.length) return fail(409, 'not_deployed', 'the service has no container: deploy the stack first');
     for (const c of own) {
@@ -1291,7 +1307,7 @@ function setUserDisabled(p, disabled) {
 const compiled = routes.map(([method, pattern, fn]) => {
   const names = [];
   const re = new RegExp('^' + pattern.replace(/\{(\w+)\}/g, (_, n) => (names.push(n), '([^/]+)')) + '$');
-  return { method, re, names, fn };
+  return { method, pattern, re, names, fn };
 });
 
 db.sessionTemplate = db.session;
@@ -1307,7 +1323,7 @@ export async function handle(method, url, body) {
     const params = Object.fromEntries(r.names.map((n, i) => [n, decodeURIComponent(m[i + 1])]));
     const open = path === '/api/meta' || path === '/api/visitors/hub' || path.startsWith('/api/branding/') && method === 'GET' || path === '/api/health' || path.startsWith('/api/auth/login') || path === '/api/auth/passkey/begin';
     if (!open && !db.session) return unauthenticated();
-    return r.fn(params, body || {}, new URLSearchParams(qs));
+    return crossesUpdate(method, r.pattern, params) || r.fn(params, body || {}, new URLSearchParams(qs));
   }
   return notFound();
 }

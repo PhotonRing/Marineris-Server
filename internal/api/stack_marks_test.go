@@ -187,7 +187,7 @@ func TestARefusedStackIsKeptRunningEditedAndDeleted(t *testing.T) {
 			t.Errorf("%s: %d %s", path, r.Status, r.Raw)
 		}
 	}
-	want := []string{"down:old", "start:old-app-1", "restart:old-app-1", "start:old-app-1", "restart:old-app-1", "stop:old-app-1"}
+	want := []string{"stop stack:old", "start:old-app-1", "restart:old-app-1", "start:old-app-1", "restart:old-app-1", "stop:old-app-1"}
 	if got := reached(e); !slices.Equal(got, want) {
 		t.Errorf("Docker did %v, want %v", got, want)
 	}

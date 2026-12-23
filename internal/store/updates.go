@@ -22,8 +22,11 @@ type Update struct {
 	// did not start either.
 	Failure       *UpdateFailure `json:"failure,omitempty"`
 	ReturnFailure *UpdateFailure `json:"return_failure,omitempty"`
-	StartedAt     time.Time      `json:"started_at"`
-	EndedAt       *time.Time     `json:"ended_at,omitempty"`
+	// StillFailing are the services that did not work before it and still do
+	// not, which is no failure of the Update.
+	StillFailing []UpdateFailure `json:"still_failing,omitempty"`
+	StartedAt    time.Time       `json:"started_at"`
+	EndedAt      *time.Time      `json:"ended_at,omitempty"`
 }
 
 // UpdateService is a service of an Update as it was before it.
@@ -38,6 +41,8 @@ type UpdateService struct {
 	Tagged string `json:"tagged"`
 	// State is that of its containers (package updates).
 	State string `json:"state"`
+	// Task: it is a one-shot task, which has to end.
+	Task bool `json:"task,omitempty"`
 	// Replaced: its container has been, or is being, replaced.
 	Replaced bool `json:"replaced"`
 }
@@ -117,6 +122,24 @@ func (s *Store) GetUpdate(ctx context.Context, stack string) (*Update, error) {
 	}
 	u := &Update{Stack: stack}
 	return u, json.Unmarshal([]byte(record), u)
+}
+
+// RunningUpdates returns the stacks whose Update is not over.
+func (s *Store) RunningUpdates(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT stack FROM stack_updates WHERE running = 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var stack string
+		if err := rows.Scan(&stack); err != nil {
+			return nil, err
+		}
+		out[stack] = true
+	}
+	return out, rows.Err()
 }
 
 // PreviousImages returns the Previous image of the services of a stack that

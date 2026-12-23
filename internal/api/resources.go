@@ -81,7 +81,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 		Message string `json:"message"`
 		Link    string `json:"link,omitempty"`
 	}
-	alerts := []alert{}
+	alerts := []any{}
 	st := rc.settings
 	if st.ACMEStaging && st.ACMEDirectory == "" {
 		alerts = append(alerts, alert{"warning", "Certificates come from the Let's Encrypt staging CA (not trusted by browsers). Switch to production in Settings once everything works.", "/settings"})
@@ -139,8 +139,16 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 			alerts = append(alerts, alert{"error", problem + ". Marineris tries again every minute.", ""})
 		}
 	}
-	if a := s.crowdsecAlert(ctx); a != nil {
-		alerts = append(alerts, alert{a.level, a.message, "/crowdsec"})
+	crowdsecAlert, crowdsecOld := s.crowdsecAlert(ctx)
+	if crowdsecAlert != nil {
+		alerts = append(alerts, alert{crowdsecAlert.level, crowdsecAlert.message, "/crowdsec"})
+	}
+	if message, link := oldComposeAlert(crowdsecOld, len(stks) > 0 && s.updateProblem(ctx) != ""); message != "" {
+		// With the code, the page adds what to do.
+		alerts = append(alerts, struct {
+			alert
+			Code string `json:"code"`
+		}{alert{"info", message, link}, codeOldCompose})
 	}
 	enabled := 0
 	for _, rt := range routes {

@@ -14,9 +14,11 @@
   // tabs to read logs and edit the service (written back to compose.yaml).
   import { onMount, onDestroy } from 'svelte';
   import { get, post, put, del, describe } from '../lib/api.js';
+  import { isOldCompose } from '../lib/oldcompose.js';
   import { path, navigate, link } from '../lib/router.js';
   import { app, toast } from '../lib/state.svelte.js';
   import { fromNow } from '../lib/fromnow.js';
+  import { isUpdating, updatingNote } from '../lib/stackupdate.js';
   import Modal from '../components/Modal.svelte';
   import AppIcon from '../components/AppIcon.svelte';
   import StateBadge from '../components/StateBadge.svelte';
@@ -26,6 +28,7 @@
   import MountsEditor from '../components/MountsEditor.svelte';
   import PolicyFindings from '../components/PolicyFindings.svelte';
   import AcceptDialog from '../components/AcceptDialog.svelte';
+  import UpdateProblem from '../components/UpdateProblem.svelte';
 
   const name = decodeURIComponent($path.split('/')[2] || '');
   const base = `/api/stacks/${encodeURIComponent(name)}`;
@@ -194,6 +197,10 @@
     if (follow && tab === 'logs') logsTimer = setInterval(() => !document.hidden && loadLogs(), 3000);
   });
 
+  // Nothing changes the stack during its Update (the API refuses it too).
+  let updating = $derived(isUpdating(summary));
+  let off = $derived(!!busy || updating);
+
   let isOwner = $derived(!!app.session?.rights?.owner);
   // The Owner accepted settings of this stack: the others only run it.
   let lockedOut = $derived(!!stack?.locked && !isOwner);
@@ -246,6 +253,7 @@
   // accepted it, while it was open here.
   async function failed(err) {
     if (['stack_changed', 'stack_locked'].includes(err.code)) await loadStack().catch(() => {});
+    if (err.code === 'update_running') await loadSummary();
     if (err.code !== 'stack_changed') toast(describe(err), 'error');
     else toast(outdated ? changedUnderText : changed, 'error');
   }
@@ -296,6 +304,8 @@
 
   // What the stack buttons can do in its current state.
   let deployed = $derived(summary && summary.state !== 'not_deployed');
+  // Marineris could not undo an Update that fails: none can start.
+  let noUpdate = $derived(isOldCompose(summary?.update_problem) ? 'Updates need the compose.yml of this version of Marineris: see the top of the page' : '');
   const stopNote = 'Stopping it removes its containers: it then needs a deployment to run again.';
   let anyRunning = $derived(!!summary?.services.some((s) => s.containers.some((c) => c.state === 'running')));
   let anyStopped = $derived(!!summary?.services.some((s) => s.containers.some((c) => c.state !== 'running')));
@@ -426,24 +436,30 @@
         {#if stack.reserved}
           <!-- Its name is Marineris's: it can only be deleted. -->
         {:else if !deployed}
-          <button class="primary" disabled={!!busy} onclick={() => stackAction('deploy', `${name} deployed`)} title="Create and start the containers described in compose.yaml"><Rocket size={16} aria-hidden="true" />{busy === 'deploy' ? 'Deploying…' : 'Deploy'}</button>
+          <button class="primary" disabled={off} onclick={() => stackAction('deploy', `${name} deployed`)} title="Create and start the containers described in compose.yaml"><Rocket size={16} aria-hidden="true" />{busy === 'deploy' ? 'Deploying…' : 'Deploy'}</button>
         {:else}
-          <button class:primary={summary.pending_changes} disabled={!!busy} onclick={() => stackAction('deploy', `${name}: changes applied`)}
+          <button class:primary={summary.pending_changes} disabled={off} onclick={() => stackAction('deploy', `${name}: changes applied`)}
             title={summary.pending_changes ? 'Apply the saved compose.yaml: only the services whose definition changed are recreated' : 'Nothing new to apply: compose.yaml has not changed since the last deployment. Applying again recreates nothing that is up to date.'}
             ><CheckCheck size={16} aria-hidden="true" />{busy === 'deploy' ? 'Applying…' : 'Apply changes'}</button>
           {#if anyStopped}
-            <button disabled={!!busy} onclick={() => stackAction('start', `${name} started`)} title="Start the containers that are stopped"><Play size={16} aria-hidden="true" />Start</button>
+            <button disabled={off} onclick={() => stackAction('start', `${name} started`)} title="Start the containers that are stopped"><Play size={16} aria-hidden="true" />Start</button>
           {/if}
-          <button disabled={!!busy || !anyRunning} onclick={() => stackAction('restart', `${name} restarted`)} title="Restart every container, without applying any change"><RotateCw size={16} aria-hidden="true" />Restart</button>
-          <button disabled={!!busy} onclick={() => stackAction('pull', `${name} updated`)} title="Download newer versions of the images, then recreate every service (volumes keep their data)"><Download size={16} aria-hidden="true" />{busy === 'pull' ? 'Updating…' : 'Update images'}</button>
-          <button disabled={!!busy} onclick={() => stackAction('down', `${name} stopped`)} title="Stop and remove the containers. Volumes, files and settings are kept: Deploy starts the stack again"><Square size={16} aria-hidden="true" />Stop</button>
+          <button disabled={off || !anyRunning} onclick={() => stackAction('restart', `${name} restarted`)} title="Restart every container, without applying any change"><RotateCw size={16} aria-hidden="true" />Restart</button>
+          <button disabled={off || !!noUpdate} onclick={() => stackAction('pull', `${name} updated`)} title={noUpdate || 'Download newer versions of the images, then recreate every service (volumes keep their data)'}><Download size={16} aria-hidden="true" />{busy === 'pull' ? 'Updating…' : 'Update images'}</button>
+          <button disabled={off} onclick={() => stackAction('down', `${name} stopped`)} title="Stop and remove the containers. Volumes, files and settings are kept: Deploy starts the stack again"><Square size={16} aria-hidden="true" />Stop</button>
         {/if}
         {#if !stack.reserved}
-          <button class="ghost" disabled={!!busy || lockedOut} onclick={() => ((renameOpen = true), (newName = name), (renameError = ''))} title={lockedOut ? 'Only the Owner can rename this stack' : 'Give the stack another name (a running stack is restarted under its new name; its data is kept)'}><Pencil size={16} aria-hidden="true" />Rename</button>
+          <button class="ghost" disabled={off || lockedOut} onclick={() => ((renameOpen = true), (newName = name), (renameError = ''))} title={lockedOut ? 'Only the Owner can rename this stack' : 'Give the stack another name (a running stack is restarted under its new name; its data is kept)'}><Pencil size={16} aria-hidden="true" />Rename</button>
         {/if}
-        <button class="danger" disabled={lockedOut} onclick={() => ((deleteOpen = true), (deleteConfirm = ''), (deleteVolumes = false))} title={lockedOut ? 'Only the Owner can delete this stack' : stack.reserved ? 'Remove the entry and the files of this stack; containers and volumes are not touched' : 'Remove the containers and files of the stack (volumes only if you choose so)'}><Trash2 size={16} aria-hidden="true" />Delete</button>
+        <button class="danger" disabled={updating || lockedOut} onclick={() => ((deleteOpen = true), (deleteConfirm = ''), (deleteVolumes = false))} title={lockedOut ? 'Only the Owner can delete this stack' : stack.reserved ? 'Remove the entry and the files of this stack; containers and volumes are not touched' : 'Remove the containers and files of the stack (volumes only if you choose so)'}><Trash2 size={16} aria-hidden="true" />Delete</button>
       </div>
     </div>
+
+    {#if updating}
+      <div class="alert" role="status">{updatingNote}</div>
+    {/if}
+
+    {#if !stack.reserved}<UpdateProblem problem={summary.update_problem} />{/if}
 
     {#if stack.reserved}
       <div class="alert warning">
@@ -463,7 +479,7 @@
       <div class="alert warning spread">
         {#if isOwner}
           <span>This stack waits for you: it has settings that can give its containers control of the server. It is deployed only once you accept them. {#if deployed}{stopNote}{/if}</span>
-          <button onclick={() => askAccept()} title="See the unsafe settings of this stack and accept them">Review and accept</button>
+          <button disabled={updating} onclick={() => askAccept()} title="See the unsafe settings of this stack and accept them">Review and accept</button>
         {:else}
           <span>This stack waits for the Owner, who alone can accept the settings below. Until then it {lockedOut ? 'cannot be deployed' : 'can be edited, not deployed'}. {#if deployed}{stopNote}{/if}</span>
         {/if}
@@ -525,8 +541,8 @@
             <PolicyFindings {check} />
             <div class="row end mt">
               <button onclick={runCheck} title="Check the file against the security policy without saving it">Check policy</button>
-              <button onclick={() => saveCompose(false)} disabled={!!busy} title="Save the file; running containers are not changed until you apply">Save</button>
-              <button class="primary" onclick={() => saveCompose(true)} disabled={!!busy} title="Save the file and apply it: services whose definition changed are recreated">{busy === 'compose' ? 'Applying…' : deployed ? 'Save & apply' : 'Save & deploy'}</button>
+              <button onclick={() => saveCompose(false)} disabled={off} title="Save the file; running containers are not changed until you apply">Save</button>
+              <button class="primary" onclick={() => saveCompose(true)} disabled={off} title="Save the file and apply it: services whose definition changed are recreated">{busy === 'compose' ? 'Applying…' : deployed ? 'Save & apply' : 'Save & deploy'}</button>
             </div>
           {/if}
         {:else if svc && form}
@@ -541,13 +557,13 @@
             </div>
             <div class="row">
               {#if running(svc)}
-                <button class="small" disabled={!!busy} onclick={() => serviceAction('stop', `${selected} stopped`)} title="Stop this service's container (it stays in place; Start runs it again)"><Square size={14} aria-hidden="true" />Stop</button>
+                <button class="small" disabled={off} onclick={() => serviceAction('stop', `${selected} stopped`)} title="Stop this service's container (it stays in place; Start runs it again)"><Square size={14} aria-hidden="true" />Stop</button>
               {:else}
-                <button class="small" disabled={!!busy || !svc.containers.length} onclick={() => serviceAction('start', `${selected} started`)} title={svc.containers.length ? "Start this service's container" : 'No container yet: deploy the stack first'}><Play size={14} aria-hidden="true" />Start</button>
+                <button class="small" disabled={off || !svc.containers.length} onclick={() => serviceAction('start', `${selected} started`)} title={svc.containers.length ? "Start this service's container" : 'No container yet: deploy the stack first'}><Play size={14} aria-hidden="true" />Start</button>
               {/if}
-              <button class="small" disabled={!!busy || !running(svc)} onclick={() => serviceAction('restart', `${selected} restarted`)} title="Restart the container, without applying any change"><RotateCw size={14} aria-hidden="true" />Restart</button>
-              <button class="small" disabled={!!busy} onclick={() => serviceAction('recreate', `${selected} recreated`)} title="Replace the container with a new one built from the saved definition (applies saved changes; volumes keep their data)"><RefreshCcw size={14} aria-hidden="true" />{busy === 'recreate' ? 'Recreating…' : 'Recreate'}</button>
-              <button class="small" disabled={!!busy || !svc.containers.length} onclick={() => serviceAction('update', `${selected}: the update has started`)} title={svc.containers.length ? 'Download a newer version of the image, then recreate the container. If it does not start properly, the previous image comes back' : 'No container yet: deploy the stack first'}><Download size={14} aria-hidden="true" />{busy === 'update' ? 'Starting…' : 'Update image'}</button>
+              <button class="small" disabled={off || !running(svc)} onclick={() => serviceAction('restart', `${selected} restarted`)} title="Restart the container, without applying any change"><RotateCw size={14} aria-hidden="true" />Restart</button>
+              <button class="small" disabled={off} onclick={() => serviceAction('recreate', `${selected} recreated`)} title="Replace the container with a new one built from the saved definition (applies saved changes; volumes keep their data)"><RefreshCcw size={14} aria-hidden="true" />{busy === 'recreate' ? 'Recreating…' : 'Recreate'}</button>
+              <button class="small" disabled={off || !svc.containers.length || !!noUpdate} onclick={() => serviceAction('update', `${selected}: the update has started`)} title={noUpdate ? noUpdate : svc.containers.length ? 'Download a newer version of the image, then recreate the container. If it does not start properly, the previous image comes back' : 'No container yet: deploy the stack first'}><Download size={14} aria-hidden="true" />{busy === 'update' ? 'Starting…' : 'Update image'}</button>
             </div>
           </div>
 
@@ -671,8 +687,8 @@
             <div class="row end mt">
               {#if dirty}<span class="muted small">Unsaved changes</span>{/if}
               <button onclick={resetForm} disabled={!dirty || !!busy} title="Discard the changes made in this form">Reset</button>
-              <button onclick={() => saveService(false)} disabled={!dirty || !!busy} title="Save into compose.yaml; the container keeps running as it is until you recreate it">Save</button>
-              <button class="primary" onclick={() => saveService(true)} disabled={!dirty || !!busy} title="Save into compose.yaml and recreate this service's container with the change">{busy === 'save' ? 'Applying…' : 'Save & recreate'}</button>
+              <button onclick={() => saveService(false)} disabled={!dirty || off} title="Save into compose.yaml; the container keeps running as it is until you recreate it">Save</button>
+              <button class="primary" onclick={() => saveService(true)} disabled={!dirty || off} title="Save into compose.yaml and recreate this service's container with the change">{busy === 'save' ? 'Applying…' : 'Save & recreate'}</button>
             </div>
           {/if}
         {/if}
@@ -690,7 +706,7 @@
     <p>This removes <strong>{name}</strong> from the list and deletes its files. No container or volume is touched.</p>
   {:else}
     <p>This stops and removes the containers of <strong>{name}</strong> and deletes its files.</p>
-    <label class="check"><input type="checkbox" bind:checked={deleteVolumes} /> Also delete its named volumes (data loss)</label>
+    <label class="check"><input type="checkbox" bind:checked={deleteVolumes} /> Also delete its volumes (data loss)</label>
   {/if}
   <div class="field">
     <label for="dc">Type the stack name to confirm</label>
@@ -698,7 +714,7 @@
   </div>
   {#snippet actions()}
     <button onclick={() => (deleteOpen = false)}>Cancel</button>
-    <button class="danger" disabled={deleteConfirm !== name} onclick={doDelete}>Delete</button>
+    <button class="danger" disabled={updating || deleteConfirm !== name} onclick={doDelete}>Delete</button>
   {/snippet}
 </Modal>
 
@@ -719,7 +735,7 @@
   </form>
   {#snippet actions()}
     <button onclick={() => (renameOpen = false)}>Cancel</button>
-    <button class="primary" type="submit" form="rename-form" disabled={!!busy || !newName.trim() || newName.trim() === name}>{busy === 'rename' ? 'Renaming…' : 'Rename'}</button>
+    <button class="primary" type="submit" form="rename-form" disabled={off || !newName.trim() || newName.trim() === name}>{busy === 'rename' ? 'Renaming…' : 'Rename'}</button>
   {/snippet}
 </Modal>
 

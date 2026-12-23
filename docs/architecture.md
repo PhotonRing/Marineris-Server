@@ -97,12 +97,29 @@ changes: the images the containers run, and where their names point.
 
 1. **Download** the images. If that fails, the names point back to where they did.
 2. **Start** new containers for the services whose image changed: not for their
-   dependencies, and without any other download, whatever `pull_policy` says.
-3. **Watch** them: until the healthcheck passes or, without one, for 30 seconds
-   without a stop or a restart.
+   dependencies, and without any other download, whatever `pull_policy` says. A
+   service that was stopped gets its new container, which is not started.
+3. **Watch** them (`watch.go`). With a healthcheck, it has to pass in the time it
+   needs: start period + retries × (interval + timeout), 5 minutes at most. Without
+   one, the container stays up for 30 seconds without a restart. A one-shot task
+   (another service waits for it with `service_completed_successfully`) ends with
+   code 0 within 30 minutes. Every container of a service has to. A service that was
+   already failing never makes the Update fail: the result says that it still is.
 4. **Return**, if one fails: the name points to the Previous image again, so that a
    later "Recreate" keeps it, and the service is recreated and watched once more
    ([ADR 0008](adr/0008-a-failed-update-moves-the-tag-back.md)).
+
+From the moment it is recorded until it is over, everything else that would change the
+stack or its containers is refused (`update_running`). An Update is itself refused
+(`internal/updates/refusal.go`) for a stack that is not deployed, may not be deployed as
+it is, or has a saved file that was not applied: an Update never applies one. Changes and
+the start of an Update take turns, per stack.
+
+A `compose.yml` older than 0.2.8 has a socket proxy that refuses to tag and delete
+images: the Previous image could not come back, so no Update starts (`old_compose`).
+Marineris finds out by asking for both with an image ID that cannot exist: `403` comes
+from the proxy, `404` from Docker. Each Update asks again. The pages ask until the
+answer is yes, so a new file is noticed without a restart of Marineris.
 
 `internal/updatecheck` tells which services have an Update available. A check asks the
 registries (`internal/registry`) for the digest each image name leads to now, each

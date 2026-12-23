@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { shot } from '../demo/helpers.js';
 
-async function shots(page, name) {
+export async function shots(page, name) {
   if (!process.env.E2E_SHOTS) return;
   const before = page.viewportSize();
   for (const width of [1280, 390]) {
@@ -41,8 +41,8 @@ export async function failuresOnThePage(page) {
 // An old compose.yml: what to update, and nothing offered that cannot work.
 export async function oldComposeOnThePage(page) {
   const overview = await (await page.request.get('/api/overview')).json();
-  const says = 'compose.yml is older than this version of Marineris. Everything works as before, but the CrowdSec page needs the new one.';
-  overview.alerts = [...overview.alerts.filter((a) => a.link !== '/crowdsec'), { level: 'info', message: says, link: '/crowdsec' }];
+  const says = 'compose.yml is older than this version of Marineris. Everything runs as before, but the CrowdSec page needs the new one.';
+  overview.alerts = [...overview.alerts.filter((a) => a.link !== '/crowdsec'), { level: 'info', message: says, link: '/crowdsec', code: 'old_compose' }];
   await page.route('**/api/overview', (r) => r.fulfill({ json: overview }));
   const old = { status: 409, json: { code: 'old_compose', error: 'compose.yml is older than this version of Marineris' } };
   await page.route('**/api/crowdsec/bans', (r) => r.fulfill(old));
@@ -53,8 +53,9 @@ export async function oldComposeOnThePage(page) {
 
   await page.goto('/dashboard');
   const alert = page.locator('.alert').filter({ hasText: says });
+  await expect(alert).toContainText('replace compose.yml');
   await shots(page, 'dashboard-old');
-  await alert.getByRole('link').click();
+  await alert.getByRole('link', { name: 'open' }).click();
   const notice = page.getByRole('status').filter({ hasText: 'Update compose.yml to use this page.' });
   await expect(notice).toContainText('docker compose up -d');
   await expect(page.getByText('does not answer')).toHaveCount(0);

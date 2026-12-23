@@ -11,21 +11,39 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
+
+	"github.com/photonring/marineris-server/internal/docker"
 )
 
 // up creates or recreates, then starts, containers of a project. Every change
-// that replaces containers goes through it: the new ones keep the volumes
+// that replaces containers goes through it or createOnly: the new ones keep the volumes
 // without a name of those they replace.
 //
 // Compose does it with Inherit, but takes whatever the previous container
 // mounts where the file or the image asks for a volume without a name: a folder
 // of the host or a named volume too, which the policy, reading the file, would
 // not see. keepingClient leaves it only what may be kept.
-func up(ctx context.Context, svc api.Compose, project *types.Project, create api.CreateOptions) error {
+func (m *Manager) up(ctx context.Context, svc api.Compose, project *types.Project, create api.CreateOptions) error {
+	if err := m.dropReplaced(ctx, project.Name); err != nil {
+		return err
+	}
+	ctx, create = keepingVolumes(ctx, project, create)
+	return svc.Up(ctx, project, api.UpOptions{Create: create, Start: api.StartOptions{Project: project}})
+}
+
+// createOnly is up without the start.
+func (m *Manager) createOnly(ctx context.Context, svc api.Compose, project *types.Project, create api.CreateOptions) error {
+	if err := m.dropReplaced(ctx, project.Name); err != nil {
+		return err
+	}
+	ctx, create = keepingVolumes(ctx, project, create)
+	return svc.Create(ctx, project, create)
+}
+
+func keepingVolumes(ctx context.Context, project *types.Project, create api.CreateOptions) (context.Context, api.CreateOptions) {
 	create.Inherit = true
 	create.QuietPull = true
-	ctx = context.WithValue(ctx, fileMountsKey{}, mountsOfFile(project))
-	return svc.Up(ctx, project, api.UpOptions{Create: create, Start: api.StartOptions{Project: project}})
+	return context.WithValue(ctx, fileMountsKey{}, mountsOfFile(project)), create
 }
 
 type fileMountsKey struct{}
@@ -72,12 +90,18 @@ type keepingCli struct{ command.Cli }
 
 func (c keepingCli) Client() client.APIClient { return keepingClient{c.Cli.Client()} }
 
+// holdersStayKey marks the context of a Down that leaves the holders (Stop).
+type holdersStayKey struct{}
+
 // keepingClient hides, during up, the mounts that must not pass from a
-// container to the one that replaces it.
+// container to the one that replaces it; and during Stop, the holders.
 type keepingClient struct{ client.APIClient }
 
 func (c keepingClient) ContainerList(ctx context.Context, options client.ContainerListOptions) (client.ContainerListResult, error) {
 	res, err := c.APIClient.ContainerList(ctx, options)
+	if err == nil && ctx.Value(holdersStayKey{}) != nil {
+		res.Items = slices.DeleteFunc(res.Items, docker.IsHolder)
+	}
 	file, during := ctx.Value(fileMountsKey{}).(fileMounts)
 	if err != nil || !during {
 		return res, err

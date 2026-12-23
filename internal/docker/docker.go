@@ -36,6 +36,7 @@ const (
 	projectDirLabel   = "com.docker.compose.project.working_dir"
 	projectFilesLabel = "com.docker.compose.project.config_files"
 	projectEnvLabel   = "com.docker.compose.project.environment_file"
+	configHashLabel   = "com.docker.compose.config-hash"
 )
 
 // ErrProtected is returned for forbidden actions on system containers.
@@ -156,7 +157,20 @@ func projectFiles(labels map[string]string) []string {
 	return strings.FieldsFunc(labels[projectFilesLabel]+","+labels[projectEnvLabel], func(r rune) bool { return r == ',' })
 }
 
-// List returns every container, running or not.
+// HolderHash takes the place of the hash of its definition on a holder: a
+// container that never runs, and only keeps the volumes without a name of a stack
+// until its next deployment (package stacks).
+const HolderHash = "holder"
+
+// IsHolder tells the holders. Compose writes the hash of the containers it makes
+// itself, whatever their file or image says, and what has run is never one: no
+// stack hides a container this way.
+func IsHolder(c container.Summary) bool {
+	return c.Labels[configHashLabel] == HolderHash && c.State == container.StateCreated
+}
+
+// List returns every container, running or not, without the holders: a stack
+// that only has these is stopped, and they are not apps to start.
 func (c *Client) List(ctx context.Context) ([]Container, error) {
 	res, err := c.api.ContainerList(ctx, client.ContainerListOptions{All: true})
 	if err != nil {
@@ -165,6 +179,9 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 	projects := c.ownProjects(res.Items)
 	out := make([]Container, 0, len(res.Items))
 	for _, s := range res.Items {
+		if IsHolder(s) {
+			continue
+		}
 		name := nameOf(s.Names)
 		ct := Container{
 			ID:           s.ID,
@@ -234,6 +251,15 @@ type Detail struct {
 	ExitCode      int               `json:"exit_code"`
 	// RestartCount counts the restarts of its restart policy.
 	RestartCount int `json:"-"`
+	// Healthcheck is nil when it has none.
+	Healthcheck *Healthcheck `json:"-"`
+}
+
+// Healthcheck is how often Docker checks a container, from its image and its
+// compose file. A zero is Docker's default.
+type Healthcheck struct {
+	StartPeriod, Interval, Timeout time.Duration
+	Retries                        int
 }
 
 func checkRef(ref string) error {
@@ -276,6 +302,9 @@ func (c *Client) Inspect(ctx context.Context, ref string) (*Detail, error) {
 			return nil, err
 		}
 		d.Helper = in.Config.Labels[HelperLabel] == "true"
+		if h := in.Config.Healthcheck; h != nil && len(h.Test) > 0 && h.Test[0] != "NONE" {
+			d.Healthcheck = &Healthcheck{StartPeriod: h.StartPeriod, Interval: h.Interval, Timeout: h.Timeout, Retries: h.Retries}
+		}
 		d.Command = append(append(d.Command, in.Config.Entrypoint...), in.Config.Cmd...)
 		for _, e := range in.Config.Env {
 			k, _, _ := strings.Cut(e, "=")

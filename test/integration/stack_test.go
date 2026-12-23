@@ -484,6 +484,9 @@ networks:
 	// --- An Update, and one whose Previous image comes back ----------------
 	part("stack-update", func(t *testing.T) { imagesAreUpdatedAndReturned(t, a) })
 
+	// --- Updates wait for the compose.yml of this version ------------------
+	part("old-compose-file", func(t *testing.T) { anOlderComposeFileIsNoticed(t, a) })
+
 	// --- Volumes without a name keep their data ----------------------------
 	part("unnamed-volumes", func(t *testing.T) { unnamedVolumesAreKept(t, a) })
 
@@ -799,8 +802,9 @@ func TestSocketProxyAllowList(t *testing.T) {
 	// An image is tagged and deleted by its full ID only. The one asked for does
 	// not exist: 404 is Docker's answer, so the request went through.
 	del := func(path string) string {
+		// nc ends its side with its input, and the proxy then gives the request up.
 		out, _ := exec.Command("docker", "run", "--rm", "--network", ns, "--entrypoint", "sh", "marineris-caddy:"+env("IT_TAG", "dev"),
-			"-c", `printf 'DELETE %s HTTP/1.0\r\n\r\n' "$0" | nc -w 10 socket-proxy 2375`, path).CombinedOutput()
+			"-c", `(printf 'DELETE %s HTTP/1.0\r\n\r\n' "$0"; sleep 2) | nc -w 10 socket-proxy 2375`, path).CombinedOutput()
 		if m := regexp.MustCompile(`HTTP/1\.\d (\d+)`).FindStringSubmatch(string(out)); m != nil {
 			return m[1]
 		}

@@ -177,8 +177,8 @@ func TestMountsAndLabels(t *testing.T) {
 }
 
 func TestPinVolumeNames(t *testing.T) {
-	in := "services:\n  a:\n    image: x\n    volumes: [data:/d, cache:/c, shared:/s, named:/n]\nvolumes:\n  data: {}\n  cache:\n  shared: {external: true}\n  named:\n    name: my-volume\n"
-	out, err := PinVolumeNames([]byte(in), "media")
+	in := "services:\n  a:\n    image: x\n    volumes: [data:/d, cache:/c, unmade:/u, shared:/s, named:/n]\nvolumes:\n  data: {}\n  cache:\n  unmade:\n  shared: {external: true}\n  named:\n    name: my-volume\n"
+	out, err := PinVolumeNames([]byte(in), "media", func(v string) bool { return v != "media_unmade" })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,13 +188,13 @@ func TestPinVolumeNames(t *testing.T) {
 			t.Errorf("missing %q in\n%s", want, s)
 		}
 	}
-	if strings.Contains(s, "media_shared") || strings.Contains(s, "media_named") {
-		t.Errorf("external or named volume renamed:\n%s", s)
+	if strings.Contains(s, "media_shared") || strings.Contains(s, "media_named") || strings.Contains(s, "media_unmade") {
+		t.Errorf("external, named or missing volume renamed:\n%s", s)
 	}
 	if _, vs, err := manager(t).Load(context.Background(), "films", out, nil); err != nil || len(vs) != 0 {
 		t.Fatalf("pinned document: %v %+v", err, vs)
 	}
-	if same, _ := PinVolumeNames([]byte("services:\n  a:\n    image: x\n"), "m"); string(same) != "services:\n  a:\n    image: x\n" {
+	if same, _ := PinVolumeNames([]byte("services:\n  a:\n    image: x\n"), "m", nil); string(same) != "services:\n  a:\n    image: x\n" {
 		t.Fatal("a file without volumes must be unchanged")
 	}
 }

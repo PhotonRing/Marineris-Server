@@ -104,6 +104,11 @@ type fakeDocker struct {
 	crowdsec docker.Detail
 	// actionErr fails the actions on containers.
 	actionErr error
+	// imagesFixed: the socket proxy of an older compose.yml, which lets no image
+	// be changed. imagesErr is given instead of its answer.
+	imagesFixed bool
+	imagesErr   error
+	imagesAsked int
 	// engine has the images, and the containers made from them.
 	engine *fakeEngine
 }
@@ -351,6 +356,17 @@ func (f *fakeStacks) Recreate(ctx context.Context, name string, c, e []byte, acc
 }
 func (f *fakeStacks) Down(_ context.Context, name string, _ bool) error {
 	f.record("down:" + name)
+	return nil
+}
+func (f *fakeStacks) Stop(_ context.Context, name string) error {
+	f.record("stop stack:" + name)
+	return nil
+}
+func (f *fakeStacks) PinVolumes(ctx context.Context, name string, c []byte, deployed bool) ([]byte, error) {
+	return f.manager().PinVolumes(ctx, name, c, deployed)
+}
+func (f *fakeStacks) Move(_ context.Context, from, to string) error {
+	f.record("move:" + from + ":" + to)
 	return nil
 }
 func (f *fakeStacks) Remove(name string) error {

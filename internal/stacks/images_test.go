@@ -1,6 +1,7 @@
 package stacks
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -19,21 +20,22 @@ type appAndDatabase struct {
 	mu      sync.Mutex
 	changes []string
 	created []string // the bodies
+	state   string   // of the containers, running when empty
 }
 
-// unnamedOf is the volume without a name of each service, named as Docker does.
-var unnamedOf = map[string]string{"app": strings.Repeat("a1", 32), "db": strings.Repeat("d2", 32)}
+// volumeOf is the volume without a name of each service, named as Docker does.
+var volumeOf = map[string]string{"app": strings.Repeat("a1", 32), "db": strings.Repeat("d2", 32)}
 
 func (e *appAndDatabase) container(id, service string) map[string]any {
 	return map[string]any{
-		"Id": id, "Names": []string{"/s-" + service + "-1"}, "Image": service + ":1", "ImageID": "sha256:old", "State": "running",
+		"Id": id, "Names": []string{"/s-" + service + "-1"}, "Image": service + ":1", "ImageID": "sha256:old", "State": cmp.Or(e.state, "running"),
 		"Labels": map[string]string{
 			"com.docker.compose.project": "s", "com.docker.compose.service": service, "com.docker.compose.container-number": "1",
 			"com.docker.compose.oneoff": "False",
 			// Neither was made from the file given: Compose would recreate both.
 			"com.docker.compose.config-hash": "another",
 		},
-		"Mounts": []map[string]string{{"Type": "volume", "Name": unnamedOf[service], "Destination": "/data", "Driver": "local"}},
+		"Mounts": []map[string]string{{"Type": "volume", "Name": volumeOf[service], "Destination": "/data", "Driver": "local"}},
 	}
 }
 
@@ -109,7 +111,7 @@ func TestReplacingAContainerDownloadsNothingAndLeavesTheOthers(t *testing.T) {
 		if len(e.created) != 1 || !strings.Contains(e.created[0], `"app:1"`) {
 			t.Fatalf("%s: %d containers created: %q", policy, len(e.created), e.changes)
 		}
-		if !strings.Contains(e.created[0], unnamedOf["app"]) {
+		if !strings.Contains(e.created[0], volumeOf["app"]) {
 			t.Errorf("%s: the volume without a name is not kept", policy)
 		}
 		if !slices.Contains(e.changes, "DELETE containers/aaaaaaaaaaaaaaaa") {
@@ -120,6 +122,52 @@ func TestReplacingAContainerDownloadsNothingAndLeavesTheOthers(t *testing.T) {
 				t.Errorf("%s: %s", policy, c)
 			}
 		}
+	}
+}
+
+func TestAStoppedContainerIsReplacedWithoutAStart(t *testing.T) {
+	starts := func(e *appAndDatabase) bool {
+		return slices.ContainsFunc(e.changes, func(c string) bool { return strings.HasSuffix(c, "/start") })
+	}
+	e, m := startAppAndDatabase(t)
+	e.state = "exited"
+	if err := m.ReplaceStoppedContainers(context.Background(), appWith("always"), []string{"app"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.created) != 1 || !strings.Contains(e.created[0], `"app:1"`) || !strings.Contains(e.created[0], volumeOf["app"]) ||
+		!slices.Contains(e.changes, "DELETE containers/aaaaaaaaaaaaaaaa") {
+		t.Errorf("not replaced, or without its volume: %q %q", e.changes, e.created)
+	}
+	if starts(e) || slices.ContainsFunc(e.changes, func(c string) bool { return strings.Contains(c, "images/") || strings.Contains(c, "dddddddddddddddd") }) {
+		t.Errorf("more than the container was replaced: %q", e.changes)
+	}
+
+	e, m = startAppAndDatabase(t)
+	if err := m.ReplaceContainers(context.Background(), appWith("always"), []string{"app"}); err != nil || !starts(e) {
+		t.Errorf("one that runs is started: %q %v", e.changes, err)
+	}
+}
+
+func TestATaskIsAServiceAnotherOneWaitsForTheEndOf(t *testing.T) {
+	_, m := startAppAndDatabase(t)
+	var tasks []string
+	for _, i := range m.Images(t.Context(), "s", []byte(`services:
+  migrate: {image: a}
+  db: {image: a, healthcheck: {test: [CMD, "true"]}}
+  cache: {image: a}
+  app:
+    image: a
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
+      cache: {condition: service_started}
+`), nil) {
+		if i.Task {
+			tasks = append(tasks, i.Service)
+		}
+	}
+	if !slices.Equal(tasks, []string{"migrate"}) {
+		t.Errorf("tasks: %q", tasks)
 	}
 }
 

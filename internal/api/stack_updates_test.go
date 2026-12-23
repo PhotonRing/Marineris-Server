@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/updates"
 )
 
@@ -26,12 +27,19 @@ var older, newer, database = imageNo(1), imageNo(2), imageNo(3)
 // whose containers live as given.
 func updateEnv(t *testing.T, olderLife, newerLife []moment) (*env, *client) {
 	t.Helper()
+	return updateEnvOf(t, appCompose, 1, olderLife, newerLife)
+}
+
+// updateEnvOf is updateEnv with another file, and several containers of the app.
+func updateEnvOf(t *testing.T, compose string, replicas int, olderLife, newerLife []moment) (*env, *client) {
+	t.Helper()
 	e := newEnv(t)
 	admin, _ := e.completeSetup()
+	e.engine.replicas["app"] = replicas
 	e.engine.has(appImage, older, olderLife)
 	e.engine.has(dbImage, database, staysUp)
 	e.engine.publishes(appImage, newer, newerLife)
-	mustDo(t, admin, "POST", "/api/stacks", map[string]any{"name": "blog", "compose": appCompose})
+	mustDo(t, admin, "POST", "/api/stacks", map[string]any{"name": "blog", "compose": compose})
 	mustDo(t, admin, "POST", "/api/stacks/blog/deploy", nil)
 	return e, admin
 }
@@ -45,7 +53,7 @@ func startUpdate(t *testing.T, c *client) {
 }
 
 // updateShown is the Update in the answer on the services of the stack:
-// "step" or "outcome (service: why) (return: why)".
+// "step" or "outcome (service: why) (return: why) [service still failing: why]".
 func updateShown(c *client) string {
 	u, ok := c.do("GET", "/api/stacks/blog/services", nil).Body["update"].(map[string]any)
 	if !ok {
@@ -59,6 +67,11 @@ func updateShown(c *client) string {
 		if f, ok := u[key].(map[string]any); ok {
 			out += fmt.Sprintf(" (%s: %s)", f["service"], f["reason"])
 		}
+	}
+	still, _ := u["still_failing"].([]any)
+	for _, v := range still {
+		f := v.(map[string]any)
+		out += fmt.Sprintf(" [%s: %s]", f["service"], f["reason"])
 	}
 	return out
 }
@@ -209,8 +222,10 @@ func TestANewContainerIsJudged(t *testing.T) {
 		"healthy after a while":            {becomesHealthy, "updated"},
 		"unhealthy":                        {[]moment{{state: "running", health: "starting"}, {after: 40 * s, state: "running", health: "unhealthy"}}, "returned (app: its healthcheck fails)"},
 		"stopped before it is healthy":     {[]moment{{state: "running", health: "starting"}, {after: 2 * s, state: "exited", health: "starting", exitCode: 3}}, "returned (app: it stopped with exit code 3)"},
-		"never healthy":                    {[]moment{{state: "running", health: "starting"}}, "returned (app: it was not healthy after 5 minutes)"},
+		"never healthy":                    {[]moment{{state: "running", health: "starting"}}, "returned (app: it was not healthy after 3 minutes)"},
 		"healthy after a restart":          {[]moment{{state: "running", health: "starting"}, {after: s, state: "restarting", restarts: 1}, {after: 9 * s, state: "running", health: "healthy", restarts: 1}}, "updated"},
+		"no healthcheck, ends well":        {[]moment{{state: "running"}, {after: 2 * s, state: "exited"}}, "returned (app: it stopped with exit code 0)"},
+		"never starts":                     {[]moment{{state: "created"}}, "returned (app: it had not started after 5 minutes)"},
 		"no healthcheck, stays up":         {staysUp, "updated"},
 		"no healthcheck, stops":            {[]moment{{state: "running"}, {after: 29 * s, state: "exited", exitCode: 1}}, "returned (app: it stopped with exit code 1)"},
 		"no healthcheck, stops much later": {[]moment{{state: "running"}, {after: 40 * s, state: "exited", exitCode: 1}}, "updated"},
@@ -265,7 +280,7 @@ func TestAContainerThatCannotBeMadeIsAFailure(t *testing.T) {
 
 func TestThePreviousImageMayFailToo(t *testing.T) {
 	t.Parallel()
-	stops := []moment{{state: "exited", exitCode: 1}}
+	stops := []moment{{state: "running"}, {after: 5 * time.Second, state: "exited", exitCode: 1}}
 	e, admin := updateEnv(t, stops, []moment{{state: "running", health: "unhealthy"}})
 	if got := updateApp(t, e, admin); got != "return_failed (app: its healthcheck fails) (app: it stopped with exit code 1)" {
 		t.Errorf("shown: %s", got)
@@ -299,8 +314,11 @@ func TestStoppingMarinerisLeavesTheUpdateRecorded(t *testing.T) {
 	<-watching
 	done := make(chan struct{})
 	go func() { e.srv.Stop(); close(done) }()
-	for admin.do("POST", "/api/stacks/blog/services/db/update", nil).code() == "update_running" {
-		time.Sleep(time.Millisecond) // until the server refuses new ones
+	for {
+		if _, err := e.srv.updates.Start(t.Context(), updates.Request{Stack: "blog"}); !errors.Is(err, store.ErrUpdateRunning) {
+			break // the server refuses new ones
+		}
+		time.Sleep(time.Millisecond)
 	}
 	close(stopped)
 	<-done

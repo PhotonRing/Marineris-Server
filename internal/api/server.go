@@ -74,6 +74,8 @@ type DockerAPI interface {
 	ImageID(ctx context.Context, name string) (string, error)
 	TagImage(ctx context.Context, id, name string) error
 	ImageDigests(ctx context.Context, ref string) (docker.ImageDigests, error)
+	// MayChangeImages tells whether the socket proxy lets images be changed.
+	MayChangeImages(ctx context.Context) (bool, error)
 }
 
 // StacksAPI is the subset of the stack manager used by the API.
@@ -88,7 +90,17 @@ type StacksAPI interface {
 	// DownloadImages and ReplaceContainers are the two halves of an Update.
 	DownloadImages(ctx context.Context, d stacks.Definition, services []string) error
 	ReplaceContainers(ctx context.Context, d stacks.Definition, services []string) error
+	// ReplaceStoppedContainers does not start the new ones.
+	ReplaceStoppedContainers(ctx context.Context, d stacks.Definition, services []string) error
 	Down(ctx context.Context, name string, removeVolumes bool) error
+	// Stop takes a stack down until its next deployment; Down, for good.
+	Stop(ctx context.Context, name string) error
+	// PinVolumes names, in the file of a stack about to be renamed, the volumes
+	// it already has.
+	PinVolumes(ctx context.Context, name string, composeYAML []byte, deployed bool) ([]byte, error)
+	// Move takes a stack down so that it can be deployed under another name. It
+	// can be stopped already.
+	Move(ctx context.Context, from, to string) error
 	Remove(name string) error
 	BindRoots() []string
 	// Survey asks Docker once to check any number of stacks.

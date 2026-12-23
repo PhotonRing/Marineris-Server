@@ -496,8 +496,9 @@ func mapDelete(m *yaml.Node, key string) {
 // PinVolumeNames gives every volume the stack owns an explicit name equal to
 // the one Docker already uses (<project>_<key>), so the stack keeps its data
 // when its project name changes (rename). External volumes and volumes that
-// already have a name are left alone.
-func PinVolumeNames(composeYAML []byte, project string) ([]byte, error) {
+// already have a name are left alone, and so are those the server does not have
+// (exists): the file can declare some that no deployment has created yet.
+func PinVolumeNames(composeYAML []byte, project string, exists func(volume string) bool) ([]byte, error) {
 	doc, _, err := parse(composeYAML)
 	if err != nil {
 		return nil, err
@@ -509,14 +510,17 @@ func PinVolumeNames(composeYAML []byte, project string) ([]byte, error) {
 	changed := false
 	for i := 0; i+1 < len(vols.Content); i += 2 {
 		key, decl := vols.Content[i].Value, vols.Content[i+1]
-		if decl.Kind != yaml.MappingNode {
-			*decl = yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		}
 		if mapGet(decl, "name") != nil {
 			continue
 		}
 		if ext := mapGet(decl, "external"); ext != nil && ext.Value != "false" {
 			continue
+		}
+		if !exists(project + "_" + key) {
+			continue
+		}
+		if decl.Kind != yaml.MappingNode {
+			*decl = yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 		}
 		decl.Style = 0 // block style, for readability
 		mapSet(decl, "name", &yaml.Node{Kind: yaml.ScalarNode, Value: project + "_" + key})

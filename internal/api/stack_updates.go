@@ -19,16 +19,18 @@ type updateView struct {
 	Services      []string             `json:"services"`
 	Failure       *store.UpdateFailure `json:"failure,omitempty"`
 	ReturnFailure *store.UpdateFailure `json:"return_failure,omitempty"`
-	Actor         string               `json:"actor"`
-	StartedAt     time.Time            `json:"started_at"`
-	EndedAt       *time.Time           `json:"ended_at,omitempty"`
+	// StillFailing are the services that did not work before either.
+	StillFailing []store.UpdateFailure `json:"still_failing,omitempty"`
+	Actor        string                `json:"actor"`
+	StartedAt    time.Time             `json:"started_at"`
+	EndedAt      *time.Time            `json:"ended_at,omitempty"`
 }
 
 func viewUpdate(u *store.Update) *updateView {
 	if u == nil {
 		return nil
 	}
-	v := &updateView{Step: u.Step, Outcome: u.Outcome, Services: []string{}, Failure: u.Failure, ReturnFailure: u.ReturnFailure,
+	v := &updateView{Step: u.Step, Outcome: u.Outcome, Services: []string{}, Failure: u.Failure, ReturnFailure: u.ReturnFailure, StillFailing: u.StillFailing,
 		Actor: u.Actor, StartedAt: u.StartedAt, EndedAt: u.EndedAt}
 	for _, s := range u.Services {
 		v.Services = append(v.Services, s.Name)
@@ -68,8 +70,7 @@ func (s *Server) handleServiceImageUpdate(w http.ResponseWriter, r *http.Request
 		return err
 	}
 	ctx := context.WithoutCancel(r.Context())
-	// Its turn: an Update does not start in the middle of a change.
-	end, err := s.changingStack(r.Context(), r)
+	end, err := s.changingStack(r.Context(), r.PathValue("name"))
 	if err != nil {
 		return err
 	}
@@ -87,11 +88,18 @@ func (s *Server) handleServiceImageUpdate(w http.ResponseWriter, r *http.Request
 	return nil
 }
 
-// updateErr is why an Update did not start.
+var errUpdateRunning = &Error{Status: http.StatusConflict, Code: "update_running",
+	Message: "an update of this stack is running: it cannot be changed until the update is over"}
+
+// updateErr is why an Update did not start (updates.Manager.Refusal).
 func updateErr(err error) error {
 	switch {
 	case errors.Is(err, store.ErrUpdateRunning):
-		return &Error{Status: http.StatusConflict, Code: "update_running", Message: "an update of this stack is running"}
+		return errUpdateRunning
+	case errors.Is(err, updates.ErrNotApplied):
+		return &Error{Status: http.StatusConflict, Code: "changes_not_applied", Message: "compose.yaml was saved but not applied: apply the changes first, an update never does it"}
+	case errors.Is(err, updates.ErrOldCompose):
+		return oldComposeError()
 	case errors.Is(err, updates.ErrNotDeployed):
 		return &Error{Status: http.StatusConflict, Code: "not_deployed", Message: "the service has no container: deploy the stack first"}
 	}

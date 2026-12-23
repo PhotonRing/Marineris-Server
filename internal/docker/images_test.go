@@ -2,12 +2,14 @@ package docker
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTheImageAContainerRunsIsRead(t *testing.T) {
@@ -20,6 +22,23 @@ func TestTheImageAContainerRunsIsRead(t *testing.T) {
 	}
 	if d, err := c.Inspect(t.Context(), "a"); err != nil || d.ImageID != "sha256:ran" || d.RestartCount != 2 {
 		t.Errorf("inspected: %+v %v", d, err)
+	}
+}
+
+func TestTheHealthcheckOfAContainerIsRead(t *testing.T) {
+	c := daemon(t, map[string]string{
+		"/containers/checked/json": `{"Id": "a", "Config": {"Healthcheck": {"Test": ["CMD", "true"], "StartPeriod": 4000000000, "Interval": 3000000000, "Timeout": 2000000000, "Retries": 5}}}`,
+		"/containers/off/json":     `{"Id": "b", "Config": {"Healthcheck": {"Test": ["NONE"]}}}`,
+		"/containers/none/json":    `{"Id": "c", "Config": {}}`,
+	})
+	d, err := c.Inspect(t.Context(), "checked")
+	if want := (Healthcheck{StartPeriod: 4 * time.Second, Interval: 3 * time.Second, Timeout: 2 * time.Second, Retries: 5}); err != nil || d.Healthcheck == nil || *d.Healthcheck != want {
+		t.Errorf("%+v %v", d, err)
+	}
+	for _, ref := range []string{"off", "none"} {
+		if d, err := c.Inspect(t.Context(), ref); err != nil || d.Healthcheck != nil {
+			t.Errorf("%s: %+v %v", ref, d, err)
+		}
 	}
 }
 
@@ -70,5 +89,61 @@ func TestAnImageIsTaggedByItsFullID(t *testing.T) {
 	want := "POST /images/" + id + "/tag ghcr.io/a/app:latest, POST /images/" + gone + "/tag docker.io/library/app:1, GET /images/" + gone + "/json :"
 	if got := strings.Join(asked, ", "); got != want {
 		t.Errorf("asked %s\nwant  %s", got, want)
+	}
+}
+
+// The answers of the socket proxy (403, before Docker) and of Docker (404) to a
+// request about an image that cannot exist.
+func TestWhetherImagesMayBeChangedIsAsked(t *testing.T) {
+	const tag, remove = "POST /images/{none}/tag", "DELETE /images/{none}"
+	for name, tc := range map[string]struct {
+		tag, remove int
+		want        string
+		asked       []string
+	}{
+		"both allowed":              {404, 404, "true", []string{tag, remove}},
+		"both refused":              {403, 403, "false", []string{tag}},
+		"only tagging":              {404, 403, "false", []string{tag, remove}},
+		"only deleting":             {403, 404, "false", []string{tag}},
+		"Docker fails":              {500, 404, "error", []string{tag}},
+		"Docker fails at the end":   {404, 503, "error", []string{tag, remove}},
+		"found, which cannot be so": {201, 404, "error", []string{tag}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Api-Version", "1.51")
+				_, path, found := strings.Cut(r.URL.Path, "/images/")
+				if !found {
+					return
+				}
+				asked = append(asked, r.Method+" /images/"+strings.Replace(path, "sha256:"+strings.Repeat("0", 64), "{none}", 1))
+				status := tc.tag
+				if r.Method == http.MethodDelete {
+					status = tc.remove
+				}
+				http.Error(w, http.StatusText(status), status) // the proxy's are plain text
+			}))
+			t.Cleanup(srv.Close)
+			c, err := New("tcp://"+srv.Listener.Addr().String(), "marineris-apps", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			may, err := c.MayChangeImages(t.Context())
+			got := fmt.Sprint(may)
+			if err != nil {
+				got = "error"
+			}
+			if got != tc.want || may && err != nil {
+				t.Errorf("%v %v, want %s", may, err, tc.want)
+			}
+			if !slices.Equal(asked, tc.asked) {
+				t.Errorf("asked %q, want %q", asked, tc.asked)
+			}
+			srv.Close()
+			if may, err := c.MayChangeImages(t.Context()); may || err == nil {
+				t.Errorf("without an answer: %v %v", may, err)
+			}
+		})
 	}
 }
