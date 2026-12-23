@@ -535,7 +535,9 @@ function containersState(cs) {
   return running < cs.length ? 'partial' : 'running';
 }
 
-const pendingChanges = (s) => !!s.deployed_at && s.updated_at > s.deployed_at;
+// Same rule as PendingChanges in internal/store/routes.go: the containers of a stack
+// that was never deployed do not come from its file.
+const pendingChanges = (s) => (s.deployed_at ? s.updated_at > s.deployed_at : db.containers.some((c) => c.stack === s.name));
 
 // The state of the image of a service, and the one it can return to. s.remembered
 // has, by service, { image, previous: { runs, replaced_at }, left: { runs, why } }.
