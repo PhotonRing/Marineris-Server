@@ -65,7 +65,7 @@ func updateShown(c *client) string {
 	out := fmt.Sprint(u["outcome"])
 	for _, key := range []string{"failure", "return_failure"} {
 		if f, ok := u[key].(map[string]any); ok {
-			out += fmt.Sprintf(" (%s: %s)", f["service"], f["reason"])
+			out += fmt.Sprintf(" (%v: %s)", f["service"], f["reason"])
 		}
 	}
 	still, _ := u["still_failing"].([]any)

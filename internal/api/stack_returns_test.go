@@ -449,3 +449,98 @@ func TestWhatIsRememberedGoesWithTheImageName(t *testing.T) {
 		remembered("with its stack", "")
 	})
 }
+
+func TestAReturnByHandCutShortIsFinished(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		cut func(s *serviceEnv)
+		did []string // once resumed
+	}{
+		"during the replacement": {func(s *serviceEnv) { s.engine.onReplace = s.atStep(updates.StepReturning, 1, s.cut) }, []string{"replace [app]"}},
+		"while it is watched":    {func(s *serviceEnv) { s.engine.clock.onSleep = s.atStep(updates.StepReturning, 5, s.cut) }, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newServiceEnv(t, "app ")
+			s.newer("app", staysUp)
+			s.update("")
+			tc.cut(s)
+			mustAccepted(t, s.admin, "/api/stacks/blog/services/app/return")
+			s.srv.Wait()
+			s.restart()
+			s.did()
+			if got := updateShown(s.admin); got != updates.StepReturning {
+				t.Fatalf("recorded at %s", got)
+			}
+			if got := s.resume(); got != updates.Returned {
+				t.Error(got)
+			}
+			wantList(t, "calls", s.did(), tc.did...)
+			s.wantReturnedByHand()
+		})
+	}
+}
+
+// wantReturnedByHand checks what a return of "app" by hand leaves.
+func (s *serviceEnv) wantReturnedByHand() {
+	s.t.Helper()
+	if runs, tag := s.engine.running("blog", "app"), s.engine.tagged(s.image("app")); runs != ran(0) || tag != ran(0) {
+		s.t.Errorf("the app runs %s, and its name leads to %s", runs, tag)
+	}
+	images, err := s.store.ServiceImages(s.t.Context(), "blog")
+	if i := images["app"]; err != nil || i.Previous != nil || i.Left == nil || i.Left.Why != store.LeftByHand {
+		s.t.Errorf("remembered: %+v %v", i, err)
+	}
+	if got := s.audited("stack.return.end", "%.0s%.0s%.0s%v %s"); len(got) != 1 || got[0] != "true app: 202020202020 to 101010101010" {
+		s.t.Errorf("audit log: %q", got)
+	}
+}
+
+func TestAReturnByHandThatWaitedIsMadeAfterARestart(t *testing.T) {
+	t.Parallel()
+	for name, unread := range map[string]bool{"its stack is read": false, "its stack cannot be read": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newServiceEnv(t, "app ")
+			s.newer("app", staysUp)
+			s.update("")
+			other := s.registry.image("other:1")
+			s.engine.has(other, imageNo(7), staysUp)
+			s.engine.publishes(other, imageNo(8), staysUp)
+			deployed(t, s.admin, "second", map[string]string{"app": "image: '" + other + "'"})
+			begun, waits := make(chan struct{}), make(chan struct{})
+			s.engine.onDownload = func() { close(begun); <-waits; s.cut() }
+			mustAccepted(t, s.admin, "/api/stacks/second/update")
+			<-begun
+			mustAccepted(t, s.admin, "/api/stacks/blog/services/app/return")
+			close(waits)
+			s.srv.Wait()
+			s.restart()
+			if got := updateShown(s.admin); got != updates.StepWaiting {
+				t.Fatalf("recorded at %s", got)
+			}
+			if !unread {
+				if got := s.resume(); got != updates.Returned {
+					t.Error(got)
+				}
+				s.wantReturnedByHand()
+				return
+			}
+			if _, err := s.openDB().Exec("UPDATE stacks SET compose = '{' WHERE name = 'blog'"); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.srv.ResumeUpdates(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			s.srv.Wait()
+			u, err := s.store.GetUpdate(t.Context(), "blog")
+			if err != nil || u.Outcome != updates.ReturnFailed || u.Failure != nil || u.ReturnFailure == nil {
+				t.Errorf("recorded: %+v %v", u, err)
+			}
+			images, err := s.store.ServiceImages(t.Context(), "blog")
+			if err != nil || images["app"].Previous == nil || images["app"].Left != nil || s.engine.running("blog", "app") != newerOf(0) {
+				t.Errorf("remembered: %+v %v", images["app"], err)
+			}
+		})
+	}
+}

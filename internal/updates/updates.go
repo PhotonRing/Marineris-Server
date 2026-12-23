@@ -190,13 +190,12 @@ func (m *Manager) Start(ctx context.Context, r Request) (*store.Update, error) {
 func (m *Manager) enqueue(ctx context.Context, op *operation) (*store.Update, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	before, over := m.last, make(chan struct{})
 	op.Step = StepDownloading
 	if op.Return {
 		op.Step = StepReturning
 	}
 	select {
-	case <-before:
+	case <-m.last:
 	default:
 		op.Step = StepWaiting
 	}
@@ -205,21 +204,27 @@ func (m *Manager) enqueue(ctx context.Context, op *operation) (*store.Update, er
 	}
 	begun := *op.Update // the Update changes it from now on
 	begun.Services = slices.Clone(op.Services)
+	m.queue(func(ctx context.Context) { m.run(ctx, op, m.update) })
+	return &begun, nil
+}
+
+// queue does a work once those before it are over. The caller holds mu.
+func (m *Manager) queue(work func(context.Context)) {
+	before, over := m.last, make(chan struct{})
 	m.last = over
 	m.runs.Go(func() {
 		defer close(over)
 		select {
 		case <-before:
-			m.run(m.life, op)
-		case <-m.life.Done(): // it stays recorded as waiting
+			work(m.life)
+		case <-m.life.Done(): // what it is about stays recorded as it is
 		}
 	})
-	return &begun, nil
 }
 
-// run makes an Update and records how it ended.
-func (m *Manager) run(ctx context.Context, op *operation) {
-	outcome := m.update(ctx, op)
+// run makes an Update, or what is left of it, and records how it ended.
+func (m *Manager) run(ctx context.Context, op *operation, how func(context.Context, *operation) (outcome string)) {
+	outcome := how(ctx, op)
 	if ctx.Err() != nil {
 		return // Marineris stops: nothing failed, and the record says where it was
 	}
@@ -239,7 +244,8 @@ func (m *Manager) run(ctx context.Context, op *operation) {
 // remembered is what an operation that is over leaves to remember of the images
 // of its services.
 func (m *Manager) remembered(ctx context.Context, u *store.Update) (map[string]store.ServiceImages, error) {
-	if u.Outcome == UpToDate || u.Outcome == DownloadFailed {
+	// Returned only because Marineris restarted, an image was never judged.
+	if u.Outcome == UpToDate || u.Outcome == DownloadFailed || u.Failure != nil && u.Failure.Reason == cutShort {
 		return nil, nil
 	}
 	before, err := m.Store.ServiceImages(ctx, u.Stack)
@@ -271,9 +277,14 @@ func (m *Manager) left(ctx context.Context, s store.UpdateService, why string) *
 	return &store.LeftImage{Name: s.Image, Digests: updatecheck.Digests(s.New, d), Why: why}
 }
 
+// update makes an Update from its step, which is waiting, downloading or, once
+// Marineris has restarted, returning.
 func (m *Manager) update(ctx context.Context, op *operation) (outcome string) {
 	if op.Return {
 		return m.returnByHand(ctx, op)
+	}
+	if op.Step == StepReturning {
+		return m.bringBackAll(ctx, op)
 	}
 	if op.Step == StepWaiting {
 		// The Updates before this one may have moved its tags, and its containers
@@ -295,10 +306,23 @@ func (m *Manager) update(ctx context.Context, op *operation) (outcome string) {
 	if op.Failure = m.replaceAll(ctx, op); op.Failure == nil {
 		return Updated
 	}
+	return m.giveUp(ctx, op)
+}
+
+// giveUp returns the services of an Update that failed.
+func (m *Manager) giveUp(ctx context.Context, op *operation) (outcome string) {
 	if ctx.Err() != nil {
 		return ""
 	}
+	for i := range op.Services {
+		op.Services[i].Made = false
+	}
 	m.step(ctx, op.Update, StepReturning)
+	return m.bringBackAll(ctx, op)
+}
+
+// bringBackAll is bringBack, and how the operation then ended.
+func (m *Manager) bringBackAll(ctx context.Context, op *operation) (outcome string) {
 	if op.ReturnFailure = m.bringBack(ctx, op); op.ReturnFailure != nil {
 		return ReturnFailed
 	}

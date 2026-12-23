@@ -260,6 +260,15 @@ func (s *Server) Stop() {
 	}
 }
 
+// ResumeUpdates takes up the Updates that a restart of Marineris cut short. Call
+// it before anything is served: they go before any new one.
+func (s *Server) ResumeUpdates(ctx context.Context) error {
+	if s.updates == nil {
+		return nil
+	}
+	return s.updates.Resume(ctx)
+}
+
 // New creates the API server.
 func New(d Deps) *Server {
 	s := &Server{Deps: d, mfa: map[string]*mfaPending{}, totpEnrol: map[int64]*totpPending{}, tickets: map[string]*portalTicket{},

@@ -33,7 +33,7 @@ export async function confirmIdentity(page) {
 export const call = (page, ...args) => page.evaluate(async (args) => {
   const file = performance.getEntriesByType('resource').find((r) => /\/assets\/backend-[^/]+\.js$/.test(r.name)).name;
   const { status, data } = await (await import(file)).handle(...args);
-  if (status !== 200) throw new Error(`${args.slice(0, 2).join(' ')}: ${status} ${data.error}`);
+  if (status !== 200 && status !== 202) throw new Error(`${args.slice(0, 2).join(' ')}: ${status} ${data.error}`);
   return data;
 }, args);
 

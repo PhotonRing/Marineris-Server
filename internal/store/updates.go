@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -61,6 +62,9 @@ type UpdateService struct {
 	Follows bool `json:"follows,omitempty"`
 	// Replaced: its containers have been, or are being, replaced.
 	Replaced bool `json:"replaced"`
+	// Made: its new containers are made, on the images the step asks for. Unlike
+	// Replaced, it is recorded once done, and a return starts without it.
+	Made bool `json:"made,omitempty"`
 	// Apps are the names of its containers that were on the apps network.
 	Apps []string `json:"apps,omitempty"`
 }
@@ -193,6 +197,30 @@ func (s *Store) RunningUpdates(ctx context.Context) (map[string]bool, error) {
 		}
 		out[stack] = true
 	}
+	return out, rows.Err()
+}
+
+// UnfinishedUpdates returns the Updates that are not over, in the order they
+// were asked for.
+func (s *Store) UnfinishedUpdates(ctx context.Context) ([]*Update, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT stack, record FROM stack_updates WHERE running = 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Update
+	for rows.Next() {
+		var record string
+		u := &Update{}
+		if err := rows.Scan(&u.Stack, &record); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(record), u); err != nil {
+			return nil, fmt.Errorf("the update of %s: %w", u.Stack, err)
+		}
+		out = append(out, u)
+	}
+	slices.SortStableFunc(out, func(a, b *Update) int { return a.StartedAt.Compare(b.StartedAt) })
 	return out, rows.Err()
 }
 
