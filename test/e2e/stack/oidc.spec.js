@@ -310,17 +310,15 @@ test('nobody signs in through a client that is off', async ({ browser }) => {
 
   const { ctx, call } = await ownerAPI();
   await call('POST', `/api/oidc-clients/${publicClient.id}/disable`);
-  await page.goto(`${APP}/refresh`);
-  await expect(page.locator('body')).toContainText('invalid_client');
-  // Authelia has just restarted: its page may lose a request (openSignIn).
+  // Authelia has just restarted: the browser may lose a request (openSignIn).
+  await waitServed(page, `${APP}/refresh`, (p) => p.getByText('invalid_client').first().waitFor({ timeout: 10_000 }).then(() => true, () => false));
   await waitServed(page, `${APP}/login`, async (p) => p.url().startsWith(PORTAL)
     && p.getByText('invalid_client').first().waitFor({ timeout: 10_000 }).then(() => true, () => false));
 
   // On again, sign-ins work, but the token from before is gone.
   await call('POST', `/api/oidc-clients/${publicClient.id}/enable`);
   await ctx.dispose();
-  await page.goto(`${APP}/refresh`);
-  await expect(page.locator('body')).toContainText('invalid_grant');
+  await waitServed(page, `${APP}/refresh`, (p) => p.getByText('invalid_grant').first().waitFor({ timeout: 10_000 }).then(() => true, () => false));
   await waitServed(page, `${APP}/login`, (p) => p.getByRole('button', { name: 'Accept' }).waitFor({ timeout: 10_000 }).then(() => true, () => false));
   await accept(page);
   expect((await whoami(page)).user.preferred_username).toBe('admin');
