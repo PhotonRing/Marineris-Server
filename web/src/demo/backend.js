@@ -565,7 +565,7 @@ const code = () => Array.from({ length: 2 }, () => Math.random().toString(36).sl
 // [method, pattern, handler(params, body, query)]
 const routes = [
   ['GET', '/api/health', () => ok({ status: 'ok' })],
-  ['GET', '/api/meta', () => ok({ ...db.meta, setup_complete: true, brand: brand() })],
+  ['GET', '/api/meta', () => ok({ ...db.meta, setup_complete: true, signed_in: !!db.session, brand: brand() })],
   ['PUT', '/api/branding', (p, b) => {
     const name = sharedText(b.name);
     const why = [...name].length > 40 ? 'is limited to 40 characters' : titleError(name);

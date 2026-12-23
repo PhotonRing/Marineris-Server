@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { failuresOnThePage, oldComposeOnThePage } from './crowdsec-health.js';
 import { searchesOnThePage } from './crowdsec-search.js';
 import { PASSWORD, setupToken, totp, watchConsole } from './helpers.js';
+import { portalInFront, visitorsWithoutAuthelia } from './visitors.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -388,6 +389,17 @@ test('the Dashboard and the CrowdSec page say why CrowdSec cannot be asked, or t
   await failuresOnThePage(page);
   await oldComposeOnThePage(page);
   expect(problems).toEqual([]);
+});
+
+test("without Authelia in front, the Visitors' Hub leads to Marineris's own sign-in, and logging out back to it", async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await login(page);
+  await visitorsWithoutAuthelia(browser, page, edge);
+});
+
+test('a session that ends at the portal leads to the sign-in, then to the same page', async ({ page }) => {
+  await login(page);
+  await portalInFront(page);
 });
 
 test('session cookie is hardened', async ({ page, context }) => {
