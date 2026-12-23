@@ -139,6 +139,9 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 			alerts = append(alerts, alert{"error", problem + ". Marineris tries again every minute.", ""})
 		}
 	}
+	if a := s.crowdsecAlert(ctx); a != nil {
+		alerts = append(alerts, alert{a.level, a.message, "/crowdsec"})
+	}
 	enabled := 0
 	for _, rt := range routes {
 		if rt.Enabled {
@@ -162,22 +165,25 @@ func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request, rc *r
 	return ok(w, settingsView(rc.settings))
 }
 
-// settingsView leaves out the Authelia settings and the Server e-mail: they
-// are read and changed through their own endpoints (authelia_settings.go,
-// server_email.go).
+// settingsView leaves out the Authelia settings, the Server e-mail and the
+// choice about sharing detected attacks: they are read and changed through
+// their own endpoints (authelia_settings.go, server_email.go, sharing.go).
 func settingsView(st store.Settings) any {
 	return struct {
 		store.Settings
 		Authelia *struct{} `json:"authelia,omitempty"`
 		Email    *struct{} `json:"email,omitempty"`
+		Sharing  *struct{} `json:"crowdsec_sharing,omitempty"`
 	}{Settings: st}
 }
 
-// putSettings stores the general settings, leaving the Authelia settings and
-// the Server e-mail as they are: a Proxy & SSO Administrator may be changing them meanwhile.
+// putSettings stores the general settings, leaving those changed elsewhere as
+// they are (the Authelia settings, the Server e-mail, CrowdSec's switch and
+// the choice about sharing): someone may be changing them meanwhile.
 func (s *Server) putSettings(ctx context.Context, next store.Settings) error {
 	_, err := s.Store.UpdateSettings(ctx, func(st *store.Settings) error {
 		next.Authelia, next.Email = st.Authelia, st.Email
+		next.CrowdSecEnabled, next.CrowdSecSharing = st.CrowdSecEnabled, st.CrowdSecSharing
 		*st = next
 		return nil
 	})
@@ -195,19 +201,24 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, rc *r
 		UIHost                string          `json:"ui_host"`
 		UIProtectWithAuthelia bool            `json:"ui_protect_with_authelia"`
 		AuthSubdomain         string          `json:"auth_subdomain"`
-		CrowdSecEnabled       bool            `json:"crowdsec_enabled"`
 		DefaultRateLimit      store.RateLimit `json:"default_rate_limit"`
 		LoginRateLimit        store.RateLimit `json:"login_rate_limit"`
 		HomePage              string          `json:"home_page"`
 		HubTitle              string          `json:"hub_title"`
 		HubWidgets            []string        `json:"hub_widgets"`
 		HubBackground         bool            `json:"hub_background"`
+		// Round-tripped from GET but changed on the CrowdSec page.
+		CrowdSecEnabled *bool `json:"crowdsec_enabled"`
 		// Round-tripped from GET but changed through PUT /api/branding.
 		BrandName   string `json:"brand_name"`
 		AccentColor string `json:"accent_color"`
 	}
 	if err := decode(r, &req); err != nil {
 		return err
+	}
+	if req.CrowdSecEnabled != nil && *req.CrowdSecEnabled != rc.settings.CrowdSecEnabled {
+		return s.auditRefusal(r, rc, "settings.update", "crowdsec", "crowdsec_enabled: ",
+			fieldError("crowdsec_enabled", "cannot be changed here: turn CrowdSec on or off on the CrowdSec page"))
 	}
 	email := strings.TrimSpace(req.ACMEEmail)
 	if a, err := mail.ParseAddress(email); err != nil || a.Address != email {
@@ -223,7 +234,6 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, rc *r
 	next.UIHost = strings.ToLower(strings.TrimSpace(req.UIHost))
 	next.UIProtectWithAuthelia = req.UIProtectWithAuthelia
 	next.AuthSubdomain = strings.ToLower(strings.TrimSpace(req.AuthSubdomain))
-	next.CrowdSecEnabled = req.CrowdSecEnabled
 	next.DefaultRateLimit = req.DefaultRateLimit
 	next.LoginRateLimit = req.LoginRateLimit
 	if req.HomePage != "" {
@@ -309,9 +319,6 @@ func settingsDiff(a, b store.Settings) string {
 	}
 	if a.UIProtectWithAuthelia != b.UIProtectWithAuthelia {
 		out = append(out, "UI Authelia protection changed")
-	}
-	if a.CrowdSecEnabled != b.CrowdSecEnabled {
-		out = append(out, "CrowdSec toggled")
 	}
 	return strings.Join(out, "; ")
 }

@@ -1,14 +1,14 @@
 // The Caddy Override in the static demo: the same operations as
 // internal/caddy/override.go, on the sample configuration
 // (override-caddy-schema.js has what a payload may contain).
-import { decode, envelope, handlerList, hostname, pkiRule, routeRule, serverRule, tlsRule } from './override-caddy-schema.js';
+import { RESERVED_FIELDS, decode, envelope, handlerList, hostname, pkiRule, routeRule, serverRule, tlsRule } from './override-caddy-schema.js';
 
 const RESERVED = {
   'marineris-ui': 'the Marineris web interface cannot be changed',
   'authelia-portal': 'the Authelia portal cannot be changed',
   admin: "Caddy's admin endpoint cannot be changed",
   'server:probe': 'the health check server cannot be changed',
-  'app:crowdsec': 'CrowdSec is set in the Settings',
+  'app:crowdsec': 'CrowdSec is set on its own page',
 };
 const site = (r) => `site:${r.host}${r.path_prefix || ''}`;
 const dropIdentity = () => ({ handler: 'headers', request: { delete: ['Remote-User', 'Remote-Groups', 'Remote-Email', 'Remote-Name'] } });
@@ -31,6 +31,14 @@ function generated(db) {
     const target = t.folder ? { handler: 'file_server', hide: ['.*'], root: `/srv/static/${t.folder}` } : { handler: 'reverse_proxy', upstreams: [{ dial: t.url ? new URL(t.url).host : `${t.container}:${t.port}` }] };
     const match = { host: [r.host], ...(r.path_prefix ? { path: [r.path_prefix, `${r.path_prefix}/*`] } : {}) };
     routes.splice(-1, 0, { '@id': site(r), handle: [{ handler: 'subroute', routes: [{ handle: [crowdsec, r.auth === 'none' ? dropIdentity() : authelia, target] }] }], match: [match], terminal: true });
+  }
+  if (!db.settings.crowdsec_enabled) {
+    delete cfg.apps.crowdsec;
+    delete cfg.apps.http.servers.edge.errors;
+    for (const r of routes.filter((x) => x.match)) {
+      const inner = r.handle[0].routes[0];
+      inner.handle = inner.handle.filter((h) => h.handler !== 'crowdsec');
+    }
   }
   return cfg;
 }
@@ -126,7 +134,7 @@ function apply(db, cfg, { added, subjects }, { action, anchor, payload }) {
     const route = db.routes.some((r) => r.enabled && site(r) === anchor) && edge.routes.find((r) => r['@id'] === anchor);
     if (!route) refuse('', MISSING);
     // After CrowdSec and the sign-in, before the target.
-    chainOf(route).splice(2 + (added[anchor] || 0), 0, ...hideDotFiles(payload));
+    chainOf(route).splice((db.settings.crowdsec_enabled ? 2 : 1) + (added[anchor] || 0), 0, ...hideDotFiles(payload));
     added[anchor] = (added[anchor] || 0) + payload.length;
   } else if (action === 'add_route' && anchor === 'server:edge') {
     routeRule(db, 'payload', payload);
@@ -140,7 +148,7 @@ function apply(db, cfg, { added, subjects }, { action, anchor, payload }) {
     if (http.servers[`override-${port}`]) refuse('payload.listen', `another operation already uses port ${port}`);
     const routes = payload.routes.map((r, i) => newSite(`payload.routes[${i}]`, r));
     if (!routes.length) refuse('payload.routes', 'is empty');
-    http.servers[`override-${port}`] = { ...payload, routes, logs: { default_logger_name: 'access' } };
+    http.servers[`override-${port}`] = { ...payload, routes, logs: { default_logger_name: 'access' }, ...(edge.errors ? { errors: edge.errors } : {}) };
   } else if (action === 'merge' && anchor === 'app:tls') {
     tlsRule(db, 'payload', payload);
     const { automation, certificates, ...options } = payload;
@@ -164,6 +172,7 @@ function apply(db, cfg, { added, subjects }, { action, anchor, payload }) {
     pkiRule(db, 'payload', payload);
     for (const [name, ca] of Object.entries(payload.certificate_authorities)) Object.assign(authority(name), ca);
   } else {
+    if (anchor === 'server:edge' && payload?.errors != null) refuse('payload.errors', RESERVED_FIELDS.errors);
     refuse('', 'not allowed: an Override may use add_handlers on site:<address>, add_route on server:edge, add_server on app:http, and merge on app:tls or app:pki');
   }
 }

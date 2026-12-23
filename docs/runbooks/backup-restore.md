@@ -4,9 +4,9 @@ Automated restic backups arrive in Phase 3. Until then, back up these items:
 
 | Item | Location | Notes |
 |---|---|---|
-| Marineris data | `/opt/marineris/data` (`MARINERIS_DATA`) | database, **master key**, secrets, stacks, Authelia files |
+| Marineris data | `/opt/marineris/data` (`MARINERIS_DATA`) | database, **master key**, secrets, stacks, Authelia files, Trusted addresses, the choice about sharing detected attacks |
 | Caddy data | volume `marineris_caddy-data` | certificates and ACME account (re-issued automatically if lost) |
-| CrowdSec | volumes `marineris_crowdsec-db`, `marineris_crowdsec-config` | optional |
+| CrowdSec | volumes `marineris_crowdsec-db`, `marineris_crowdsec-config` | optional: Bans, Detections, allowlists made with `cscli`, your own changes to CrowdSec's configuration |
 | Your apps | their volumes / bind mounts | |
 
 The master key and the database belong together: one without the other cannot
@@ -31,5 +31,10 @@ sudo tar -C / -xzf /root/marineris-data-YYYY-MM-DD.tgz
 sudo docker compose up -d
 ```
 
+Without its volumes, CrowdSec starts again with no Ban of its own, and receives
+the Community list within two hours. Trusted addresses and the choice about
+sharing come back with the Marineris data.
+
 **Verify:** log in, check **Proxy & SSO** → **History** (a startup apply is recorded) and
-the **Certificates** page.
+the **Certificates** page, and that **CrowdSec** shows your Trusted addresses as
+"applied".

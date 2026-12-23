@@ -135,15 +135,17 @@ type Deps struct {
 	Throttle         *auth.Throttle
 	Configs          Applier
 	// Email sends the test e-mails of the Server e-mail.
-	Email   *email.Sender
-	Docker  DockerAPI
-	Stacks  StacksAPI
-	Certs   *certs.Checker
-	Icons   *icons.Fetcher
-	Stats   StatsSource
-	Log     *slog.Logger
-	Version string
-	UI      http.Handler
+	Email  *email.Sender
+	Docker DockerAPI
+	Stacks StacksAPI
+	// CrowdSec is nil when Marineris is not on its network.
+	CrowdSec CrowdSecAPI
+	Certs    *certs.Checker
+	Icons    *icons.Fetcher
+	Stats    StatsSource
+	Log      *slog.Logger
+	Version  string
+	UI       http.Handler
 }
 
 // Server is the API server.
@@ -174,6 +176,16 @@ type Server struct {
 	// stackChanges orders the changes of each stack (changingStack).
 	stackChanges turns
 
+	// detections holds what CrowdSec noticed lately (detections.go).
+	detections *detectionCache
+
+	// trustedMu orders the writes of the file of Trusted addresses
+	// (trusted.go): the last one holds what the database holds.
+	trustedMu sync.Mutex
+
+	// sharingMu orders the choices about sharing detected attacks (sharing.go).
+	sharingMu sync.Mutex
+
 	// bg tracks background applies (see applyAsync).
 	bg sync.WaitGroup
 }
@@ -185,6 +197,10 @@ func (s *Server) Wait() { s.bg.Wait() }
 func New(d Deps) *Server {
 	s := &Server{Deps: d, mfa: map[string]*mfaPending{}, totpEnrol: map[int64]*totpPending{}, tickets: map[string]*portalTicket{},
 		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second}
+	if s.CrowdSec == nil {
+		s.CrowdSec = noCrowdSec{}
+	}
+	s.detections = newDetectionCache()
 	if d.Stacks != nil {
 		d.Stacks.SetLocked(s.lockedStacks)
 		d.Stacks.SetPortalHosts(s.currentPortalHosts)

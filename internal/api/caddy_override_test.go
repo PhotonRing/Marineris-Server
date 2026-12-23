@@ -266,7 +266,7 @@ func TestARefusedCaddyOverrideSaysWhereAndWhy(t *testing.T) {
 		{ops(op("add_handlers", "authelia-portal", `[{"handler": "error"}]`)), "the Authelia portal cannot be changed"},
 		{ops(op("add_handlers", "site:auth.example.com", `[{"handler": "error"}]`)), "the Authelia portal cannot be changed"},
 		{ops(op("merge", "app:http", `{}`)), "not allowed"},
-		{ops(op("merge", "app:crowdsec", `{}`)), "CrowdSec is set in the Settings"},
+		{ops(op("merge", "app:crowdsec", `{}`)), "CrowdSec is set on its own page"},
 		{ops(op("merge", "server:edge", `{}`)), "not allowed"},
 		{ops(op("add_route", "server:probe", `{}`)), "health check server"},
 		{ops(op("replace", "site:docs.example.com", `[]`)), "not allowed"},
@@ -311,6 +311,11 @@ func TestARefusedCaddyOverrideSaysWhereAndWhy(t *testing.T) {
 		{server(`[":8443"]`, "app.example.com"), "used by the route"},
 		{ops(op("add_server", "app:http", `{"listen": [":8443"], "routes": []}`)), "routes: is empty"},
 		{ops(op("add_server", "app:http", `{"listen": [":8443"], "routes": [], "trusted_proxies": {}}`)), "trusted_proxies: is not a field"},
+
+		// The page of a banned visitor.
+		{ops(op("add_server", "app:http", `{"listen": [":8443"], "routes": [], "errors": {"routes": []}}`)), "payload.errors: error answers are set by Marineris only"},
+		{handlers(`{"handler": "subroute", "routes": [], "errors": {"routes": []}}`), "payload[0].errors: error answers are set by Marineris only"},
+		{ops(op("merge", "server:edge", `{"errors": {"routes": []}}`)), "payload.errors: error answers are set by Marineris only"},
 
 		// Handlers.
 		{handlers(`{"handler": "templates"}`), "is not a handler"},

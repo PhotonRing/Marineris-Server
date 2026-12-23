@@ -28,6 +28,11 @@ func refuse(at, format string, args ...any) error {
 	return &refusal{at, fmt.Sprintf(format, args...)}
 }
 
+// reservedFields are fields Marineris sets itself, with the reason.
+var reservedFields = map[string]string{
+	"errors": "error answers are set by Marineris only: the page of a banned visitor is one of them",
+}
+
 // rule checks the value found at a place of a payload.
 type rule func(in Input, at string, v any) error
 
@@ -39,6 +44,9 @@ func object(fields map[string]rule, required ...string) rule {
 		}
 		for _, k := range slices.Sorted(maps.Keys(m)) {
 			check, ok := fields[k]
+			if why := reservedFields[k]; !ok && why != "" {
+				return refuse(join(at, k), "%s", why)
+			}
 			if !ok {
 				return refuse(join(at, k), "is not a field an Override may set (allowed: %s)", strings.Join(slices.Sorted(maps.Keys(fields)), ", "))
 			}
@@ -279,7 +287,7 @@ func handlerRule(in Input, at string, v any) error {
 		return refuse(join(at, "handler"), "%q is not a handler an Override may use (allowed: %s)", name, strings.Join(slices.Sorted(maps.Keys(all)), ", "))
 	}
 	if name == "crowdsec" && !crowdsecOn(in) {
-		return refuse(at, "CrowdSec is off in the Settings")
+		return refuse(at, "CrowdSec is off: it is turned on from its own page")
 	}
 	h.fields["handler"] = plain
 	return object(h.fields, h.required...)(in, at, v)

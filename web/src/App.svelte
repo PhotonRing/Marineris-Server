@@ -19,6 +19,7 @@
   import OidcClients from './pages/OidcClients.svelte';
   import Domains from './pages/Domains.svelte';
   import DNS from './pages/DNS.svelte';
+  import CrowdSec from './pages/CrowdSec.svelte';
   import Config from './pages/Config.svelte';
   import Audit from './pages/Audit.svelte';
   import Settings from './pages/Settings.svelte';
@@ -38,6 +39,7 @@
   import KeyRound from '@lucide/svelte/icons/key-round';
   import GlobeLock from '@lucide/svelte/icons/globe-lock';
   import Network from '@lucide/svelte/icons/network';
+  import ShieldBan from '@lucide/svelte/icons/shield-ban';
   import FileCog from '@lucide/svelte/icons/file-cog';
   import ScrollText from '@lucide/svelte/icons/scroll-text';
   import Settings2 from '@lucide/svelte/icons/settings';
@@ -59,6 +61,7 @@
     { path: '/oidc-clients', label: 'OIDC clients', icon: KeyRound, component: OidcClients, admin: true },
     { path: '/domains', label: 'Domains & certificates', icon: GlobeLock, component: Domains, admin: true },
     { path: '/dns', label: 'DNS profiles', icon: Network, component: DNS, admin: true },
+    { path: '/crowdsec', label: 'CrowdSec', icon: ShieldBan, component: CrowdSec, admin: true },
     { section: 'System', admin: true },
     { path: '/users', label: 'Users', icon: UsersIcon, component: Users, admin: true },
     { path: '/groups', label: 'Groups', icon: UsersRound, component: Groups, admin: true },

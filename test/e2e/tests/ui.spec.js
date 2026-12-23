@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import { failuresOnThePage, oldComposeOnThePage } from './crowdsec-health.js';
+import { searchesOnThePage } from './crowdsec-search.js';
 import { PASSWORD, setupToken, totp, watchConsole } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -54,7 +56,7 @@ test('setup wizard', async ({ page }) => {
 test('every page renders without errors or CSP violations', async ({ page }) => {
   const problems = watchConsole(page);
   await login(page, 1);
-  for (const name of ['Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
+  for (const name of ['Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'CrowdSec', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
     await page.getByRole('link', { name, exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   }
@@ -265,6 +267,120 @@ test('accepting access to Docker has its own warning', async ({ page }) => {
   await page.getByRole('button', { name: 'Review and accept' }).click();
   await expect(warning).toContainText('full control of the whole server, Marineris included');
   await expect(warning).toContainText('The containers of manager will');
+  expect(problems).toEqual([]);
+});
+
+test('the CrowdSec page: off, not answering, a lift that fails, and for Administrators only', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page, 1);
+  // Nothing answers here: serve.sh starts no CrowdSec.
+  await page.goto('/crowdsec');
+  await expect(page.getByRole('status').filter({ hasText: 'CrowdSec does not answer.' })).toContainText('Your routes still work');
+  await expect(page.getByRole('alert')).toHaveText('The Bans cannot be listed: CrowdSec does not answer');
+  await expect(page.getByText('No address is banned')).toHaveCount(0);
+  await searchesOnThePage(page);
+
+  let status = { enabled: false, answering: true, problem: '' };
+  await page.route('**/api/crowdsec/status', (r) => r.fulfill({ json: status }));
+  await page.route('**/api/crowdsec/bans', (r) =>
+    r.fulfill({ json: [{ address: '198.51.100.7', is_range: false, since: '2026-12-22T10:00:00Z', until: new Date(Date.now() + 7200_000).toISOString(), reasons: [{ reason: '<b>typed</b>', source: 'command_line', until: '2026-12-22T12:00:00Z' }] }] }));
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('row', { name: /198\.51\.100\.7/ })).toContainText('<b>typed</b> on the command line');
+  await expect(page.getByText('Bans are not enforced')).toBeVisible();
+  await expect(page.getByText('CrowdSec does not answer')).toHaveCount(0);
+
+  const stays = 'CrowdSec stays off: caddy: apply failed: Caddy does not answer';
+  await page.route('**/api/crowdsec/enable', (r) => r.fulfill({ status: 502, json: { code: 'apply_failed', error: stays } }));
+  await page.getByRole('button', { name: 'Turn on', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText(stays);
+  await expect(page.getByText('Bans are not enforced')).toBeVisible();
+  await expect(page.locator('.toast')).toHaveCount(0);
+
+  status = { enabled: true, answering: false, problem: 'crowdsec_refused' };
+  await page.reload();
+  await expect(page.getByText("CrowdSec refuses Marineris's account.")).toBeVisible();
+  await expect(page.getByText('Bans are not enforced')).toHaveCount(0);
+
+  const why = '198.51.100.7 is still banned: only 1 of its 2 Bans were lifted: CrowdSec answered with an error; see the log of Marineris';
+  await page.route('**/api/crowdsec/bans/lift', (r) => r.fulfill({ status: 502, json: { code: 'crowdsec_failed', error: why } }));
+  await page.getByRole('button', { name: 'Lift the Ban of 198.51.100.7' }).click();
+  await page.getByRole('button', { name: 'Lift the Ban', exact: true }).click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText(why);
+  await expect(page.locator('.toast')).toHaveCount(0);
+  // It can be tried again from there.
+  await expect(page.getByRole('button', { name: 'Lift the Ban', exact: true })).toBeEnabled();
+
+  // Lifted, but what the downloaded lists say is not known, or is a Ban.
+  let still = 'unknown';
+  await page.route('**/api/crowdsec/bans/lift', (r) => r.fulfill({ json: { address: '198.51.100.7', still_covered_by: [], still_banned_by: still } }));
+  await page.getByRole('button', { name: 'Lift the Ban', exact: true }).click();
+  const lifting = page.getByRole('dialog');
+  await expect(lifting.getByRole('heading', { name: 'Ban lifted' })).toBeVisible();
+  await expect(lifting.getByRole('alert')).toContainText('could not be checked');
+  await expect(lifting.getByRole('button', { name: 'Trust this address' })).toHaveCount(0);
+  await lifting.getByRole('button', { name: 'Close', exact: true }).last().click();
+  still = 'list';
+  await page.getByRole('button', { name: 'Lift the Ban of 198.51.100.7' }).click();
+  await page.getByRole('button', { name: 'Lift the Ban', exact: true }).click();
+  await expect(lifting.getByRole('alert')).toContainText('Another list CrowdSec downloads bans 198.51.100.7');
+  await expect(lifting.getByRole('button', { name: 'Trust this address' })).toBeVisible();
+  await lifting.getByRole('button', { name: 'Leave it banned' }).click();
+
+  // A User who is not an Administrator has neither the page nor its menu entry.
+  await page.route('**/api/auth/session', async (r) => {
+    const response = await r.fetch();
+    const json = await response.json();
+    if (json.rights) json.rights = { administrator: false, proxy_admin: false, owner: false };
+    await r.fulfill({ response, json });
+  });
+  const asked = [];
+  page.on('request', (r) => r.url().includes('/api/crowdsec') && asked.push(r.url()));
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'You are not allowed to open this page' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Account', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'CrowdSec', exact: true })).toHaveCount(0);
+  expect(asked).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
+test('Trusted addresses while CrowdSec does not answer: nothing is guessed, and they are saved', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page, 1);
+  await page.goto('/crowdsec');
+  await page.getByRole('tab', { name: 'Trusted addresses' }).click();
+  await expect(page.getByText('No address is trusted')).toBeVisible();
+  await expect(page.getByText('Addresses managed outside Marineris cannot be shown')).toBeVisible();
+  await page.getByRole('button', { name: 'Trust an address' }).click();
+  const form = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Trust an address' }) });
+  const current = form.getByRole('button', { name: 'Use my current address' });
+  // The local listener sees no address of the internet.
+  await expect(form).toContainText(/Marineris sees you at (127\.0\.0\.1|::1), a private address/);
+  await expect(current).toBeDisabled();
+  await form.getByLabel('Address or range').fill('198.51.100.7');
+  await expect(form).toContainText('Marineris cannot tell which Bans this would lift: CrowdSec does not answer.');
+  await expect(form).not.toContainText('No Ban of this server');
+  await form.getByRole('button', { name: 'Trust this address' }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByRole('row', { name: /198\.51\.100\.7/ })).toContainText('waiting');
+  await expect(page.getByText('CrowdSec cannot be asked which addresses it has applied')).toBeVisible();
+
+  await page.route('**/trusted-addresses/current', (r) => r.fulfill({ json: { address: '2001:db8:1:2::7', proposed: '2001:db8:1:2::/64' } }));
+  await page.getByRole('button', { name: 'Trust an address' }).click();
+  await current.click();
+  await expect(form.getByLabel('Address or range')).toHaveValue('2001:db8:1:2::/64');
+  await expect(form).toContainText('You are at 2001:db8:1:2::7. Devices change address within their /64');
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Remove 198.51.100.7' }).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.getByText('No address is trusted')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('the Dashboard and the CrowdSec page say why CrowdSec cannot be asked, or that compose.yml is old', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page, 1);
+  await failuresOnThePage(page);
+  await oldComposeOnThePage(page);
   expect(problems).toEqual([]);
 });
 

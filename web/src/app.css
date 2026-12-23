@@ -408,6 +408,41 @@ tr:hover td {
   background: color-mix(in srgb, var(--surface-2) 50%, transparent);
 }
 
+/* On a phone, one block per line instead of a table to scroll sideways. */
+@media (max-width: 600px) {
+  .stacked thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .stacked :is(tbody, tr, td) {
+    display: block;
+  }
+  .stacked tr {
+    position: relative;
+    padding: 0.55rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .stacked td {
+    padding: 0.15rem 0;
+    border: none;
+  }
+  .stacked td[data-label]::before {
+    content: attr(data-label) ' ';
+  }
+  /* The buttons sit beside the first cell. */
+  .stacked td:first-child:not([colspan]) {
+    padding-right: 4.5rem;
+  }
+  .stacked td.right {
+    position: absolute;
+    top: 0.45rem;
+    right: 0;
+  }
+}
+
 /* Badges & alerts ---------------------------------------------------------- */
 .badge {
   display: inline-block;
@@ -458,6 +493,14 @@ tr:hover td {
 }
 .suspended p {
   margin: 0 0 0.4rem;
+}
+
+/* Text written by a stranger: whatever letters it holds, it does not change
+   the order of what is around. */
+.outside {
+  unicode-bidi: isolate;
+  direction: ltr;
+  overflow-wrap: anywhere;
 }
 
 /* Auth screens --------------------------------------------------------------- */

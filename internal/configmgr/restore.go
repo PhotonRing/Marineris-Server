@@ -122,17 +122,21 @@ func (m *Manager) overrideOf(ctx context.Context, actor string, v *store.ConfigV
 }
 
 // reapplyLocked puts back the files of a version made before 0.2.3 as they
-// were, except the Users' e-mails and the OIDC clients, which are always the
-// present ones. What is stored does not change, so the next change replaces
-// them.
+// were, except the Users' e-mails, the OIDC clients and the name Caddy reaches
+// Marineris by, which are always the present ones. What is stored does not
+// change, so the next change replaces them.
 func (m *Manager) reapplyLocked(ctx context.Context, actor, reason string, v *store.ConfigVersion) error {
-	raw, err := m.Content(v)
-	if err != nil {
+	if v.Component == Caddy {
+		cfg, err := m.storedCaddy(v)
+		if err != nil {
+			return err
+		}
+		err = m.applyCaddyLocked(ctx, attempt{component: Caddy, actor: actor, reason: reason, content: cfg})
+		m.revertUnrecordedCaddyLocked(ctx, actor, reason, err)
 		return err
 	}
-	if v.Component == Caddy {
-		err := m.applyCaddyLocked(ctx, attempt{component: Caddy, actor: actor, reason: reason, content: raw})
-		m.revertUnrecordedCaddyLocked(ctx, actor, reason, err)
+	raw, err := m.Content(v)
+	if err != nil {
 		return err
 	}
 	var b autheliaBundle

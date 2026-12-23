@@ -49,7 +49,10 @@ type Settings struct {
 	HubBackground bool     `json:"hub_background"`
 
 	// Shield
-	CrowdSecEnabled  bool      `json:"crowdsec_enabled"`
+	CrowdSecEnabled bool `json:"crowdsec_enabled"`
+	// CrowdSecSharing is whether CrowdSec shares the attacks it detects; nil
+	// until an Administrator has chosen (SharesDetections).
+	CrowdSecSharing  *bool     `json:"crowdsec_sharing,omitempty"`
 	DefaultRateLimit RateLimit `json:"default_rate_limit"`
 	LoginRateLimit   RateLimit `json:"login_rate_limit"`
 
@@ -61,6 +64,10 @@ type Settings struct {
 
 // PortalHost is the host of the sign-in portal of a domain.
 func (s Settings) PortalHost(domain string) string { return s.AuthSubdomain + "." + domain }
+
+// SharesDetections tells whether the attacks CrowdSec detects are shared: yes
+// by default. While nobody has chosen, CrowdSec keeps the setting it has.
+func (s Settings) SharesDetections() bool { return s.CrowdSecSharing == nil || *s.CrowdSecSharing }
 
 // EmailOf is the address Marineris itself writes to u at: their own, or the
 // certificate address when they have none. Apps get User.AppEmail instead.

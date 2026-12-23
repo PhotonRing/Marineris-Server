@@ -18,6 +18,71 @@ the list of commits and the image digests — then deletes merged branches.
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-23
+
+See and correct what CrowdSec does, from the web interface: who is banned and
+why, what was detected, and which addresses are never banned.
+
+**Upgrading from 0.2.5:** check out `v0.2.6` in the source folder (**its
+`compose.yml` is required for the CrowdSec page**), set `MARINERIS_IMAGE` and
+`MARINERIS_CADDY_IMAGE` in `.env` to the `0.2.6` tags, then
+`docker compose pull && docker compose up -d` (see the
+[upgrade runbook](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/runbooks/upgrade.md)).
+
+- **What changes in `compose.yml`:** Marineris joins CrowdSec's network, to ask it
+  for its Bans, and refuses the connections that come from there. CrowdSec's
+  container gets a password for Marineris's account and a read-only folder, and
+  its start command applies the Trusted addresses and your choice about sharing.
+- **If you keep the old file:** Bans are enforced as before and CrowdSec can still
+  be turned on and off. The rest of the page says what to update, and so does the
+  Dashboard.
+
+On start:
+
+- The database moves to its new schema by itself. Bans, whether CrowdSec is on, and
+  whether it shares attacks stay as they were.
+- Marineris, Caddy and CrowdSec are created again: your sites are unreachable for a
+  moment, then Bans are not enforced until CrowdSec has started. Nobody is signed
+  out.
+
+**Check what is sent to CrowdSec.** For each attack detected on your server,
+CrowdSec receives the attacker's address, what they did and when. Earlier versions
+did this too, without telling you. To stop it, untick "Share detected attacks with
+CrowdSec" on the CrowdSec page: the Community list you receive may then be shorter.
+The Bans you make by hand are never sent; usage figures, such as CrowdSec's version,
+always are. If you had turned sharing off yourself in CrowdSec's
+`config.yaml.local`, it stays off, but the page shows it as on until you untick the
+box.
+
+### Added
+
+- **The CrowdSec page**, for Administrators, in the Edge section of the menu. Start
+  with [The shield](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/crowdsec.md).
+- **Bans**: the addresses and ranges banned by this server, why and until when.
+  Lift a Ban, or ban an address or a range for 4 hours to 1 year. Marineris refuses
+  to ban your own address, private addresses and Trusted addresses.
+- **Is this address banned?** A search that also covers banned ranges and the
+  Community list, the addresses reported by CrowdSec's users.
+- **Detections**: what CrowdSec noticed in the last 7 days, in plain words, with the
+  route aimed at and whether a Ban followed. Open one to see its requests, and to
+  ban, lift or trust its address.
+- **Trusted addresses**: addresses and ranges that are never banned, with a note and
+  an end date. "Use my current address" fills in yours. The rate limits, the sign-in
+  and the Login ban still apply to them, and they leave no Detections.
+- **Share detected attacks with CrowdSec**, on by default as before.
+- A banned visitor gets a page that says they are temporarily blocked, whom to
+  contact and what their address is, instead of an empty answer. It gives neither
+  the reason nor the duration.
+- The Dashboard says when CrowdSec does not answer. Your routes keep working
+  meanwhile.
+- Bans, lifts, Trusted addresses and the choices about CrowdSec are in the audit log.
+
+### Changed
+
+- CrowdSec is turned on and off on its own page, no longer in the Settings. Turning
+  it off still asks you to confirm your identity, turning it on no longer does. The
+  rate limits stay in the Settings.
+
 ## [0.2.5] - 2026-12-22
 
 Single sign-on for your apps: Nextcloud, Immich, Grafana and other apps that
@@ -835,7 +900,8 @@ First public version: Phase 1.
   the real stack with a test ACME CA, gitleaks, govulncheck, Trivy, CodeQL,
   OWASP ZAP; multi-arch signed images with SBOM and provenance.
 
-[Unreleased]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.2...v0.2.3

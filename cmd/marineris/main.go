@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -27,9 +28,11 @@ import (
 	"github.com/photonring/marineris-server/internal/certs"
 	"github.com/photonring/marineris-server/internal/config"
 	"github.com/photonring/marineris-server/internal/configmgr"
+	"github.com/photonring/marineris-server/internal/crowdsec"
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/icons"
+	"github.com/photonring/marineris-server/internal/netguard"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/setup"
 	"github.com/photonring/marineris-server/internal/stacks"
@@ -100,6 +103,14 @@ func prepare(cfg *config.Config) error {
 			return err
 		}
 	}
+	// CrowdSec's container mounts this folder, and reads it through the 65532
+	// group. Docker would create a missing one as root's.
+	if err := os.MkdirAll(cfg.CrowdSecDir(), 0o750); err != nil {
+		return err
+	}
+	if err := os.Chmod(cfg.CrowdSecDir(), 0o750); err != nil { //nolint:gosec // directory: needs the x bit
+		return err
+	}
 	// Before Authelia and Valkey start: Valkey mounts its password file, and
 	// Docker would create a missing one as a directory.
 	if err := authelia.EnsureSecrets(cfg.AutheliaSecrets()); err != nil {
@@ -108,14 +119,17 @@ func prepare(cfg *config.Config) error {
 	if _, err := secrets.LoadOrCreateKey(cfg.MasterKeyPath()); err != nil {
 		return err
 	}
-	// The bouncer key is shared with CrowdSec, which reads it through the
-	// 65532 group (group_add in compose.yml): mode 0640.
-	if _, err := secrets.ReadGroupSecretFile(cfg.BouncerKeyPath()); err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if err := secrets.WriteFileAtomic(cfg.BouncerKeyPath(), []byte(secrets.HexToken(32)), 0o640, true); err != nil {
-			return err
+	// Caddy's bouncer key and the password of Marineris's own account are
+	// shared with CrowdSec, which reads them through the 65532 group
+	// (group_add in compose.yml): mode 0640.
+	for _, path := range []string{cfg.BouncerKeyPath(), cfg.CrowdSecPasswordPath()} {
+		if _, err := secrets.ReadGroupSecretFile(path); err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if err := secrets.WriteFileAtomic(path, []byte(secrets.HexToken(32)), 0o640, true); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -164,6 +178,16 @@ func initData() error {
 	cmgr := configmgr.New(a.cfg, a.store, a.box, nil, nil, a.log)
 	if err := cmgr.EnsureAutheliaFiles(ctx); err != nil {
 		return err
+	}
+	// CrowdSec's container starts once this is done, and reads the choice then.
+	st, err := a.store.GetSettings(ctx)
+	if err != nil {
+		return err
+	}
+	if st.CrowdSecSharing != nil {
+		if err := crowdsec.WriteSharing(a.cfg.CrowdSecSharingPath(), *st.CrowdSecSharing); err != nil {
+			return fmt.Errorf("the choice about sharing detected attacks: %w", err)
+		}
 	}
 	tok, err := a.setup.EnsureToken(ctx)
 	if err != nil {
@@ -219,6 +243,23 @@ func serve() error {
 	}
 	go sampler.Start(ctx)
 
+	// CrowdSec is asked only when the listeners refuse its network: the names
+	// that go together in compose.yml.
+	var crowdsecAPI api.CrowdSecAPI
+	if a.cfg.CrowdSecSide != "" {
+		client := crowdsec.New(a.cfg.CrowdSecURL, func() (string, error) {
+			b, err := secrets.ReadGroupSecretFile(a.cfg.CrowdSecPasswordPath())
+			return strings.TrimSpace(string(b)), err
+		})
+		client.BouncerKey = func() (string, error) {
+			b, err := secrets.ReadGroupSecretFile(a.cfg.BouncerKeyPath())
+			return strings.TrimSpace(string(b)), err
+		}
+		crowdsecAPI = client
+	} else {
+		log.Warn("compose.yml is older than this version: the CrowdSec page shows what to update")
+	}
+
 	srv := api.New(api.Deps{
 		Config:           a.cfg,
 		Store:            a.store,
@@ -232,6 +273,7 @@ func serve() error {
 		Email:            &email.Sender{},
 		Docker:           dk,
 		Stacks:           stk,
+		CrowdSec:         crowdsecAPI,
 		Certs:            certs.NewChecker(a.cfg.CaddyTLSAddr),
 		Icons:            icons.NewFetcher(),
 		Stats:            sampler,
@@ -240,22 +282,30 @@ func serve() error {
 		UI:               webui.Handler(a.cfg.BrandingDir),
 	})
 
+	guard := netguard.New(a.cfg.CrowdSecSide, log)
+	guard.Start()
 	servers := []*http.Server{
 		newHTTPServer(a.cfg.EdgeAddr, srv.Handler(api.Edge)),
 		newHTTPServer(a.cfg.LocalAddr, srv.Handler(api.Local)),
 	}
 	errc := make(chan error, len(servers))
-	for _, s := range servers {
-		go func(s *http.Server) {
+	for i, guarded := range []func(net.Listener) net.Listener{guard.Edge, guard.Local} {
+		s := servers[i]
+		l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", s.Addr)
+		if err != nil {
+			return err
+		}
+		go func() {
 			log.Info("listening", "addr", s.Addr)
-			if err := s.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if err := s.Serve(guarded(l)); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errc <- err
 			}
-		}(s)
+		}()
 	}
 
 	go a.applyOnStartup(ctx)
 	go a.housekeeping(ctx)
+	go srv.KeepTrustedAddresses(ctx)
 	go func() {
 		// One-time data migrations that need Docker: retried until Docker
 		// (the socket proxy) answers, for a while after startup.

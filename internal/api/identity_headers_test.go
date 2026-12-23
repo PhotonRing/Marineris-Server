@@ -101,7 +101,7 @@ func TestRoutesCannotTargetMarinerisItself(t *testing.T) {
 		container("marineris"), container("/marineris"), container("Marineris"), container("marineris.marineris_ui"),
 		container("marineris-authelia"), container("authelia"), container("marineris-crowdsec"), container("marineris-caddy"),
 		container("marineris-socket-proxy"), container("marineris-valkey"),
-		url("http://marineris:8080"), url("http://authelia:9091"), url("http://socket-proxy:2375"), url("http://crowdsec:8080"),
+		url("http://marineris:8080"), url("http://marineris-ui:8080"), url("http://marineris-crowdsec-side:8080"), url("http://authelia:9091"), url("http://socket-proxy:2375"), url("http://crowdsec:8080"),
 		url("http://marineris-caddy.marineris-apps"),
 		// Docker also resolves the ID of a container.
 		container("0123456789ab"), container(strings.Repeat("0a", 32)), container("0123456789ab.marineris_ui"), url("http://0123456789ab:8080"),

@@ -141,6 +141,7 @@ const httpsURL = (s) => {
 // --- Targets (internal/caddy/own.go)
 
 const OWN = ['marineris', 'caddy', 'authelia', 'valkey', 'crowdsec', 'socket-proxy'];
+const OWN_ALIASES = ['marineris-ui', 'marineris-crowdsec-side'];
 
 // Refuses a host that is, or may be, one of Marineris's own containers.
 export function checkTarget(target) {
@@ -148,7 +149,7 @@ export function checkTarget(target) {
   const dot = host.indexOf('.');
   const [name, network] = dot < 0 ? [host, ''] : [host.slice(0, dot), host.slice(dot + 1)];
   const container = !network || (network.startsWith('marineris') && !network.includes('.')) ? name : host;
-  if (OWN.includes(container.replace(/^marineris-/, ''))) return "is one of Marineris's own services";
+  if (OWN.includes(container.replace(/^marineris-/, '')) || OWN_ALIASES.includes(container)) return "is one of Marineris's own services";
   if (/^([0-9a-f]{12}|[0-9a-f]{64})$/.test(name) && (!network || network.startsWith('marineris'))) return 'looks like the ID of a container: give its name';
   return '';
 }
@@ -177,11 +178,15 @@ function dialAddress(s) {
 
 const staticFolder = (s) => (s.startsWith('/srv/static/') && folder(s.slice('/srv/static/'.length)) ? '' : 'must be a static folder: /srv/static/<name>');
 
+// Fields Marineris sets itself, with the reason.
+export const RESERVED_FIELDS = { errors: 'error answers are set by Marineris only: the page of a banned visitor is one of them' };
+
 // --- Rules: each takes (db, at, value) and throws { at, why }
 
 const object = (fields, ...required) => (db, at, v) => {
   if (!isObject(v)) refuse(at, 'must be an object');
   for (const k of Object.keys(v).sort()) {
+    if (!Object.hasOwn(fields, k) && Object.hasOwn(RESERVED_FIELDS, k)) refuse(join(at, k), RESERVED_FIELDS[k]);
     if (!Object.hasOwn(fields, k)) refuse(join(at, k), `is not a field an Override may set (allowed: ${Object.keys(fields).sort().join(', ')})`);
     fields[k](db, join(at, k), v[k]);
   }
@@ -270,7 +275,7 @@ function handlerRule(db, at, v) {
   if (!isObject(v)) refuse(at, 'must be an object');
   const name = typeof v.handler === 'string' ? v.handler : '';
   if (!Object.hasOwn(HANDLERS, name)) refuse(join(at, 'handler'), `${JSON.stringify(name)} is not a handler an Override may use (allowed: ${Object.keys(HANDLERS).sort().join(', ')})`);
-  if (name === 'crowdsec' && !db.settings.crowdsec_enabled) refuse(at, 'CrowdSec is off in the Settings');
+  if (name === 'crowdsec' && !db.settings.crowdsec_enabled) refuse(at, 'CrowdSec is off: it is turned on from its own page');
   const [fields, ...required] = HANDLERS[name];
   object({ ...fields, handler: plain }, ...required)(db, at, v);
 }

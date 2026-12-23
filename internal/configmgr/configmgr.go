@@ -226,6 +226,30 @@ func (m *Manager) BouncerKey() string {
 	return strings.TrimSpace(string(b))
 }
 
+// caddyEnv is where Caddy finds the rest of the stack.
+func (m *Manager) caddyEnv() caddy.Env {
+	return caddy.Env{
+		AdminListen:       caddyListen(m.cfg.CaddyAdmin),
+		ProbeListen:       ":" + portOf(m.cfg.CaddyProbeAddr),
+		AccessLog:         "/var/log/caddy/access.log",
+		MarinerisUpstream: m.cfg.EdgeHost + ":" + portOf(m.cfg.EdgeAddr),
+		AutheliaUpstream:  hostPort(m.cfg.AutheliaURL),
+		CrowdSecURL:       m.cfg.CrowdSecURL,
+		BouncerKey:        m.BouncerKey(),
+		StaticRoot:        m.cfg.StaticDir,
+	}
+}
+
+// storedCaddy is the Caddy configuration of a history version, as it can be
+// loaded now: every load of a stored one goes through here.
+func (m *Manager) storedCaddy(v *store.ConfigVersion) ([]byte, error) {
+	raw, err := m.Content(v)
+	if err != nil {
+		return nil, err
+	}
+	return m.caddyEnv().Readdress(raw), nil
+}
+
 // CaddyInput collects the state the Caddy config is rendered from.
 func (m *Manager) CaddyInput(ctx context.Context) (caddy.Input, error) {
 	st, err := m.store.GetSettings(ctx)
@@ -241,16 +265,7 @@ func (m *Manager) CaddyInput(ctx context.Context) (caddy.Input, error) {
 		return caddy.Input{}, err
 	}
 	in := caddy.Input{
-		Env: caddy.Env{
-			AdminListen:       caddyListen(m.cfg.CaddyAdmin),
-			ProbeListen:       ":" + portOf(m.cfg.CaddyProbeAddr),
-			AccessLog:         "/var/log/caddy/access.log",
-			MarinerisUpstream: "marineris:" + portOf(m.cfg.EdgeAddr),
-			AutheliaUpstream:  hostPort(m.cfg.AutheliaURL),
-			CrowdSecURL:       m.cfg.CrowdSecURL,
-			BouncerKey:        m.BouncerKey(),
-			StaticRoot:        m.cfg.StaticDir,
-		},
+		Env:      m.caddyEnv(),
 		Settings: st,
 		Routes:   routes,
 	}
@@ -350,7 +365,7 @@ func (m *Manager) applyCaddyLocked(ctx context.Context, a attempt) error {
 	if err := m.waitHealthy(ctx, m.caddy.Healthy); err != nil {
 		rolled := false
 		if prev != nil {
-			if old, oerr := m.Content(prev); oerr == nil {
+			if old, oerr := m.storedCaddy(prev); oerr == nil {
 				// Even when the caller has run out of time.
 				if lerr := m.caddy.Load(context.WithoutCancel(ctx), old); lerr == nil {
 					rolled = true

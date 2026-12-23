@@ -110,6 +110,24 @@ _Avoid_: regulation, lockout (a Disabled User is a different thing)
 The one SMTP account the server sends e-mail from. Optional: without it, nothing goes out by e-mail and Invites and Reset links are handed over by hand.
 _Avoid_: notifier, SMTP settings, mail config
 
+## Shield
+
+**Ban**:
+An IP address or a range refused on every route for a set time. CrowdSec decides one after a Detection, an Administrator adds one by hand, or it comes from the Community list. Unlike a Login ban, it blocks an address, not a Username.
+_Avoid_: decision (CrowdSec's own word), block, blacklist
+
+**Detection**:
+Suspicious behaviour of an address that CrowdSec recognised in the server's traffic, whether or not a Ban followed.
+_Avoid_: alert (an Alert is a notice to the Administrators), attack (except in the setting “Share detected attacks”), event
+
+**Trusted address**:
+An IP address or a range that is never banned. Every other protection still applies to it: the rate limit, the sign-in and the Login ban.
+_Avoid_: allow-list (the Users and Groups of a route), whitelist
+
+**Community list**:
+The addresses CrowdSec's users have reported, which the server receives from CrowdSec and bans too.
+_Avoid_: blocklist, CAPI
+
 ## Monitoring
 
 **Alert**:

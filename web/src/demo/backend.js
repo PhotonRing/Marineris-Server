@@ -6,6 +6,7 @@ import { checkTarget } from './override-caddy-schema.js';
 import { seed } from './data.js';
 import { emailRoutes } from './email.js';
 import { emailError, emailShared } from './emails.js';
+import { crowdsec } from './crowdsec/index.js';
 import { oidcClients } from './oidc.js';
 import { overrides } from './override.js';
 import { parseServices, editService, topVolumes } from './compose.js';
@@ -46,6 +47,7 @@ function applied(reason, components = ['caddy'], hasInputs = true) {
 
 const override = overrides({ db, ok, fail, notFound, audit, applied });
 const oidc = oidcClients({ db, ok, fail, notFound, audit, applied, unconfirmed, newID: () => nextId++, resolveAccess, admits, accessText });
+const shield = crowdsec({ db, ok, fail, audit, applied, unconfirmed });
 
 const HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
 const inDomain = (host) => db.domains.some((d) => host === d.name || host.endsWith('.' + d.name));
@@ -638,6 +640,8 @@ const routes = [
   ['GET', '/api/overview', () => ok(overview())],
   ['GET', '/api/settings', () => ok(db.settings)],
   ['PUT', '/api/settings', (p, b) => {
+    const elsewhere = shield.refusedInSettings(b.crowdsec_enabled);
+    if (elsewhere) return elsewhere;
     if (b.ui_host && !inDomain(b.ui_host)) return fail(400, 'invalid', 'ui_host: must belong to one of your domains (add the domain first)', { field: 'ui_host' });
     if (db.routes.some((r) => r.host === b.ui_host)) return fail(400, 'invalid', 'ui_host: already used by a route', { field: 'ui_host' });
     const title = sharedText(b.hub_title);
@@ -974,6 +978,7 @@ const routes = [
   ['GET', '/api/config/authelia/settings', () => ok({ settings: db.authelia, limits: AUTHELIA_LIMITS })],
   ['PUT', '/api/config/authelia/settings', (p, b) => saveAuthelia(b)],
   ...emailRoutes({ db, ok, fail, notFound, audit, applied }),
+  ...shield.routes,
   ...oidc.routes,
   ...override.routes,
   ['GET', '/api/config/components/{component}/current', (p) => (db.configs[p.component] ? ok({ component: p.component, content: override.content(p.component) }) : notFound())],

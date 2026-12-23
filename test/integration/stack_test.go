@@ -256,7 +256,7 @@ func TestStack(t *testing.T) {
 		t.Fatalf("setup must not run twice, got %d", c)
 	}
 
-	crowdsec := os.Getenv("IT_CROWDSEC") == "1"
+	crowdsec := withCrowdSec()
 	if crowdsec {
 		// The bouncer needs a running LAPI with the Caddy bouncer registered.
 		waitFor(t, "crowdsec bouncer registration", 5*time.Minute, func() error {
@@ -275,9 +275,11 @@ func TestStack(t *testing.T) {
 	settings := a.must("GET", "/api/settings", nil)
 	settings["acme_directory"] = "https://pebble:14000/dir"
 	settings["acme_trusted_root_file"] = "/it-certs/root.pem"
-	settings["crowdsec_enabled"] = crowdsec
 	delete(settings, "setup_complete")
 	a.must("PUT", "/api/settings", settings)
+	if !crowdsec { // on by default
+		a.must("POST", "/api/crowdsec/disable", nil)
+	}
 
 	// --- Domain (HTTP-01), demo stack and routes -------------------------
 	a.must("POST", "/api/domains", map[string]any{"name": zone})
@@ -447,31 +449,21 @@ networks:
 		return nil
 	})
 
-	// --- CrowdSec: a ban decision blocks the client at the edge ----------
+	// --- CrowdSec: Bans enforced at the edge, seen and lifted --------------
 	if crowdsec {
 		cur := a.must("GET", "/api/config/components/caddy/current", nil)
 		if !strings.Contains(fmt.Sprint(cur["content"]), `"handler": "crowdsec"`) {
 			t.Fatal("the CrowdSec handler is not in the Caddy configuration")
 		}
-		ip := clientIPSeenByCaddy(t)
-		t.Logf("Caddy sees this client as %s", ip)
-		docker(t, "exec", "marineris-crowdsec", "cscli", "decisions", "add", "--ip", ip, "--duration", "10m", "--reason", "integration-test")
-		if err := poll(2*time.Minute, func() error {
-			if status, _, _ := edgeGet(t, "https://web."+zone+"/", nil); status != 403 {
-				return fmt.Errorf("status %d", status)
-			}
-			return nil
-		}); err != nil {
-			crowdsecDiagnostics(t)
-			t.Fatalf("ban not enforced: %v", err)
-		}
-		docker(t, "exec", "marineris-crowdsec", "cscli", "decisions", "delete", "--ip", ip)
-		waitFor(t, "ban to be lifted", 2*time.Minute, func() error {
-			if status, _, _ := edgeGet(t, "https://web."+zone+"/", nil); status != 200 {
-				return fmt.Errorf("status %d", status)
-			}
-			return nil
-		})
+		bansAreSeenAndLifted(t, a)
+		banMadeByAnAdministrator(t, a)
+		freshStepUp(t, a, secret)
+		trustedAddressesAreApplied(t, a)
+		crowdSecStopsAndComesBack(t, a)
+		sharingIsChosen(t, a, secret)
+		bannedVisitorPage(t, a)
+		scanIsDetected(t, a)
+		crowdSecIsTurnedOffAndOn(t, a)
 	}
 
 	// --- A configuration Caddy rejects is rolled back --------------------
@@ -514,6 +506,20 @@ networks:
 			t.Errorf("audit log misses %s", action)
 		}
 	}
+}
+
+// freshStepUp proves the Owner's identity again.
+func freshStepUp(t *testing.T, a *api, secret string) {
+	t.Helper()
+	waitFor(t, "a fresh step-up", 2*time.Minute, func() error {
+		// A code is accepted once, so another one may be needed.
+		code, _ := auth.TOTPCode(secret, auth.TOTPStep(time.Now()))
+		if c, _, raw := a.do("POST", "/api/auth/reauth", map[string]string{"password": password, "code": code}); c != 200 {
+			time.Sleep(30 * time.Second)
+			return fmt.Errorf("HTTP %d: %s", c, raw)
+		}
+		return nil
+	})
 }
 
 // sessionSurvivesRestarts signs in through the Authelia portal, then edits a
@@ -614,15 +620,7 @@ func portalStaysReachable(t *testing.T, a *api, secret string) {
 			domain = d["id"]
 		}
 	}
-	waitFor(t, "a fresh step-up", 2*time.Minute, func() error {
-		// A code is accepted once, so another one may be needed.
-		code, _ := auth.TOTPCode(secret, auth.TOTPStep(time.Now()))
-		if c, _, raw := a.do("POST", "/api/auth/reauth", map[string]string{"password": password, "code": code}); c != 200 {
-			time.Sleep(30 * time.Second)
-			return fmt.Errorf("HTTP %d: %s", c, raw)
-		}
-		return nil
-	})
+	freshStepUp(t, a, secret)
 	if contains(caddyNames(t), portal) {
 		t.Fatal("Caddy has the portal's name without an OIDC client")
 	}
