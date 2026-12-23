@@ -7,6 +7,9 @@
   import { link } from '../lib/router.js';
   import BrandingCard from '../components/BrandingCard.svelte';
   import TitleField from '../components/TitleField.svelte';
+  import UpdateSchedule from '../components/UpdateSchedule.svelte';
+  import { formError } from '../lib/formerror.svelte.js';
+  import { changedSchedule, scheduleOf } from '../lib/updateschedule.js';
 
   const widgetList = [
     { id: 'clock', label: 'Server time' },
@@ -31,11 +34,15 @@
   // (s.hub_open_to_visitors). Only a change of the box is sent, so that saving
   // something else never undoes what another Administrator did meanwhile.
   let openHub = $state(false);
+  // The daily check for Updates, in the same way.
+  let schedule = $state(null);
+  const refused = formError(); // the field the API names, for those that show it
 
   onMount(async () => {
     try {
       s = await get('/api/settings');
       openHub = s.hub_open_to_visitors;
+      schedule = scheduleOf(s);
       resolvers = (s.dns_resolvers || []).join(', ');
       wasStaging = s.acme_staging;
       wasSubdomain = s.auth_subdomain;
@@ -70,6 +77,7 @@
     if (wasStaging && !s.acme_staging && !confirm('Switch to Let’s Encrypt production? Make sure your routes and DNS profiles work with staging first: production has strict rate limits.')) return;
     busy = true;
     error = '';
+    refused.clear();
     try {
       const body = {
         acme_email: s.acme_email,
@@ -88,9 +96,11 @@
         hub_widgets: widgetList.filter((w) => s.hub_widgets.includes(w.id)).map((w) => w.id),
         hub_background: s.hub_background,
         ...(openHub !== s.hub_open_to_visitors && { hub_open_to_visitors: openHub }),
+        ...changedSchedule(schedule, s),
       };
       s = await put('/api/settings', body);
       openHub = s.hub_open_to_visitors;
+      schedule = scheduleOf(s);
       wasStaging = s.acme_staging;
       wasSubdomain = s.auth_subdomain;
       app.home = s.home_page;
@@ -98,6 +108,7 @@
       toast('Settings saved and applied');
     } catch (err) {
       error = describe(err);
+      refused.set(err);
       // Caddy or Authelia refused, and the change was undone.
       if (err.code === 'apply_failed') openHub = s.hub_open_to_visitors;
     } finally {
@@ -205,8 +216,11 @@
         </div>
       </div>
     </div>
-    <!-- Next to the button: the form is longer than the screen. -->
-    {#if error}<div class="alert error" role="alert">{error}</div>{/if}
+
+    <UpdateSchedule bind:schedule saved={s} {refused} />
+    <!-- Next to the button: the form is longer than the screen. The card above
+         shows its own. -->
+    {#if error && !['update_check_time', 'update_check_zone'].some(refused.of)}<div class="alert error" role="alert">{error}</div>{/if}
     <div class="row end">
       <button class="primary" type="submit" disabled={busy}>{busy ? 'Applying…' : 'Save & apply'}</button>
     </div>

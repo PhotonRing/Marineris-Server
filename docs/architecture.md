@@ -128,6 +128,14 @@ is read, from that answer and the image its **container** runs: it changes with 
 container, without another check. What Docker downloads in between counts as the
 registry's last answer.
 
+Once a day, `internal/updatecheck/daily.go` makes that check by itself, then what follows
+it (`Daily.Follow`); "Check now" makes only the check. It looks every minute whether the
+last time of the settings has passed since the last daily check, which the database
+keeps: that is what makes one check a day across the changes of clocks, and shows a
+missed one, made ten minutes after the start. A check that fails (Docker does not
+answer) is tried again ten minutes later. The time zones are in the binary: the image
+needs no zone files.
+
 ## Listeners
 
 | Listener | Reachable from | Serves |

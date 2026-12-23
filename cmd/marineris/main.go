@@ -308,6 +308,7 @@ func serve() error {
 	go a.applyOnStartup(ctx)
 	go a.housekeeping(ctx)
 	go srv.KeepTrustedAddresses(ctx)
+	go srv.KeepImagesChecked(ctx)
 	go func() {
 		// One-time data migrations that need Docker: retried until Docker
 		// (the socket proxy) answers, for a while after startup.
