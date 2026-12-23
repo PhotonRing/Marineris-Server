@@ -272,7 +272,7 @@ func onlyWhatChangedIsUpdated(t *testing.T, a *api) {
 			"target": map[string]any{"container": stack + "-web-1", "port": 8000}, "auth": "none", "enabled": true})["id"]
 		t.Cleanup(func() { a.must("DELETE", fmt.Sprintf("/api/routes/%.0f", id), nil) })
 	}
-	answers := func(stack, version string) {
+	routed := func(stack, version string) {
 		t.Helper()
 		waitFor(t, "the route to "+stack, 3*time.Minute, func() error {
 			if status, body, _ := edgeGet(t, "https://"+stack+"."+zone+"/", nil); status != 200 || !strings.Contains(body, version) {
@@ -280,6 +280,10 @@ func onlyWhatChangedIsUpdated(t *testing.T, a *api) {
 			}
 			return nil
 		})
+	}
+	answers := func(stack, version string) {
+		t.Helper()
+		routed(stack, version)
 		beside := container(stack, "beside", "{{.Id}}")
 		if body := docker(t, "exec", beside, "wget", "-qO-", "http://127.0.0.1:8000/"); !strings.Contains(body, version) {
 			t.Errorf("the service that shares the network of web reads %q", body)
@@ -340,9 +344,10 @@ func onlyWhatChangedIsUpdated(t *testing.T, a *api) {
 		if got, tag := container(stack, "web", "{{.Image}}"), localImage(b.name); got != b.older || tag != b.older {
 			t.Errorf("%s web runs %s and the tag points to %s, want the older image %s", when, got, tag, b.older)
 		}
-		answers(stack, "v1.36.1")
+		routed(stack, "v1.36.1")
 	}
 	webKeeps("after the return")
+	answers(stack, "v1.36.1")
 	if got := container(stack, "first", "{{.Image}}"); got != b.newer {
 		t.Errorf("the return of web gave first the image %s", got)
 	}

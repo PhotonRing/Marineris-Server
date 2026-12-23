@@ -506,7 +506,7 @@ const pendingChanges = (s) => !!s.deployed_at && s.updated_at > s.deployed_at;
 
 // The state of the image of a service, and the one it can return to. s.remembered
 // has, by service, { image, previous: { runs, replaced_at }, left: { runs, why } }.
-function imagesOf(s, { name, image }, containers) {
+function updatesOf(s, { name, image }, containers) {
   const check = checkState(db.images, image, containers);
   const { previous, left } = s.remembered?.[name]?.image === image ? s.remembered[name] : {};
   if (check?.state === 'update_available' && left?.runs === db.images.answers[image].digest) check.left = left.why;
@@ -523,7 +523,7 @@ function stackServices(s) {
     const icon = db.serviceIcons.get(`${s.name}/${d.name}`) || '';
     const route = db.routes.find((r) => r.kind === 'container' && containers.some((c) => c.name === r.target.container));
     if (route && !routed) routed = d.name;
-    return { ...d, icon, icon_source: icon ? 'custom' : '', state: containersState(containers), containers, ...imagesOf(s, d, containers) };
+    return { ...d, icon, icon_source: icon ? 'custom' : '', state: containersState(containers), containers, ...updatesOf(s, d, containers) };
   });
   const main = defs.find((d) => d.labels.some((l) => l.key === 'io.marineris.main' && l.value === 'true'))?.name || routed || defs[0]?.name || '';
   for (const v of services) v.main = v.name === main;
