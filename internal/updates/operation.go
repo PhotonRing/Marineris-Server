@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/stacks"
@@ -18,6 +19,10 @@ type operation struct {
 	def stacks.Definition
 	// images are the services of the file, each after those it needs.
 	images []stacks.ServiceImage
+	// keeps are the services that a return leaves on their newer image.
+	keeps []string
+	// silentSince is when Docker stopped answering a return, if it did (insist).
+	silentSince time.Time
 }
 
 func (m *Manager) operation(ctx context.Context, def stacks.Definition, u *store.Update) *operation {

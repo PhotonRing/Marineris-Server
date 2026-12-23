@@ -84,7 +84,7 @@ func (m *Manager) resume(ctx context.Context, op *operation, unread error) (outc
 		return DownloadFailed
 	case op.Step == StepDownloading: // nothing was replaced yet
 		op.Failure = failure(nil, cutShort)
-		op.ReturnFailure = m.putTagsBack(ctx, op.Update)
+		op.ReturnFailure = m.putTagsBack(ctx, op)
 		return DownloadFailed
 	case unread != nil:
 		if op.Step != StepReturning {

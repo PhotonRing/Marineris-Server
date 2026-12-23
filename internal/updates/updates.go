@@ -211,7 +211,7 @@ func (m *Manager) Running(ctx context.Context, stack string) (bool, error) {
 }
 
 // Start begins an Update and returns it as it is recorded. What refuses it is
-// answered here (Refusal); what happens later is in State. The caller has the
+// answered here (ready); what happens later is in State. The caller has the
 // stack's turn: nothing changes the stack until the Update is recorded, and it
 // is refused from then on.
 func (m *Manager) Start(ctx context.Context, r Request) (*store.Update, error) {
@@ -272,10 +272,18 @@ func (m *Manager) run(ctx context.Context, op *operation, how func(context.Conte
 	if ctx.Err() != nil {
 		return // Marineris stops: nothing failed, and the record says where it was
 	}
+	// A service that did not work before is no failure, returned or not.
+	if outcome == ReturnFailed || outcome == Returned && len(op.StillFailing) > 0 {
+		if m.findStayed(ctx, op); ctx.Err() != nil {
+			return
+		}
+	}
 	op.Step, op.Outcome = "", outcome
+	var after map[string]store.ServiceImages
 	before, err := m.Store.ServiceImages(ctx, op.Stack)
 	if err == nil {
-		err = m.Store.EndUpdate(ctx, op.Update, m.remembered(ctx, op.Update, before))
+		after = m.remembered(ctx, op.Update, before)
+		err = m.Store.EndUpdate(ctx, op.Update, after)
 	}
 	if err != nil {
 		m.Log.Error("recording the result of an update failed", "stack", op.Stack, "outcome", outcome, "err", err)
@@ -283,27 +291,39 @@ func (m *Manager) run(ctx context.Context, op *operation, how func(context.Conte
 	}
 	m.Log.Info("update ended", "stack", op.Stack, "outcome", outcome)
 	m.auditEnd(ctx, op.Update)
-	m.clean(ctx, replacedBy(op.Update, before))
+	m.clean(ctx, replacedBy(op.Update, before, after))
 }
 
 // remembered is what an operation that is over leaves to remember of the images
 // of its services; before is what was remembered until then.
 func (m *Manager) remembered(ctx context.Context, u *store.Update, before map[string]store.ServiceImages) map[string]store.ServiceImages {
-	// Returned only because Marineris restarted, an image was never judged.
-	if u.Outcome == UpToDate || u.Outcome == DownloadFailed || u.Failure != nil && u.Failure.Reason == cutShort {
+	if u.Outcome == UpToDate || u.Outcome == DownloadFailed {
 		return nil
 	}
+	// Returned only because Marineris restarted, an image was never judged.
+	judged := u.Failure == nil || u.Failure.Reason != cutShort
 	out := map[string]store.ServiceImages{}
 	for _, s := range u.Services {
+		was := before[s.Name]
 		switch {
-		case s.New == "":
+		case s.New == "" || !judged && !s.Stayed:
 		case u.Outcome == Updated:
 			out[s.Name] = store.ServiceImages{Previous: &store.PreviousImage{Name: s.Image, ID: s.Ran}}
 		case !u.Return:
-			// Also a service whose turn had not come: these images do not go together.
-			out[s.Name] = store.ServiceImages{Previous: before[s.Name].Previous, Left: m.left(ctx, s, store.LeftByFailure)}
+			if s.Stayed && m.onServer(ctx, s.Ran) { // it can still return, by hand
+				was.Previous = &store.PreviousImage{Name: s.Image, ID: s.Ran}
+			}
+			if judged {
+				// Also a service whose turn had not come: these images do not go together.
+				was.Left = refusedToo(m.left(ctx, s, store.LeftByFailure), was.Left)
+			}
+			out[s.Name] = was
 		case s.Replaced: // otherwise the return failed before it changed anything
-			out[s.Name] = store.ServiceImages{Left: m.left(ctx, s, store.LeftByHand)}
+			if !s.Stayed {
+				was.Previous = nil
+			}
+			was.Left = refusedToo(m.left(ctx, s, store.LeftByHand), was.Left)
+			out[s.Name] = was
 		}
 	}
 	return out
@@ -337,7 +357,7 @@ func (m *Manager) update(ctx context.Context, op *operation) (outcome string) {
 	}
 	if op.Failure = m.download(ctx, op); op.Failure != nil {
 		if ctx.Err() == nil {
-			op.ReturnFailure = m.putTagsBack(ctx, op.Update)
+			op.ReturnFailure = m.putTagsBack(ctx, op)
 		}
 		return DownloadFailed
 	}

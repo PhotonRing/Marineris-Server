@@ -27,20 +27,14 @@ var (
 	ErrPreviousImageGone = errors.New("updates: the Previous image is no longer on the server")
 )
 
-// Refusal is why services of a stack cannot be updated, or returned to their
-// Previous images, now; nil when they can. Without services it is about the
-// stack alone. The reason is store.ErrUpdateRunning, ErrNotDeployed,
-// ErrNotApplied, ErrOldCompose, a stacks.PolicyError, stacks.ErrOwnProject or
-// ErrOwnProjectUnknown; any other error means that it could not be told.
+// ready reads a stack and the containers of the server, unless services of it
+// cannot be updated, or returned to their Previous images, now. Without services
+// it is about the stack alone. The reason is store.ErrUpdateRunning,
+// ErrNotDeployed, ErrNotApplied, ErrOldCompose, a stacks.PolicyError,
+// stacks.ErrOwnProject or ErrOwnProjectUnknown; any other error means that it
+// could not be told. Every operation starts here: a new reason goes here too.
 //
 // It holds for as long as the caller has the stack's turn.
-func (m *Manager) Refusal(ctx context.Context, stack string, services []string) error {
-	_, _, err := m.ready(ctx, stack, services)
-	return err
-}
-
-// ready reads a stack and the containers of the server, and refuses what
-// Refusal tells. Every operation starts here: a new reason goes here too.
 func (m *Manager) ready(ctx context.Context, stack string, services []string) (def stacks.Definition, containers []docker.Container, err error) {
 	refuse := func(err error) (stacks.Definition, []docker.Container, error) { return stacks.Definition{}, nil, err }
 	st, err := m.Store.GetStack(ctx, stack)
