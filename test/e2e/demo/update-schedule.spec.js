@@ -9,8 +9,10 @@ const time = (page) => page.getByLabel('Time', { exact: true });
 const zone = (page) => page.getByLabel('Time zone');
 
 async function save(page) {
+  const saved = page.getByText('Settings saved and applied');
+  await expect(saved).toHaveCount(0, { timeout: 10_000 }); // that of an earlier save
   await page.getByRole('button', { name: 'Save & apply' }).click();
-  await expect(page.getByText('Settings saved and applied')).toBeVisible();
+  await expect(saved).toBeVisible();
 }
 
 // Leaves the page and comes back: the form is read again.

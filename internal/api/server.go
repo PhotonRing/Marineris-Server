@@ -86,7 +86,7 @@ type StacksAPI interface {
 	// WrittenInFile lists the unsafe settings whose value is not from .env.
 	WrittenInFile(ctx context.Context, name string, composeYAML []byte) []stacks.Setting
 	Deploy(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance) error
-	Recreate(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance, services []string, pull bool) error
+	Recreate(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance, services []string) error
 	// DownloadImages and ReplaceContainers are the two halves of an Update.
 	DownloadImages(ctx context.Context, d stacks.Definition, services []string) error
 	ReplaceContainers(ctx context.Context, d stacks.Definition, services []string) error
@@ -274,7 +274,7 @@ func New(d Deps) *Server {
 			s.checks = updatecheck.New(updatecheck.Deps{Store: d.Store, Docker: d.Docker, Registry: d.Registry, Images: s.storedImages, Log: d.Log})
 			s.daily = &updatecheck.Daily{Checker: s.checks, Started: time.Now()}
 			s.daily.Follow = append(s.daily.Follow, s.askLatestRelease)
-			s.updates = updates.New(updates.Deps{Store: d.Store, Docker: d.Docker, Stacks: d.Stacks, Definition: s.stackDefinition, Downloads: s.checks.Downloads, Clock: d.UpdateClock, Log: d.Log})
+			s.updates = updates.New(updates.Deps{Store: d.Store, Docker: d.Docker, Stacks: d.Stacks, Definition: s.stackDefinition, Checks: s.checks, Attach: s.attachAgain, Clock: d.UpdateClock, Log: d.Log})
 		}
 	}
 	s.routes = s.table()

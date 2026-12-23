@@ -118,7 +118,6 @@ POST   /api/stacks/check                          authed  admin  both
 POST   /api/stacks/{name}/accept                  stepup  owner  both
 POST   /api/stacks/{name}/deploy                  authed  admin  both
 POST   /api/stacks/{name}/down                    authed  admin  both
-POST   /api/stacks/{name}/pull                    authed  admin  both
 POST   /api/stacks/{name}/rename                  authed  admin  both
 POST   /api/stacks/{name}/restart                 authed  admin  both
 POST   /api/stacks/{name}/services/{service}/recreate authed  admin  both
@@ -127,6 +126,7 @@ POST   /api/stacks/{name}/services/{service}/start authed  admin  both
 POST   /api/stacks/{name}/services/{service}/stop authed  admin  both
 POST   /api/stacks/{name}/services/{service}/update authed  admin  both
 POST   /api/stacks/{name}/start                   authed  admin  both
+POST   /api/stacks/{name}/update                  authed  admin  both
 POST   /api/updates/check                         authed  admin  both
 POST   /api/users/{id}/disable                    authed  admin  both
 POST   /api/users/{id}/enable                     authed  admin  both

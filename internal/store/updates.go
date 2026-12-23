@@ -15,8 +15,9 @@ type Update struct {
 	Actor string `json:"actor"`
 	// Step is where it is, "" once it is over; Outcome is how it ended, ""
 	// until then. Package updates names them.
-	Step     string          `json:"step,omitempty"`
-	Outcome  string          `json:"outcome,omitempty"`
+	Step    string `json:"step,omitempty"`
+	Outcome string `json:"outcome,omitempty"`
+	// Services are in the order of their dependencies.
 	Services []UpdateService `json:"services"`
 	// Failure is why it did not succeed; ReturnFailure, why the Previous images
 	// did not start either.
@@ -43,8 +44,16 @@ type UpdateService struct {
 	State string `json:"state"`
 	// Task: it is a one-shot task, which has to end.
 	Task bool `json:"task,omitempty"`
-	// Replaced: its container has been, or is being, replaced.
+	// New is the ID of the image to give it, "" when it already runs the one its
+	// name leads to. Known once everything is downloaded.
+	New string `json:"new,omitempty"`
+	// Follows: it keeps its image, and was not asked for. Its containers are
+	// replaced because they share a namespace of others that are.
+	Follows bool `json:"follows,omitempty"`
+	// Replaced: its containers have been, or are being, replaced.
 	Replaced bool `json:"replaced"`
+	// Apps are the names of its containers that were on the apps network.
+	Apps []string `json:"apps,omitempty"`
 }
 
 // UpdateFailure is why an Update, or its return, failed. Service is "" when it

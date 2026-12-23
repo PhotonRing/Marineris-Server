@@ -357,11 +357,11 @@ func (f *fakeStacks) Deploy(ctx context.Context, name string, c, e []byte, accep
 		return err
 	}
 	f.record("deploy:" + name)
-	images := f.Images(ctx, name, c, e)
+	images := sharedFirst(f.Images(ctx, name, c, e))
 	f.engine.downloadMissing(images)
 	return f.engine.replace(name, images, false)
 }
-func (f *fakeStacks) Recreate(ctx context.Context, name string, c, e []byte, accepted []stacks.Acceptance, services []string, _ bool) error {
+func (f *fakeStacks) Recreate(ctx context.Context, name string, c, e []byte, accepted []stacks.Acceptance, services []string) error {
 	if _, err := f.manager().Deployable(ctx, name, c, e, accepted); err != nil {
 		return err
 	}

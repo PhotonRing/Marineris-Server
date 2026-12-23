@@ -39,7 +39,7 @@ func TestTheManagerRefusesToActOnMarinerisProject(t *testing.T) {
 		_, down := m.Down(t.Context(), name, true)
 		for action, err := range map[string]error{
 			"deploy":   m.Deploy(t.Context(), name, compose, nil, nil),
-			"recreate": m.Recreate(t.Context(), name, compose, nil, nil, nil, true),
+			"recreate": m.Recreate(t.Context(), name, compose, nil, nil, nil),
 			"down":     down,
 		} {
 			if !errors.Is(err, ErrOwnProject) {

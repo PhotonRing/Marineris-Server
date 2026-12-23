@@ -445,7 +445,7 @@
             <button disabled={off} onclick={() => stackAction('start', `${name} started`)} title="Start the containers that are stopped"><Play size={16} aria-hidden="true" />Start</button>
           {/if}
           <button disabled={off || !anyRunning} onclick={() => stackAction('restart', `${name} restarted`)} title="Restart every container, without applying any change"><RotateCw size={16} aria-hidden="true" />Restart</button>
-          <button disabled={off || !!noUpdate} onclick={() => stackAction('pull', `${name} updated`)} title={noUpdate || 'Download newer versions of the images, then recreate every service (volumes keep their data)'}><Download size={16} aria-hidden="true" />{busy === 'pull' ? 'Updating…' : 'Update images'}</button>
+          <button disabled={off || !!noUpdate} onclick={() => stackAction('update', `${name}: the update has started`)} title={noUpdate || 'Look for newer images, then recreate only the services that have one. If one does not start properly, their previous images come back'}><Download size={16} aria-hidden="true" />{busy === 'update' ? 'Starting…' : 'Update'}</button>
           <button disabled={off} onclick={() => stackAction('down', `${name} stopped`)} title="Stop and remove the containers. Volumes, files and settings are kept: Deploy starts the stack again"><Square size={16} aria-hidden="true" />Stop</button>
         {/if}
         {#if !stack.reserved}

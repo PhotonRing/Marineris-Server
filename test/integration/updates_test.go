@@ -15,8 +15,15 @@ import (
 // updateService makes an Update of a service and returns its result.
 func updateService(t *testing.T, a *api, stack, service string) map[string]any {
 	t.Helper()
-	if code, _, raw := a.do("POST", "/api/stacks/"+stack+"/services/"+service+"/update", nil); code != 202 {
-		t.Fatalf("update of %s/%s: HTTP %d: %s", stack, service, code, raw)
+	return update(t, a, stack, "/api/stacks/"+stack+"/services/"+service+"/update")
+}
+
+// update asks for an Update of a stack, or of one of its services, and returns
+// its result.
+func update(t *testing.T, a *api, stack, path string) map[string]any {
+	t.Helper()
+	if code, _, raw := a.do("POST", path, nil); code != 202 {
+		t.Fatalf("%s: HTTP %d: %s", path, code, raw)
 	}
 	var update map[string]any
 	waitFor(t, "the end of the update of "+stack, 5*time.Minute, func() error {
@@ -215,4 +222,115 @@ func imagesAreUpdatedAndReturned(t *testing.T, a *api) {
 	check(`after "Recreate"`)
 	a.must("POST", "/api/stacks/it-update-fails/deploy", nil)
 	check(`after "Apply changes"`)
+}
+
+// onlyWhatChangedIsUpdated updates whole stacks where some images changed: one
+// succeeds, one returns. The service "web" answers through a route, with the
+// version it runs; "beside" shares its network.
+func onlyWhatChangedIsUpdated(t *testing.T, a *api) {
+	const stack, fails, same = "it-update-stack", "it-update-stack-fails", "caddy:2.11-alpine"
+	docker(t, "pull", "-q", same) // the registry has nothing newer for it
+	b := anImageBehind(t, a, stack, fails)
+
+	// Judged by a healthcheck, a service takes a second instead of thirty.
+	const healthy = `    healthcheck: {test: "true", interval: 1s}
+`
+	container := func(stack, service, format string) string {
+		id := strings.TrimSpace(docker(t, "ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project="+stack, "--filter", "label=com.docker.compose.service="+service))
+		return strings.TrimSpace(docker(t, "inspect", "--format", format, id))
+	}
+	deploy := func(stack, healthcheck string) {
+		t.Helper()
+		docker(t, "tag", b.older, b.name)
+		a.must("POST", "/api/stacks", map[string]any{"name": stack, "compose": `services:
+  web:
+    image: ` + b.name + `
+    command: ["sh", "-c", "mkdir -p /www && busybox | head -n 1 > /www/index.html && exec httpd -f -p 8000 -h /www"]
+    stop_grace_period: 1s
+    depends_on: [db, first]
+` + healthcheck + `  beside:
+    image: ` + same + `
+    command: [sleep, infinity]
+    stop_grace_period: 1s
+    network_mode: service:web
+` + healthy + `  db:
+    image: ` + same + `
+    command: [sleep, infinity]
+    stop_grace_period: 1s
+  first:
+    image: ` + b.name + `
+    command: [sleep, infinity]
+    stop_grace_period: 1s
+` + healthy + `  halted:
+    image: ` + b.name + `
+    command: [sleep, infinity]
+    stop_grace_period: 1s
+`})
+		a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
+		a.must("POST", "/api/stacks/"+stack+"/services/halted/stop", nil)
+		id := a.must("POST", "/api/routes", map[string]any{"name": stack, "host": stack + "." + zone, "kind": "container", "connect_network": true,
+			"target": map[string]any{"container": stack + "-web-1", "port": 8000}, "auth": "none", "enabled": true})["id"]
+		t.Cleanup(func() { a.must("DELETE", fmt.Sprintf("/api/routes/%.0f", id), nil) })
+	}
+	answers := func(stack, version string) {
+		t.Helper()
+		waitFor(t, "the route to "+stack, 3*time.Minute, func() error {
+			if status, body, _ := edgeGet(t, "https://"+stack+"."+zone+"/", nil); status != 200 || !strings.Contains(body, version) {
+				return fmt.Errorf("HTTP %d: %s, want %s", status, body, version)
+			}
+			return nil
+		})
+		beside := container(stack, "beside", "{{.Id}}")
+		if body := docker(t, "exec", beside, "wget", "-qO-", "http://127.0.0.1:8000/"); !strings.Contains(body, version) {
+			t.Errorf("the service that shares the network of web reads %q", body)
+		}
+	}
+	runs := func(stack, image string) {
+		t.Helper()
+		for _, service := range []string{"web", "first", "halted"} {
+			if got := container(stack, service, "{{.Image}}"); got != image {
+				t.Errorf("%s of %s runs %s, want %s", service, stack, got, image)
+			}
+		}
+		if got := container(stack, "halted", "{{.State.Running}}"); got != "false" {
+			t.Errorf("the stopped service of %s runs", stack)
+		}
+	}
+
+	deploy(stack, healthy)
+	answers(stack, "v1.36.1")
+	db, beside := container(stack, "db", "{{.Id}}"), container(stack, "beside", "{{.Id}}")
+	u := update(t, a, stack, "/api/stacks/"+stack+"/update")
+	b.newer = localImage(b.name)
+	if u["outcome"] != "updated" || fmt.Sprint(u["updated"]) != "[first web halted]" && fmt.Sprint(u["updated"]) != "[first halted web]" {
+		t.Fatalf("update: %v", u)
+	}
+	runs(stack, b.newer)
+	answers(stack, "v1.37.0")
+	if container(stack, "db", "{{.Id}}") != db {
+		t.Error("the service whose image did not change was recreated")
+	}
+	if container(stack, "beside", "{{.Id}}") == beside {
+		t.Error("the service that shares the network of web was not recreated")
+	}
+	web := container(stack, "web", "{{.Id}}")
+	if u := update(t, a, stack, "/api/stacks/"+stack+"/update"); u["outcome"] != "up_to_date" || container(stack, "web", "{{.Id}}") != web {
+		t.Errorf("a second update: %v", u)
+	}
+
+	deploy(fails, `    healthcheck:
+      test: busybox | grep -q v1.36
+      interval: 1s
+      retries: 3
+`)
+	answers(fails, "v1.36.1")
+	db = container(fails, "db", "{{.Id}}")
+	if u := update(t, a, fails, "/api/stacks/"+fails+"/update"); u["outcome"] != "returned" || !strings.Contains(fmt.Sprint(u["failure"]), "web") {
+		t.Fatalf("update that fails: %v", u)
+	}
+	runs(fails, b.older)
+	answers(fails, "v1.36.1")
+	if container(fails, "db", "{{.Id}}") != db {
+		t.Error("the return recreated the service whose image did not change")
+	}
 }

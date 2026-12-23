@@ -36,7 +36,7 @@ export async function updatesNeedTheNewCompose(page) {
   await shots(page, 'updates-old-stacks');
 
   await page.getByRole('link', { name: /^media/ }).click();
-  const updates = [page.getByRole('button', { name: 'Update images' }), page.getByRole('button', { name: 'Update image', exact: true })];
+  const updates = [page.getByRole('button', { name: 'Update', exact: true }), page.getByRole('button', { name: 'Update image', exact: true })];
   await saysWhatToDo(notice);
   for (const b of updates) await expect(b).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Recreate', exact: true })).toBeEnabled();

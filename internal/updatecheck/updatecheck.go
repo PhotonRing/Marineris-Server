@@ -196,6 +196,26 @@ func (c *Checker) Ask(ctx context.Context, names []string) error {
 	return context.Cause(ctx)
 }
 
+// AskAbout asks the registries for the images of services of a stack, and returns
+// the states of these services, by name (States).
+func (c *Checker) AskAbout(ctx context.Context, st *store.Stack, services []string) (map[string]State, error) {
+	var names []string
+	for _, i := range c.Images(ctx, st) {
+		if slices.Contains(services, i.Service) && !neverDownloaded(i) {
+			names = append(names, i.Image)
+		}
+	}
+	if err := c.Ask(ctx, names); err != nil {
+		return nil, err
+	}
+	containers, err := c.Docker.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	states, err := c.States(ctx, []*store.Stack{st}, containers)
+	return states[st.Name], err
+}
+
 func (c *Checker) ask(ctx context.Context, image string) error {
 	digest, err := c.Registry.Digest(ctx, image)
 	var why *registry.Error

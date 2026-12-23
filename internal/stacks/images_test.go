@@ -182,3 +182,48 @@ func TestDownloadingAnImageIgnoresThePullPolicyAndTheDependencies(t *testing.T) 
 		}
 	}
 }
+
+func TestWhatAServiceSharesAndNeeds(t *testing.T) {
+	_, m := startAppAndDatabase(t)
+	got := map[string]string{}
+	for _, i := range m.Images(t.Context(), "s", []byte(`services:
+  vpn: {image: a}
+  named: {image: a, container_name: my-vpn}
+  network: {image: a, network_mode: "service:vpn", depends_on: [named]}
+  ipc: {image: a, ipc: "service:vpn", pid: "service:named"}
+  by-container: {image: a, network_mode: "container:s-vpn-1", pid: "container:my-vpn"}
+  elsewhere: {image: a, network_mode: "container:other-vpn-1", ipc: "container:s-vpn-x", pid: host}
+  after: {image: a, depends_on: [vpn]}
+`), nil) {
+		got[i.Service] = strings.Join(i.Shares, " ") + "|" + strings.Join(i.Needs, " ")
+	}
+	for service, want := range map[string]string{
+		"vpn": "|", "named": "|", "network": "vpn|named vpn", "ipc": "named vpn|named vpn",
+		"by-container": "named vpn|named vpn", "elsewhere": "|", "after": "|vpn",
+	} {
+		if got[service] != want {
+			t.Errorf("%s: %q, want %q", service, got[service], want)
+		}
+	}
+}
+
+// Compose finds the container whose namespace a service shares, though that
+// service is left out of the replacement.
+func TestAServiceThatSharesANamespaceIsReplacedAlone(t *testing.T) {
+	d := Definition{Name: "s", Compose: []byte("services:\n  app: {image: 'app:1', network_mode: 'service:db'}\n  db: {image: 'db:1'}\n")}
+	for name, replace := range map[string]func(*Manager) error{
+		"running": func(m *Manager) error { return m.ReplaceContainers(context.Background(), d, []string{"app"}) },
+		"stopped": func(m *Manager) error { return m.ReplaceStoppedContainers(context.Background(), d, []string{"app"}) },
+	} {
+		e, m := startAppAndDatabase(t)
+		if err := replace(m); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(e.created) != 1 || !strings.Contains(e.created[0], `"NetworkMode":"container:dddddddddddddddd"`) {
+			t.Errorf("%s: created %q", name, e.created)
+		}
+		if slices.ContainsFunc(e.changes, func(c string) bool { return strings.Contains(c, "dddddddddddddddd") }) {
+			t.Errorf("%s: %q", name, e.changes)
+		}
+	}
+}
