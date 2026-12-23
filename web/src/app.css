@@ -982,6 +982,10 @@ dialog::backdrop {
   background: var(--muted);
   flex: none;
 }
+.badge .dot {
+  /* Level with the small letters: on their baseline, it is too high. */
+  vertical-align: middle;
+}
 .dot.ok {
   background: var(--ok);
 }
