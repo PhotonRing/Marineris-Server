@@ -285,6 +285,7 @@ func TestTheVolumesOfAnAcceptedStackAreTheOwners(t *testing.T) {
 		}
 	}
 	// It follows a rename, which does not wait for the volume of the former name.
+	e.stacks.server = volumesDocker{volumes: []docker.Volume{{Name: "home_data", Driver: "local", Stack: "home"}}}
 	if r := owner.do("POST", "/api/stacks/home/rename", map[string]any{"name": "house"}); r.Status != http.StatusOK {
 		t.Fatalf("rename: %d %s", r.Status, r.Raw)
 	}
@@ -295,7 +296,6 @@ func TestTheVolumesOfAnAcceptedStackAreTheOwners(t *testing.T) {
 		t.Errorf("delete the volume of the renamed stack: %d %s", r.Status, r.Raw)
 	}
 	// Docker still files the volume under "home", a name that is free again.
-	e.stacks.server = volumesDocker{volumes: []docker.Volume{{Name: "home_data", Driver: "local", Stack: "home"}}}
 	if r := bob.do("POST", "/api/stacks", stackBody(namedCompose, "")); r.Status != http.StatusOK || r.Body["policy"] != "clear" {
 		t.Fatalf("a new stack under the former name: %d %s", r.Status, r.Raw)
 	}

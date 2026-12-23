@@ -1,11 +1,15 @@
 package stacks
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/photonring/marineris-server/internal/docker"
 )
 
 const stoppedCompose = `services:
@@ -143,5 +147,68 @@ func TestDeletingAStoppedStack(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// serverVolumes is a server with more volumes.
+type serverVolumes struct {
+	Docker
+	more []docker.Volume
+}
+
+func (d serverVolumes) Volumes(ctx context.Context) ([]docker.Volume, error) {
+	vols, err := d.Docker.Volumes(ctx)
+	return append(vols, d.more...), err
+}
+
+func TestARenameNamesOnlyTheVolumesOfTheStack(t *testing.T) {
+	const file = "services: {app: {image: x, volumes: ['data:/data']}}\nvolumes:\n  data: {}\n"
+	const without = "services: {app: {image: x}}\n"
+	failedDeployment := func(t *testing.T, e *testEngine, m *Manager) {
+		e.refuse(func(_, path string) bool { return path == "containers/create" })
+		if err := m.Deploy(t.Context(), "films", []byte(file), nil, nil); err == nil {
+			t.Fatal("no error")
+		}
+		e.refuse(nil)
+	}
+	for name, c := range map[string]struct {
+		before   func(t *testing.T, e *testEngine, m *Manager)
+		file     string // as saved since
+		deployed bool
+		pinned   []string
+	}{
+		"never deployed":                  {nil, file, false, nil},
+		"stopped":                         {nil, file, true, []string{"films_data"}},
+		"first deployment failed":         {failedDeployment, file, false, []string{"films_data"}},
+		"a volume declared since":         {nil, file + "  new: {}\n", true, []string{"films_data"}},
+		"the volume not declared anymore": {nil, without, true, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, m := newTestEngine(t)
+			m.docker = serverVolumes{m.docker, []docker.Volume{{Name: "films_data", Driver: "local", Stack: "films"}}}
+			if c.before != nil {
+				c.before(t, e, m)
+			}
+			out, err := m.PinVolumes(t.Context(), "films", []byte(c.file), c.deployed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(c.pinned) == 0 && string(out) != c.file {
+				t.Errorf("the file changed:\n%s", out)
+			}
+			project, _, err := m.parse(t.Context(), "movies", out, nil)
+			if err != nil || project == nil {
+				t.Fatalf("%v:\n%s", err, out)
+			}
+			var pinned []string
+			for _, v := range project.Volumes {
+				if strings.HasPrefix(v.Name, "films_") {
+					pinned = append(pinned, v.Name)
+				}
+			}
+			if !slices.Equal(pinned, c.pinned) {
+				t.Errorf("names %v, want %v:\n%s", pinned, c.pinned, out)
+			}
+		})
 	}
 }

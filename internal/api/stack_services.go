@@ -620,7 +620,11 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return err
 	}
-	cs := s.listContainers(ctx)
+	// Without an answer, a stack that runs would not be deployed again.
+	cs, err := s.askContainers(ctx)
+	if err != nil {
+		return dockerErr(err)
+	}
 	var own []docker.Container
 	for _, c := range cs {
 		if c.Stack == oldName {
@@ -628,11 +632,10 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 		}
 	}
 	deployed := len(own) > 0
-	compose := []byte(st.Compose)
-	if deployed {
-		if compose, err = stacks.PinVolumeNames(compose, oldName); err != nil {
-			return badRequest(err.Error())
-		}
+	// A stopped stack has volumes too.
+	compose, err := s.Stacks.PinVolumes(ctx, oldName, []byte(st.Compose), deployed || st.DeployedAt != nil)
+	if err != nil {
+		return dockerErr(err)
 	}
 	accepted, err := s.acceptances(st)
 	if err != nil {

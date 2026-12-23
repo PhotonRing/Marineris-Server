@@ -360,6 +360,9 @@ func (f *fakeStacks) Stop(_ context.Context, name string) error {
 	f.record("stop stack:" + name)
 	return nil
 }
+func (f *fakeStacks) PinVolumes(ctx context.Context, name string, c []byte, deployed bool) ([]byte, error) {
+	return f.manager().PinVolumes(ctx, name, c, deployed)
+}
 func (f *fakeStacks) Move(_ context.Context, from, to string) error {
 	f.record("move:" + from + ":" + to)
 	return nil

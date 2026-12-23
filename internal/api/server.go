@@ -93,6 +93,9 @@ type StacksAPI interface {
 	Down(ctx context.Context, name string, removeVolumes bool) error
 	// Stop takes a stack down until its next deployment; Down, for good.
 	Stop(ctx context.Context, name string) error
+	// PinVolumes names, in the file of a stack about to be renamed, the volumes
+	// it already has.
+	PinVolumes(ctx context.Context, name string, composeYAML []byte, deployed bool) ([]byte, error)
 	// Move takes a stack down so that it can be deployed under another name. It
 	// can be stopped already.
 	Move(ctx context.Context, from, to string) error
