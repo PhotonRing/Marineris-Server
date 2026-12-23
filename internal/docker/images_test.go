@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTheImageAContainerRunsIsRead(t *testing.T) {
@@ -19,6 +20,23 @@ func TestTheImageAContainerRunsIsRead(t *testing.T) {
 	}
 	if d, err := c.Inspect(t.Context(), "a"); err != nil || d.ImageID != "sha256:ran" || d.RestartCount != 2 {
 		t.Errorf("inspected: %+v %v", d, err)
+	}
+}
+
+func TestTheHealthcheckOfAContainerIsRead(t *testing.T) {
+	c := daemon(t, map[string]string{
+		"/containers/checked/json": `{"Id": "a", "Config": {"Healthcheck": {"Test": ["CMD", "true"], "StartPeriod": 4000000000, "Interval": 3000000000, "Timeout": 2000000000, "Retries": 5}}}`,
+		"/containers/off/json":     `{"Id": "b", "Config": {"Healthcheck": {"Test": ["NONE"]}}}`,
+		"/containers/none/json":    `{"Id": "c", "Config": {}}`,
+	})
+	d, err := c.Inspect(t.Context(), "checked")
+	if want := (Healthcheck{StartPeriod: 4 * time.Second, Interval: 3 * time.Second, Timeout: 2 * time.Second, Retries: 5}); err != nil || d.Healthcheck == nil || *d.Healthcheck != want {
+		t.Errorf("%+v %v", d, err)
+	}
+	for _, ref := range []string{"off", "none"} {
+		if d, err := c.Inspect(t.Context(), ref); err != nil || d.Healthcheck != nil {
+			t.Errorf("%s: %+v %v", ref, d, err)
+		}
 	}
 }
 
