@@ -42,6 +42,7 @@ const (
 	WasRunning = "running"
 	WasFailing = "failing" // unhealthy, or restarting again and again
 	WasStopped = "stopped"
+	WasDone    = "done" // a one-shot task that ended with code 0
 )
 
 const (
@@ -67,6 +68,7 @@ type Stacks interface {
 	Images(ctx context.Context, name string, composeYAML, env []byte) []stacks.ServiceImage
 	DownloadImages(ctx context.Context, d stacks.Definition, services []string) error
 	ReplaceContainers(ctx context.Context, d stacks.Definition, services []string) error
+	ReplaceStoppedContainers(ctx context.Context, d stacks.Definition, services []string) error
 }
 
 // Clock is the time an Update waits by.
@@ -170,9 +172,9 @@ func (m *Manager) before(ctx context.Context, def stacks.Definition, names []str
 	if err != nil {
 		return nil, err
 	}
-	images := map[string]string{}
+	images := map[string]stacks.ServiceImage{}
 	for _, i := range m.Stacks.Images(ctx, def.Name, def.Compose, def.Env) {
-		images[i.Service] = i.Image
+		images[i.Service] = i
 	}
 	var out []store.UpdateService
 	for _, name := range names {
@@ -180,7 +182,10 @@ func (m *Manager) before(ctx context.Context, def stacks.Definition, names []str
 		if len(own) == 0 {
 			return nil, fmt.Errorf("%w: %s", ErrNotDeployed, name)
 		}
-		s := store.UpdateService{Name: name, Image: images[name], Ran: own[0].ImageID, State: stateOf(own)}
+		s := store.UpdateService{Name: name, Image: images[name].Image, Task: images[name].Task, Ran: own[0].ImageID}
+		if s.State, err = m.stateOf(ctx, own, s.Task); err != nil {
+			return nil, err
+		}
 		if s.Tagged, err = m.Docker.ImageID(ctx, s.Image); err != nil && !errors.Is(err, docker.ErrNoImage) {
 			return nil, err
 		}
@@ -191,19 +196,6 @@ func (m *Manager) before(ctx context.Context, def stacks.Definition, names []str
 
 func containersOf(all []docker.Container, stack, service string) []docker.Container {
 	return slices.DeleteFunc(slices.Clone(all), func(c docker.Container) bool { return c.Stack != stack || c.Service != service })
-}
-
-func stateOf(own []docker.Container) string {
-	state := WasStopped
-	for _, c := range own {
-		switch {
-		case c.Health == "unhealthy" && c.State == "running", c.State == "restarting":
-			return WasFailing
-		case c.State == "running":
-			state = WasRunning
-		}
-	}
-	return state
 }
 
 // run makes an Update and records how it ended.
@@ -235,19 +227,18 @@ func (m *Manager) update(ctx context.Context, def stacks.Definition, u *store.Up
 		}
 		return DownloadFailed
 	}
-	services := replaced(u)
-	if len(services) == 0 {
+	if !slices.ContainsFunc(u.Services, func(s store.UpdateService) bool { return s.Replaced }) {
 		return UpToDate
 	}
 	m.step(ctx, u, StepStarting)
-	if u.Failure = m.replaceAndWatch(ctx, def, u, services); u.Failure == nil {
+	if u.Failure = m.replaceAndWatch(ctx, def, u); u.Failure == nil {
 		return Updated
 	}
 	if ctx.Err() != nil {
 		return ""
 	}
 	m.step(ctx, u, StepReturning)
-	if u.ReturnFailure = m.bringBack(ctx, def, u, services); u.ReturnFailure != nil {
+	if u.ReturnFailure = m.bringBack(ctx, def, u); u.ReturnFailure != nil {
 		return ReturnFailed
 	}
 	return Returned
@@ -261,20 +252,10 @@ func (m *Manager) step(ctx context.Context, u *store.Update, step string) {
 	}
 }
 
-func names(u *store.Update) []string {
+func names(services []store.UpdateService) []string {
 	var out []string
-	for _, s := range u.Services {
+	for _, s := range services {
 		out = append(out, s.Name)
-	}
-	return out
-}
-
-func replaced(u *store.Update) []string {
-	var out []string
-	for _, s := range u.Services {
-		if s.Replaced {
-			out = append(out, s.Name)
-		}
 	}
 	return out
 }
@@ -293,12 +274,12 @@ func failure(services []string, reason string) *store.UpdateFailure {
 func (m *Manager) download(ctx context.Context, def stacks.Definition, u *store.Update) *store.UpdateFailure {
 	limited, cancel := context.WithTimeout(ctx, downloadLimit)
 	defer cancel()
-	if err := m.Stacks.DownloadImages(limited, def, names(u)); err != nil {
-		return failure(names(u), err.Error())
+	if err := m.Stacks.DownloadImages(limited, def, names(u.Services)); err != nil {
+		return failure(names(u.Services), err.Error())
 	}
 	containers, err := m.Docker.List(limited)
 	if err != nil {
-		return failure(names(u), err.Error())
+		return failure(names(u.Services), err.Error())
 	}
 	for i := range u.Services {
 		s := &u.Services[i]
@@ -328,23 +309,53 @@ func (m *Manager) putTagsBack(ctx context.Context, u *store.Update) *store.Updat
 	return nil
 }
 
-// replaceAndWatch gives services new containers, and says why one of them does
-// not start properly.
-func (m *Manager) replaceAndWatch(ctx context.Context, def stacks.Definition, u *store.Update, services []string) *store.UpdateFailure {
-	limited, cancel := context.WithTimeout(ctx, replaceLimit)
-	defer cancel()
-	if err := m.Stacks.ReplaceContainers(limited, def, services); err != nil {
-		return failure(services, err.Error())
+// replaceAndWatch gives the services to replace new containers, and says why one
+// of them does not start properly. Those that were stopped stay so. A service
+// that did not work before is no failure: it goes to u.StillFailing.
+func (m *Manager) replaceAndWatch(ctx context.Context, def stacks.Definition, u *store.Update) *store.UpdateFailure {
+	u.StillFailing = nil
+	var stopped, started []store.UpdateService
+	for _, s := range u.Services {
+		switch {
+		case !s.Replaced:
+		case s.State == WasStopped:
+			stopped = append(stopped, s)
+		default:
+			started = append(started, s)
+		}
+	}
+	replace := func(services []store.UpdateService, with func(context.Context, stacks.Definition, []string) error) (failed *store.UpdateFailure, made bool) {
+		if len(services) == 0 {
+			return nil, false
+		}
+		limited, cancel := context.WithTimeout(ctx, replaceLimit)
+		defer cancel()
+		err := with(limited, def, names(services))
+		if err == nil {
+			return nil, true
+		}
+		still, failed := blame(services, err.Error())
+		u.StillFailing = append(u.StillFailing, still...)
+		return failed, false
+	}
+	if failed, _ := replace(stopped, m.Stacks.ReplaceStoppedContainers); failed != nil {
+		return failed
+	}
+	failed, made := replace(started, m.Stacks.ReplaceContainers)
+	if !made {
+		return failed
 	}
 	if u.Step == StepStarting { // a return is one step, its watch included
 		m.step(ctx, u, StepWatching)
 	}
-	return m.watch(ctx, def.Name, services)
+	still, failed := m.watch(ctx, def.Name, started)
+	u.StillFailing = append(u.StillFailing, still...)
+	return failed
 }
 
 // bringBack returns services to the images they ran before: their names point
 // to them again, so that a later recreation does not start what failed.
-func (m *Manager) bringBack(ctx context.Context, def stacks.Definition, u *store.Update, services []string) *store.UpdateFailure {
+func (m *Manager) bringBack(ctx context.Context, def stacks.Definition, u *store.Update) *store.UpdateFailure {
 	for _, s := range u.Services {
 		if !s.Replaced {
 			continue
@@ -353,7 +364,7 @@ func (m *Manager) bringBack(ctx context.Context, def stacks.Definition, u *store
 			return failure([]string{s.Name}, err.Error())
 		}
 	}
-	return m.replaceAndWatch(ctx, def, u, services)
+	return m.replaceAndWatch(ctx, def, u)
 }
 
 type systemClock struct{}

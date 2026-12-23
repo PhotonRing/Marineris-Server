@@ -14,7 +14,7 @@ import (
 )
 
 // up creates or recreates, then starts, containers of a project. Every change
-// that replaces containers goes through it: the new ones keep the volumes
+// that replaces containers goes through it or createOnly: the new ones keep the volumes
 // without a name of those they replace.
 //
 // Compose does it with Inherit, but takes whatever the previous container
@@ -22,10 +22,20 @@ import (
 // of the host or a named volume too, which the policy, reading the file, would
 // not see. keepingClient leaves it only what may be kept.
 func up(ctx context.Context, svc api.Compose, project *types.Project, create api.CreateOptions) error {
+	ctx, create = keepingVolumes(ctx, project, create)
+	return svc.Up(ctx, project, api.UpOptions{Create: create, Start: api.StartOptions{Project: project}})
+}
+
+// createOnly is up without the start.
+func createOnly(ctx context.Context, svc api.Compose, project *types.Project, create api.CreateOptions) error {
+	ctx, create = keepingVolumes(ctx, project, create)
+	return svc.Create(ctx, project, create)
+}
+
+func keepingVolumes(ctx context.Context, project *types.Project, create api.CreateOptions) (context.Context, api.CreateOptions) {
 	create.Inherit = true
 	create.QuietPull = true
-	ctx = context.WithValue(ctx, fileMountsKey{}, mountsOfFile(project))
-	return svc.Up(ctx, project, api.UpOptions{Create: create, Start: api.StartOptions{Project: project}})
+	return context.WithValue(ctx, fileMountsKey{}, mountsOfFile(project)), create
 }
 
 type fileMountsKey struct{}
