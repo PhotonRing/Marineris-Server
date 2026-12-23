@@ -57,6 +57,8 @@ func images(u *store.Update, returned bool) string {
 			from, to = to, from
 		}
 		switch {
+		case returned && s.Stayed:
+			out = append(out, s.Name+": stays on "+short(s.New))
 		case s.New != "":
 			out = append(out, s.Name+": "+from+" to "+to)
 		case s.Follows:

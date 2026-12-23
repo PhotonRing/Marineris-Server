@@ -584,7 +584,7 @@ func (f *fakeStacks) DownloadImages(ctx context.Context, d stacks.Definition, se
 }
 
 func (f *fakeStacks) ReplaceContainers(ctx context.Context, d stacks.Definition, services []string) error {
-	if _, err := f.manager().Deployable(ctx, d.Name, d.Compose, d.Env, d.Accepted); err != nil {
+	if _, err := f.manager().Replaceable(ctx, d); err != nil {
 		return err
 	}
 	f.record(fmt.Sprintf("replace:%s %v", d.Name, services))
@@ -598,7 +598,7 @@ func (f *fakeStacks) ReplaceContainers(ctx context.Context, d stacks.Definition,
 }
 
 func (f *fakeStacks) ReplaceStoppedContainers(ctx context.Context, d stacks.Definition, services []string) error {
-	if _, err := f.manager().Deployable(ctx, d.Name, d.Compose, d.Env, d.Accepted); err != nil {
+	if _, err := f.manager().Replaceable(ctx, d); err != nil {
 		return err
 	}
 	f.record(fmt.Sprintf("replace stopped:%s %v", d.Name, services))

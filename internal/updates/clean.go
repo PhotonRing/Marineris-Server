@@ -26,9 +26,10 @@ func (m *Manager) Clean(images []string) {
 
 // replacedBy are the images that nothing needs once an operation has succeeded,
 // or returned: the former Previous image of each service that was updated, and
-// the image that each one left. After a return that failed all of them stay: none
-// is known to work.
-func replacedBy(u *store.Update, before map[string]store.ServiceImages) (out []string) {
+// the image that each one left. After a return that failed they stay: none is
+// known to work. But a service that could not return has another Previous image
+// from then on: nobody can return to the former one.
+func replacedBy(u *store.Update, before, after map[string]store.ServiceImages) (out []string) {
 	for _, s := range u.Services {
 		if s.New == "" {
 			continue
@@ -38,6 +39,10 @@ func replacedBy(u *store.Update, before map[string]store.ServiceImages) (out []s
 			out = append(out, p.ID)
 		case u.Outcome == Returned:
 			out = append(out, s.New)
+		case u.Outcome == ReturnFailed && p != nil:
+			if now := after[s.Name].Previous; now != nil && now.ID != p.ID {
+				out = append(out, p.ID)
+			}
 		}
 	}
 	return out

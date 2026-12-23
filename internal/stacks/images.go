@@ -14,6 +14,9 @@ type Definition struct {
 	Name         string
 	Compose, Env []byte
 	Accepted     []Acceptance
+	// Returning: services go back to what they ran a moment ago, from the same
+	// file. The policy judged it then, and is not asked again (Replaceable).
+	Returning bool
 }
 
 // SetImagesLeft gives the source of the names of the images that services of a
@@ -94,11 +97,26 @@ func (m *Manager) replace(ctx context.Context, d Definition, services []string,
 	})
 }
 
-// only returns a stack that may be deployed, narrowed to services without their
+// Replaceable loads a stack whose services an Update is about to replace. It has
+// to be Deployable, unless they are returning: a setting that became unsafe
+// meanwhile, because another stack was locked, would leave them on an image that
+// does not work.
+func (m *Manager) Replaceable(ctx context.Context, d Definition) (*types.Project, error) {
+	if !d.Returning {
+		return m.Deployable(ctx, d.Name, d.Compose, d.Env, d.Accepted)
+	}
+	project, unread, err := m.parse(ctx, d.Name, d.Compose, d.Env)
+	if err == nil && project == nil {
+		err = &PolicyError{Violations: unread}
+	}
+	return project, err
+}
+
+// only returns a stack that may be replaced, narrowed to services without their
 // dependencies, with this pull_policy. Compose does not count the policy as a
 // change of the service.
 func (m *Manager) only(ctx context.Context, d Definition, services []string, pullPolicy string) (*types.Project, error) {
-	project, err := m.Deployable(ctx, d.Name, d.Compose, d.Env, d.Accepted)
+	project, err := m.Replaceable(ctx, d)
 	if err != nil {
 		return nil, err
 	}

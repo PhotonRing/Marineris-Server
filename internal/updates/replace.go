@@ -116,20 +116,20 @@ func (m *Manager) downloadImages(ctx context.Context, op *operation, services []
 }
 
 // putTagsBack undoes a download: each name points again to the image it pointed
-// to before.
-func (m *Manager) putTagsBack(ctx context.Context, u *store.Update) *store.UpdateFailure {
-	for _, s := range u.Services {
+// to before. One that cannot does not keep the others from it.
+func (m *Manager) putTagsBack(ctx context.Context, op *operation) (failed *store.UpdateFailure) {
+	for _, s := range op.Services {
 		if s.Tagged == "" {
 			continue // there is nothing to point it to
 		}
 		if id, err := m.Docker.ImageID(ctx, s.Image); err == nil && id == s.Tagged {
 			continue
 		}
-		if err := m.Docker.TagImage(ctx, s.Tagged, s.Image); err != nil {
-			return failure([]string{s.Name}, err.Error())
+		if err := m.tagAgain(ctx, op, s.Tagged, s.Image); err != nil && failed == nil {
+			failed = failure([]string{s.Name}, err.Error())
 		}
 	}
-	return nil
+	return failed
 }
 
 // replaceAll gives new containers to the services that have a new image and to
@@ -148,16 +148,24 @@ func (m *Manager) replaceAll(ctx context.Context, op *operation) *store.UpdateFa
 // bringBack returns the services to the images they ran before. Their names
 // point to them again, so that a later recreation does not start what failed.
 // Those whose containers were not replaced yet keep them, unless they share a
-// namespace of one that was. When one does not start properly, the others are
-// returned all the same: it says why the first one does not. A return by hand is
-// this from its start: nothing was replaced before it.
+// namespace of one that was. When one cannot be returned or does not start
+// properly, the others are returned all the same: it says why the first one does
+// not. One whose image is gone keeps the newer one, which its name still leads
+// to. A return by hand is this from its start: nothing was replaced before it.
 func (m *Manager) bringBack(ctx context.Context, op *operation) (failed *store.UpdateFailure) {
-	op.StillFailing = nil
+	op.StillFailing, op.keeps = nil, nil
+	op.def.Returning = true
 	var replaced []string
 	for _, s := range op.Services {
 		if s.New != "" {
-			if err := m.Docker.TagImage(ctx, s.Ran, s.Image); err != nil {
-				return failure([]string{s.Name}, err.Error())
+			if err := m.tagAgain(ctx, op, s.Ran, s.Image); err != nil {
+				if failed == nil {
+					failed = failure([]string{s.Name}, err.Error())
+				}
+				if s.Replaced {
+					op.keeps = append(op.keeps, s.Name)
+				}
+				continue
 			}
 		}
 		if s.Replaced || op.Return && s.New != "" {
@@ -192,10 +200,16 @@ func (m *Manager) replaceAndWatch(ctx context.Context, op *operation, services [
 		s.Replaced = true
 		m.step(ctx, op.Update, op.Step) // before it is done: what is cut short is known
 		image := s.Ran
-		if s.New != "" && !returning {
+		if s.New != "" && (!returning || slices.Contains(op.keeps, s.Name)) {
 			image = s.New
 		}
-		err := m.replace(ctx, op.def, s, image)
+		replace := func(ctx context.Context) error { return m.replace(ctx, op.def, s, image) }
+		var err error
+		if returning {
+			err = m.insist(ctx, op, replace)
+		} else {
+			err = replace(ctx)
+		}
 		m.Attach(ctx, op.Stack, s.Apps)
 		if err != nil {
 			still, f := blame([]store.UpdateService{*s}, err.Error())

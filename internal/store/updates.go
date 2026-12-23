@@ -68,6 +68,8 @@ type UpdateService struct {
 	// Made: its new containers are made, on the images the step asks for. Unlike
 	// Replaced, it is recorded once done, and a return starts without it.
 	Made bool `json:"made,omitempty"`
+	// Stayed: the return failed, and it still runs New.
+	Stayed bool `json:"stayed,omitempty"`
 	// Apps are the names of its containers that were on the apps network.
 	Apps []string `json:"apps,omitempty"`
 }
@@ -91,14 +93,15 @@ const (
 	LeftByHand    = "returned"      // someone returned from it
 )
 
-// LeftImage is the newer image a service last returned from, until an Update
-// succeeds: no Automatic update installs it again.
+// LeftImage is the newer images a service returned from, until an Update
+// succeeds: no Automatic update installs them again.
 type LeftImage struct {
-	// Name is the name the image was used under.
+	// Name is the name the images were used under.
 	Name string
-	// Digests are those that may identify it in its registry.
+	// Digests are those that may identify them in their registry.
 	Digests []string
-	// Why is LeftByFailure or LeftByHand.
+	// Why is LeftByFailure as soon as an Update to one of them failed, otherwise
+	// LeftByHand.
 	Why string
 }
 

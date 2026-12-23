@@ -49,7 +49,7 @@ func stateBefore(d *docker.Detail, task bool, now time.Time) string {
 	switch d.State {
 	case "restarting":
 		return WasFailing
-	case "running":
+	case "running", "paused": // one that is paused was not stopped
 		if d.Health == "unhealthy" || d.Health != "healthy" && justRestarted(d, now) {
 			return WasFailing
 		}
