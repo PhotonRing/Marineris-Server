@@ -178,8 +178,9 @@ func (s *Server) cleanImages(forgotten []string) {
 
 // markApplied records that services of a stack were just deployed, every one
 // when none is given: the file is then the one its containers were made from.
-// The images that a service no longer names are forgotten.
-func (s *Server) markApplied(ctx context.Context, st *store.Stack, services ...string) error {
+// followers were recreated with them, without the services they need. The images
+// that a service no longer names are forgotten.
+func (s *Server) markApplied(ctx context.Context, st *store.Stack, services, followers []string) error {
 	all := len(services) == 0
 	images := s.storedImages(ctx, st)
 	applied := map[string]string{}
@@ -197,6 +198,11 @@ func (s *Server) markApplied(ctx context.Context, st *store.Stack, services ...s
 	for _, i := range images {
 		if all || slices.Contains(services, i.Service) {
 			add(i.Service)
+		}
+	}
+	for _, i := range images {
+		if slices.Contains(followers, i.Service) {
+			applied[i.Service] = i.Image
 		}
 	}
 	if len(images) > 0 {

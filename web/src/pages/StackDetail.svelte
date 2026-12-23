@@ -19,7 +19,7 @@
   import { path, navigate, link } from '../lib/router.js';
   import { app, toast } from '../lib/state.svelte.js';
   import { fromNow } from '../lib/fromnow.js';
-  import { isPassing, isUpdating, returnOff, stackUpdateOff, updateOff } from '../lib/stackupdate.js';
+  import { isPassing, isUpdating, returnOff, sayFollowers, stackUpdateOff, updateOff } from '../lib/stackupdate.js';
   import Modal from '../components/Modal.svelte';
   import AppIcon from '../components/AppIcon.svelte';
   import StateBadge from '../components/StateBadge.svelte';
@@ -617,6 +617,7 @@
                     {:else}Previous image: replaced {fromNow(svc.previous_image.replaced_at)}.{/if}
                   </div>
                 {/if}
+                {#if sayFollowers(svc)}<div class="muted small">{sayFollowers(svc)}</div>{/if}
               </div>
             </div>
             <div class="row">

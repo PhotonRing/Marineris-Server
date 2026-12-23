@@ -207,6 +207,37 @@ func TestWhatAServiceSharesAndNeeds(t *testing.T) {
 	}
 }
 
+func TestWhichServicesFollow(t *testing.T) {
+	_, m := startAppAndDatabase(t)
+	images := m.Images(t.Context(), "s", []byte(`services:
+  a-pid: {image: a, pid: "service:network"}
+  named: {image: a, network_mode: "container:s-vpn-1"}
+  behind-named: {image: a, ipc: "service:named"}
+  network: {image: a, network_mode: "service:vpn"}
+  after: {image: a, depends_on: [vpn]}
+  vpn: {image: a}
+`), nil)
+	for _, tc := range []struct{ replaced, followers, left string }{
+		{"vpn", "a-pid behind-named named network vpn", "a-pid behind-named named network"},
+		{"network", "a-pid network", "a-pid"},
+		// Compose replaced them all, in an order that ignores the name.
+		{"a-pid after behind-named named network vpn", "a-pid after behind-named named network vpn", "behind-named named"},
+		{"named", "behind-named named", "behind-named"},
+		{"after", "after", ""},
+		{"", "", ""},
+	} {
+		followers, left := WithFollowers(images, strings.Fields(tc.replaced)), LeftBehind(images, strings.Fields(tc.replaced))
+		slices.Sort(followers)
+		slices.Sort(left)
+		if got := strings.Join(followers, " "); got != tc.followers {
+			t.Errorf("%s: followers %q, want %q", tc.replaced, got, tc.followers)
+		}
+		if got := strings.Join(left, " "); got != tc.left {
+			t.Errorf("%s: left behind %q, want %q", tc.replaced, got, tc.left)
+		}
+	}
+}
+
 // Compose finds the container whose namespace a service shares, though that
 // service is left out of the replacement.
 func TestAServiceThatSharesANamespaceIsReplacedAlone(t *testing.T) {

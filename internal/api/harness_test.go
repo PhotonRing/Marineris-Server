@@ -212,7 +212,7 @@ func (f *fakeDocker) Action(_ context.Context, ref, action string) error {
 	if ref == f.crowdsec.Name && action != "stop" {
 		f.crowdsec.State, f.crowdsec.StartedAt = "running", time.Now().UTC().Format(time.RFC3339Nano)
 	}
-	return nil
+	return f.engine.acts(ref, action)
 }
 func (f *fakeDocker) Ping(context.Context) error { return nil }
 func (f *fakeDocker) List(ctx context.Context) ([]docker.Container, error) {

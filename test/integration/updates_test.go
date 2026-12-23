@@ -349,7 +349,18 @@ func onlyWhatChangedIsUpdated(t *testing.T, a *api) {
     command: [sleep, infinity]
     stop_grace_period: 1s
     network_mode: service:web
-` + healthy + `  db:
+` + healthy + `  inside:
+    image: ` + same + `
+    command: [sleep, infinity]
+    stop_grace_period: 1s
+    pid: service:web
+    volumes: [/kept]
+` + healthy + `  asleep:
+    image: ` + same + `
+    command: [sleep, infinity]
+    stop_grace_period: 1s
+    network_mode: service:web
+  db:
     image: ` + same + `
     command: [sleep, infinity]
     stop_grace_period: 1s
@@ -364,6 +375,7 @@ func onlyWhatChangedIsUpdated(t *testing.T, a *api) {
 `})
 		a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
 		a.must("POST", "/api/stacks/"+stack+"/services/halted/stop", nil)
+		a.must("POST", "/api/stacks/"+stack+"/services/asleep/stop", nil)
 		id := a.must("POST", "/api/routes", map[string]any{"name": stack, "host": stack + "." + zone, "kind": "container", "connect_network": true,
 			"target": map[string]any{"container": stack + "-web-1", "port": 8000}, "auth": "none", "enabled": true})["id"]
 		t.Cleanup(func() { a.must("DELETE", fmt.Sprintf("/api/routes/%.0f", id), nil) })
@@ -451,6 +463,8 @@ func onlyWhatChangedIsUpdated(t *testing.T, a *api) {
 	if check, _ := returned["update_check"].(map[string]any); returned["previous_image"] != nil || check["state"] != "update_available" || check["left"] != "returned" {
 		t.Errorf("after the return: %v, Previous image %v", check, returned["previous_image"])
 	}
+	followersKeepUp(t, a, stack, func(service, format string) string { return container(stack, service, format) },
+		func() { t.Helper(); answers(stack, "v1.36.1") })
 	stored := a.must("GET", "/api/stacks/"+stack, nil)
 	always := strings.Replace(fmt.Sprint(stored["compose"]), "    image: "+b.name+"\n", "    image: "+b.name+"\n    pull_policy: always\n", 1)
 	a.must("PUT", "/api/stacks/"+stack, map[string]any{"compose": always, "env": stored["env"]})
@@ -473,6 +487,62 @@ func onlyWhatChangedIsUpdated(t *testing.T, a *api) {
 	answers(fails, "v1.36.1")
 	if container(fails, "db", "{{.Id}}") != db {
 		t.Error("the return recreated the service whose image did not change")
+	}
+}
+
+// followersKeepUp recreates, restarts, and stops then starts the service
+// "web" of a stack alone: "beside" shares its network and "inside" its processes.
+// "asleep", which shares its network, is stopped.
+func followersKeepUp(t *testing.T, a *api, stack string, container func(service, format string) string, answers func()) {
+	t.Helper()
+	docker(t, "exec", container("inside", "{{.Id}}"), "touch", "/kept/file")
+	web := "/api/stacks/" + stack + "/services/web"
+	services := []string{"beside", "inside", "asleep"}
+	image := map[string]string{}
+	for _, s := range services {
+		image[s] = container(s, "{{.Image}}")
+	}
+	for _, change := range []struct {
+		name     string
+		replaces bool
+		do       func()
+	}{
+		{"Recreate", true, func() { a.must("POST", web+"/recreate", nil) }},
+		{"Apply changes", true, func() {
+			a.must("PUT", web, map[string]any{"restart": "no", "deploy": false})
+			a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
+			for _, s := range []string{"asleep", "halted"} { // it starts the whole stack
+				a.must("POST", "/api/stacks/"+stack+"/services/"+s+"/stop", nil)
+			}
+		}},
+		{"Restart", false, func() { a.must("POST", web+"/restart", nil) }},
+		{"Stop then Start", false, func() {
+			a.must("POST", web+"/stop", nil)
+			a.must("POST", web+"/start", nil)
+			// It ended with web, as if someone had stopped it.
+			a.must("POST", "/api/stacks/"+stack+"/services/inside/start", nil)
+		}},
+	} {
+		before := map[string]string{}
+		for _, s := range services {
+			before[s] = container(s, "{{.Id}}")
+		}
+		change.do()
+		answers()
+		for _, s := range services {
+			if replaced := container(s, "{{.Id}}") != before[s]; replaced != change.replaces {
+				t.Errorf("after %q: %s has a new container: %v", change.name, s, replaced)
+			}
+			if got := container(s, "{{.Image}}"); got != image[s] {
+				t.Errorf("after %q: %s runs %s, want %s", change.name, s, got, image[s])
+			}
+			if got := container(s, "{{.State.Running}}"); got != fmt.Sprint(s != "asleep") {
+				t.Errorf("after %q: %s runs: %s", change.name, s, got)
+			}
+		}
+		if got := docker(t, "exec", container("inside", "{{.Id}}"), "sh", "-c", "ls /kept; cat /proc/1/cmdline | tr '\\0' ' '"); !strings.Contains(got, "file") || !strings.Contains(got, "httpd") {
+			t.Errorf("after %q: inside sees %q", change.name, got)
+		}
 	}
 }
 
