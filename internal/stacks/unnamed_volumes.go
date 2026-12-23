@@ -24,6 +24,9 @@ import (
 // of the host or a named volume too, which the policy, reading the file, would
 // not see. keepingClient leaves it only what may be kept.
 func (m *Manager) up(ctx context.Context, svc api.Compose, project *types.Project, create api.CreateOptions) error {
+	if err := m.finishReplacements(ctx, project); err != nil {
+		return err
+	}
 	if err := m.dropReplaced(ctx, project.Name); err != nil {
 		return err
 	}
@@ -33,6 +36,9 @@ func (m *Manager) up(ctx context.Context, svc api.Compose, project *types.Projec
 
 // createOnly is up without the start.
 func (m *Manager) createOnly(ctx context.Context, svc api.Compose, project *types.Project, create api.CreateOptions) error {
+	if err := m.finishReplacements(ctx, project); err != nil {
+		return err
+	}
 	if err := m.dropReplaced(ctx, project.Name); err != nil {
 		return err
 	}

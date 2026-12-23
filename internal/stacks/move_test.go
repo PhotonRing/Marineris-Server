@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // testEngine is a Docker engine that remembers its containers. As the real one,
@@ -23,6 +24,8 @@ type testEngine struct {
 	named      map[string]map[string]string // labels of the others
 	// refuses fails a request with an error.
 	refuses func(method, path string) bool
+	// asked is when the last request came.
+	asked time.Time
 }
 
 type engineContainer struct {
@@ -47,6 +50,7 @@ func newTestEngine(t *testing.T) (*testEngine, *Manager) {
 func (e *testEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.asked = time.Now()
 	w.Header().Set("Api-Version", "1.51")
 	w.Header().Set("Content-Type", "application/json")
 	answer := func(status int, v any) {
@@ -246,7 +250,15 @@ func (e *testEngine) mounted(project string) (map[string]string, bool) {
 	return out, running
 }
 
+// refuse sets what the engine refuses; nil ends it. Compose gives up at the first
+// refusal, with other requests on their way: they still get the former answer.
 func (e *testEngine) refuse(f func(method, path string) bool) {
+	for quiet := false; f == nil && !quiet; {
+		time.Sleep(10 * time.Millisecond)
+		e.mu.Lock()
+		quiet = time.Since(e.asked) > 50*time.Millisecond
+		e.mu.Unlock()
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.refuses = f
@@ -307,17 +319,20 @@ func TestARenamedStackKeepsItsVolumesWithoutAName(t *testing.T) {
 }
 
 func TestVolumesWithoutANameWaitForTheNextDeployment(t *testing.T) {
+	// One container: Compose creates several at once, and one it gave up on can
+	// still be on its way to the engine when the next deployment starts.
+	const compose = "services: {app: {image: x, volumes: ['/cache', 'data:/data']}}\nvolumes: {data: {name: s_data}}\n"
 	e, m := newTestEngine(t)
-	before := deployed(t, e, m, movedCompose)
+	before := deployed(t, e, m, compose)
 	if err := m.Move(t.Context(), "s", "films"); err != nil {
 		t.Fatal(err)
 	}
 	e.refuse(func(_, path string) bool { return path == "containers/create" })
-	if err := m.Deploy(t.Context(), "films", []byte(movedCompose), nil, nil); err == nil || !strings.Contains(err.Error(), "the disk is full") {
+	if err := m.Deploy(t.Context(), "films", []byte(compose), nil, nil); err == nil || !strings.Contains(err.Error(), "the disk is full") {
 		t.Fatalf("deployment: %v", err)
 	}
 	e.refuse(nil)
-	if err := m.Deploy(t.Context(), "films", []byte(movedCompose), nil, nil); err != nil {
+	if err := m.Deploy(t.Context(), "films", []byte(compose), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	sameMounts(t, e, "films", before)
@@ -363,6 +378,40 @@ func TestAMoveThatFailsLeavesTheVolumesToTheStack(t *testing.T) {
 			}
 			sameMounts(t, e, "s", before)
 		})
+	}
+}
+
+// Compose gives up at the first refusal, while Docker goes on with what it was
+// asked: a container that seems to be there after the failure can go later.
+func TestAContainerThatGoesAfterTheFailureLosesNoVolume(t *testing.T) {
+	for name, takeDown := range map[string]func(t *testing.T, m *Manager) error{
+		"move": func(t *testing.T, m *Manager) error { return m.Move(t.Context(), "s", "films") },
+		"stop": func(t *testing.T, m *Manager) error { return m.Stop(t.Context(), "s") },
+	} {
+		for _, again := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, tried again %v", name, again), func(t *testing.T) {
+				e, m := newTestEngine(t)
+				before := deployed(t, e, m, movedCompose)
+				e.refuse(func(method, path string) bool {
+					_, id, _ := strings.Cut(path, "/")
+					c := e.containers[id]
+					return method == http.MethodDelete && c != nil && !strings.HasSuffix(c.name, "-volumes")
+				})
+				for range map[bool]int{false: 1, true: 2}[again] {
+					if err := takeDown(t, m); err == nil {
+						t.Fatal("no error")
+					}
+				}
+				e.refuse(nil)
+				e.mu.Lock()
+				delete(e.containers, "000000000002")
+				e.mu.Unlock()
+				if err := m.Deploy(t.Context(), "s", []byte(movedCompose), nil, nil); err != nil {
+					t.Fatal(err)
+				}
+				sameMounts(t, e, "s", before)
+			})
+		}
 	}
 }
 
