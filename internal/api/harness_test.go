@@ -286,6 +286,8 @@ type fakeStacks struct {
 	stored func(context.Context) ([]stacks.StoredStack, error)
 	// portalHosts is the source of the portal hosts the server gave.
 	portalHosts func(context.Context) (map[string]bool, error)
+	// imagesLeft is the source of the images not to download again.
+	imagesLeft func(context.Context, string) (map[string]bool, error)
 	// engine runs the stacks made of its images.
 	engine *fakeEngine
 }
@@ -314,6 +316,21 @@ func (f *fakeStacks) SetLocked(source func(context.Context) ([]stacks.LockedStac
 }
 func (f *fakeStacks) SetStored(source func(context.Context) ([]stacks.StoredStack, error)) {
 	f.stored = source
+}
+func (f *fakeStacks) SetImagesLeft(source func(context.Context, string) (map[string]bool, error)) {
+	f.imagesLeft = source
+}
+
+// toRun are the images of services of a stack, all of them without services, once
+// what Compose downloads before it makes containers is there.
+func (f *fakeStacks) toRun(ctx context.Context, name string, c, e []byte, services []string) ([]stacks.ServiceImage, error) {
+	left, err := f.imagesLeft(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	images := sharedFirst(of(f.Images(ctx, name, c, e), services))
+	f.engine.pull(images, left)
+	return images, nil
 }
 func (f *fakeStacks) FormerVolumes(ctx context.Context, st stacks.StoredStack, deployed bool) (map[string]string, error) {
 	return f.manager().FormerVolumes(ctx, st, deployed)
@@ -357,8 +374,10 @@ func (f *fakeStacks) Deploy(ctx context.Context, name string, c, e []byte, accep
 		return err
 	}
 	f.record("deploy:" + name)
-	images := sharedFirst(f.Images(ctx, name, c, e))
-	f.engine.downloadMissing(images)
+	images, err := f.toRun(ctx, name, c, e, nil)
+	if err != nil {
+		return err
+	}
 	return f.engine.replace(name, images, false)
 }
 func (f *fakeStacks) Recreate(ctx context.Context, name string, c, e []byte, accepted []stacks.Acceptance, services []string) error {
@@ -366,7 +385,11 @@ func (f *fakeStacks) Recreate(ctx context.Context, name string, c, e []byte, acc
 		return err
 	}
 	f.record("recreate:" + name)
-	return f.engine.replace(name, of(f.Images(ctx, name, c, e), services), true)
+	images, err := f.toRun(ctx, name, c, e, services)
+	if err != nil {
+		return err
+	}
+	return f.engine.replace(name, images, true)
 }
 func (f *fakeStacks) Down(_ context.Context, name string, volumes bool) ([]stacks.KeptVolume, error) {
 	f.record("down:" + name)

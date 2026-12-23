@@ -286,6 +286,21 @@ func (f *fakeEngine) tagged(name string) string {
 	return f.tags[name]
 }
 
+// onServer tells whether the server has an image, by ID.
+func (f *fakeEngine) onServer(id string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, ok := f.lives[id]
+	return ok
+}
+
+// loses deletes an image of the server.
+func (f *fakeEngine) loses(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.lives, id)
+}
+
 func (f *fakeEngine) tag(id, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -321,12 +336,14 @@ func (f *fakeEngine) download(ctx context.Context, images []stacks.ServiceImage)
 	return f.downloadErr
 }
 
-// downloadMissing does what Compose does before it makes containers.
-func (f *fakeEngine) downloadMissing(images []stacks.ServiceImage) {
+// pull does what Compose does before it makes containers: it downloads the
+// images the server does not have, and those whose pull_policy asks for it,
+// except those a service left (stacks.Manager.SetImagesLeft).
+func (f *fakeEngine) pull(images []stacks.ServiceImage, left map[string]bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, i := range images {
-		if p, ok := f.registry[i.Image]; ok && f.tags[i.Image] == "" {
+		if p, ok := f.registry[i.Image]; ok && (f.tags[i.Image] == "" || i.PullPolicy == "always" && !left[i.Image]) {
 			f.arrives(i.Image, p.id, p.life)
 		}
 	}
@@ -424,6 +441,9 @@ func (f *fakeEngine) stateOf(stack, service string) string {
 func (f *fakeDocker) ImageID(_ context.Context, name string) (string, error) {
 	if id := f.engine.tagged(name); id != "" {
 		return id, nil
+	}
+	if f.engine.onServer(name) {
+		return name, nil
 	}
 	return "", docker.ErrNoImage
 }

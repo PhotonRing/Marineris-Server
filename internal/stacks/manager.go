@@ -86,6 +86,8 @@ type Manager struct {
 	locked func(context.Context) ([]LockedStack, error)
 	// stored is the source of all the stacks (SetStored).
 	stored func(context.Context) ([]StoredStack, error)
+	// imagesLeft is the source of the images a stack left (SetImagesLeft).
+	imagesLeft func(context.Context, string) (map[string]bool, error)
 	// portalHosts is the source of the portal hosts (SetPortalHosts).
 	portalHosts func(context.Context) (map[string]bool, error)
 }
@@ -354,6 +356,9 @@ func (m *Manager) Deploy(ctx context.Context, name string, composeYAML, env []by
 	if err != nil {
 		return err
 	}
+	if err := m.keepImagesLeft(ctx, project); err != nil {
+		return err
+	}
 	return m.up(ctx, svc, project, api.CreateOptions{
 		RemoveOrphans:        true,
 		Recreate:             api.RecreateDiverged,
@@ -386,6 +391,9 @@ func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []
 		if project, err = project.WithSelectedServices(services); err != nil {
 			return err
 		}
+	}
+	if err := m.keepImagesLeft(ctx, project); err != nil {
+		return err
 	}
 	return m.up(ctx, svc, project, api.CreateOptions{
 		Services:             services,

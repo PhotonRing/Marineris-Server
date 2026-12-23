@@ -388,6 +388,9 @@ CREATE TABLE stack_service_images (
 	previous_name  TEXT NOT NULL DEFAULT '',
 	previous_image TEXT NOT NULL DEFAULT '',
 	previous_at    TIMESTAMP,
+	left_name      TEXT NOT NULL DEFAULT '',
+	left_digests   TEXT NOT NULL DEFAULT '',
+	left_why       TEXT NOT NULL DEFAULT '',
 	PRIMARY KEY (stack, service)
 );
 -- What the registries last answered, by full image name: stacks share it.

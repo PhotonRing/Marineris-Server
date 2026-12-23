@@ -212,7 +212,7 @@ test('a stack named like the project of Marineris can only be read and deleted',
 // The answers are made up: without Docker, no stack can be accepted.
 test('the Owner accepts what the server shows, and sees it again when it changed', async ({ page }) => {
   const problems = watchConsole(page);
-  const service = { name: 'app', image: 'nginx', restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'not_deployed', containers: [] };
+  const service = { name: 'app', image: 'nginx', restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'not_deployed', containers: [], update_check: null, previous_image: null };
   const finding = (value) => ({ service: 'app', setting: 'devices', value, message: 'direct access to host devices', level: 'unsafe' });
   const stack = { name: 'home', compose: 'services: {}', env: '', reserved: false, deployed_at: null, version: 'v1', policy: 'waiting', images: [{ service: 'app', image: 'nginx:1' }], findings: [finding('/dev/a:/dev/a:rwm')] };
   const accepted = [];
@@ -278,7 +278,7 @@ test('a stack the Owner accepted while someone else edits it becomes read-only',
 
 test('accepting access to Docker has its own warning', async ({ page }) => {
   const problems = watchConsole(page);
-  const service = { name: 'manager', image: 'x', restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'not_deployed', containers: [] };
+  const service = { name: 'manager', image: 'x', restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'not_deployed', containers: [], update_check: null, previous_image: null };
   const socket = { service: 'manager', setting: 'use_api_socket', value: 'true', message: 'gives access to Docker: the container will control the whole server, Marineris included', level: 'unsafe', docker_access: true };
   const device = { service: 'manager', setting: 'devices', value: '/dev/a:/dev/a:rwm', message: 'direct access to host devices', level: 'unsafe' };
   const stack = { name: 'manager', compose: 'services: {}', env: '', reserved: false, deployed_at: null, version: 'v1', policy: 'waiting', findings: [device] };

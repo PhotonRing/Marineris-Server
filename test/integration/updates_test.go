@@ -318,6 +318,46 @@ func onlyWhatChangedIsUpdated(t *testing.T, a *api) {
 		t.Errorf("a second update: %v", u)
 	}
 
+	// The registry still has the newer image: nothing downloads it again.
+	service := func(name string) map[string]any {
+		t.Helper()
+		for _, s := range a.must("GET", "/api/stacks/"+stack+"/services", nil)["services"].([]any) {
+			if s := s.(map[string]any); s["name"] == name {
+				return s
+			}
+		}
+		t.Fatalf("no service %s", name)
+		return nil
+	}
+	if p, _ := service("web")["previous_image"].(map[string]any); p["gone"] != false {
+		t.Errorf("Previous image of web: %v", p)
+	}
+	if u := update(t, a, stack, "/api/stacks/"+stack+"/services/web/return"); u["outcome"] != "returned" || u["return"] != true {
+		t.Fatalf("return: %v", u)
+	}
+	webKeeps := func(when string) {
+		t.Helper()
+		if got, tag := container(stack, "web", "{{.Image}}"), localImage(b.name); got != b.older || tag != b.older {
+			t.Errorf("%s web runs %s and the tag points to %s, want the older image %s", when, got, tag, b.older)
+		}
+		answers(stack, "v1.36.1")
+	}
+	webKeeps("after the return")
+	if got := container(stack, "first", "{{.Image}}"); got != b.newer {
+		t.Errorf("the return of web gave first the image %s", got)
+	}
+	returned := service("web")
+	if check, _ := returned["update_check"].(map[string]any); returned["previous_image"] != nil || check["state"] != "update_available" || check["left"] != "returned" {
+		t.Errorf("after the return: %v, Previous image %v", check, returned["previous_image"])
+	}
+	stored := a.must("GET", "/api/stacks/"+stack, nil)
+	always := strings.Replace(fmt.Sprint(stored["compose"]), "    image: "+b.name+"\n", "    image: "+b.name+"\n    pull_policy: always\n", 1)
+	a.must("PUT", "/api/stacks/"+stack, map[string]any{"compose": always, "env": stored["env"]})
+	a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
+	webKeeps(`after "Apply changes"`)
+	a.must("POST", "/api/stacks/"+stack+"/services/web/recreate", nil)
+	webKeeps(`after "Recreate"`)
+
 	deploy(fails, `    healthcheck:
       test: busybox | grep -q v1.36
       interval: 1s

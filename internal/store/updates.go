@@ -4,13 +4,22 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 )
 
-// Update is the Update of services of a stack, while it runs (Step) then once
-// it is over (Outcome). A stack has one: the next one replaces it.
+// Update is the Update of services of a stack, or the return of one by hand,
+// while it runs (Step) then once it is over (Outcome). A stack has one: the next
+// one replaces it.
 type Update struct {
 	Stack string `json:"-"`
+	// Return: it returns a service to its Previous image, by hand. It is recorded
+	// as an Update that is being returned: Ran is that Previous image, New the
+	// image to leave. There is nothing to go back to when it fails, which
+	// ReturnFailure tells.
+	Return bool `json:"return,omitempty"`
 	// Actor is who asked for it.
 	Actor string `json:"actor"`
 	// Step is where it is, "" once it is over; Outcome is how it ended, ""
@@ -63,11 +72,35 @@ type UpdateFailure struct {
 	Reason  string `json:"reason"`
 }
 
+// ServiceImages is what is remembered of the images of a service.
+type ServiceImages struct {
+	Previous *PreviousImage
+	Left     *LeftImage
+}
+
+// Why an image was left.
+const (
+	LeftByFailure = "update_failed" // the last Update failed
+	LeftByHand    = "returned"      // someone returned from it
+)
+
+// LeftImage is the newer image a service last returned from, until an Update
+// succeeds: no Automatic update installs it again.
+type LeftImage struct {
+	// Name is the name the image was used under.
+	Name string
+	// Digests are those that may identify it in its registry.
+	Digests []string
+	// Why is LeftByFailure or LeftByHand.
+	Why string
+}
+
 // PreviousImage is the image a service ran before its last Update.
 type PreviousImage struct {
 	// Name is the name the image was used under; ID identifies it.
 	Name, ID string
-	At       time.Time
+	// At is when it was replaced.
+	At time.Time
 }
 
 // BeginUpdate records an Update before it changes anything. It fails with
@@ -98,9 +131,10 @@ func (s *Store) SaveUpdate(ctx context.Context, u *Update) error {
 	return s.execOne(ctx, `UPDATE stack_updates SET record = ? WHERE stack = ? AND running = 1`, string(record), u.Stack)
 }
 
-// EndUpdate records the result of an Update and, by service, the Previous
-// images it leaves.
-func (s *Store) EndUpdate(ctx context.Context, u *Update, previous map[string]PreviousImage) error {
+// EndUpdate records the result of an Update and, for the services given, what is
+// now remembered of their images. A Previous image without a time was replaced
+// now.
+func (s *Store) EndUpdate(ctx context.Context, u *Update, images map[string]ServiceImages) error {
 	now := s.now()
 	u.EndedAt = &now
 	record, err := json.Marshal(u)
@@ -111,10 +145,21 @@ func (s *Store) EndUpdate(ctx context.Context, u *Update, previous map[string]Pr
 		if _, err := tx.ExecContext(ctx, `UPDATE stack_updates SET running = 0, record = ? WHERE stack = ?`, string(record), u.Stack); err != nil {
 			return err
 		}
-		for service, p := range previous {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO stack_service_images(stack, service, previous_name, previous_image, previous_at) VALUES (?, ?, ?, ?, ?)
-				ON CONFLICT (stack, service) DO UPDATE SET previous_name = excluded.previous_name, previous_image = excluded.previous_image, previous_at = excluded.previous_at`,
-				u.Stack, service, p.Name, p.ID, now); err != nil {
+		for service, i := range images {
+			var p PreviousImage
+			var at *time.Time
+			if i.Previous != nil {
+				p = *i.Previous
+				if at = &p.At; at.IsZero() {
+					at = &now
+				}
+			}
+			var l LeftImage
+			if i.Left != nil {
+				l = *i.Left
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO stack_service_images(stack, service, previous_name, previous_image, previous_at, left_name, left_digests, left_why)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, u.Stack, service, p.Name, p.ID, at, l.Name, strings.Join(l.Digests, " "), l.Why); err != nil {
 				return err
 			}
 		}
@@ -151,24 +196,77 @@ func (s *Store) RunningUpdates(ctx context.Context) (map[string]bool, error) {
 	return out, rows.Err()
 }
 
-// PreviousImages returns the Previous image of the services of a stack that
-// have one.
-func (s *Store) PreviousImages(ctx context.Context, stack string) (map[string]PreviousImage, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT service, previous_name, previous_image, previous_at FROM stack_service_images WHERE stack = ? AND previous_image <> ''`, stack)
+// ServiceImages returns what is remembered of the images of the services of a
+// stack.
+func (s *Store) ServiceImages(ctx context.Context, stack string) (map[string]ServiceImages, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT service, previous_name, previous_image, previous_at, left_name, left_digests, left_why
+		FROM stack_service_images WHERE stack = ?`, stack)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]PreviousImage{}
+	out := map[string]ServiceImages{}
 	for rows.Next() {
-		var service string
+		var service, digests string
 		var p PreviousImage
+		var l LeftImage
 		var at sql.NullTime
-		if err := rows.Scan(&service, &p.Name, &p.ID, &at); err != nil {
+		if err := rows.Scan(&service, &p.Name, &p.ID, &at, &l.Name, &digests, &l.Why); err != nil {
 			return nil, err
 		}
-		p.At = at.Time.UTC()
-		out[service] = p
+		var i ServiceImages
+		if p.ID != "" {
+			p.At = at.Time.UTC()
+			i.Previous = &p
+		}
+		if l.Why != "" {
+			l.Digests = strings.Fields(digests)
+			i.Left = &l
+		}
+		out[service] = i
 	}
 	return out, rows.Err()
+}
+
+// PreviousImages returns the Previous image of the services of a stack that
+// have one.
+func (s *Store) PreviousImages(ctx context.Context, stack string) (map[string]PreviousImage, error) {
+	images, err := s.ServiceImages(ctx, stack)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]PreviousImage{}
+	for service, i := range images {
+		if i.Previous != nil {
+			out[service] = *i.Previous
+		}
+	}
+	return out, nil
+}
+
+// ForgetImages forgets what is remembered of images that the services of a stack
+// no longer name: applied are the names they were just deployed with, by
+// service. With all, these are all the services the stack has.
+func (s *Store) ForgetImages(ctx context.Context, stack string, applied map[string]string, all bool) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		for service, name := range applied {
+			if _, err := tx.ExecContext(ctx, `UPDATE stack_service_images SET previous_name = '', previous_image = '', previous_at = NULL
+				WHERE stack = ? AND service = ? AND previous_name <> ?`, stack, service, name); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE stack_service_images SET left_name = '', left_digests = '', left_why = ''
+				WHERE stack = ? AND service = ? AND left_name <> ?`, stack, service, name); err != nil {
+				return err
+			}
+		}
+		if !all {
+			return nil
+		}
+		services, err := json.Marshal(append([]string{}, slices.Collect(maps.Keys(applied))...)) // [], never null
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM stack_service_images WHERE stack = ? AND service NOT IN (SELECT value FROM json_each(?))`, stack, string(services))
+		return err
+	})
 }

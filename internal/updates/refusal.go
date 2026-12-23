@@ -17,6 +17,11 @@ var (
 	// ErrNotApplied is returned for a stack whose stored file is not the one its
 	// containers were made from: an Update would apply it.
 	ErrNotApplied = errors.New("updates: the stored file has not been applied")
+	// ErrNoPreviousImage is returned for the return of a service that has no
+	// Previous image, or runs it already.
+	ErrNoPreviousImage = errors.New("updates: the service has no Previous image to return to")
+	// ErrPreviousImageGone is returned when the server no longer has it.
+	ErrPreviousImageGone = errors.New("updates: the Previous image is no longer on the server")
 )
 
 // Refusal is why services of a stack cannot be updated, or returned to their

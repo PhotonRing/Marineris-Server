@@ -16,6 +16,33 @@ type Definition struct {
 	Accepted     []Acceptance
 }
 
+// SetImagesLeft gives the source of the names of the images that services of a
+// stack left, because an Update failed or someone returned from it.
+func (m *Manager) SetImagesLeft(source func(ctx context.Context, stack string) (map[string]bool, error)) {
+	m.imagesLeft = source
+}
+
+// keepImagesLeft makes the names of the images a stack left lead where they lead
+// on this server: a pull_policy would download what was left again. It is by
+// name, because services of one image share it. An image the server no longer has
+// is downloaded, or nothing could run.
+func (m *Manager) keepImagesLeft(ctx context.Context, project *types.Project) error {
+	if m.imagesLeft == nil {
+		return nil
+	}
+	left, err := m.imagesLeft(ctx, project.Name)
+	if err != nil {
+		return err
+	}
+	for name, s := range project.Services {
+		if left[s.Image] && s.PullPolicy != types.PullPolicyNever {
+			s.PullPolicy = types.PullPolicyMissing
+			project.Services[name] = s
+		}
+	}
+	return nil
+}
+
 // DownloadImages downloads the images of services, whatever their pull_policy:
 // someone asked for it. The images of their dependencies are not downloaded.
 func (m *Manager) DownloadImages(ctx context.Context, d Definition, services []string) error {

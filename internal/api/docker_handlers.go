@@ -515,7 +515,7 @@ func (s *Server) handleStackDeploy(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return dockerErr(err)
 	}
-	if err := s.Store.MarkStackDeployed(ctx, st.Name); err != nil {
+	if err := s.markApplied(ctx, st); err != nil {
 		return err
 	}
 	s.fetchServiceIcons(st)

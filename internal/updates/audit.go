@@ -2,6 +2,7 @@ package updates
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/photonring/marineris-server/internal/store"
@@ -11,6 +12,8 @@ import (
 const (
 	auditEnd    = "stack.update.end"
 	auditReturn = "stack.update.return"
+	// auditReturnEnd is how a return by hand ended.
+	auditReturnEnd = "stack.return.end"
 )
 
 // auditEnd writes how an Update ended to the audit log, and its return apart.
@@ -28,12 +31,20 @@ func (m *Manager) auditEnd(ctx context.Context, u *store.Update) {
 	case DownloadFailed:
 		write(auditEnd, false, "nothing was replaced; "+why(u.Failure))
 	default:
-		write(auditEnd, false, images(u, false)+"; "+why(u.Failure))
+		action := auditReturn
+		if u.Return {
+			action = auditReturnEnd
+		} else {
+			write(auditEnd, false, images(u, false)+"; "+why(u.Failure))
+		}
 		details := images(u, true)
+		if u.Return && !slices.ContainsFunc(u.Services, func(s store.UpdateService) bool { return s.Replaced }) {
+			details = "nothing was replaced"
+		}
 		if u.ReturnFailure != nil {
 			details += "; " + why(u.ReturnFailure)
 		}
-		write(auditReturn, u.Outcome == Returned, details)
+		write(action, u.Outcome == Returned, details)
 	}
 }
 

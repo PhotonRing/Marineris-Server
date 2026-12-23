@@ -504,6 +504,16 @@ function containersState(cs) {
 
 const pendingChanges = (s) => !!s.deployed_at && s.updated_at > s.deployed_at;
 
+// The state of the image of a service, and the one it can return to. s.remembered
+// has, by service, { image, previous: { runs, replaced_at }, left: { runs, why } }.
+function imagesOf(s, { name, image }, containers) {
+  const check = checkState(db.images, image, containers);
+  const { previous, left } = s.remembered?.[name]?.image === image ? s.remembered[name] : {};
+  if (check?.state === 'update_available' && left?.runs === db.images.answers[image].digest) check.left = left.why;
+  const back = previous && containers.some((c) => c.runs !== previous.runs);
+  return { update_check: check, previous_image: back ? { replaced_at: previous.replaced_at, gone: false } : null };
+}
+
 function stackServices(s) {
   const defs = parseServices(s.compose);
   let routed = '';
@@ -513,7 +523,7 @@ function stackServices(s) {
     const icon = db.serviceIcons.get(`${s.name}/${d.name}`) || '';
     const route = db.routes.find((r) => r.kind === 'container' && containers.some((c) => c.name === r.target.container));
     if (route && !routed) routed = d.name;
-    return { ...d, icon, icon_source: icon ? 'custom' : '', state: containersState(containers), containers, update_check: checkState(db.images, d.image, containers) };
+    return { ...d, icon, icon_source: icon ? 'custom' : '', state: containersState(containers), containers, ...imagesOf(s, d, containers) };
   });
   const main = defs.find((d) => d.labels.some((l) => l.key === 'io.marineris.main' && l.value === 'true'))?.name || routed || defs[0]?.name || '';
   for (const v of services) v.main = v.name === main;
@@ -555,18 +565,32 @@ const later = (ms) => new Promise((done) => setTimeout(done, ms));
 let updatesBefore = Promise.resolve();
 let updatesWaiting = 0;
 
-// Starts the Update of services, or refuses it: same rules and answers as
-// internal/updates. It goes on once the answer is given.
-function startUpdate(s, names, target) {
+// Starts the Update of services, or the return of one, or refuses it: same rules
+// and answers as internal/updates. It goes on once the answer is given.
+function startUpdate(s, names, target, back = false) {
   const services = names.filter((n) => db.containers.some((c) => c.stack === s.name && c.service === n));
   const deployed = db.containers.some((c) => c.stack === s.name);
   if (deployed && pendingChanges(s)) return fail(409, 'changes_not_applied', 'compose.yaml was saved but not applied: apply the changes first, an update never does it');
-  if (!services.length) return fail(409, 'not_deployed', 'there is no container to update: deploy the stack first');
-  s.update = { step: updatesWaiting ? 'waiting' : 'downloading', services, updated: [], actor: 'admin', started_at: iso() };
+  if (!services.length) return fail(409, 'not_deployed', 'there is no container: deploy the stack first');
+  if (back && !stackServices(s).services.find((v) => v.name === names[0]).previous_image) return fail(409, 'no_previous_image', 'this service has no previous image to return to: it has one after an update');
+  s.update = { return: back, step: updatesWaiting ? 'waiting' : back ? 'returning' : 'downloading', services, updated: [], actor: 'admin', started_at: iso() };
   updatesWaiting++;
-  updatesBefore = updatesBefore.then(() => playUpdate(s)).finally(() => updatesWaiting--);
-  audit('stack.update', target, services.join(', '));
+  updatesBefore = updatesBefore.then(() => (back ? playReturn(s, names[0]) : playUpdate(s))).finally(() => updatesWaiting--);
+  audit(back ? 'stack.return' : 'stack.update', target, services.join(', '));
   return { ok: true, status: 202, data: { update: s.update } };
+}
+
+const runsOf = (s, service) => db.containers.find((c) => c.stack === s.name && c.service === service)?.runs;
+
+async function playReturn(s, name) {
+  s.update = { ...s.update, step: 'returning' };
+  await later(2000);
+  const { image, previous } = s.remembered[name];
+  s.remembered[name] = { image, left: { runs: runsOf(s, name), why: 'returned' } };
+  db.images.local[image] = previous.runs;
+  converge(s, [name], { applied: false });
+  s.update = { ...s.update, step: undefined, outcome: 'returned', ended_at: iso() };
+  audit('stack.return.end', s.name, name);
 }
 
 async function playUpdate(s) {
@@ -588,6 +612,10 @@ async function playUpdate(s) {
   await later(500);
   now({ step: 'watching' });
   await later(1500);
+  for (const name of updated) {
+    const { image } = parseServices(s.compose).find((d) => d.name === name);
+    s.remembered = { ...s.remembered, [name]: { image, previous: { runs: runsOf(s, name), replaced_at: iso() } } };
+  }
   converge(s, updated, { applied: false, pull: true });
   over('updated', updated.join(', '));
 }
@@ -600,6 +628,7 @@ function converge(s, only, { applied = true, pull = false } = {}) {
   db.containers = db.containers.filter((c) => c.stack !== s.name || defs.some((d) => d.name === c.service));
   for (const d of defs) {
     if (only && !only.includes(d.name)) continue;
+    if (s.remembered?.[d.name] && s.remembered[d.name].image !== d.image) delete s.remembered[d.name];
     let c = db.containers.find((x) => x.stack === s.name && x.service === d.name);
     if (!c) {
       c = { id: (nextId++).toString(16).padStart(64, '0'), name: `${s.name}-${d.name}-1`, created: 0, ports: [], stack: s.name, service: d.name, networks: [], system: false, routable: false, health: 'none' };
@@ -1057,9 +1086,9 @@ const routes = [
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s || !parseServices(s.compose).some((d) => d.name === p.service)) return notFound();
     const own = db.containers.filter((c) => c.stack === s.name && c.service === p.service);
-    const blocked = p.action === 'recreate' || p.action === 'update' ? stackBlocked(stackReview(s).findings) : undefined;
+    const blocked = ['recreate', 'update', 'return'].includes(p.action) ? stackBlocked(stackReview(s).findings) : undefined;
     if (blocked) return blocked;
-    if (p.action === 'update') return startUpdate(s, [p.service], `${s.name}/${p.service}`);
+    if (p.action === 'update' || p.action === 'return') return startUpdate(s, [p.service], `${s.name}/${p.service}`, p.action === 'return');
     if (p.action === 'recreate') converge(s, [p.service], { applied: !pendingChanges(s) || parseServices(s.compose).length === 1 });
     else if (!['start', 'stop', 'restart'].includes(p.action)) return notFound();
     else if (!own.length) return fail(409, 'not_deployed', 'the service has no container: deploy the stack first');

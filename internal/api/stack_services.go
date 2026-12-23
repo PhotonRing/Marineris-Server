@@ -14,6 +14,7 @@ import (
 	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/updatecheck"
+	"github.com/photonring/marineris-server/internal/updates"
 	"github.com/photonring/marineris-server/internal/validate"
 )
 
@@ -65,6 +66,8 @@ type serviceView struct {
 	Containers []docker.Container `json:"containers"`
 	// Check is whether it has an Update available; null without a container.
 	Check *updatecheck.State `json:"update_check"`
+	// Previous is the image it can return to; null without one.
+	Previous *updates.PreviousImage `json:"previous_image"`
 }
 
 type stackSummary struct {
@@ -206,9 +209,18 @@ func (s *Server) handleStackServices(w http.ResponseWriter, r *http.Request, rc 
 		return err
 	}
 	sum.UpdateAvailable = anyAvailable(checks[st.Name])
+	var previous map[string]updates.PreviousImage
+	if s.updates != nil {
+		if previous, err = s.updates.PreviousImages(ctx, st.Name, cs); err != nil {
+			return err
+		}
+	}
 	for i := range sum.Services {
 		if state, known := checks[st.Name][sum.Services[i].Name]; known {
 			sum.Services[i].Check = &state
+		}
+		if p, ok := previous[sum.Services[i].Name]; ok {
+			sum.Services[i].Previous = &p
 		}
 	}
 	if sum.Update, err = s.stackUpdate(ctx, st.Name); err != nil {
@@ -344,10 +356,11 @@ func (s *Server) recreate(r *http.Request, rc *reqCtx, st *store.Stack, env stri
 	if err != nil {
 		return err
 	}
-	if !pending || len(services) == 0 || len(services) == len(defs) {
-		if err := s.Store.MarkStackDeployed(ctx, st.Name); err != nil {
-			return err
-		}
+	if !pending || len(services) == len(defs) {
+		services = nil
+	}
+	if err := s.markApplied(ctx, st, services...); err != nil {
+		return err
 	}
 	s.fetchServiceIcons(st)
 	s.attachRouted(ctx, st.Name)
@@ -696,7 +709,7 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 			s.audit(r, rc, "stack.deploy", newName, false, err.Error())
 			return dockerErr(err)
 		}
-		if err := s.Store.MarkStackDeployed(ctx, newName); err != nil {
+		if err := s.markApplied(ctx, &next); err != nil {
 			return err
 		}
 		s.fetchServiceIcons(&next)

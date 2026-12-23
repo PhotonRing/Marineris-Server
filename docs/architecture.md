@@ -109,6 +109,17 @@ changes: the images the containers run, and where their names point.
    later "Recreate" keeps it, and the service is recreated and watched once more
    ([ADR 0008](adr/0008-a-failed-update-moves-the-tag-back.md)).
 
+An Administrator can also return one service to its Previous image later (`return.go`).
+It is the fourth step alone, recorded and refused like an Update; when that image does
+not start either, nothing else is tried. The service then has no Previous image.
+
+Two things are remembered of each service: its Previous image, and the newer image it
+**left**, by a failed Update or by hand, with the digests its registry knows it by. As
+long as the registry gives that same image, "Update available" says which of the two
+happened, and deployments do not download it again although `pull_policy` asks for it
+(`Manager.SetImagesLeft`). An Update that succeeds forgets it. Both are forgotten when
+another image name is applied, and follow their stack.
+
 From the moment it is recorded until it is over, everything else that would change the
 stack or its containers is refused (`update_running`). An Update is itself refused
 (`internal/updates/refusal.go`) for a stack that is not deployed, may not be deployed as

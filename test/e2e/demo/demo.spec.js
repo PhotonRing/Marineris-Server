@@ -1043,6 +1043,23 @@ test('the update of a stack changes only what has a newer image, and says when n
   expect(problems).toEqual([]);
 });
 
+test('a service returns to the image it ran before its update', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks/media');
+  const jellyfin = async () => (await call(page, 'GET', '/api/stacks/media/services')).services.find((s) => s.name === 'jellyfin');
+  const make = async (action, outcome) => {
+    expect((await call(page, 'POST', `/api/stacks/media/services/jellyfin/${action}`)).update.return).toBe(action === 'return');
+    await expect.poll(async () => (await call(page, 'GET', '/api/stacks/media/services')).update.outcome).toBe(outcome);
+  };
+  expect((await jellyfin()).previous_image).toBeNull();
+  await make('update', 'updated');
+  expect((await jellyfin()).previous_image.gone).toBe(false);
+  await make('return', 'returned');
+  expect((await jellyfin()).previous_image).toBeNull();
+  expect((await jellyfin()).update_check).toMatchObject({ state: 'update_available', left: 'returned' });
+  expect(problems).toEqual([]);
+});
+
 test('the lists of stacks and containers refuse to change a stack during its update', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/stacks/media');

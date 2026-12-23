@@ -122,6 +122,7 @@ POST   /api/stacks/{name}/rename                  authed  admin  both
 POST   /api/stacks/{name}/restart                 authed  admin  both
 POST   /api/stacks/{name}/services/{service}/recreate authed  admin  both
 POST   /api/stacks/{name}/services/{service}/restart authed  admin  both
+POST   /api/stacks/{name}/services/{service}/return authed  admin  both
 POST   /api/stacks/{name}/services/{service}/start authed  admin  both
 POST   /api/stacks/{name}/services/{service}/stop authed  admin  both
 POST   /api/stacks/{name}/services/{service}/update authed  admin  both

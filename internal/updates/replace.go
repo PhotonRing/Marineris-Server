@@ -111,7 +111,8 @@ func (m *Manager) replaceAll(ctx context.Context, op *operation) *store.UpdateFa
 // point to them again, so that a later recreation does not start what failed.
 // Those whose containers were not replaced yet keep them, unless they share a
 // namespace of one that was. When one does not start properly, the others are
-// returned all the same: it says why the first one does not.
+// returned all the same: it says why the first one does not. A return by hand is
+// this from its start: nothing was replaced before it.
 func (m *Manager) bringBack(ctx context.Context, op *operation) (failed *store.UpdateFailure) {
 	op.StillFailing = nil
 	var replaced []string
@@ -121,7 +122,7 @@ func (m *Manager) bringBack(ctx context.Context, op *operation) (failed *store.U
 				return failure([]string{s.Name}, err.Error())
 			}
 		}
-		if s.Replaced {
+		if s.Replaced || op.Return && s.New != "" {
 			replaced = append(replaced, s.Name)
 		}
 	}

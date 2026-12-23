@@ -114,6 +114,8 @@ type StacksAPI interface {
 	// LockedVolumes lists their volumes.
 	SetLocked(source func(context.Context) ([]stacks.LockedStack, error))
 	LockedVolumes(ctx context.Context) ([]stacks.LockedVolume, error)
+	// SetImagesLeft gives the source of the images no deployment downloads again.
+	SetImagesLeft(source func(ctx context.Context, stack string) (map[string]bool, error))
 	// SetStored gives the source of all the stacks.
 	SetStored(source func(context.Context) ([]stacks.StoredStack, error))
 	// SetPortalHosts gives the source of the hosts no stack answers to.
@@ -269,6 +271,7 @@ func New(d Deps) *Server {
 	if d.Stacks != nil {
 		d.Stacks.SetLocked(s.lockedStacks)
 		d.Stacks.SetStored(s.storedStacks)
+		d.Stacks.SetImagesLeft(s.imagesLeft)
 		d.Stacks.SetPortalHosts(s.currentPortalHosts)
 		if d.Docker != nil {
 			s.checks = updatecheck.New(updatecheck.Deps{Store: d.Store, Docker: d.Docker, Registry: d.Registry, Images: s.storedImages, Log: d.Log})

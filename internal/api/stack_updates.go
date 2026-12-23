@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,13 +13,15 @@ import (
 	"github.com/photonring/marineris-server/internal/updates"
 )
 
-// updateView is an Update for the UI: where it is (step) or how it ended
+// updateView is an Update, or a return by hand, for the UI: where it is (step) or how it ended
 // (outcome), one of the two.
 type updateView struct {
+	// Return: a service returns to its Previous image because someone asked.
+	Return  bool   `json:"return"`
 	Step    string `json:"step,omitempty"`
 	Outcome string `json:"outcome,omitempty"`
 	// Services are those it is about; Updated, once they are known, those that
-	// get a newer image.
+	// get a newer image: none in a return.
 	Services      []string             `json:"services"`
 	Updated       []string             `json:"updated"`
 	Failure       *store.UpdateFailure `json:"failure,omitempty"`
@@ -34,13 +37,13 @@ func viewUpdate(u *store.Update) *updateView {
 	if u == nil {
 		return nil
 	}
-	v := &updateView{Step: u.Step, Outcome: u.Outcome, Services: []string{}, Updated: []string{}, Failure: u.Failure, ReturnFailure: u.ReturnFailure, StillFailing: u.StillFailing,
+	v := &updateView{Return: u.Return, Step: u.Step, Outcome: u.Outcome, Services: []string{}, Updated: []string{}, Failure: u.Failure, ReturnFailure: u.ReturnFailure, StillFailing: u.StillFailing,
 		Actor: u.Actor, StartedAt: u.StartedAt, EndedAt: u.EndedAt}
 	for _, s := range u.Services {
 		if !s.Follows {
 			v.Services = append(v.Services, s.Name)
 		}
-		if s.New != "" && u.Outcome != updates.DownloadFailed {
+		if s.New != "" && !u.Return && u.Outcome != updates.DownloadFailed {
 			v.Updated = append(v.Updated, s.Name)
 		}
 	}
@@ -70,8 +73,28 @@ func (s *Server) stackDefinition(ctx context.Context, name string) (stacks.Defin
 }
 
 // handleImageUpdate starts the Update of a stack, or of the service of the path.
-// It goes on in the background: the services of the stack say where it is.
 func (s *Server) handleImageUpdate(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	return s.startUpdate(w, r, rc, "stack.update", func(ctx context.Context, stack, service string) (*store.Update, error) {
+		ask := updates.Request{Stack: stack, Actor: rc.actor()}
+		if service != "" {
+			ask.Services = []string{service}
+		}
+		return s.updates.Start(ctx, ask)
+	})
+}
+
+// handleImageReturn starts the return of a service to its Previous image.
+func (s *Server) handleImageReturn(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	return s.startUpdate(w, r, rc, "stack.return", func(ctx context.Context, stack, service string) (*store.Update, error) {
+		return s.updates.Return(ctx, updates.ReturnRequest{Stack: stack, Service: service, Actor: rc.actor()})
+	})
+}
+
+// startUpdate starts an operation on the images of a stack, or of the service of
+// the path ("" without one). It goes on in the background: the services of the
+// stack say where it is.
+func (s *Server) startUpdate(w http.ResponseWriter, r *http.Request, rc *reqCtx, action string,
+	start func(ctx context.Context, stack, service string) (*store.Update, error)) error {
 	if err := s.requireStacks(); err != nil {
 		return err
 	}
@@ -88,20 +111,19 @@ func (s *Server) handleImageUpdate(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return err
 	}
-	ask, target := updates.Request{Stack: st.Name, Actor: rc.actor()}, st.Name
+	svc, target := "", st.Name
 	if r.PathValue("service") != "" {
-		svc, err := serviceOf(st, r)
-		if err != nil {
+		if svc, err = serviceOf(st, r); err != nil {
 			return err
 		}
-		ask.Services, target = []string{svc}, target+"/"+svc
+		target += "/" + svc
 	}
-	u, err := s.updates.Start(ctx, ask)
+	u, err := start(ctx, st.Name, svc)
 	view, details := viewUpdate(u), errString(err)
 	if err == nil {
 		details = strings.Join(view.Services, ", ")
 	}
-	s.audit(r, rc, "stack.update", target, err == nil, details)
+	s.audit(r, rc, action, target, err == nil, details)
 	if err != nil {
 		return updateErr(err)
 	}
@@ -112,7 +134,7 @@ func (s *Server) handleImageUpdate(w http.ResponseWriter, r *http.Request, rc *r
 var errUpdateRunning = &Error{Status: http.StatusConflict, Code: "update_running",
 	Message: "an update of this stack is running: it cannot be changed until the update is over"}
 
-// updateErr is why an Update did not start (updates.Manager.Refusal).
+// updateErr is why an Update, or a return, did not start.
 func updateErr(err error) error {
 	switch {
 	case errors.Is(err, store.ErrUpdateRunning):
@@ -122,7 +144,61 @@ func updateErr(err error) error {
 	case errors.Is(err, updates.ErrOldCompose):
 		return oldComposeError()
 	case errors.Is(err, updates.ErrNotDeployed):
-		return &Error{Status: http.StatusConflict, Code: "not_deployed", Message: "there is no container to update: deploy the stack first"}
+		return &Error{Status: http.StatusConflict, Code: "not_deployed", Message: "there is no container: deploy the stack first"}
+	case errors.Is(err, updates.ErrNoPreviousImage):
+		return &Error{Status: http.StatusConflict, Code: "no_previous_image", Message: "this service has no previous image to return to: it has one after an update"}
+	case errors.Is(err, updates.ErrPreviousImageGone):
+		return &Error{Status: http.StatusConflict, Code: "previous_image_gone", Message: "the previous image is no longer on the server: an update can still install a newer one"}
 	}
 	return dockerErr(err)
+}
+
+// imagesLeft gives package stacks the names of the images that services of a
+// stack left: a deployment does not download these again.
+func (s *Server) imagesLeft(ctx context.Context, stack string) (map[string]bool, error) {
+	images, err := s.Store.ServiceImages(ctx, stack)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, i := range images {
+		if i.Left != nil {
+			out[i.Left.Name] = true
+		}
+	}
+	return out, nil
+}
+
+// markApplied records that services of a stack were just deployed, every one
+// when none is given: the file is then the one its containers were made from.
+// The images that a service no longer names are forgotten.
+func (s *Server) markApplied(ctx context.Context, st *store.Stack, services ...string) error {
+	all := len(services) == 0
+	images := s.storedImages(ctx, st)
+	applied := map[string]string{}
+	var add func(service string)
+	add = func(service string) {
+		n := slices.IndexFunc(images, func(i stacks.ServiceImage) bool { return i.Service == service })
+		if _, done := applied[service]; done || n < 0 {
+			return
+		}
+		applied[service] = images[n].Image
+		for _, needed := range images[n].Needs { // Compose applied their changes too
+			add(needed)
+		}
+	}
+	for _, i := range images {
+		if all || slices.Contains(services, i.Service) {
+			add(i.Service)
+		}
+	}
+	if len(images) > 0 {
+		if err := s.Store.ForgetImages(ctx, st.Name, applied, all); err != nil {
+			return err
+		}
+	}
+	if !all {
+		return nil
+	}
+	return s.Store.MarkStackDeployed(ctx, st.Name)
 }

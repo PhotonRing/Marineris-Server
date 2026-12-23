@@ -1,6 +1,8 @@
 // Package updates makes the Updates of stacks: it downloads the images of
 // services, replaces their containers, watches the new ones and, when one does
-// not start properly, brings the Previous images back (docs/adr/0008).
+// not start properly, brings the Previous images back (docs/adr/0008). It also
+// returns a service to its Previous image by hand, later: an operation like an
+// Update (return.go).
 //
 // An Update goes on in the background: Start records it and returns, State says
 // where it is or how it ended. The server makes one at a time, whatever the
@@ -32,7 +34,7 @@ const (
 	StepReturning   = "returning"
 )
 
-// Outcomes of an Update.
+// Outcomes of an Update. A return by hand ends as Returned or ReturnFailed.
 const (
 	Updated        = "updated"
 	UpToDate       = "up_to_date"      // there was nothing newer
@@ -61,6 +63,7 @@ type Docker interface {
 	Inspect(ctx context.Context, ref string) (*docker.Detail, error)
 	ImageID(ctx context.Context, name string) (string, error)
 	TagImage(ctx context.Context, id, name string) error
+	ImageDigests(ctx context.Context, ref string) (docker.ImageDigests, error)
 	// MayChangeImages tells whether images may be tagged and deleted.
 	MayChangeImages(ctx context.Context) (bool, error)
 }
@@ -189,6 +192,9 @@ func (m *Manager) enqueue(ctx context.Context, op *operation) (*store.Update, er
 	defer m.mu.Unlock()
 	before, over := m.last, make(chan struct{})
 	op.Step = StepDownloading
+	if op.Return {
+		op.Step = StepReturning
+	}
 	select {
 	case <-before:
 	default:
@@ -217,16 +223,12 @@ func (m *Manager) run(ctx context.Context, op *operation) {
 	if ctx.Err() != nil {
 		return // Marineris stops: nothing failed, and the record says where it was
 	}
-	previous := map[string]store.PreviousImage{}
-	if outcome == Updated {
-		for _, s := range op.Services {
-			if s.New != "" {
-				previous[s.Name] = store.PreviousImage{Name: s.Image, ID: s.Ran}
-			}
-		}
-	}
 	op.Step, op.Outcome = "", outcome
-	if err := m.Store.EndUpdate(ctx, op.Update, previous); err != nil {
+	images, err := m.remembered(ctx, op.Update)
+	if err == nil {
+		err = m.Store.EndUpdate(ctx, op.Update, images)
+	}
+	if err != nil {
 		m.Log.Error("recording the result of an update failed", "stack", op.Stack, "outcome", outcome, "err", err)
 		return
 	}
@@ -234,7 +236,45 @@ func (m *Manager) run(ctx context.Context, op *operation) {
 	m.auditEnd(ctx, op.Update)
 }
 
+// remembered is what an operation that is over leaves to remember of the images
+// of its services.
+func (m *Manager) remembered(ctx context.Context, u *store.Update) (map[string]store.ServiceImages, error) {
+	if u.Outcome == UpToDate || u.Outcome == DownloadFailed {
+		return nil, nil
+	}
+	before, err := m.Store.ServiceImages(ctx, u.Stack)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]store.ServiceImages{}
+	for _, s := range u.Services {
+		switch {
+		case s.New == "":
+		case u.Outcome == Updated:
+			out[s.Name] = store.ServiceImages{Previous: &store.PreviousImage{Name: s.Image, ID: s.Ran}}
+		case !u.Return:
+			// Also a service whose turn had not come: these images do not go together.
+			out[s.Name] = store.ServiceImages{Previous: before[s.Name].Previous, Left: m.left(ctx, s, store.LeftByFailure)}
+		case s.Replaced: // otherwise the return failed before it changed anything
+			out[s.Name] = store.ServiceImages{Left: m.left(ctx, s, store.LeftByHand)}
+		}
+	}
+	return out, nil
+}
+
+// left describes the newer image a service no longer runs.
+func (m *Manager) left(ctx context.Context, s store.UpdateService, why string) *store.LeftImage {
+	d, err := m.Docker.ImageDigests(ctx, s.New)
+	if err != nil {
+		m.Log.Warn("reading the digests of an image that was left failed", "service", s.Name, "image", s.New, "err", err)
+	}
+	return &store.LeftImage{Name: s.Image, Digests: updatecheck.Digests(s.New, d), Why: why}
+}
+
 func (m *Manager) update(ctx context.Context, op *operation) (outcome string) {
+	if op.Return {
+		return m.returnByHand(ctx, op)
+	}
 	if op.Step == StepWaiting {
 		// The Updates before this one may have moved its tags, and its containers
 		// lived on.

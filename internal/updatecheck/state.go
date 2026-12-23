@@ -35,6 +35,9 @@ type State struct {
 	// Failure is why the last check brought no answer, when the next one may: the
 	// state is then the one known before.
 	Failure string `json:"failure,omitempty"`
+	// Left is why the service no longer runs the image it has available, when it
+	// did: store.LeftByFailure or store.LeftByHand.
+	Left string `json:"left,omitempty"`
 	// CheckedAt is when the answer this state comes from was given.
 	CheckedAt *time.Time `json:"checked_at,omitempty"`
 }
@@ -74,12 +77,16 @@ func (c *Checker) States(ctx context.Context, list []*store.Stack, containers []
 		if !slices.ContainsFunc(containers, func(c docker.Container) bool { return c.Stack == st.Name }) {
 			continue
 		}
+		images, err := c.Store.ServiceImages(ctx, st.Name)
+		if err != nil {
+			return nil, err
+		}
 		for _, i := range c.Images(ctx, st) {
 			runs := own[service{st.Name, i.Service}]
 			if len(runs) == 0 {
 				continue
 			}
-			if state, err := r.state(ctx, i, runs); err == nil {
+			if state, err := r.state(ctx, i, runs, images[i.Service].Left); err == nil {
 				states[i.Service] = state
 			} else {
 				c.Log.Warn("reading the image of a service failed", "stack", st.Name, "service", i.Service, "err", err)
@@ -97,7 +104,8 @@ type reader struct {
 	digests map[string][]string // by image ID
 }
 
-func (r *reader) state(ctx context.Context, i stacks.ServiceImage, runs []docker.Container) (State, error) {
+// state is that of a service; left is the image it last left, if any.
+func (r *reader) state(ctx context.Context, i stacks.ServiceImage, runs []docker.Container, left *store.LeftImage) (State, error) {
 	img, err := registry.ParseName(i.Image)
 	var why *registry.Error
 	switch {
@@ -125,6 +133,9 @@ func (r *reader) state(ctx context.Context, i stacks.ServiceImage, runs []docker
 				out.State = Available
 			}
 		}
+		if out.State == Available && left != nil && left.Name == i.Image && slices.Contains(left.Digests, a.Digest) {
+			out.Left = left.Why
+		}
 	}
 	return out, nil
 }
@@ -138,9 +149,6 @@ func namedOtherwise(c docker.Container, img registry.Image) bool {
 }
 
 // isFrom tells whether an image of the server is the one of a registry's digest.
-// Docker's containerd image store uses that digest as the ID, and forgets the
-// registry's digests of an image that lost its tag; the older store has another
-// ID, and keeps them.
 func (r *reader) isFrom(ctx context.Context, id, digest string) (bool, error) {
 	if id == digest {
 		return true, nil
@@ -151,12 +159,22 @@ func (r *reader) isFrom(ctx context.Context, id, digest string) (bool, error) {
 		if err != nil && !errors.Is(err, docker.ErrNoImage) {
 			return false, err
 		}
-		for _, name := range d.Registry {
-			if img, err := registry.ParseName(name); err == nil {
-				known = append(known, img.Digest)
-			}
-		}
+		known = Digests(id, d)
 		r.digests[id] = known
 	}
 	return slices.Contains(known, digest), nil
+}
+
+// Digests are those a registry may know an image of the server by. Docker's
+// containerd image store uses the registry's digest as the ID, and forgets the
+// registry's digests of an image that lost its tag; the older store has another
+// ID, and keeps them.
+func Digests(id string, d docker.ImageDigests) []string {
+	out := []string{id}
+	for _, name := range d.Registry {
+		if img, err := registry.ParseName(name); err == nil && !slices.Contains(out, img.Digest) {
+			out = append(out, img.Digest)
+		}
+	}
+	return out
 }

@@ -227,3 +227,47 @@ func TestAServiceThatSharesANamespaceIsReplacedAlone(t *testing.T) {
 		}
 	}
 }
+
+// Compose downloads the image of a service whose pull_policy says so each time
+// it is deployed: it would bring back an image that was left. The other services
+// follow their file.
+func TestAnImageThatWasLeftIsNotDownloadedAgain(t *testing.T) {
+	file := func(policy string) []byte {
+		return []byte("services:\n  app: {image: 'app:1', pull_policy: " + policy + "}\n  db: {image: 'db:1', pull_policy: always}\n" +
+			"  same: {image: 'app:1', pull_policy: always}\n")
+	}
+	for name, deploy := range map[string]func(m *Manager, policy string) error{
+		"apply changes": func(m *Manager, policy string) error {
+			return m.Deploy(context.Background(), "s", file(policy), nil, nil)
+		},
+		"recreate": func(m *Manager, policy string) error {
+			return m.Recreate(context.Background(), "s", file(policy), nil, nil, []string{"app", "db", "same"})
+		},
+	} {
+		for _, policy := range []string{"always", "every_1h", "never"} {
+			for _, left := range []bool{false, true} {
+				e, m := startAppAndDatabase(t)
+				m.SetImagesLeft(func(_ context.Context, stack string) (map[string]bool, error) {
+					return map[string]bool{"app:1": left && stack == "s"}, nil
+				})
+				if err := deploy(m, policy); err != nil {
+					t.Fatalf("%s, %s: %v", name, policy, err)
+				}
+				var downloads []string
+				for _, c := range e.changes {
+					if image, ok := strings.CutPrefix(c, "POST images/create "); ok && !slices.Contains(downloads, image) {
+						downloads = append(downloads, image)
+					}
+				}
+				slices.Sort(downloads)
+				want := []string{"docker.io/library/app", "docker.io/library/db"}
+				if left {
+					want = want[1:]
+				}
+				if !slices.Equal(downloads, want) {
+					t.Errorf("%s, %s, left %v: downloads %q, want %q", name, policy, left, downloads, want)
+				}
+			}
+		}
+	}
+}

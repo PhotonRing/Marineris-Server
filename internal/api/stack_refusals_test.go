@@ -55,6 +55,7 @@ var whileUpdating = []struct {
 	{"POST /api/stacks/{name}/services/{service}/restart", refusedMeanwhile, nil},
 	{"POST /api/stacks/{name}/services/{service}/recreate", refusedMeanwhile, nil},
 	{"POST /api/stacks/{name}/services/{service}/update", refusedMeanwhile, nil},
+	{"POST /api/stacks/{name}/services/{service}/return", refusedMeanwhile, nil},
 
 	{"PUT /api/stacks/{name}/icons/{service}", allowedMeanwhile, map[string]any{"data": base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\n0000"))}},
 	{"GET /api/stacks/{name}/icons/{service}/image", allowedMeanwhile, nil},
@@ -219,9 +220,12 @@ func TestAnUpdateThatCannotStartSaysWhy(t *testing.T) {
 			t.Parallel()
 			e, _, bob := deployedHome(t)
 			tc.prepare(t, e, bob)
-			r := bob.do("POST", "/api/stacks/home/services/app/update", nil)
-			if got := fmt.Sprintf("%d %s", r.Status, r.code()); got != tc.want {
-				t.Errorf("%s, want %s: %s", got, tc.want, r.Raw)
+			// A return is refused for the same reasons.
+			for _, action := range []string{"update", "return"} {
+				r := bob.do("POST", "/api/stacks/home/services/app/"+action, nil)
+				if got := fmt.Sprintf("%d %s", r.Status, r.code()); got != tc.want {
+					t.Errorf("%s: %s, want %s: %s", action, got, tc.want, r.Raw)
+				}
 			}
 			e.srv.Wait()
 			if slices.ContainsFunc(e.stacks.calls, func(c string) bool { return strings.HasPrefix(c, "download:") }) {
@@ -278,5 +282,10 @@ func TestEveryAdministratorUpdatesAnAcceptedStack(t *testing.T) {
 	e.srv.Wait()
 	if got := e.engine.running("home", "app"); got != newer {
 		t.Errorf("the app runs %s", got)
+	}
+	mustAccepted(t, bob, "/api/stacks/home/services/app/return")
+	e.srv.Wait()
+	if got := e.engine.running("home", "app"); got != older {
+		t.Errorf("after the return the app runs %s", got)
 	}
 }
