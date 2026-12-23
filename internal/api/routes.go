@@ -289,6 +289,10 @@ func (s *Server) table() []Route {
 		{D, "/api/stacks/{name}/icons/{service}", Authed, Administrator, false, s.handleServiceIconDelete},
 		{D, "/api/stacks/{name}", StepUp, Administrator, false, s.handleStackDelete},
 
+		// The check for Updates
+		{G, "/api/updates/check", Authed, Administrator, false, s.handleUpdateCheck},
+		{P, "/api/updates/check", Authed, Administrator, false, s.handleUpdateCheckStart},
+
 		// Volumes and networks
 		{G, "/api/volumes", Authed, Administrator, false, s.handleVolumeList},
 		{D, "/api/volumes/{name}", StepUp, Administrator, false, s.handleVolumeDelete},

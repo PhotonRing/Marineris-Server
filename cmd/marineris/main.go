@@ -33,6 +33,7 @@ import (
 	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/icons"
 	"github.com/photonring/marineris-server/internal/netguard"
+	"github.com/photonring/marineris-server/internal/registry"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/setup"
 	"github.com/photonring/marineris-server/internal/stacks"
@@ -274,6 +275,7 @@ func serve() error {
 		Docker:           dk,
 		Stacks:           stk,
 		CrowdSec:         crowdsecAPI,
+		Registry:         registry.New(),
 		Certs:            certs.NewChecker(a.cfg.CaddyTLSAddr),
 		Icons:            icons.NewFetcher(),
 		Stats:            sampler,

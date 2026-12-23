@@ -12,8 +12,10 @@ import (
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/opencontainers/go-digest"
 
 	"github.com/photonring/marineris-server/internal/docker"
+	"github.com/photonring/marineris-server/internal/registry"
 	"github.com/photonring/marineris-server/internal/stacks"
 )
 
@@ -75,6 +77,11 @@ type fakeEngine struct {
 	// download of the name brings.
 	tags     map[string]string
 	registry map[string]published
+	// olderStore: Docker's image store before containerd's, where the ID of an
+	// image is not the registry's digest. cameFrom are then the names an image was
+	// downloaded under, by ID: Docker keeps them once the tag has moved.
+	olderStore bool
+	cameFrom   map[string][]string
 	// containers, the oldest first.
 	containers []*engineContainer
 	made       int
@@ -115,7 +122,7 @@ type engineContainer struct {
 
 func newFakeEngine() *fakeEngine {
 	return &fakeEngine{clock: &fakeClock{now: time.Date(2026, 12, 23, 4, 0, 0, 0, time.UTC)},
-		lives: map[string][]moment{}, tags: map[string]string{}, registry: map[string]published{}, replaceErr: map[string]error{},
+		lives: map[string][]moment{}, tags: map[string]string{}, registry: map[string]published{}, replaceErr: map[string]error{}, cameFrom: map[string][]string{},
 		healthchecks: map[string]docker.Healthcheck{}, replicas: map[string]int{}, others: map[string][]moment{}}
 }
 
@@ -126,7 +133,46 @@ func imageNo(n int) string { return fmt.Sprintf("sha256:%064x", n) }
 func (f *fakeEngine) has(name, id string, life []moment) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.arrives(name, id, life)
+}
+
+// arrives puts an image that comes from a registry on the server. The caller
+// holds mu.
+func (f *fakeEngine) arrives(name, id string, life []moment) {
 	f.lives[id], f.tags[name] = life, id
+	if !slices.Contains(f.cameFrom[id], name) {
+		f.cameFrom[id] = append(f.cameFrom[id], name)
+	}
+}
+
+// digestOf is the registry's digest of an image.
+func (f *fakeEngine) digestOf(id string) string {
+	if f.olderStore {
+		return digest.FromString(id).String()
+	}
+	return id
+}
+
+// digests are what Docker says identifies an image, by its ID or a name.
+func (f *fakeEngine) digests(ref string) (docker.ImageDigests, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := ref
+	for name, tagged := range f.tags {
+		if img, err := registry.ParseName(name); err == nil && (name == ref || img.String() == ref) {
+			id = tagged
+		}
+	}
+	if _, ok := f.lives[id]; !ok {
+		return docker.ImageDigests{}, docker.ErrNoImage
+	}
+	out := docker.ImageDigests{ID: id}
+	for _, name := range f.cameFrom[id] {
+		if f.olderStore || f.tags[name] == id {
+			out.Registry = append(out.Registry, name[:strings.LastIndex(name, ":")]+"@"+f.digestOf(id))
+		}
+	}
+	return out, nil
 }
 
 // publishes makes an image the one the registry gives for a name.
@@ -268,9 +314,20 @@ func (f *fakeEngine) download(ctx context.Context, images []stacks.ServiceImage)
 		if !ok {
 			return errors.New("manifest unknown: " + i.Image)
 		}
-		f.lives[p.id], f.tags[i.Image] = p.life, p.id
+		f.arrives(i.Image, p.id, p.life)
 	}
 	return f.downloadErr
+}
+
+// downloadMissing does what Compose does before it makes containers.
+func (f *fakeEngine) downloadMissing(images []stacks.ServiceImage) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, i := range images {
+		if p, ok := f.registry[i.Image]; ok && f.tags[i.Image] == "" {
+			f.arrives(i.Image, p.id, p.life)
+		}
+	}
 }
 
 // replace gives services new containers, from the images on the server. Without
@@ -327,6 +384,10 @@ func (f *fakeDocker) ImageID(_ context.Context, name string) (string, error) {
 		return id, nil
 	}
 	return "", docker.ErrNoImage
+}
+
+func (f *fakeDocker) ImageDigests(_ context.Context, ref string) (docker.ImageDigests, error) {
+	return f.engine.digests(ref)
 }
 
 func (f *fakeDocker) TagImage(_ context.Context, id, name string) error {

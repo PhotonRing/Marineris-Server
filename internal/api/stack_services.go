@@ -13,6 +13,7 @@ import (
 	"github.com/photonring/marineris-server/internal/icons"
 	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
+	"github.com/photonring/marineris-server/internal/updatecheck"
 	"github.com/photonring/marineris-server/internal/validate"
 )
 
@@ -62,6 +63,8 @@ type serviceView struct {
 	IconSource string             `json:"icon_source"` // "" or "custom"
 	State      string             `json:"state"`
 	Containers []docker.Container `json:"containers"`
+	// Check is whether it has an Update available; null without a container.
+	Check *updatecheck.State `json:"update_check"`
 }
 
 type stackSummary struct {
@@ -77,6 +80,9 @@ type stackSummary struct {
 	PendingChanges bool `json:"pending_changes"`
 	// Update is the Update that runs, or the last one; null when there was none.
 	Update *updateView `json:"update"`
+	// UpdateAvailable: one of the services has an Update available.
+	UpdateAvailable bool      `json:"update_available"`
+	LastCheck       checkView `json:"last_check"`
 	// UpdateProblem is what keeps every stack from being updated (updateProblem).
 	UpdateProblem string `json:"update_problem,omitempty"`
 }
@@ -185,9 +191,25 @@ func (s *Server) handleStackServices(w http.ResponseWriter, r *http.Request, rc 
 	if err != nil {
 		return err
 	}
-	sum, err := s.stackServices(ctx, st, s.listContainers(ctx))
+	cs := s.listContainers(ctx)
+	sum, err := s.stackServices(ctx, st, cs)
 	if err != nil {
 		return err
+	}
+	// Before the states: those of a check that ends in between are then shown
+	// as still running, and asked for again.
+	if sum.LastCheck, err = s.lastCheck(ctx); err != nil {
+		return err
+	}
+	checks, err := s.checkStates(ctx, []*store.Stack{st}, cs)
+	if err != nil {
+		return err
+	}
+	sum.UpdateAvailable = anyAvailable(checks[st.Name])
+	for i := range sum.Services {
+		if state, known := checks[st.Name][sum.Services[i].Name]; known {
+			sum.Services[i].Check = &state
+		}
 	}
 	if sum.Update, err = s.stackUpdate(ctx, st.Name); err != nil {
 		return err
@@ -307,7 +329,9 @@ func (s *Server) recreate(r *http.Request, rc *reqCtx, st *store.Stack, env stri
 	if err != nil {
 		return err
 	}
+	downloaded := s.downloading(ctx, st)
 	err = s.Stacks.Recreate(ctx, st.Name, []byte(st.Compose), []byte(env), accepted, services, pull)
+	downloaded(ctx)
 	action, target := "stack.recreate", st.Name
 	if pull {
 		action = "stack.update"
@@ -699,7 +723,10 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 		unapplied = s.commit(ctx, rc, "stack "+oldName+" renamed to "+newName, affectsCaddy, nil)
 	}
 	if deployed {
-		if err := s.Stacks.Deploy(ctx, newName, compose, []byte(env), accepted); err != nil {
+		downloaded := s.downloading(ctx, &next)
+		err := s.Stacks.Deploy(ctx, newName, compose, []byte(env), accepted)
+		downloaded(ctx)
+		if err != nil {
 			s.audit(r, rc, "stack.deploy", newName, false, err.Error())
 			return dockerErr(err)
 		}

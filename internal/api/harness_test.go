@@ -357,7 +357,9 @@ func (f *fakeStacks) Deploy(ctx context.Context, name string, c, e []byte, accep
 		return err
 	}
 	f.record("deploy:" + name)
-	return f.engine.replace(name, f.Images(ctx, name, c, e), false)
+	images := f.Images(ctx, name, c, e)
+	f.engine.downloadMissing(images)
+	return f.engine.replace(name, images, false)
 }
 func (f *fakeStacks) Recreate(ctx context.Context, name string, c, e []byte, accepted []stacks.Acceptance, services []string, _ bool) error {
 	if _, err := f.manager().Deployable(ctx, name, c, e, accepted); err != nil {
@@ -416,6 +418,7 @@ type env struct {
 	caddy    *fakeCaddy
 	docker   *fakeDocker
 	engine   *fakeEngine // of docker and stacks
+	registry *fakeRegistry
 	stacks   *fakeStacks
 	crowdsec *fakeCrowdSec
 	// crowdsecClient is the server's real client of the fake CrowdSec.
@@ -497,6 +500,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	log := slog.New(slog.NewTextHandler(out, nil))
 	fc, fd, fap := &fakeCaddy{}, newFakeDocker(), &fakeAutheliaPasskeys{}
 	fs := &fakeStacks{server: marinerisDocker{}, engine: fd.engine}
+	freg := newFakeRegistry(t, fd.engine)
 	fcs := newFakeCrowdSec(t)
 	csc := crowdsec.New(fcs.URL, func() (string, error) { return "machine-password", nil })
 	csc.BouncerKey = func() (string, error) { return "bouncer-key", nil }
@@ -514,11 +518,12 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		Throttle:         auth.NewThrottle(),
 		Email:            &email.Sender{},
 		Configs:          cm, Docker: fd, Stacks: fs, CrowdSec: csc,
+		Registry:    freg.client(),
 		UpdateClock: fd.engine.clock,
 		Log:         log, Version: "test",
 		UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>ui</html>")) }),
 	})
-	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out}
+	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)
 	e.edge = httptest.NewServer(srv.Handler(Edge))

@@ -121,6 +121,13 @@ Marineris finds out by asking for both with an image ID that cannot exist: `403`
 from the proxy, `404` from Docker. Each Update asks again. The pages ask until the
 answer is yes, so a new file is noticed without a restart of Marineris.
 
+`internal/updatecheck` tells which services have an Update available. A check asks the
+registries (`internal/registry`) for the digest each image name leads to now, each
+name once, and keeps the answers by name. The state of a service is computed when it
+is read, from that answer and the image its **container** runs: it changes with the
+container, without another check. What Docker downloads in between counts as the
+registry's last answer.
+
 ## Listeners
 
 | Listener | Reachable from | Serves |

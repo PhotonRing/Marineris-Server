@@ -484,6 +484,8 @@ func parseEnv(env []byte) (map[string]string, error) {
 type ServiceImage struct {
 	Service string `json:"service"`
 	Image   string `json:"image"`
+	// PullPolicy is what the file says of downloading it, "" when nothing.
+	PullPolicy string `json:"-"`
 	// Task: another service waits for it to end (service_completed_successfully).
 	Task bool `json:"-"`
 	// ContainerName is the name the file gives its container, if any.
@@ -507,8 +509,9 @@ func (m *Manager) Images(ctx context.Context, name string, composeYAML, env []by
 		}
 	}
 	for _, service := range slices.Sorted(maps.Keys(project.Services)) {
-		out = append(out, ServiceImage{Service: service, Image: project.Services[service].Image, Task: tasks[service],
-			ContainerName: project.Services[service].ContainerName})
+		s := project.Services[service]
+		out = append(out, ServiceImage{Service: service, Image: s.Image, PullPolicy: s.PullPolicy, Task: tasks[service],
+			ContainerName: s.ContainerName})
 	}
 	return out
 }

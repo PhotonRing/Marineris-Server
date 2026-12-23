@@ -18,10 +18,12 @@
   import { deletedToast } from '../lib/keptvolumes.js';
   import { path, navigate, link } from '../lib/router.js';
   import { app, toast } from '../lib/state.svelte.js';
+  import { fromNow } from '../lib/fromnow.js';
   import { isUpdating, updatingNote } from '../lib/stackupdate.js';
   import Modal from '../components/Modal.svelte';
   import AppIcon from '../components/AppIcon.svelte';
   import StateBadge from '../components/StateBadge.svelte';
+  import UpdateCheck from '../components/UpdateCheck.svelte';
   import ListEditor from '../components/ListEditor.svelte';
   import EnvEditor from '../components/EnvEditor.svelte';
   import MountsEditor from '../components/MountsEditor.svelte';
@@ -257,6 +259,31 @@
     else toast(outdated ? changedUnderText : changed, 'error');
   }
 
+  // The check covers every stack; it goes on when this page is left.
+  let checking = $state(false);
+  let left = false;
+  onDestroy(() => (left = true));
+
+  async function checkNow() {
+    checking = true;
+    const before = summary.last_check.finished_at;
+    try {
+      await post('/api/updates/check');
+      do {
+        await new Promise((done) => setTimeout(done, 1000));
+        if (left) return;
+        await loadSummary();
+      } while (!error && summary.last_check.running);
+      if (error) return;
+      if (summary.last_check.finished_at === before) toast('The check did not finish: the log of Marineris says why', 'error');
+      else toast(summary.update_available ? 'Check finished: an Update is available for this stack' : 'Check finished: no Update found for this stack');
+    } catch (err) {
+      toast(describe(err), 'error');
+    } finally {
+      checking = false;
+    }
+  }
+
   const stackAction = (action, done) => run(action, () => post(`${base}/${action}`), done);
 
   async function doRename(e) {
@@ -395,7 +422,14 @@
             {#if stack.policy === 'refused' && !stack.reserved}<span class="badge error" title="It cannot be deployed as it is: the reasons are below">refused</span>{/if}
             {#if stack.policy === 'accepted'}<span class="badge" title="The Owner accepted settings that can give its containers control of the server">unsafe, accepted</span>{/if}
             {#if summary.pending_changes}<span class="badge warn" title="compose.yaml was saved after the last deployment: press Apply changes">changes not applied</span>{/if}
+            {#if summary.update_available}<span class="badge info" title="The registry has a newer image under the tag a service follows">Update available</span>{/if}
           </div>
+          {#if deployed && !stack.reserved}
+            <div class="row small last-check">
+              <span class="muted">{summary.last_check.finished_at ? `Last check for Updates: ${fromNow(summary.last_check.finished_at)}` : 'Never checked for Updates'}</span>
+              <button class="small" disabled={checking || summary.last_check.running} onclick={checkNow} title="Ask the registries whether they have a newer image for the services of every stack. Nothing is downloaded">{checking || summary.last_check.running ? 'Checking…' : 'Check now'}</button>
+            </div>
+          {/if}
         </div>
       </div>
       <div class="row">
@@ -468,6 +502,7 @@
               <span class="service-text">
                 <span class="service-name">{s.name}{#if s.main}<span class="main-star" title="Main service: its icon is the stack's"><Star size={13} aria-label="main service" /></span>{/if}</span>
                 <span class="muted small service-image">{s.image}</span>
+                {#if s.update_check?.state === 'update_available'}<span><span class="badge info">Update available</span></span>{/if}
               </span>
               <span class="dot {s.state === 'running' ? 'ok' : s.state === 'not_deployed' ? '' : s.state === 'stopped' || s.state === 'unhealthy' ? 'error' : 'warn'}" title={s.state}></span>
             </button>
@@ -512,11 +547,12 @@
           {/if}
         {:else if svc && form}
           <div class="spread">
-            <div class="row">
+            <div class="row service-head">
               <AppIcon src={svc.icon} name={svc.name} size={40} />
               <div>
                 <h3 class="no-margin">{svc.name}</h3>
                 <div class="row small"><StateBadge state={svc.state} /><span class="muted mono">{svc.image}</span></div>
+                {#if svc.update_check}<UpdateCheck check={svc.update_check} />{/if}
               </div>
             </div>
             <div class="row">

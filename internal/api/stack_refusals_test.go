@@ -59,6 +59,9 @@ var whileUpdating = []struct {
 	{"PUT /api/stacks/{name}/icons/{service}", allowedMeanwhile, map[string]any{"data": base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\n0000"))}},
 	{"GET /api/stacks/{name}/icons/{service}/image", allowedMeanwhile, nil},
 	{"DELETE /api/stacks/{name}/icons/{service}", allowedMeanwhile, nil},
+
+	{"GET /api/updates/check", allowedMeanwhile, nil},
+	{"POST /api/updates/check", allowedMeanwhile, nil},
 }
 
 func TestEveryActionOnAStackSaysWhetherAnUpdateRefusesIt(t *testing.T) {
@@ -69,7 +72,7 @@ func TestEveryActionOnAStackSaysWhetherAnUpdateRefusesIt(t *testing.T) {
 	}
 	for _, rt := range newEnv(t).srv.Routes() {
 		route := rt.Method + " " + rt.Pattern
-		if (strings.HasPrefix(rt.Pattern, "/api/stack") || strings.HasPrefix(rt.Pattern, "/api/container")) && !answered[route] {
+		if (strings.HasPrefix(rt.Pattern, "/api/stack") || strings.HasPrefix(rt.Pattern, "/api/container") || strings.HasPrefix(rt.Pattern, "/api/updates")) && !answered[route] {
 			t.Errorf("%s: whileUpdating does not say whether it is refused during an update", route)
 		}
 		delete(answered, route)
@@ -143,7 +146,7 @@ func TestNothingChangesAStackDuringItsUpdate(t *testing.T) {
 		if a.refused {
 			continue
 		}
-		if r := ask(a.route, a.body); r.Status != http.StatusOK {
+		if r := ask(a.route, a.body); r.Status != http.StatusOK && r.Status != http.StatusAccepted {
 			t.Errorf("%s: %d %s", a.route, r.Status, r.Raw)
 		}
 	}
