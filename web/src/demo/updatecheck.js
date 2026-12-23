@@ -22,8 +22,11 @@ export function imageToRun(im, name, pull) {
   return im.local[name];
 }
 
+// Pinned by digest: it never has an Update.
+export const isPinned = (name) => name.includes('@');
+
 export function askRegistry(im, name) {
-  if (name.includes('@')) return;
+  if (isPinned(name)) return;
   const { digest, reason, failure } = inRegistry(im, name);
   if (failure) im.answers[name] = { ...im.answers[name], failure };
   else im.answers[name] = { digest, reason, at: new Date().toISOString() };
@@ -34,7 +37,7 @@ const tagOf = (name) => name.split('/').pop().split(':')[1] || 'latest';
 // The state of a service; null without a container.
 export function checkState(im, name, containers) {
   if (!containers.length) return null;
-  if (name.includes('@')) return { state: 'pinned' };
+  if (isPinned(name)) return { state: 'pinned' };
   const tag = tagOf(name);
   if (containers.some((c) => c.image !== name)) return { state: 'not_checked', tag, reason: 'not_applied' };
   const a = im.answers[name] || {};

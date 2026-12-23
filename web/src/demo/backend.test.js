@@ -102,7 +102,7 @@ test('what would change a stack is refused during its update', async (t) => {
   for (const [method, path] of [
     ['PUT', '/api/stacks/media'], ['DELETE', '/api/stacks/media'],
     ...['accept', 'deploy', 'down', 'restart', 'start', 'rename', 'update'].map((a) => ['POST', `/api/stacks/media/${a}`]),
-    ['PUT', '/api/stacks/media/services/jellyfin'],
+    ['PUT', '/api/stacks/media/services/jellyfin'], ['PUT', '/api/stacks/media/services/jellyfin/automatic'],
     ...['start', 'stop', 'restart', 'recreate', 'update'].map((a) => ['POST', `/api/stacks/media/services/jellyfin/${a}`]),
     ...['start', 'stop', 'restart'].map((a) => ['POST', `/api/containers/${container.name}/${a}`]),
     ['DELETE', `/api/containers/${container.name}`],

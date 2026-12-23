@@ -9,7 +9,7 @@ const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
 const service = (name, extra = {}) => {
   const container = { id: name, name: `media-${name}-1`, image: `example/${name}:2`, state: 'running', status: 'Up 2 minutes', health: 'healthy', created: 0, ports: [], stack: 'media', service: name, networks: ['media_default'], system: false, routable: false };
   return { name, image: container.image, restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: name === 'app', icon: '', icon_source: '', state: 'running', containers: [container],
-    update_check: { state: 'up_to_date', tag: '2', checked_at: ago(60) }, previous_image: null, ...extra };
+    update_check: { state: 'up_to_date', tag: '2', checked_at: ago(60) }, previous_image: null, automatic: false, pinned: false, ...extra };
 };
 const base = { services: ['app', 'database'], updated: ['app', 'database'], actor: 'lea', started_at: ago(9) };
 const ended = { ...base, ended_at: ago(5) };

@@ -1,3 +1,5 @@
+import { expect } from '@playwright/test';
+
 // A picture of the page, named after its width, when E2E_SHOTS names a folder.
 export async function shot(page, name) {
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${page.viewportSize().width}.png`, fullPage: true });
@@ -49,4 +51,14 @@ export const call = (page, ...args) => page.evaluate(async (args) => {
 
 export async function changeSettings(page, change) {
   await call(page, 'PUT', '/api/settings', { ...await call(page, 'GET', '/api/settings'), ...change });
+}
+
+// Once ownership is handed over, admin is any other Administrator.
+export async function handOver(page) {
+  await page.goto('./#/users/2');
+  page.on('dialog', (d) => d.accept());
+  await page.getByRole('checkbox', { name: 'Administrator (admins)' }).check();
+  await page.getByRole('button', { name: 'Save Groups' }).click();
+  await page.getByRole('button', { name: 'Make Owner…' }).click();
+  await expect(page.locator('.toast', { hasText: 'lea is now the Owner' })).toBeVisible();
 }

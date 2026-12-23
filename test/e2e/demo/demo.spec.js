@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { newestVersion } from '../../../web/scripts/changelog-version.js';
-import { progress, update, call, watch } from './helpers.js';
+import { progress, update, call, handOver, watch } from './helpers.js';
 
 test('every page of the demo renders, signed in, with sample data', async ({ page }) => {
   const problems = watch(page);
@@ -961,16 +961,6 @@ test('access to Docker that the server does not allow says who can', async ({ pa
   await page.getByRole('button', { name: 'Check policy' }).click();
   await expect(page.getByRole('list', { name: 'Policy findings' })).toContainText(/MARINERIS_ALLOWED_BIND_ROOTS=.*\(the Owner can accept it once the server allows it\)/);
 });
-
-// Once ownership is handed over, admin is any other Administrator.
-async function handOver(page) {
-  await page.goto('./#/users/2');
-  page.on('dialog', (d) => d.accept());
-  await page.getByRole('checkbox', { name: 'Administrator (admins)' }).check();
-  await page.getByRole('button', { name: 'Save Groups' }).click();
-  await page.getByRole('button', { name: 'Make Owner…' }).click();
-  await expect(page.locator('.toast', { hasText: 'lea is now the Owner' })).toBeVisible();
-}
 
 test('other Administrators run an accepted stack, and only the Owner changes it', async ({ page }) => {
   const problems = watch(page);

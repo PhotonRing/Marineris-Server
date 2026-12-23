@@ -12,7 +12,7 @@ import { overrides } from './override.js';
 import { parseServices, editService, topVolumes } from './compose.js';
 import { checkStack, imagesOf, isReadable, lockedVolumes, volumesOf } from './policy.js';
 import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from './acceptance.js';
-import { askRegistry, checkState, imageToRun, refusedSchedule, scheduleText } from './updatecheck.js';
+import { askRegistry, checkState, imageToRun, isPinned, refusedSchedule, scheduleText } from './updatecheck.js';
 import { isUpdating } from '../lib/stackupdate.js';
 import { sharedText, titleError, visibleTextError } from '../lib/titles.js';
 
@@ -31,8 +31,8 @@ const notInDemo = (what) => fail(400, 'demo', `${what} needs a real server: not 
 const unconfirmed = () => (Date.now() - confirmedAt > 10 * 60000 ? fail(403, 'reauth_required', 'confirm your identity to continue') : null);
 const iso = () => new Date().toISOString();
 
-function audit(action, target, details = '', success = true) {
-  db.audit.unshift({ id: nextId++, at: iso(), actor: 'admin', ip: '203.0.113.24', action, target, success, details });
+function audit(action, target, details = '', success = true, actor = 'admin') {
+  db.audit.unshift({ id: nextId++, at: iso(), actor, ip: actor === 'admin' ? '203.0.113.24' : '', action, target, success, details });
 }
 
 // Every change goes through "validate, snapshot, apply" on the real server:
@@ -320,16 +320,47 @@ const stackChanged = () => fail(409, 'stack_changed', 'the stack changed meanwhi
 const stackVersion = (s) => JSON.stringify([s.compose, s.env]);
 
 function stackDetail(s) {
-  const { acceptances: _, ...shown } = s;
+  const { acceptances: _, automatic: __, ...shown } = s;
   return { ...shown, reserved: s.name === OWN_PROJECT, version: stackVersion(s), locked: !!s.acceptances.length, images: imagesOf(s.compose, s.env), ...stackReview(s) };
 }
 
 // Saves a stack, without the acceptances that match no finding any more. A file
-// that cannot be read keeps them all.
+// that cannot be read keeps them all. Returns what the answer adds.
 function saveStack(s, change) {
   Object.assign(s, change, { updated_at: iso() });
   const findings = stackFindings(s);
   if (isReadable(s.compose, s.env) && findings.every((f) => f.setting)) s.acceptances = keepAccepted(findings, s.acceptances);
+  return settleAutomatic(s);
+}
+
+// Whether a stack has an unsafe setting, accepted or not.
+const isUnsafe = (s) => s.acceptances.length > 0 || stackFindings(s).some((f) => f.level === 'unsafe');
+
+// The services updated automatically: same rules as internal/store/automatic.go.
+// s.automatic has, by service, whether the stack was unsafe when it was chosen.
+const automaticOf = (s, unsafe = isUnsafe(s)) => Object.keys(s.automatic || {}).filter((name) => s.automatic[name] || !unsafe);
+
+// Ends the choices that no longer hold, and returns { automatic_off } with those
+// an unsafe setting ended.
+function settleAutomatic(s) {
+  if (!isReadable(s.compose, s.env)) return {};
+  const has = parseServices(s.compose).map((d) => d.name);
+  const unsafe = isUnsafe(s);
+  const end = (names, why) => {
+    for (const name of names) {
+      delete s.automatic[name];
+      audit('stack.service.automatic', `${s.name}/${name}`, `off: ${why}`, true, 'Marineris');
+    }
+  };
+  const chosen = Object.keys(s.automatic || {});
+  end(chosen.filter((name) => !has.includes(name)), 'the stack no longer has this service');
+  if (!unsafe) {
+    for (const name of Object.keys(s.automatic || {})) s.automatic[name] = false;
+    return {};
+  }
+  const off = chosen.filter((name) => has.includes(name) && !s.automatic[name]);
+  end(off, 'the stack has an unsafe setting');
+  return off.length ? { automatic_off: off } : {};
 }
 
 // Refuses a change of a locked stack to anyone but the Owner.
@@ -517,20 +548,22 @@ function updatesOf(s, { name, image }, containers) {
 function stackServices(s) {
   const defs = parseServices(s.compose);
   let routed = '';
+  const unsafe = isUnsafe(s);
+  const automatic = automaticOf(s, unsafe);
   const services = defs.map((d) => {
     const containers = db.containers.filter((c) => c.stack === s.name && c.service === d.name);
     // Services own their icons; routes follow them (never the opposite).
     const icon = db.serviceIcons.get(`${s.name}/${d.name}`) || '';
     const route = db.routes.find((r) => r.kind === 'container' && containers.some((c) => c.name === r.target.container));
     if (route && !routed) routed = d.name;
-    return { ...d, icon, icon_source: icon ? 'custom' : '', state: containersState(containers), containers, ...updatesOf(s, d, containers) };
+    return { ...d, icon, icon_source: icon ? 'custom' : '', state: containersState(containers), containers, ...updatesOf(s, d, containers), pinned: isPinned(d.image), automatic: automatic.includes(d.name) && !isPinned(d.image) };
   });
   const main = defs.find((d) => d.labels.some((l) => l.key === 'io.marineris.main' && l.value === 'true'))?.name || routed || defs[0]?.name || '';
   for (const v of services) v.main = v.name === main;
   let state = containersState(services.flatMap((v) => v.containers));
   if ((state === 'running' || state === 'starting') && services.some((v) => !v.containers.length)) state = 'partial';
   const available = services.some((v) => v.update_check?.state === 'update_available');
-  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pendingChanges(s), update: s.update || null, update_available: available, last_check: { ...db.lastCheck } };
+  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pendingChanges(s), update: s.update || null, update_available: available, last_check: { ...db.lastCheck }, may_choose_automatic: !unsafe || !!db.session?.rights?.owner };
 }
 
 // The name of Marineris's own Compose project: same rule and message as
@@ -1007,9 +1040,9 @@ const routes = [
     const locked = lockedOut(s);
     if (locked) return locked;
     if (b.version && b.version !== stackVersion(s)) return stackChanged();
-    saveStack(s, { compose: b.compose, env: b.env || '' });
+    const off = saveStack(s, { compose: b.compose, env: b.env || '' });
     audit('stack.update', s.name);
-    return ok(stackDetail(s));
+    return ok({ ...stackDetail(s), ...off });
   }],
   ['POST', '/api/stacks/{name}/accept', (p, b) => {
     if (!db.session?.rights?.owner) return fail(403, 'not_allowed', 'you are not allowed to do this');
@@ -1026,7 +1059,8 @@ const routes = [
     // Only values the file holds by itself are logged, as on the server.
     const literal = unsafeSettings(stackFindings({ ...s, env: '' })).map(settingKey);
     audit('stack.accept', s.name, current.map((f) => `${f.service ? `${f.service}: ` : ''}${f.setting} = ${literal.includes(settingKey(f)) ? f.value : '(value not in the file)'}`).join('; '));
-    return ok(stackDetail(s));
+    const off = settleAutomatic(s);
+    return ok({ ...stackDetail(s), ...off });
   }],
   ['POST', '/api/stacks/{name}/rename', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
@@ -1098,11 +1132,26 @@ const routes = [
     const refused = stackFindings({ ...s, compose }).filter((f) => f.level !== 'unsafe');
     if (refused.length) return stackBlocked(refused);
     const pending = pendingChanges(s); // besides this one
-    saveStack(s, { compose });
+    const off = saveStack(s, { compose });
     audit('stack.service.update', `${s.name}/${p.service}`);
     const deployed = !!deploy && !stackBlocked(stackReview(s).findings);
     if (deployed) converge(s, [p.service], { applied: !pending || parseServices(s.compose).length === 1 });
-    return ok({ ...stackDetail(s), deployed });
+    return ok({ ...stackDetail(s), ...off, deployed });
+  }],
+  ['PUT', '/api/stacks/{name}/services/{service}/automatic', (p, b) => {
+    const s = db.stacks.find((x) => x.name === p.name);
+    const service = s && parseServices(s.compose).find((d) => d.name === p.service);
+    if (!service) return notFound();
+    const unsafe = isUnsafe(s);
+    if (unsafe && !db.session?.rights?.owner) return fail(403, 'stack_unsafe', 'this stack has an unsafe setting: only the Owner chooses which of its services are updated automatically');
+    if (b.automatic && isPinned(service.image)) return fail(409, 'pinned', 'the file asks for this exact image: it never has an update');
+    settleAutomatic(s);
+    if (b.automatic !== automaticOf(s, unsafe).includes(p.service)) {
+      if (b.automatic) s.automatic = { ...s.automatic, [p.service]: unsafe };
+      else delete s.automatic[p.service];
+      audit('stack.service.automatic', `${s.name}/${p.service}`, b.automatic ? 'on' : 'off');
+    }
+    return ok({ automatic: b.automatic });
   }],
   ['POST', '/api/stacks/{name}/services/{service}/{action}', (p) => {
     const s = db.stacks.find((x) => x.name === p.name);

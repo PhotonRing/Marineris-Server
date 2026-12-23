@@ -135,6 +135,16 @@ stack or its containers is refused (`update_running`). An Update is itself refus
 it is, or has a saved file that was not applied: an Update never applies one. Changes and
 the start of an Update take turns, per stack.
 
+Which services are updated **automatically** is a choice per service
+(`internal/api/stack_automatic.go`, `internal/store/automatic.go`), off without one. It
+follows a renamed stack and goes with the service or the stack. The server decides who
+changes it: any Administrator, only the Owner once the stack has an unsafe setting,
+accepted or waiting, or could not be checked. Each choice records whether the stack was
+unsafe when it was made. One made before does not hold on a stack that is unsafe now,
+whatever made it so: a save, an acceptance, or another stack that was locked. Saves and
+acceptances delete these, say so in their answer and in the audit log. A stack that has
+no unsafe setting left starts over.
+
 A restart of Marineris in the middle leaves the operation recorded, so the stack still
 refuses changes. At start, before anything is served, `internal/updates/resume.go` puts
 what is recorded back in the queue, ahead of new Updates, and waits for Docker to answer.

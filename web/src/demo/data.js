@@ -178,7 +178,7 @@ export function seed() {
       },
       {
         // An image pinned by digest, and a private one.
-        name: 'documents', acceptances: [], created_at: ago(2700), updated_at: ago(2700), deployed_at: ago(2690), env: '',
+        name: 'documents', acceptances: [], automatic: { paperless: false }, created_at: ago(2700), updated_at: ago(2700), deployed_at: ago(2690), env: '',
         compose: `# Scanned papers, sorted and searchable.\nservices:\n  paperless:\n    image: ghcr.io/paperless-ngx/paperless-ngx:2.20\n    restart: unless-stopped\n    depends_on: [database]\n    volumes:\n      - papers:/usr/src/paperless/media\n  database:\n    image: ${PINNED_IMAGE}\n    restart: unless-stopped\n    volumes:\n      - database:/var/lib/postgresql\n  scanner:\n    image: ghcr.io/mars-example/scanner:3\n    restart: unless-stopped\nvolumes:\n  papers: {}\n  database: {}\n`,
       },
       {

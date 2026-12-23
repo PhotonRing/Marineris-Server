@@ -3,7 +3,7 @@ import { shots } from './crowdsec-health.js';
 import { noUpdates } from './helpers.js';
 
 const container = { id: 'c1', name: 'jellyfin', image: 'jellyfin/jellyfin:10.11', state: 'running', status: 'Up 2 days', health: 'healthy', created: 0, ports: [8096], stack: 'media', service: 'jellyfin', networks: ['media_default'], system: false, routable: false };
-const service = { name: 'jellyfin', image: container.image, restart: 'unless-stopped', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'running', containers: [container] };
+const service = { name: 'jellyfin', image: container.image, restart: 'unless-stopped', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'running', containers: [container], automatic: false, pinned: false };
 const when = '2026-12-20T08:00:00Z';
 
 // An older compose.yml, from answers made up here: serve.sh has no Docker.

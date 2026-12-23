@@ -20,10 +20,12 @@
   import { app, toast } from '../lib/state.svelte.js';
   import { fromNow } from '../lib/fromnow.js';
   import { isPassing, isUpdating, returnOff, stackUpdateOff, updateOff } from '../lib/stackupdate.js';
+  import { describeOff, isUnsafe, serviceChoice, stackChoice } from '../lib/automatic.js';
   import Modal from '../components/Modal.svelte';
   import AppIcon from '../components/AppIcon.svelte';
   import StateBadge from '../components/StateBadge.svelte';
   import UpdateCheck from '../components/UpdateCheck.svelte';
+  import AutomaticChoice from '../components/AutomaticChoice.svelte';
   import ListEditor from '../components/ListEditor.svelte';
   import EnvEditor from '../components/EnvEditor.svelte';
   import MountsEditor from '../components/MountsEditor.svelte';
@@ -68,6 +70,7 @@
   let compose = $state('');
   let envText = $state('');
   let check = $state(null);
+  let automaticOff = $state([]); // services a change stopped updating automatically
   let outdated = $state(false); // unsaved text, of a file that changed since
 
   // Logs.
@@ -122,6 +125,7 @@
     const unsaved = !!stack && (compose !== stack.compose || envText !== stack.env) && (compose !== next.compose || envText !== next.env);
     outdated = unsaved && (outdated || next.version !== stack.version);
     stack = next;
+    if (next.automatic_off) automaticOff = next.automatic_off;
     if (!unsaved) showStored();
   }
 
@@ -270,7 +274,7 @@
   // Tells an error. Someone else may have changed the stack, or the Owner
   // accepted it, while it was open here.
   async function failed(err) {
-    if (['stack_changed', 'stack_locked'].includes(err.code)) await loadStack().catch(() => {});
+    if (['stack_changed', 'stack_locked', 'stack_unsafe'].includes(err.code)) await loadStack().catch(() => {});
     if (err.code === 'update_running') await loadSummary();
     if (err.code !== 'stack_changed') toast(describe(err), 'error');
     else toast(outdated ? changedUnderText : changed, 'error');
@@ -333,6 +337,19 @@
     await tick();
     progress?.focus();
   }
+
+  async function chooseAutomatic(service, automatic) {
+    try {
+      await put(`${base}/services/${encodeURIComponent(service)}/automatic`, { automatic });
+      toast(automatic ? `${service} is updated automatically from now on` : `${service} is no longer updated automatically`);
+      automaticOff = [];
+    } catch (err) {
+      await failed(err);
+    }
+    await loadSummary();
+  }
+
+  let unsafe = $derived(!!stack && isUnsafe(stack));
 
   async function showLogs(service) {
     if (selected !== service) pick(service);
@@ -489,6 +506,10 @@
               <button class="small" disabled={checking || summary.last_check.running} onclick={checkNow} title="Ask the registries whether they have a newer image for the services of every stack. Nothing is downloaded">{checking || summary.last_check.running ? 'Checking…' : 'Check now'}</button>
             </div>
           {/if}
+          {#if !stack.reserved && summary.services.length}
+            {@const choice = stackChoice(summary, unsafe)}
+            <AutomaticChoice label="Update automatically" {choice} disabled={off} onchoose={(on) => chooseAutomatic(choice.service, on)} />
+          {/if}
         </div>
       </div>
       <div class="row">
@@ -527,6 +548,13 @@
       <div class="alert">
         Only the Owner can edit, rename or delete this stack: they accepted settings that can give its containers control of the server. You can
         still start, stop and restart it{stack.policy === 'accepted' ? ', deploy it as it is, update its images' : ''} and change its icons.
+      </div>
+    {/if}
+
+    {#if automaticOff.length}
+      <div class="alert warning spread" role="status">
+        <span>{describeOff(automaticOff, isOwner)}</span>
+        <button onclick={() => (automaticOff = [])}>Close</button>
       </div>
     {/if}
 
@@ -610,6 +638,9 @@
                 <h3 class="no-margin">{svc.name}</h3>
                 <div class="row small"><StateBadge state={svc.state} /><span class="muted mono">{svc.image}</span></div>
                 {#if svc.update_check}<UpdateCheck check={svc.update_check} />{/if}
+                {#key svc.name}
+                  <AutomaticChoice label={`Update ${svc.name} automatically`} choice={serviceChoice(summary, svc, unsafe)} disabled={off} onchoose={(on) => chooseAutomatic(svc.name, on)} />
+                {/key}
                 {#if svc.containers.length}
                   <div class="muted small" id="previous-image">
                     {#if !svc.previous_image}No previous image to return to: there is one after an update.

@@ -49,4 +49,4 @@ export function watchConsole(page) {
 
 // What every answer about the services of a stack says of the Updates, before
 // any check: for the tests that make up such an answer.
-export const noUpdates = { update: null, update_available: false, last_check: { running: false, finished_at: null } };
+export const noUpdates = { update: null, update_available: false, last_check: { running: false, finished_at: null }, may_choose_automatic: true };
