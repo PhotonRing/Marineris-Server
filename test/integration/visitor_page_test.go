@@ -29,8 +29,8 @@ networks:
     external: true
     name: marineris-apps
 `
-	a.must("POST", "/api/stacks", map[string]any{"name": "refusing", "compose": compose})
-	a.must("POST", "/api/stacks/refusing/deploy", nil)
+	a.must("POST", "/api/stacks", map[string]any{"name": "it-refusing", "compose": compose})
+	a.must("POST", "/api/stacks/it-refusing/deploy", nil)
 	target := map[string]any{"container": app, "port": 8000}
 	var routes []string
 	for name, limit := range map[string]any{"refusing": nil, "limited": map[string]any{"events": 1, "window": "1h"}} {
@@ -42,7 +42,7 @@ networks:
 		for _, r := range routes {
 			a.must("DELETE", r, nil)
 		}
-		a.must("DELETE", "/api/stacks/refusing", nil)
+		a.must("DELETE", "/api/stacks/it-refusing", nil)
 	}()
 
 	// want waits for an answer: certificates and Bans take a moment.

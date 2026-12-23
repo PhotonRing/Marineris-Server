@@ -2,9 +2,8 @@
 // (playwright.stack.config.js): what they see without signing in, and the way
 // to the full Hub through Authelia.
 import fs from 'node:fs';
-import { test, expect } from '@playwright/test';
 import { watchEverything } from '../tests/helpers.js';
-import { DOMAIN, PASSWORD, PORTAL, UI, autheliaSignIn, freshCode, openSignIn, owner, ownerAPI, waitServed } from './helpers.js';
+import { test, expect, DOMAIN, PASSWORD, PORTAL, UI, autheliaSignIn, freshCode, openSignIn, owner, ownerAPI, waitServed } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -65,8 +64,8 @@ test('someone who is not signed in sees the apps shown to everyone, then signs i
   const asked = [];
   page.on('request', (r) => asked.push(new URL(r.url()).pathname));
 
-  // Authelia has just restarted: Chromium may still drop what it is loading
-  // (ERR_NETWORK_CHANGED, see openSignIn), and the page is then opened again.
+  // Authelia has just restarted: Chromium may still drop a file of the page
+  // (ERR_NETWORK_CHANGED), and the page is then opened again.
   const visit = (open) => expect(async () => {
     problems.length = asked.length = 0;
     await open();

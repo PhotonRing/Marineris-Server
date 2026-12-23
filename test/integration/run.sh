@@ -3,6 +3,7 @@
 # CA. Needs Docker with its compose plugin, and Go; no sudo.
 #
 #   test/integration/run.sh            # build images, start, test, stop
+#   test/integration/run.sh visitors-hub ...  # these parts of TestStack only
 #   IT_CROWDSEC=0 test/integration/run.sh  # without the CrowdSec tests
 #   KEEP=1 test/integration/run.sh     # leave the stack running afterwards
 #
@@ -16,6 +17,13 @@ set -eu
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
+
+# Go runs nothing, and passes, for a part that does not exist.
+parts=$(sed -n 's/^	\(crowdsecP\|p\)art("\([a-z-]*\)".*/\2/p' test/integration/stack_test.go)
+for p in "$@"; do
+  echo "$parts" | grep -qxF -- "$p" || { echo "No part \"$p\". The parts:" >&2; echo "$parts" >&2; exit 2; }
+done
+only=$(IFS='|'; echo "$*")
 
 IT_TAG="${IT_TAG:-dev}"
 # As in deploy/demo/demo.sh: the containers' user cannot enter /root.
@@ -56,6 +64,16 @@ remove_base() {
   as_root 'rm -rf /base/data /base/certs /base/it.env' && rmdir "$IT_BASE"
 }
 
+# What the tests deploy or create beside the Marineris project. A label finds
+# the volumes and networks: a renamed stack keeps those of its first name.
+remove_deployed() {
+  docker rm -f -v it-web it-unsafe it-refusing it-oidc-app >/dev/null 2>&1 || true
+  for p in it-demo it-demo-renamed it-unsafe it-refusing; do
+    docker network ls -q --filter "label=com.docker.compose.project=$p" | xargs -r docker network rm >/dev/null 2>&1 || true
+    docker volume ls -q --filter "label=com.docker.compose.project=$p" | xargs -r docker volume rm >/dev/null 2>&1 || true
+  done
+}
+
 cleanup() {
   status=$?
   if [ $status -ne 0 ] || [ "${KEEP:-0}" != "1" ]; then
@@ -66,8 +84,9 @@ cleanup() {
   fi
   if [ "${KEEP:-0}" != "1" ]; then
     # First: the apps network cannot be removed while it is on it.
-    docker rm -f it-web >/dev/null 2>&1 || true
+    remove_deployed
     compose down -v --remove-orphans >/dev/null 2>&1 || true
+    docker network rm it-visitors it-scanners it-reloads >/dev/null 2>&1 || true
     remove_base || true
   fi
   exit $status
@@ -102,4 +121,4 @@ ports() {
 }
 ports "before the stack starts"
 compose up -d || { ports "after the failed start"; docker ps -a --format '{{.Names}}: {{.Status}} {{.Ports}}'; exit 1; }
-go test -tags integration -count=1 -v -timeout 20m ./test/integration/
+go test -tags integration -count=1 -v -timeout 20m ${only:+-run "^TestStack$/^($only)$"} ./test/integration/
