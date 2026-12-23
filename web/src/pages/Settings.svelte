@@ -27,10 +27,15 @@
   let busy = $state(false);
   let wasStaging = $state(true);
   let wasSubdomain = '';
+  // The Hub open to people who are not signed in: the box, and what is in force
+  // (s.hub_open_to_visitors). Only a change of the box is sent, so that saving
+  // something else never undoes what another Administrator did meanwhile.
+  let openHub = $state(false);
 
   onMount(async () => {
     try {
       s = await get('/api/settings');
+      openHub = s.hub_open_to_visitors;
       resolvers = (s.dns_resolvers || []).join(', ');
       wasStaging = s.acme_staging;
       wasSubdomain = s.auth_subdomain;
@@ -82,8 +87,10 @@
         hub_title: s.hub_title,
         hub_widgets: widgetList.filter((w) => s.hub_widgets.includes(w.id)).map((w) => w.id),
         hub_background: s.hub_background,
+        ...(openHub !== s.hub_open_to_visitors && { hub_open_to_visitors: openHub }),
       };
       s = await put('/api/settings', body);
+      openHub = s.hub_open_to_visitors;
       wasStaging = s.acme_staging;
       wasSubdomain = s.auth_subdomain;
       app.home = s.home_page;
@@ -91,6 +98,8 @@
       toast('Settings saved and applied');
     } catch (err) {
       error = describe(err);
+      // Caddy or Authelia refused, and the change was undone.
+      if (err.code === 'apply_failed') openHub = s.hub_open_to_visitors;
     } finally {
       busy = false;
     }
@@ -150,6 +159,13 @@
         </div>
       </div>
       <label class="check"><input type="checkbox" bind:checked={s.hub_background} /> Show the background image behind the hub (dimmed for readability; see Branding below)</label>
+      <div class="field mt">
+        <label class="check"><input type="checkbox" bind:checked={openHub} aria-describedby="hov-help" /> Open the Hub to people who are not signed in</label>
+        <div class="help" id="hov-help">They see the apps you show to everyone on the Routes page, and a Sign in button. The rest of Marineris still asks for a sign-in.</div>
+        {#if !s.ui_host.trim()}
+          <div class="alert warning mt">This has no effect until the Marineris web interface has a public hostname (below).</div>
+        {/if}
+      </div>
     </div>
 
     <div class="card">

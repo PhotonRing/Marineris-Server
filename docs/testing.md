@@ -9,7 +9,7 @@ below runs in GitHub Actions (see [When the CI runs](#when-the-ci-runs)).
 | API security | Golden route table; every route × anonymous / missing CSRF / foreign origin / no Origin / cross-site / stale step-up; login, MFA, replay, throttling, fixation, enumeration; secrets never returned; failed apply reverts the DB | `internal/api/*_test.go` | `make test` |
 | Fuzzing | Hostnames, paths, folders, upstream URLs, sealed values, password hashes, compose pre-scan, Caddy JSON injection, the values and texts of Overrides, the names of the Server e-mail, the titles shown to Users, the client IDs, Callback addresses and secret hashes of OIDC clients, the addresses and ranges of Bans | `Fuzz*` | `make fuzz` (CI: seed corpus with the unit tests, 4 min each weekly, in 4 parallel jobs). A test fails when a validator of `internal/validate` has no fuzz test |
 | Real binaries | Generated Caddy config through `caddy validate` (every module and field exists), then run in the real Caddy with a stand-in for CrowdSec: the page of a banned visitor on every site, those of an Override included, and every other error unchanged; generated Authelia config through `authelia validate-config` | `TestCaddyValidate`, `TestCaddyServesTheBannedPage`, `TestAutheliaValidateConfig` | CI job *real-tools* |
-| Browser e2e | Setup wizard, login, wrong credentials, every page without CSP violations, **passkey registration and login** with a virtual authenticator, cookie flags | `test/e2e` | `make e2e` |
+| Browser e2e | Setup wizard, login, wrong credentials, every page without CSP violations, **passkey registration and login** with a virtual authenticator, cookie flags, the Visitors' Hub without Authelia in front (an Invite, Sign in, log out) | `test/e2e` | `make e2e` |
 | Browser e2e, whole stack | Against `deploy/demo/demo.sh up` (Caddy, Authelia, Valkey): [the list](#in-the-browser-on-the-whole-stack) | `test/e2e/stack` | `npx playwright test -c playwright.stack.config.js` in `test/e2e`, on a fresh demo (CI job *e2e-stack*) |
 | Integration | The real compose stack with a test ACME CA (Pebble + DNS): [the list](#in-the-integration-suite) | `test/integration` | `make integration` |
 | Presets with the real apps | Grafana, Paperless-ngx, Forgejo, Gitea and Vaultwarden, set up only with what the OIDC clients page shows, then signed in to with a browser: a User admitted, one off the Allow-list, one without an e-mail, one who already has an account in the app | `test/presets` | `test/presets/run.sh`, by hand before a release that changes a preset (not in the CI) |
@@ -80,6 +80,9 @@ One line per behaviour: a new test adds its own line, next to its subject.
   signed in.
 - The Hub opened to Visitors: the apps shown to everyone, Sign in through
   Authelia to the full Hub, `/settings` straight to the sign-in.
+- With the Hub opened to Visitors: an Invite that ends on the full Hub, logging
+  out that ends on the Visitors' Hub, a sign-in through another app, a session
+  that ends while a page is open.
 - An OIDC sign-in to a small app that is only on the apps network and trusts
   only the stack's CA (`oidc-app/app.mjs`):
   - Consent remembered when the User asks for it, claims received, a wrong

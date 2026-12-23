@@ -3,7 +3,7 @@ import { get, post, api, setCsrf, SIGNED_OUT } from './api.js';
 import { createPasskey, getPasskey } from './webauthn.js';
 
 export const app = $state({
-  meta: null, // { name, listener, setup_complete, ui_host }
+  meta: null, // { name, listener, setup_complete, signed_in, hub_open_to_visitors, ui_host, … }
   session: null, // { user, csrf_token, method, ... }
   visitorsHub: null, // the Hub of someone who is not signed in, while it is open to them
   loading: true,
@@ -33,7 +33,7 @@ export async function loadMeta() {
 // the one of sign-ins: reloading the page often would use it up.
 export async function loadHomeMeta() {
   try {
-    app.meta = await api('GET', '/api/meta', undefined, { redirect: 'manual' });
+    app.meta = await api('GET', '/api/meta', undefined, { signIn: false });
   } catch (err) {
     if (err.code === SIGNED_OUT) return false;
     throw err;
@@ -79,6 +79,7 @@ export async function loadSession() {
     const s = await get('/api/auth/session');
     setCsrf(s.csrf_token);
     app.session = s;
+    app.visitorsHub = null;
   } catch {
     app.session = null;
   }
@@ -108,9 +109,13 @@ export async function setSession(s) {
   await loadSession();
 }
 
+// logout returns true when it leaves the page, for the portal.
 export async function logout() {
   try {
-    await post('/api/auth/logout');
+    await api('POST', '/api/auth/logout', {}, { signIn: false });
+  } catch (err) {
+    // The session had ended already: what follows is the same.
+    if (err.code !== 'unauthenticated' && err.code !== SIGNED_OUT) throw err;
   } finally {
     app.session = null;
     app.home = '';
@@ -119,10 +124,10 @@ export async function logout() {
   // Behind Authelia, its sign-in opens the UI: sign out there too, or the
   // next page would sign in again.
   const portal = app.meta?.portal_url;
-  if (portal) {
-    const back = `https://${app.meta.ui_host}/`;
-    window.location.assign(`${portal}/logout?rd=${encodeURIComponent(back)}`);
-  }
+  if (!portal) return false;
+  const back = `https://${app.meta.ui_host}/`;
+  window.location.assign(`${portal}/logout?rd=${encodeURIComponent(back)}`);
+  return true;
 }
 
 // Passwordless login (or step-up when already logged in).

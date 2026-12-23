@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { failuresOnThePage, oldComposeOnThePage } from './crowdsec-health.js';
 import { searchesOnThePage } from './crowdsec-search.js';
 import { PASSWORD, setupToken, totp, watchConsole } from './helpers.js';
+import { portalInFront, visitorsWithoutAuthelia } from './visitors.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -132,6 +133,30 @@ test('branding: name, accent colour and header icon from the settings', async ({
   await page.getByRole('button', { name: 'Default', exact: true }).click();
   await page.getByRole('button', { name: 'Save branding' }).click();
   await expect(page.locator('.sidebar .wordmark')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('opening the Hub: a refusal shows its reason and unticks the box, and other settings leave it alone', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page);
+  const sent = [];
+  await page.route('**/api/settings', async (route) => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({ status: 502, json: { code: 'apply_failed', error: 'Authelia is not healthy with the new configuration' } });
+  });
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  const box = page.getByRole('checkbox', { name: 'Open the Hub to people who are not signed in' });
+  await expect(box).not.toBeChecked();
+  await box.check();
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Authelia is not healthy with the new configuration');
+  await expect(box).not.toBeChecked();
+  await page.getByLabel('Hub title').fill('Home');
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[0].hub_open_to_visitors).toBe(true);
+  expect(sent[1]).not.toHaveProperty('hub_open_to_visitors');
   expect(problems).toEqual([]);
 });
 
@@ -388,6 +413,17 @@ test('the Dashboard and the CrowdSec page say why CrowdSec cannot be asked, or t
   await failuresOnThePage(page);
   await oldComposeOnThePage(page);
   expect(problems).toEqual([]);
+});
+
+test("without Authelia in front, the Visitors' Hub leads to Marineris's own sign-in, and logging out back to it", async ({ page, browser }) => {
+  test.setTimeout(120_000);
+  await login(page);
+  await visitorsWithoutAuthelia(browser, page, edge);
+});
+
+test('a session that ends at the portal leads to the sign-in, then to the same page', async ({ page }) => {
+  await login(page);
+  await portalInFront(page);
 });
 
 test('session cookie is hardened', async ({ page, context }) => {

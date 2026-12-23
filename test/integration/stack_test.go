@@ -497,9 +497,6 @@ networks:
 
 	// --- The Hub, opened to people who are not signed in -------------------
 	hubIsOpenedToVisitors(t, a, secret)
-	if crowdsec {
-		aLargeHubIsReloaded(t, a, secret)
-	}
 
 	// --- Overview and audit ---------------------------------------------
 	ov := a.must("GET", "/api/overview", nil)
@@ -511,6 +508,12 @@ networks:
 		if !strings.Contains(string(auditRaw), action) {
 			t.Errorf("audit log misses %s", action)
 		}
+	}
+
+	// --- A large Hub, reloaded --------------------------------------------
+	// Last: its many changes fill the first page of the audit log.
+	if crowdsec {
+		aLargeHubIsReloaded(t, a, secret)
 	}
 }
 

@@ -172,7 +172,10 @@
               <tr class:muted={!s.enabled}>
                 <td class="mono small">{s.address}{#if !s.enabled} <span class="badge">disabled</span>{/if}</td>
                 <td class="small"><strong>{s.name}</strong> <span class="muted">· {role[s.role]}</span><div class="muted">{s.target}</div></td>
-                <td>{#each [accessOf(s)] as [cls, text] (text)}<span class="badge {cls}">{text}</span>{/each}</td>
+                <td>
+                  {#each [accessOf(s)] as [cls, text] (text)}<span class="badge {cls}">{text}</span>{/each}
+                  {#if s.hub_open}<div class="small">The Hub is open to people who are not signed in.</div>{/if}
+                </td>
                 <td class="small">{s.rate_limit || '—'}</td>
                 <td class="small">{s.tls}</td>
                 <td><a class="small row tight inline" href={s.link} use:link title="Edit"><Pencil size={13} aria-hidden="true" />Edit</a></td>
@@ -253,18 +256,19 @@
       <div class="card table-wrap">
         <h2>Access rules <span class="muted small">(the first matching rule applies)</span></h2>
         <table>
-          <thead><tr><th>#</th><th>Sites</th><th>Paths</th><th>Who</th><th>Result</th></tr></thead>
+          <thead><tr><th>#</th><th>Sites</th><th>Paths</th><th>Methods</th><th>Who</th><th>Result</th></tr></thead>
           <tbody>
             {#each a.rules as r, i (i)}
               <tr>
                 <td class="muted">{i + 1}</td>
                 <td class="mono small">{r.domains.join(', ')}</td>
-                <td class="mono small">{r.resources.length ? r.resources.join(', ') : 'all'}</td>
+                <td class="mono small">{#each r.resources as path (path)}<div>{path}</div>{:else}all{/each}</td>
+                <td class="mono small">{r.methods.join(', ') || 'all'}</td>
                 <td class="small">{r.subjects.length ? r.subjects.map((x) => x.replace(/^(group|user):/, '$1 ')).join(', ') : 'anyone'}</td>
                 <td><span class="badge {policy[r.policy]?.[0] ?? ''}">{policy[r.policy]?.[1] ?? r.policy}</span></td>
               </tr>
             {:else}
-              <tr><td colspan="5" class="muted">No protected site yet: choose “Signed-in” or “Restricted” on a route.</td></tr>
+              <tr><td colspan="6" class="muted">No protected site yet: choose “Signed-in” or “Restricted” on a route.</td></tr>
             {/each}
           </tbody>
         </table>
