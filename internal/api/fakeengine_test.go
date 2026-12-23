@@ -99,6 +99,10 @@ type fakeEngine struct {
 	downloadErr     error
 	downloadsAnyway bool
 	replaceErr      map[string]error
+	// deletions are the images whose deletion was asked for, by ID; deleteErr
+	// refuses it.
+	deletions []string
+	deleteErr error
 	// onDownload and onReplace, when set, are called first, by the Update itself.
 	onDownload, onReplace func()
 }
@@ -301,6 +305,43 @@ func (f *fakeEngine) loses(id string) {
 	delete(f.lives, id)
 }
 
+// names are those that lead to an image.
+func (f *fakeEngine) names(id string) (out []string, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.lives[id]; !ok {
+		return nil, docker.ErrNoImage
+	}
+	for name, tagged := range f.tags {
+		if tagged == id {
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
+
+// delete deletes an image as Docker does when it is given by its ID, without
+// force: one that has a single name goes with it.
+func (f *fakeEngine) delete(id string) error {
+	names, err := f.names(id)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deletions = append(f.deletions, id)
+	switch {
+	case err != nil:
+		return err
+	case f.deleteErr != nil:
+		return f.deleteErr
+	case len(names) > 1 || slices.ContainsFunc(f.containers, func(c *engineContainer) bool { return c.imageID == id }):
+		return cerrdefs.ErrConflict
+	}
+	for _, name := range names {
+		delete(f.tags, name)
+	}
+	delete(f.lives, id)
+	return nil
+}
+
 func (f *fakeEngine) tag(id, name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -454,6 +495,23 @@ func (f *fakeDocker) ImageDigests(_ context.Context, ref string) (docker.ImageDi
 
 func (f *fakeDocker) TagImage(_ context.Context, id, name string) error {
 	return f.engine.tag(id, name)
+}
+
+func (f *fakeDocker) ImageNames(_ context.Context, id string) ([]string, error) {
+	return f.engine.names(id)
+}
+
+func (f *fakeDocker) ImagesInUse(ctx context.Context) (map[string]bool, error) {
+	containers, err := f.List(ctx)
+	out := map[string]bool{}
+	for _, c := range containers {
+		out[c.ImageID] = true
+	}
+	return out, err
+}
+
+func (f *fakeDocker) DeleteImage(_ context.Context, id string) error {
+	return f.engine.delete(id)
 }
 
 func (f *fakeDocker) MayChangeImages(context.Context) (bool, error) {

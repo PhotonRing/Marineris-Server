@@ -147,3 +147,78 @@ func TestWhetherImagesMayBeChangedIsAsked(t *testing.T) {
 		})
 	}
 }
+
+// An image is deleted by its full ID only, and never forced.
+func TestAnImageIsDeletedByItsFullID(t *testing.T) {
+	id, gone, used := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64), "sha256:"+strings.Repeat("c", 64)
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Api-Version", "1.51")
+		w.Header().Set("Content-Type", "application/json")
+		_, ref, found := strings.Cut(r.URL.Path, "/images/")
+		if !found {
+			return
+		}
+		asked = append(asked, r.Method+" "+ref+"?"+r.URL.RawQuery)
+		switch ref {
+		case id:
+			_, _ = io.WriteString(w, `[{"Deleted": "`+id+`"}]`)
+		case used:
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"message": "conflict: a container is using it"}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"message": "No such image"}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New("tcp://"+srv.Listener.Addr().String(), "marineris-apps", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DeleteImage(t.Context(), id); err != nil {
+		t.Error(err)
+	}
+	if err := c.DeleteImage(t.Context(), gone); !errors.Is(err, ErrNoImage) {
+		t.Errorf("an image that is gone: %v", err)
+	}
+	if err := c.DeleteImage(t.Context(), used); err == nil || !strings.Contains(err.Error(), "conflict") {
+		t.Errorf("an image in use: %v", err)
+	}
+	for _, ref := range []string{"", "app:1", id[:19], id[7:], "app@" + id, id + "/../x"} {
+		if err := c.DeleteImage(t.Context(), ref); err == nil {
+			t.Errorf("deleted by %q", ref)
+		}
+	}
+	want := "DELETE " + id + "?noprune=1, DELETE " + gone + "?noprune=1, DELETE " + used + "?noprune=1"
+	if got := strings.Join(asked, ", "); got != want {
+		t.Errorf("asked %s\nwant  %s", got, want)
+	}
+}
+
+func TestTheNamesOfAnImageAreRead(t *testing.T) {
+	id, digest := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("d", 64)
+	for name, tc := range map[string]struct {
+		answer string
+		want   []string
+	}{
+		"none":                           {`"RepoTags": [], "RepoDigests": []`, nil},
+		"none, with the older store":     {`"RepoTags": null, "RepoDigests": ["app@` + digest + `"]`, nil},
+		"tags":                           {`"RepoTags": ["app:1", "b:2"], "RepoDigests": ["app@` + digest + `"]`, []string{"app:1", "b:2"}},
+		"its digest, containerd's store": {`"RepoTags": [], "RepoDigests": ["app@` + id + `"]`, []string{"app@" + id}},
+	} {
+		c := daemon(t, map[string]string{"/images/" + id + "/json": `{"Id": "` + id + `", ` + tc.answer + `}`})
+		if got, err := c.ImageNames(t.Context(), id); err != nil || !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q %v", name, got, err)
+		}
+	}
+}
+
+// A container that only keeps volumes has its image too.
+func TestTheImagesOfEveryContainerAreInUse(t *testing.T) {
+	c := daemon(t, map[string]string{"/containers/json": `[{"Id": "a", "ImageID": "sha256:runs", "State": "running"}, {"Id": "b", "ImageID": "sha256:stopped", "State": "exited"},
+		{"Id": "c", "ImageID": "sha256:held", "State": "created", "Labels": {"` + configHashLabel + `": "` + HolderHash + `"}}]`})
+	if got, err := c.ImagesInUse(t.Context()); err != nil || len(got) != 3 || !got["sha256:runs"] || !got["sha256:stopped"] || !got["sha256:held"] {
+		t.Errorf("%v %v", got, err)
+	}
+}

@@ -272,11 +272,50 @@ func (s *Store) PreviousImages(ctx context.Context, stack string) (map[string]Pr
 	return out, nil
 }
 
+// NeededImages returns the IDs of the images that an Update or a return may
+// still need: the Previous image of every service, and those that the operations
+// that are not over started from or go to.
+func (s *Store) NeededImages(ctx context.Context) (map[string]bool, error) {
+	unfinished, err := s.UnfinishedUpdates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, u := range unfinished {
+		for _, i := range u.Services {
+			out[i.Ran], out[i.Tagged], out[i.New] = true, true, true
+		}
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT previous_image FROM stack_service_images`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // ForgetImages forgets what is remembered of images that the services of a stack
 // no longer name: applied are the names they were just deployed with, by
-// service. With all, these are all the services the stack has.
-func (s *Store) ForgetImages(ctx context.Context, stack string, applied map[string]string, all bool) error {
-	return s.tx(ctx, func(tx *sql.Tx) error {
+// service. With all, these are all the services the stack has. It returns the
+// IDs of the Previous images it forgot.
+func (s *Store) ForgetImages(ctx context.Context, stack string, applied map[string]string, all bool) (forgotten []string, err error) {
+	before, err := s.PreviousImages(ctx, stack)
+	if err != nil {
+		return nil, err
+	}
+	for service, p := range before {
+		if name, has := applied[service]; has && name != p.Name || !has && all {
+			forgotten = append(forgotten, p.ID)
+		}
+	}
+	return forgotten, s.tx(ctx, func(tx *sql.Tx) error {
 		for service, name := range applied {
 			if _, err := tx.ExecContext(ctx, `UPDATE stack_service_images SET previous_name = '', previous_image = '', previous_at = NULL
 				WHERE stack = ? AND service = ? AND previous_name <> ?`, stack, service, name); err != nil {

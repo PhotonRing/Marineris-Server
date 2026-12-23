@@ -110,6 +110,9 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - A service returned by hand to the image it ran before its Update: its route answers,
   and "Apply changes" and "Recreate" keep that image although `pull_policy: always` asks
   for the one the registry still gives.
+- After two Updates of a service, the image it ran first is deleted; its Previous image
+  and an unrelated image without a name are still there. After a return, the image it
+  left is deleted.
 - An Update concluded after Marineris restarts while the service is watched: the
   container stays. One returned after Marineris is killed while Docker replaces the
   container: its name, its volume without a name and the older image are there.

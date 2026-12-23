@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -64,6 +65,56 @@ func (c *Client) TagImage(ctx context.Context, id, name string) error {
 		return fmt.Errorf("docker: %q is not a full image ID", id)
 	}
 	_, err := c.api.ImageTag(ctx, client.ImageTagOptions{Source: id, Target: name})
+	if cerrdefs.IsNotFound(err) {
+		return ErrNoImage
+	}
+	return err
+}
+
+// ImageNames returns the names that lead to an image of this server, given by
+// its ID (ErrNoImage when it is gone). One that was downloaded by its digest has
+// that name: with containerd's image store, Docker only gives such a digest while
+// something asks for it. With the older store it always does, and it is no name.
+func (c *Client) ImageNames(ctx context.Context, id string) ([]string, error) {
+	res, err := c.api.ImageInspect(ctx, id)
+	if cerrdefs.IsNotFound(err) {
+		return nil, ErrNoImage
+	}
+	if err != nil {
+		return nil, err
+	}
+	names := slices.Clone(res.RepoTags)
+	for _, d := range res.RepoDigests {
+		if strings.HasSuffix(d, "@"+id) {
+			names = append(names, d)
+		}
+	}
+	return names, nil
+}
+
+// ImagesInUse returns the IDs of the images that containers were made from,
+// running or not. Unlike List, it counts the holders.
+func (c *Client) ImagesInUse(ctx context.Context) (map[string]bool, error) {
+	res, err := c.api.ContainerList(ctx, client.ContainerListOptions{All: true})
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, s := range res.Items {
+		out[s.ImageID] = true
+	}
+	return out, nil
+}
+
+// DeleteImage deletes an image of this server, given by its full ID (ErrNoImage
+// when it is gone). It is never forced: Docker refuses while a container has it.
+// But Docker deletes an image that has one name, and the name with it: whoever
+// calls checks ImageNames first.
+func (c *Client) DeleteImage(ctx context.Context, id string) error {
+	if !imageID.MatchString(id) {
+		return fmt.Errorf("docker: %q is not a full image ID", id)
+	}
+	_, err := c.api.ImageRemove(ctx, id, client.ImageRemoveOptions{})
 	if cerrdefs.IsNotFound(err) {
 		return ErrNoImage
 	}

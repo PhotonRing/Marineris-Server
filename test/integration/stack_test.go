@@ -508,6 +508,7 @@ networks:
 	// --- Updates wait for the compose.yml of this version ------------------
 	part("stack-update-whole", func(t *testing.T) { onlyWhatChangedIsUpdated(t, a) })
 	part("stack-update-cut-short", func(t *testing.T) { anUpdateCutShortIsConcluded(t, a) })
+	part("stack-update-cleaning", func(t *testing.T) { replacedImagesAreDeleted(t, a) })
 	part("old-compose-file", func(t *testing.T) { anOlderComposeFileIsNoticed(t, a) })
 
 	// --- Volumes without a name keep their data ----------------------------

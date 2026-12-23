@@ -59,6 +59,14 @@ type behind struct {
 func anImageBehind(t *testing.T, a *api, stacks ...string) *behind {
 	const oldName, name = "busybox:1.36.1", "busybox:1.37.0"
 	hadOld, had := localImage(oldName), localImage(name)
+	// Marineris deletes the images it replaces once they have no name: the
+	// computer's own get another one meanwhile.
+	const keptOld, kept = "marineris-it-kept:old", "marineris-it-kept:new"
+	for id, ref := range map[string]string{hadOld: keptOld, had: kept} {
+		if id != "" {
+			docker(t, "tag", id, ref)
+		}
+	}
 	docker(t, "pull", "-q", oldName)
 	b := &behind{name: name, older: localImage(oldName)}
 	t.Cleanup(func() {
@@ -76,14 +84,101 @@ func anImageBehind(t *testing.T, a *api, stacks ...string) *behind {
 				docker(t, "rmi", ref)
 			}
 		}
+		for _, ref := range []string{keptOld, kept} {
+			if localImage(ref) != "" {
+				docker(t, "rmi", ref)
+			}
+		}
 		for _, id := range []string{b.older, b.newer} {
-			if id != "" && id != hadOld && id != had && localImage(id) != "" {
-				docker(t, "rmi", id)
+			if id != "" && id != hadOld && id != had {
+				removeImage(t, id)
 			}
 		}
 	})
 	docker(t, "tag", b.older, name)
 	return b
+}
+
+// removeImage deletes an image, unless Marineris does it first.
+func removeImage(t *testing.T, id string) {
+	t.Helper()
+	if out, err := exec.Command("docker", "rmi", id).CombinedOutput(); err != nil && localImage(id) != "" {
+		t.Errorf("docker rmi %s: %v: %s", id, err, out)
+	}
+}
+
+// replacedImagesAreDeleted updates a service twice, then returns it. What it runs
+// before each Update is made here, so that no name of another image leads there.
+func replacedImagesAreDeleted(t *testing.T, a *api) {
+	const stack = "it-update-cleaning"
+	b := anImageBehind(t, a, stack)
+	// made is a new image without a name.
+	made := func() string {
+		t.Helper()
+		from := strings.TrimSpace(docker(t, "create", b.older))
+		id := strings.TrimSpace(docker(t, "commit", from))
+		docker(t, "rm", from)
+		t.Cleanup(func() {
+			_, _, _ = a.do("DELETE", "/api/stacks/"+stack+"?volumes=true", nil) // it may run it
+			removeImage(t, id)
+		})
+		return id
+	}
+	oldest, previous, unrelated := made(), made(), made()
+	runs := func(image string) {
+		t.Helper()
+		id := strings.TrimSpace(docker(t, "ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project="+stack))
+		if got := strings.TrimSpace(docker(t, "inspect", "--format", "{{.Image}}", id)); got != image {
+			t.Fatalf("the service runs %s, want %s", got, image)
+		}
+	}
+	there := func(when string, images map[string]bool) {
+		t.Helper()
+		for id, want := range images {
+			if !want { // right after the result is recorded
+				waitFor(t, "the deletion of "+id+" "+when, 30*time.Second, func() error {
+					if localImage(id) != "" {
+						return fmt.Errorf("it is still there")
+					}
+					return nil
+				})
+			} else if localImage(id) == "" {
+				t.Errorf("%s the image %s is gone", when, id)
+			}
+		}
+	}
+
+	docker(t, "tag", oldest, b.name)
+	a.must("POST", "/api/stacks", map[string]any{"name": stack, "compose": "services:\n  app:\n    image: " + b.name +
+		"\n    command: [sleep, infinity]\n    stop_grace_period: 1s\n    healthcheck: {test: \"true\", interval: 1s}\n"})
+	a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
+	runs(oldest)
+	if u := update(t, a, stack, "/api/stacks/"+stack+"/update"); u["outcome"] != "updated" {
+		t.Fatalf("first update: %v", u)
+	}
+	b.newer = localImage(b.name)
+	runs(b.newer)
+	there("after one update", map[string]bool{oldest: true})
+
+	// The registry gives nothing newer than that: the service goes back to
+	// another image, as if it had been published in between.
+	docker(t, "tag", previous, b.name)
+	a.must("POST", "/api/stacks/"+stack+"/services/app/recreate", nil)
+	runs(previous)
+	if u := update(t, a, stack, "/api/stacks/"+stack+"/update"); u["outcome"] != "updated" {
+		t.Fatalf("second update: %v", u)
+	}
+	runs(localImage(b.name))
+	there("after two updates", map[string]bool{oldest: false, previous: true, unrelated: true})
+
+	// The name goes back to the Previous image, and leaves the newer one without.
+	newer := localImage(b.name)
+	named := strings.Contains(docker(t, "image", "inspect", "--format", "{{.RepoTags}}", newer), "marineris-it-kept")
+	if u := update(t, a, stack, "/api/stacks/"+stack+"/services/app/return"); u["outcome"] != "returned" {
+		t.Fatalf("return: %v", u)
+	}
+	runs(previous)
+	there("after the return", map[string]bool{newer: named, previous: true, unrelated: true})
 }
 
 // anOlderComposeFileIsNoticed gives the socket proxy the rules of the

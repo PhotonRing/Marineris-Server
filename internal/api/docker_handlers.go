@@ -587,9 +587,18 @@ func (s *Server) handleStackDelete(w http.ResponseWriter, r *http.Request, rc *r
 	if err := s.Stacks.Remove(name); err != nil {
 		return err
 	}
+	previous, err := s.Store.PreviousImages(ctx, name)
+	if err != nil {
+		return err
+	}
 	if err := s.Store.DeleteStack(ctx, name); err != nil {
 		return err
 	}
+	var forgotten []string
+	for _, p := range previous {
+		forgotten = append(forgotten, p.ID)
+	}
+	s.cleanImages(forgotten)
 	if err := s.Store.DeleteImagesWithPrefix(ctx, store.ImageService, name+"/"); err != nil {
 		return err
 	}

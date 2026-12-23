@@ -64,6 +64,10 @@ type Docker interface {
 	ImageID(ctx context.Context, name string) (string, error)
 	TagImage(ctx context.Context, id, name string) error
 	ImageDigests(ctx context.Context, ref string) (docker.ImageDigests, error)
+	// ImageNames and ImagesInUse tell what still has an image.
+	ImageNames(ctx context.Context, id string) ([]string, error)
+	ImagesInUse(ctx context.Context) (map[string]bool, error)
+	DeleteImage(ctx context.Context, id string) error
 	// MayChangeImages tells whether images may be tagged and deleted.
 	MayChangeImages(ctx context.Context) (bool, error)
 }
@@ -229,9 +233,9 @@ func (m *Manager) run(ctx context.Context, op *operation, how func(context.Conte
 		return // Marineris stops: nothing failed, and the record says where it was
 	}
 	op.Step, op.Outcome = "", outcome
-	images, err := m.remembered(ctx, op.Update)
+	before, err := m.Store.ServiceImages(ctx, op.Stack)
 	if err == nil {
-		err = m.Store.EndUpdate(ctx, op.Update, images)
+		err = m.Store.EndUpdate(ctx, op.Update, m.remembered(ctx, op.Update, before))
 	}
 	if err != nil {
 		m.Log.Error("recording the result of an update failed", "stack", op.Stack, "outcome", outcome, "err", err)
@@ -239,18 +243,15 @@ func (m *Manager) run(ctx context.Context, op *operation, how func(context.Conte
 	}
 	m.Log.Info("update ended", "stack", op.Stack, "outcome", outcome)
 	m.auditEnd(ctx, op.Update)
+	m.clean(ctx, replacedBy(op.Update, before))
 }
 
 // remembered is what an operation that is over leaves to remember of the images
-// of its services.
-func (m *Manager) remembered(ctx context.Context, u *store.Update) (map[string]store.ServiceImages, error) {
+// of its services; before is what was remembered until then.
+func (m *Manager) remembered(ctx context.Context, u *store.Update, before map[string]store.ServiceImages) map[string]store.ServiceImages {
 	// Returned only because Marineris restarted, an image was never judged.
 	if u.Outcome == UpToDate || u.Outcome == DownloadFailed || u.Failure != nil && u.Failure.Reason == cutShort {
-		return nil, nil
-	}
-	before, err := m.Store.ServiceImages(ctx, u.Stack)
-	if err != nil {
-		return nil, err
+		return nil
 	}
 	out := map[string]store.ServiceImages{}
 	for _, s := range u.Services {
@@ -265,7 +266,7 @@ func (m *Manager) remembered(ctx context.Context, u *store.Update) (map[string]s
 			out[s.Name] = store.ServiceImages{Left: m.left(ctx, s, store.LeftByHand)}
 		}
 	}
-	return out, nil
+	return out
 }
 
 // left describes the newer image a service no longer runs.

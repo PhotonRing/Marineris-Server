@@ -169,6 +169,13 @@ func (s *Server) imagesLeft(ctx context.Context, stack string) (map[string]bool,
 	return out, nil
 }
 
+// cleanImages deletes the Previous images that no service has any more.
+func (s *Server) cleanImages(forgotten []string) {
+	if s.updates != nil {
+		s.updates.Clean(forgotten)
+	}
+}
+
 // markApplied records that services of a stack were just deployed, every one
 // when none is given: the file is then the one its containers were made from.
 // The images that a service no longer names are forgotten.
@@ -193,9 +200,11 @@ func (s *Server) markApplied(ctx context.Context, st *store.Stack, services ...s
 		}
 	}
 	if len(images) > 0 {
-		if err := s.Store.ForgetImages(ctx, st.Name, applied, all); err != nil {
+		forgotten, err := s.Store.ForgetImages(ctx, st.Name, applied, all)
+		if err != nil {
 			return err
 		}
+		s.cleanImages(forgotten)
 	}
 	if !all {
 		return nil

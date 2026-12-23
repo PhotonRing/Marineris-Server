@@ -120,6 +120,15 @@ happened, and deployments do not download it again although `pull_policy` asks f
 (`Manager.SetImagesLeft`). An Update that succeeds forgets it. Both are forgotten when
 another image name is applied, and follow their stack.
 
+Replaced images are **deleted** (`clean.go`): the former Previous image once an Update
+has succeeded, the image left once a return has, and a Previous image that is forgotten
+with its image name, its service or its stack. A failed Update leaves the Previous image,
+and a failed return leaves both. Only images that Marineris replaced are considered, by
+full ID and never forced, and one stays when it has a name, a container (even stopped), or
+is the Previous image of any service or part of an operation that is not over. Docker
+deletes an image that has a single name along with it, so Marineris checks the names
+itself. This takes its turn among the Updates; a refusal is logged, and changes no result.
+
 From the moment it is recorded until it is over, everything else that would change the
 stack or its containers is refused (`update_running`). An Update is itself refused
 (`internal/updates/refusal.go`) for a stack that is not deployed, may not be deployed as

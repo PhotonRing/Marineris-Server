@@ -74,6 +74,11 @@ type DockerAPI interface {
 	ImageID(ctx context.Context, name string) (string, error)
 	TagImage(ctx context.Context, id, name string) error
 	ImageDigests(ctx context.Context, ref string) (docker.ImageDigests, error)
+	// ImageNames and ImagesInUse tell what still needs an image; DeleteImage
+	// deletes one by its full ID.
+	ImageNames(ctx context.Context, id string) ([]string, error)
+	ImagesInUse(ctx context.Context) (map[string]bool, error)
+	DeleteImage(ctx context.Context, id string) error
 	// MayChangeImages tells whether the socket proxy lets images be changed.
 	MayChangeImages(ctx context.Context) (bool, error)
 }
