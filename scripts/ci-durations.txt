@@ -28,6 +28,6 @@ TestCrowdSecCannotReachTheListeners 10
 TestSocketProxyAllowList 20
 TestHardening 1
 stack/oidc.spec.js 214
-stack/oidc-public.spec.js 180
+stack/public-client.spec.js 150
 stack/users.spec.js 94
 stack/visitors.spec.js 236

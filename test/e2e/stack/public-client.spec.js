@@ -6,6 +6,7 @@ import { APP, LEA, accept, signIn, startApp, stopApp, whoami } from './oidc.js';
 test.describe.configure({ mode: 'serial' });
 
 let publicClient;
+let other;
 let lea; // the secret of LEA's authenticator
 
 test.beforeAll(async ({ browser }) => {
@@ -16,11 +17,16 @@ test.beforeAll(async ({ browser }) => {
       client_id: 'e2e-public', name: 'Test phone app', domain_id: domain.id, callback_addresses: [`${APP}/callback`],
       auth: 'authelia', public: true, id_token_claims: true, refresh_tokens: true,
     });
+    // Without a client that is on, the portal has no OIDC provider at all:
+    // another one stays on while this one is turned off.
+    other = await call('POST', '/api/oidc-clients', {
+      client_id: 'e2e-other', name: 'Another app', domain_id: domain.id, callback_addresses: [`${APP}/other`], auth: 'authelia',
+    });
     return publicClient;
   });
 });
 
-test.afterAll(() => stopApp(publicClient));
+test.afterAll(() => stopApp(publicClient, other));
 
 test('a Public client signs in with PKCE only, and keeps its User signed in', async ({ browser }) => {
   expect(publicClient).not.toHaveProperty('client_secret');

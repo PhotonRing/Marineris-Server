@@ -1,4 +1,5 @@
-// The app that signs people in through Marineris, shared by the oidc*.spec.js:
+// The app that signs people in through Marineris, shared by oidc.spec.js and
+// public-client.spec.js:
 // oidc-app/app.mjs runs in a container that is only on the apps network, so its
 // requests to the portal go through the aliases Marineris gives Caddy, and
 // trust only the stack's own CA.
@@ -55,13 +56,13 @@ export async function startApp(browser, arrange) {
   await runApp(browser, client);
 }
 
-// The suite's other files find the stack as it was, without this client.
-export async function stopApp(client) {
+// The suite's other files find the stack as it was, without these clients.
+export async function stopApp(...clients) {
   removeApp();
   if (ca) rmSync(ca, { recursive: true });
   const { ctx, call } = await ownerAPI();
   await reauth(call);
-  if (client) await call('DELETE', `/api/oidc-clients/${client.id}`);
+  for (const c of clients) if (c) await call('DELETE', `/api/oidc-clients/${c.id}`);
   if (route) await call('DELETE', `/api/routes/${route.id}`);
   for (const u of await call('GET', '/api/users')) if (u.username === LEA.username) await call('DELETE', `/api/users/${u.id}`);
   for (const g of await call('GET', '/api/groups')) if (g.name === 'crew') await call('DELETE', '/api/groups/crew');

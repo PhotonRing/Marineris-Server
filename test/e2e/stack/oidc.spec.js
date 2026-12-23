@@ -1,5 +1,7 @@
 // An app that signs people in through Marineris, on the real stack
 // (playwright.stack.config.js), as a client with a secret. See oidc.js.
+// It runs before public-client.spec.js (files run in the order of their names):
+// it needs a stack where no client has given Caddy the portal's name yet.
 import { test, expect, DOMAIN, PASSWORD, PORTAL, newUser, ownerAPI, waitServed } from './helpers.js';
 import { APP, LEA, accept, docker, reauth, runApp, signIn, startApp, stopApp, typePassword, whoami } from './oidc.js';
 
