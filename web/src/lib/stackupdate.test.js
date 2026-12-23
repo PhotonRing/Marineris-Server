@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { concerned, describeUpdate, isPassing, returnOff, sayFollowers, sayReason, stackUpdateOff, updateOff } from './stackupdate.js';
+import { concerned, describeFailure, describeUpdate, isPassing, returnOff, sayFollowers, sayReason, sayRecreatedToo, stackUpdateOff, updateOff } from './stackupdate.js';
 
 const now = Date.parse('2026-12-23T12:00:00Z');
 const ended = '2026-12-23T11:50:00Z';
@@ -50,6 +50,26 @@ test('each result has its own title, tone and logs', () => {
   // Not an error of the update, and still to be told.
   assert.deepEqual(over({ outcome: 'updated', still_failing: [worse] }), ['warning', 'Updated', ['db']]);
   assert.match(text({ outcome: 'updated', still_failing: [worse] }), /db did not work before either.*it stopped with exit code 1/);
+});
+
+test('an automatic update that failed is told by its notice only', () => {
+  const failed = { ...one, automatic: true, outcome: 'returned', ended_at: ended, failure: { service: 'app', reason: 'its healthcheck fails' } };
+  assert.equal(describeUpdate(failed, now), null);
+  const said = describeFailure(failed);
+  assert.equal(said.title, 'The automatic update failed: the previous image is back');
+  assert.match(said.lines.join(' '), /its healthcheck fails.*not tried again automatically, only a newer one/);
+  // An image that was not judged is tried again.
+  for (const other of [{ failure: { reason: 'Marineris was restarted before the update was over' } }, { outcome: 'download_failed', updated: [] }]) {
+    assert.doesNotMatch(describeFailure({ ...failed, ...other }).lines.join(' '), /not tried again/);
+  }
+  assert.equal(describe({ automatic: true, outcome: 'updated', ended_at: ended }).title, 'Updated');
+  assert.ok(describe({ automatic: true, step: 'returning', failure: failed.failure }).steps);
+});
+
+test('what is recreated with a service is said', () => {
+  assert.equal(sayRecreatedToo({}), '');
+  assert.equal(sayRecreatedToo({ followers: ['browser'] }), 'browser is recreated with it, because it shares its network or its processes.');
+  assert.match(sayRecreatedToo({ followers: ['a', 'b'] }), /^a and b are recreated with it, because they share/);
 });
 
 test('a failure that no service caused is said as it is', () => {

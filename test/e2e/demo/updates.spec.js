@@ -94,7 +94,7 @@ for (const width of [1280, 390]) {
     await shot(page, 'update-returned');
     await service(page, 'database').click();
     await expect(button(page, 'Update database')).toBeDisabled(); // pinned
-    await button(page, 'Logs of paperless').click();
+    await page.getByRole('group', { name: 'Last update' }).getByRole('button', { name: 'Logs of paperless' }).click();
     await expect(page.getByRole('heading', { name: 'paperless' })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Logs' })).toBeFocused();
     await expect(page.locator('pre.logs')).not.toHaveText('Loading…');

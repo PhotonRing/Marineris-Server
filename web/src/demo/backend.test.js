@@ -111,6 +111,37 @@ test('what would change a stack is refused during its update', async (t) => {
   assert.equal(await code('POST', '/api/stacks/monitoring/restart'), undefined);
 });
 
+test('the notice of an automatic update that failed is closed once, and goes with a success', async (t) => {
+  const handle = await demo(t);
+  await handle('POST', '/api/auth/login/mfa', { code: '123456' });
+  const told = async () => [(await handle('GET', '/api/overview')).data.automatic_failures.map((f) => f.stack), !!(await handle('GET', '/api/stacks/documents/services')).data.automatic_failure];
+  const { automatic_failure: failure } = (await handle('GET', '/api/stacks/documents/services')).data;
+  assert.deepEqual(await told(), [['documents'], true]);
+  await handle('POST', '/api/stacks/documents/automatic-failure/close', { started_at: '2026-01-01T00:00:00Z' });
+  assert.deepEqual(await told(), [['documents'], true]);
+  await handle('POST', '/api/stacks/documents/automatic-failure/close', { started_at: failure.started_at });
+  assert.deepEqual(await told(), [[], false]);
+});
+
+test('why the automatic updates skip a stack follows its state', async (t) => {
+  const handle = await demo(t);
+  await handle('POST', '/api/auth/login/mfa', { code: '123456' });
+  const why = async (name) => (await handle('GET', `/api/stacks/${name}/services`)).data.automatic_skipped;
+  assert.equal(await why('backup'), 'refused');
+  assert.equal(await why('documents'), undefined);
+  assert.equal(await why('media'), undefined); // nothing is chosen
+  const { compose } = (await handle('GET', '/api/stacks/documents')).data;
+  await handle('PUT', '/api/stacks/documents', { compose: `${compose}# seen\n` });
+  assert.equal(await why('documents'), 'changes_not_applied');
+});
+
+test('the services that share a network follow', async (t) => {
+  const handle = await demo(t);
+  await handle('POST', '/api/auth/login/mfa', { code: '123456' });
+  const { services } = (await handle('GET', '/api/stacks/documents/services')).data;
+  assert.deepEqual(services.map((s) => s.followers), [['scanner'], [], []]);
+});
+
 test('a stack deleted with its volumes leaves those another stack uses, and tells', async (t) => {
   const handle = await demo(t);
   const volumes = async () => (await handle('GET', '/api/volumes')).data.map((v) => v.name).filter((n) => n.startsWith('media_'));

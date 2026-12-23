@@ -113,12 +113,27 @@ function updateResult(u) {
 // A good result is news for a day; a failure stays until the next update.
 const NEWS = 24 * 3600 * 1000;
 
+// An Automatic update that failed has a notice of its own, until someone closes it.
+const isNoticed = (u) => u.automatic && !!(u.failure || u.return_failure);
+
 // describeUpdate says where an Update is ({ steps }) or how it ended ({ logs:
 // the services whose logs may say why }), with { tone, title, lines }. It is null
 // when there is nothing to show.
 export function describeUpdate(u, now = Date.now()) {
   if (!u) return null;
   if (!u.outcome) return progress(u);
+  if (isNoticed(u)) return null;
+  return result(u, now);
+}
+
+// What describeUpdate says, for the notice of an Automatic update that failed.
+export function describeFailure(u) {
+  const said = result(u);
+  const next = u.outcome !== 'download_failed' && u.failure?.service ? 'This image is not tried again automatically, only a newer one.' : '';
+  return { ...said, title: said.title.replace(/^The update/, 'The automatic update'), lines: [...said.lines, ...(next ? [next] : [])] };
+}
+
+function result(u, now = Date.now()) {
   const { failures = [], ...out } = u.return ? returnResult(u) : updateResult(u);
   const still = u.still_failing || [];
   for (const f of still) out.lines.push(`${f.service} did not work before either, and still does not: ${sayReason(f.reason)}.`);
@@ -144,6 +159,11 @@ export function sayFollowers({ name, followers = [] }) {
 }
 
 const PENDING = 'compose.yaml was saved but not applied: press “Apply changes” first';
+
+// The same, in the dialog before an update or a return.
+export function sayRecreatedToo({ followers = [] }) {
+  return followers.length ? `${list(followers)} ${many(followers, 'is', 'are')} recreated with it, because ${many(followers, 'it shares', 'they share')} its network or its processes.` : '';
+}
 
 // Why neither an update nor a return can start; '' when one can.
 function refused(summary) {

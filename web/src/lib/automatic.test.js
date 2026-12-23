@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeOff, isUnsafe, serviceChoice, stackChoice } from './automatic.js';
+import { describeOff, describeSkipped, isUnsafe, serviceChoice, stackChoice } from './automatic.js';
 
 const summary = (...services) => ({ may_choose_automatic: true, services: services.map(([name, automatic, pinned = false]) => ({ name, automatic, pinned })) });
 const shown = ({ checked, indeterminate }) => (indeterminate ? 'some' : checked ? 'all' : 'none');
@@ -42,4 +42,11 @@ test('a stack is unsafe from its first setting to the last acceptance', () => {
 test('what was turned off is named', () => {
   assert.match(describeOff(['app'], false), /^app is no longer .* only the Owner/);
   assert.match(describeOff(['app', 'db'], true), /^app and db are no longer .* only you, the Owner, can/);
+});
+
+test('why the automatic updates skip a stack is said in words', () => {
+  assert.equal(describeSkipped(undefined), '');
+  for (const why of ['check_off', 'not_checked', 'refused', 'waits_for_owner', 'changes_not_applied', 'old_compose']) {
+    assert.match(describeSkipped(why), /^Automatic updates skip this stack for now: [^_]+\.$/);
+  }
 });

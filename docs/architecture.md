@@ -182,6 +182,14 @@ missed one, made ten minutes after the start. A check that fails (Docker does no
 answer) is tried again ten minutes later. The time zones are in the binary: the image
 needs no zone files.
 
+The **Automatic updates** come last (`internal/api/automatic_updates.go`): one stack at a
+time, one operation per stack. Nobody looks, so everything that forbids one is read again
+when the turn of the stack comes, and an image that a service left is not installed again.
+When Marineris stops, the update that runs is concluded at the next start, and the stacks
+whose turn had not come wait for the next daily check. Why a stack is skipped is worked
+out when its page is read, and never stored; a failure is kept with the stack
+(`stack_updates.failure`) until it is closed or an update succeeds.
+
 The latest version of Marineris is read then too (`internal/release`): GitHub is asked
 for the latest release, without being told which version runs. The database keeps the
 version, and the one an Administrator hid; whether to announce it is worked out when an

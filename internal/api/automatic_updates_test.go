@@ -113,6 +113,23 @@ func TestTheServicesChosenAreUpdatedAtNight(t *testing.T) {
 	}
 }
 
+func TestOneFailureAtNightReturnsAllTheServicesChosen(t *testing.T) {
+	t.Parallel()
+	n := newNights(t, "app ", "db ", "other ")
+	n.choose("app", "db")
+	n.newer("app", unhealthy)
+	n.newer("db", staysUp)
+	n.newer("other", staysUp)
+	if got := n.night(); got != "returned (app: its healthcheck fails)" {
+		t.Fatal(got)
+	}
+	for i, name := range n.services {
+		if got := n.engine.running("blog", name); got != ran(i) {
+			t.Errorf("%s runs %s", name, got)
+		}
+	}
+}
+
 func TestAnImageThatWasLeftIsNotInstalledAgain(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -254,6 +271,22 @@ func TestAStackThatIsSkippedSaysWhyUntilTheReasonIsGone(t *testing.T) {
 				t.Errorf("the night after: %s", got)
 			}
 		})
+	}
+
+	// Docker does not answer about a stack that is Unsafe anyway: its file is not
+	// what has to be corrected.
+	unsafe := newNights(t, "app ")
+	unsafe.save(", privileged: true")
+	mustAccept(t, unsafe.admin, "blog")
+	mustDo(t, unsafe.admin, "POST", "/api/stacks/blog/deploy", nil)
+	unsafe.choose("app")
+	unsafe.newer("app", staysUp)
+	unsafe.stacks.server = projectDocker{err: errors.New("connection refused")}
+	if got := unsafe.stack("blog")["automatic_skipped"]; got != "not_checked" {
+		t.Errorf("unsafe, and not checked: %v", got)
+	}
+	if got := unsafe.night(); got != "none" {
+		t.Errorf("unsafe, and not checked: %s", got)
 	}
 
 	// A stack without a choice has nothing to say.
@@ -517,6 +550,7 @@ func TestAFailureIsToldUntilAnUpdateSucceeds(t *testing.T) {
 func TestAFailureIsToldUntilAnAdministratorClosesIt(t *testing.T) {
 	t.Parallel()
 	n := newNights(t, "app ")
+	n.setAutheliaProtection(true)
 	n.addUser("bob", store.GroupAdmins)
 	bob := n.signedIn("bob")
 	n.choose("app")
@@ -533,7 +567,7 @@ func TestAFailureIsToldUntilAnAdministratorClosesIt(t *testing.T) {
 	n.closeNotice(bob, "blog", last)
 	n.closeNotice(bob, "blog", last)
 	n.wantNoticed("closed by bob", "")
-	if got := n.audited("stack.automatic_failure", "%s %s %s %v"); !slices.Equal(got, []string{"bob stack.automatic_failure.close blog true"}) {
+	if got := n.audited("stack.automatic_failure", "%s %s %s %v%s"); !slices.Equal(got, []string{"bob stack.automatic_failure.close blog true"}) {
 		t.Errorf("audit log: %q", got)
 	}
 	n.night()

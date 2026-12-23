@@ -26,6 +26,18 @@ export function stackChoice(summary, unsafe) {
   };
 }
 
+// Why the services chosen are not updated automatically for now, as the API says
+// (automatic_skipped); '' when they are.
+const skipped = {
+  check_off: 'the daily check for Updates is off. It is turned on in the Settings',
+  not_checked: 'its settings could not be fully checked',
+  refused: 'its file has settings that Marineris refuses. They have to be corrected first',
+  waits_for_owner: 'it waits for the Owner, who has to accept its unsafe settings first',
+  changes_not_applied: 'compose.yaml was saved but not applied. Press “Apply changes” first',
+  old_compose: 'the compose.yml of this server is older than this version of Marineris. It has to be replaced first',
+};
+export const describeSkipped = (why) => (why ? `Automatic updates skip this stack for now: ${skipped[why] || why}.` : '');
+
 // Whether what the policy found has an unsafe setting, accepted or not.
 export const isUnsafe = (stack) => !!stack.locked || stack.findings.some((f) => f.level === 'unsafe');
 

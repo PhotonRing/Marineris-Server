@@ -9,6 +9,7 @@ import { emailError, emailShared } from './emails.js';
 import { crowdsec } from './crowdsec/index.js';
 import { oidcClients } from './oidc.js';
 import { overrides } from './override.js';
+import { parseYaml } from './yaml.js';
 import { parseServices, editService, topVolumes } from './compose.js';
 import { checkStack, imagesOf, isReadable, lockedVolumes, volumesOf } from './policy.js';
 import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from './acceptance.js';
@@ -189,6 +190,7 @@ function overview() {
   for (const p of db.profiles) if (p.last_test_at && !p.last_test_ok) alerts.push({ level: 'error', message: `DNS profile "${p.name}" failed its last test.`, link: '/dns' });
   return {
     acme_staging: db.settings.acme_staging, alerts,
+    automatic_failures: db.stacks.filter((s) => s.automatic_failure).map((s) => ({ stack: s.name, update: s.automatic_failure })),
     containers: { running: db.containers.filter((c) => c.state === 'running').length, total: db.containers.length },
     dns_profiles: db.profiles.length, docker_ok: true, domains: db.domains.length,
     routes: { enabled: db.routes.filter((r) => r.enabled).length, total: db.routes.length },
@@ -545,6 +547,32 @@ function updatesOf(s, { name, image }, containers) {
   return { update_check: check, previous_image: back ? { replaced_at: previous.replaced_at, gone: false } : null };
 }
 
+// The services that share a namespace of one of these, directly or not: same rule
+// as internal/stacks/followers.go.
+function followersOf(s, names) {
+  let services;
+  try {
+    services = Object.entries(parseYaml(s.compose).services);
+  } catch {
+    return [];
+  }
+  const all = [...names];
+  const follows = (d) => [d?.network_mode, d?.ipc, d?.pid].some((v) => all.some((name) => v === `service:${name}`));
+  for (let more; (more = services.find(([name, d]) => !all.includes(name) && follows(d))); ) all.push(more[0]);
+  return all.slice(names.length).filter((name) => db.containers.some((c) => c.stack === s.name && c.service === name));
+}
+
+// Why the Automatic updates skip a stack: same rules as
+// internal/api/stack_automatic.go.
+function automaticSkipped(s, services) {
+  if (!services.some((v) => v.automatic && v.containers.length)) return undefined;
+  if (!db.settings.update_check_enabled) return 'check_off';
+  const { policy } = stackReview(s);
+  if (policy === 'refused') return 'refused';
+  if (policy === 'waiting') return 'waits_for_owner';
+  return pendingChanges(s) ? 'changes_not_applied' : undefined;
+}
+
 function stackServices(s) {
   const defs = parseServices(s.compose);
   let routed = '';
@@ -556,14 +584,14 @@ function stackServices(s) {
     const icon = db.serviceIcons.get(`${s.name}/${d.name}`) || '';
     const route = db.routes.find((r) => r.kind === 'container' && containers.some((c) => c.name === r.target.container));
     if (route && !routed) routed = d.name;
-    return { ...d, icon, icon_source: icon ? 'custom' : '', state: containersState(containers), containers, followers: [], ...updatesOf(s, d, containers), pinned: isPinned(d.image), automatic: automatic.includes(d.name) && !isPinned(d.image) };
+    return { ...d, icon, icon_source: icon ? 'custom' : '', state: containersState(containers), containers, followers: followersOf(s, [d.name]), ...updatesOf(s, d, containers), pinned: isPinned(d.image), automatic: automatic.includes(d.name) && !isPinned(d.image) };
   });
   const main = defs.find((d) => d.labels.some((l) => l.key === 'io.marineris.main' && l.value === 'true'))?.name || routed || defs[0]?.name || '';
   for (const v of services) v.main = v.name === main;
   let state = containersState(services.flatMap((v) => v.containers));
   if ((state === 'running' || state === 'starting') && services.some((v) => !v.containers.length)) state = 'partial';
   const available = services.some((v) => v.update_check?.state === 'update_available');
-  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pendingChanges(s), update: s.update || null, update_available: available, last_check: { ...db.lastCheck }, may_choose_automatic: !unsafe || !!db.session?.rights?.owner };
+  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pendingChanges(s), update: s.update || null, automatic_failure: s.automatic_failure || null, automatic_skipped: automaticSkipped(s, services), update_available: available, last_check: { ...db.lastCheck }, may_choose_automatic: !unsafe || !!db.session?.rights?.owner };
 }
 
 // The name of Marineris's own Compose project: same rule and message as
@@ -585,7 +613,7 @@ function stackView(s) {
 // While a stack is updated, everything that would change it is refused: same
 // answers as internal/api/stack_refusals_test.go lists.
 function crossesUpdate(method, pattern, p) {
-  if (method === 'GET' || pattern.includes('/icons/')) return;
+  if (method === 'GET' || pattern.includes('/icons/') || pattern.includes('/automatic-failure/')) return;
   let name;
   if (pattern.startsWith('/api/stacks/{name}')) name = p.name;
   else if (pattern.startsWith('/api/containers/{id}')) name = db.containers.find((c) => c.name === p.id)?.stack;
@@ -609,7 +637,7 @@ function startUpdate(s, names, target, back = false) {
   if (deployed && pendingChanges(s)) return fail(409, 'changes_not_applied', 'compose.yaml was saved but not applied: apply the changes first, an update never does it');
   if (!services.length) return fail(409, 'not_deployed', 'there is no container: deploy the stack first');
   if (back && !stackServices(s).services.find((v) => v.name === names[0]).previous_image) return fail(409, 'no_previous_image', 'this service has no previous image to return to: it has one after an update');
-  s.update = { return: back, step: updatesWaiting ? 'waiting' : back ? 'returning' : 'downloading', services, updated: [], actor: 'admin', started_at: iso() };
+  s.update = { return: back, step: updatesWaiting ? 'waiting' : back ? 'returning' : 'downloading', services, updated: [], actor: 'admin', automatic: false, started_at: iso() };
   updatesWaiting++;
   updatesBefore = updatesBefore.then(() => (back ? playReturn(s, names[0]) : playUpdate(s))).finally(() => updatesWaiting--);
   audit(back ? 'stack.return' : 'stack.update', target, services.join(', '));
@@ -624,7 +652,7 @@ async function playReturn(s, name) {
   const { image, previous } = s.remembered[name];
   s.remembered[name] = { image, left: { runs: runsOf(s, name), why: 'returned' } };
   db.images.local[image] = previous.runs;
-  converge(s, [name], { applied: false });
+  converge(s, [name, ...followersOf(s, [name])], { applied: false });
   s.update = { ...s.update, step: undefined, outcome: 'returned', ended_at: iso() };
   audit('stack.return.end', s.name, name);
 }
@@ -663,7 +691,7 @@ async function playUpdate(s) {
       const { previous } = s.remembered?.[name]?.image === image ? s.remembered[name] : {};
       s.remembered = { ...s.remembered, [name]: { image, previous, left: { runs: db.images.answers[image].digest, why: 'update_failed' } } };
     }
-    converge(s, updated, { applied: false });
+    converge(s, [...updated, ...followersOf(s, updated)], { applied: false });
     over('returned', `${updated.join(', ')}; ${broken}: ${s.update.failure.reason}`, false);
     return audit('stack.update.return', s.name, updated.join(', '));
   }
@@ -672,6 +700,8 @@ async function playUpdate(s) {
     s.remembered = { ...s.remembered, [name]: { image, previous: { runs: runsOf(s, name), replaced_at: iso() } } };
   }
   converge(s, updated, { applied: false, pull: true });
+  converge(s, followersOf(s, updated), { applied: false });
+  if (!Object.values(s.remembered).some((r) => r.left?.why === 'update_failed')) delete s.automatic_failure;
   over('updated', updated.join(', '));
 }
 
@@ -1138,6 +1168,15 @@ const routes = [
     if (deployed) converge(s, [p.service], { applied: !pending || parseServices(s.compose).length === 1 });
     return ok({ ...stackDetail(s), ...off, deployed });
   }],
+  ['POST', '/api/stacks/{name}/automatic-failure/close', (p, b) => {
+    const s = db.stacks.find((x) => x.name === p.name);
+    if (!s) return notFound();
+    if (s.automatic_failure?.started_at === b.started_at) {
+      delete s.automatic_failure;
+      audit('stack.automatic_failure.close', s.name);
+    }
+    return ok({ ok: true });
+  }],
   ['PUT', '/api/stacks/{name}/services/{service}/automatic', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     const service = s && parseServices(s.compose).find((d) => d.name === p.service);
@@ -1160,7 +1199,7 @@ const routes = [
     const blocked = ['recreate', 'update', 'return'].includes(p.action) ? stackBlocked(stackReview(s).findings) : undefined;
     if (blocked) return blocked;
     if (p.action === 'update' || p.action === 'return') return startUpdate(s, [p.service], `${s.name}/${p.service}`, p.action === 'return');
-    if (p.action === 'recreate') converge(s, [p.service], { applied: !pendingChanges(s) || parseServices(s.compose).length === 1 });
+    if (p.action === 'recreate') converge(s, [p.service, ...followersOf(s, [p.service])], { applied: !pendingChanges(s) || parseServices(s.compose).length === 1 });
     else if (!['start', 'stop', 'restart'].includes(p.action)) return notFound();
     else if (!own.length) return fail(409, 'not_deployed', 'the service has no container: deploy the stack first');
     for (const c of own) {

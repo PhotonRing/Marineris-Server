@@ -20,11 +20,12 @@
   import { app, toast } from '../lib/state.svelte.js';
   import { fromNow } from '../lib/fromnow.js';
   import { isPassing, isUpdating, returnOff, sayFollowers, stackUpdateOff, updateOff } from '../lib/stackupdate.js';
-  import { describeOff, isUnsafe, serviceChoice, stackChoice } from '../lib/automatic.js';
+  import { describeOff, describeSkipped, isUnsafe, serviceChoice, stackChoice } from '../lib/automatic.js';
   import Modal from '../components/Modal.svelte';
   import AppIcon from '../components/AppIcon.svelte';
   import StateBadge from '../components/StateBadge.svelte';
   import UpdateCheck from '../components/UpdateCheck.svelte';
+  import AutomaticFailure from '../components/AutomaticFailure.svelte';
   import AutomaticChoice from '../components/AutomaticChoice.svelte';
   import ListEditor from '../components/ListEditor.svelte';
   import EnvEditor from '../components/EnvEditor.svelte';
@@ -509,6 +510,7 @@
           {#if !stack.reserved && summary.services.length}
             {@const choice = stackChoice(summary, unsafe)}
             <AutomaticChoice label="Update automatically" {choice} disabled={off} onchoose={(on) => chooseAutomatic(choice.service, on)} />
+            {#if summary.automatic_skipped}<p class="small skipped">{describeSkipped(summary.automatic_skipped)}</p>{/if}
           {/if}
         </div>
       </div>
@@ -576,6 +578,9 @@
       <PolicyFindings check={stack} />
     {/if}
 
+    {#if !stack.reserved}
+      <AutomaticFailure stack={name} update={summary.automatic_failure} onclosed={loadSummary} logsOf={(s) => summary.services.some((v) => v.name === s && v.containers.length)} onlogs={showLogs} />
+    {/if}
     {#if !stack.reserved}<UpdateProgress bind:this={progress} {summary} {lost} onlogs={showLogs} />{/if}
 
     <div class={{ 'stack-layout': !stack.reserved }}>
@@ -849,6 +854,10 @@
   }
   .outdated > details {
     min-width: 0;
+  }
+  .skipped {
+    margin: 0.2rem 0 0;
+    max-width: 60ch;
   }
   .stored {
     margin: 0.6rem 0 0;

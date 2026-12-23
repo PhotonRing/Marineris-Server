@@ -58,6 +58,11 @@ function container(n, name, image, extra = {}) {
 
 const PINNED_IMAGE = `postgres@sha256:${'3b7a9c51'.repeat(8)}`;
 
+const FAILED_UPDATE = {
+  return: false, outcome: 'returned', services: ['paperless'], updated: ['paperless'], failure: { service: 'paperless', reason: 'its healthcheck fails' },
+  actor: 'Marineris', automatic: true, started_at: ago(299), ended_at: ago(296),
+};
+
 export function seed() {
   const admin = { id: 1, username: 'admin', display_name: 'admin', email: 'admin@mars.example', disabled: false, groups: ['admins'], created_at: ago(43200), updated_at: ago(43200) };
   const containers = [
@@ -72,7 +77,7 @@ export function seed() {
     container(10, 'backup-restic-1', 'mazzolino/restic:1.8', { status: 'Up 2 days', stack: 'backup', service: 'restic', networks: ['backup_default'] }),
     container(11, 'documents-paperless-1', 'ghcr.io/paperless-ngx/paperless-ngx:2.20', { health: 'healthy', status: 'Up 2 days (healthy)', ports: [8000], stack: 'documents', service: 'paperless', networks: ['documents_default'] }),
     container(12, 'documents-database-1', PINNED_IMAGE, { status: 'Up 2 days', ports: [5432], stack: 'documents', service: 'database', networks: ['documents_default'] }),
-    container(13, 'documents-scanner-1', 'ghcr.io/mars-example/scanner:3', { status: 'Up 2 days', stack: 'documents', service: 'scanner', networks: ['documents_default'] }),
+    container(13, 'documents-scanner-1', 'ghcr.io/mars-example/scanner:3', { status: 'Up 2 days', stack: 'documents', service: 'scanner' }),
     container(8, 'whoami', 'traefik/whoami:v1.11', { state: 'exited', status: 'Exited (0) 5 hours ago', ports: [80], networks: ['marineris-apps'], routable: true }),
   ];
   // Group ids as the server gives them (admins and proxy-admins first).
@@ -172,14 +177,17 @@ export function seed() {
         compose: 'services:\n  uptime-kuma:\n    image: louislam/uptime-kuma:2\n    container_name: uptime-kuma\n    restart: unless-stopped\n    volumes:\n      - data:/app/data\n    networks:\n      - default\n      - apps\nvolumes:\n  data: {}\nnetworks:\n  apps:\n    external: true\n    name: marineris-apps\n',
       },
       {
-        // Deployed, and refused as it is: volumes_from.
-        name: 'backup', acceptances: [], created_at: ago(2830), updated_at: ago(2830), deployed_at: ago(2825), env: '',
+        // Deployed, and refused as it is: volumes_from. The Automatic updates skip it.
+        name: 'backup', acceptances: [], automatic: { restic: false }, created_at: ago(2830), updated_at: ago(2830), deployed_at: ago(2825), env: '',
         compose: '# Saves the data of Jellyfin every night.\nservices:\n  restic:\n    image: mazzolino/restic:1.8\n    restart: unless-stopped\n    environment:\n      BACKUP_CRON: "0 30 3 * * *"\n    volumes:\n      - repository:/mnt/restic\n    volumes_from:\n      - container:jellyfin:ro\nvolumes:\n  repository: {}\n',
       },
       {
-        // An image pinned by digest, and a private one.
-        name: 'documents', acceptances: [], automatic: { paperless: false }, created_at: ago(2700), updated_at: ago(2700), deployed_at: ago(2690), env: '',
-        compose: `# Scanned papers, sorted and searchable.\nservices:\n  paperless:\n    image: ghcr.io/paperless-ngx/paperless-ngx:2.20\n    restart: unless-stopped\n    depends_on: [database]\n    volumes:\n      - papers:/usr/src/paperless/media\n  database:\n    image: ${PINNED_IMAGE}\n    restart: unless-stopped\n    volumes:\n      - database:/var/lib/postgresql\n  scanner:\n    image: ghcr.io/mars-example/scanner:3\n    restart: unless-stopped\nvolumes:\n  papers: {}\n  database: {}\n`,
+        // An image pinned by digest, and a private one whose service shares the
+        // network of the first. The Automatic update of last night failed.
+        name: 'documents', acceptances: [], automatic: { paperless: false }, update: FAILED_UPDATE, automatic_failure: FAILED_UPDATE,
+        remembered: { paperless: { image: 'ghcr.io/paperless-ngx/paperless-ngx:2.20', left: { runs: 'paperless of yesterday', why: 'update_failed' } } },
+        created_at: ago(2700), updated_at: ago(2700), deployed_at: ago(2690), env: '',
+        compose: `# Scanned papers, sorted and searchable.\nservices:\n  paperless:\n    image: ghcr.io/paperless-ngx/paperless-ngx:2.20\n    restart: unless-stopped\n    depends_on: [database]\n    volumes:\n      - papers:/usr/src/paperless/media\n  database:\n    image: ${PINNED_IMAGE}\n    restart: unless-stopped\n    volumes:\n      - database:/var/lib/postgresql\n  scanner:\n    image: ghcr.io/mars-example/scanner:3\n    restart: unless-stopped\n    network_mode: service:paperless\nvolumes:\n  papers: {}\n  database: {}\n`,
       },
       {
         // Waits for the Owner: its USB stick comes from .env.
@@ -244,6 +252,8 @@ export function seed() {
       { id: 1, component: 'caddy', created_at: ago(2900), actor: 'admin', reason: 'route jellyfin added', status: 'superseded', error: '' },
     ],
     audit: [
+      ['stack.update.return', 'documents', 'paperless', 296, 'Marineris'],
+      ['stack.update.end', 'documents', 'paperless; paperless: its healthcheck fails', 296.1, 'Marineris', false],
       ['stack.create', 'home', '', 90],
       ['oidc_client.create', 'Grafana', 'client ID grafana; domain valles.example; Callback addresses: https://grafana.valles.example/login/generic_oauth; access: any User', 700],
       ['oidc_client.create', 'Immich', 'client ID immich; domain mars.example; Callback addresses: https://photos.mars.example/auth/login, https://photos.mars.example/user-settings, app.immich:///oauth-callback; access: Restricted to Group family, User admin', 1200],
@@ -267,8 +277,8 @@ export function seed() {
       ['login', 'admin', 'passkey', 5],
     ]
       .sort((a, b) => a[3] - b[3])
-      .map(([action, target, details, minutes, actor = 'admin'], i, all) => ({
-        id: all.length - i, at: ago(minutes), actor, ip: actor === 'system' ? '' : '203.0.113.24', action, target, success: true, details,
+      .map(([action, target, details, minutes, actor = 'admin', success = true], i, all) => ({
+        id: all.length - i, at: ago(minutes), actor, ip: actor === 'admin' ? '203.0.113.24' : '', action, target, success, details,
       })),
     brand: { name: '', accent: '', images: { favicon: '', logo: '', background: '' } },
     passkeys: [{ id: 'ZGVtby1sYXB0b3A', name: 'Laptop', created_at: ago(4300), last_used_at: ago(5) }],

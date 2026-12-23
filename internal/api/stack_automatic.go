@@ -40,7 +40,7 @@ func (s *Server) stackSafety(ctx context.Context, st *store.Stack) store.Safety 
 }
 
 // judgeStack is what the policy makes of a stack as it is stored; the state is ""
-// when it could not be told.
+// when it could not be fully checked.
 func (s *Server) judgeStack(ctx context.Context, st *store.Stack) (store.Safety, stacks.State) {
 	unknown := func() (store.Safety, stacks.State) {
 		return safetyOf(st, stacks.Review{Findings: []stacks.Violation{{Partial: true}}}), ""
@@ -60,7 +60,11 @@ func (s *Server) judgeStack(ctx context.Context, st *store.Stack) (store.Safety,
 	if err != nil {
 		return unknown()
 	}
-	return safetyOf(st, review), review.Policy
+	policy := review.Policy
+	if slices.ContainsFunc(review.Findings, func(v stacks.Violation) bool { return v.Partial }) {
+		policy = ""
+	}
+	return safetyOf(st, review), policy
 }
 
 // Why the Automatic updates skip a stack whose services were chosen, besides

@@ -3,7 +3,7 @@
   // the return of one to its Previous image: what it is about, and what does not
   // come back.
   import Modal from './Modal.svelte';
-  import { concerned } from '../lib/stackupdate.js';
+  import { concerned, sayRecreatedToo } from '../lib/stackupdate.js';
   import { describeCheck, describeLeft } from '../lib/updatecheck.js';
   import { fromNow } from '../lib/fromnow.js';
 
@@ -36,6 +36,7 @@
           <span class="badge" class:info={s.update_check.state === 'update_available'}>{describeCheck(s.update_check).label}</span>
           {#if describeLeft(s.update_check)}<span class="small">{describeLeft(s.update_check)}</span>{/if}
         {/if}
+        {#if sayRecreatedToo(s)}<div class="small">{sayRecreatedToo(s)}</div>{/if}
         {#if s.crashOnly}<div class="muted small">This image has no healthcheck: only a crash at start is detected.</div>{/if}
       </li>
     {/each}
