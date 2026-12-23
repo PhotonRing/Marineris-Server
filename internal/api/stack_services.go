@@ -647,7 +647,7 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 		return badRequest(err.Error())
 	}
 	// Its volumes are still those of the stack it is about to stop being.
-	review = stacks.NewReview(slices.DeleteFunc(review.Findings, func(v stacks.Violation) bool { return v.LockedBy == oldName }), accepted)
+	review = stacks.NewReview(slices.DeleteFunc(review.Findings, func(v stacks.Violation) bool { return v.VolumeOf == oldName }), accepted)
 	if err := review.Err(); err != nil {
 		return err
 	}

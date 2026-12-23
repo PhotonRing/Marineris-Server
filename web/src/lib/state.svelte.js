@@ -19,7 +19,7 @@ export function toast(message, kind = 'ok') {
   app.toasts.push({ id, message, kind });
   setTimeout(() => {
     app.toasts = app.toasts.filter((t) => t.id !== id);
-  }, kind === 'error' ? 9000 : 4500);
+  }, { warn: 15000, error: 9000 }[kind] || 4500);
 }
 
 export async function loadMeta() {

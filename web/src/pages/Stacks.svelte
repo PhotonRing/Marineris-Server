@@ -9,6 +9,7 @@
   import AcceptDialog from '../components/AcceptDialog.svelte';
   import UpdateProblem from '../components/UpdateProblem.svelte';
   import { updatingTitle } from '../lib/stackupdate.js';
+  import { deletedToast } from '../lib/keptvolumes.js';
   import { link, navigate } from '../lib/router.js';
 
   const template = `services:
@@ -148,8 +149,7 @@
 
   async function doDelete() {
     try {
-      await del(`/api/stacks/${encodeURIComponent(deleteName)}?volumes=${deleteVolumes}`);
-      toast(`Stack ${deleteName} deleted`);
+      toast(...deletedToast(deleteName, await del(`/api/stacks/${encodeURIComponent(deleteName)}?volumes=${deleteVolumes}`)));
       deleteOpen = false;
       await load();
     } catch (err) {

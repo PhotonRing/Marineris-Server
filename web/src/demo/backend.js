@@ -10,7 +10,7 @@ import { crowdsec } from './crowdsec/index.js';
 import { oidcClients } from './oidc.js';
 import { overrides } from './override.js';
 import { parseServices, editService, topVolumes } from './compose.js';
-import { checkStack, imagesOf, isReadable, lockedVolumes } from './policy.js';
+import { checkStack, imagesOf, isReadable, lockedVolumes, volumesOf } from './policy.js';
 import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from './acceptance.js';
 import { isUpdating } from '../lib/stackupdate.js';
 import { sharedText, titleError, visibleTextError } from '../lib/titles.js';
@@ -285,10 +285,25 @@ function hub() {
 
 // The volumes of the locked stacks, besides the one named self.
 const othersVolumes = (self) => db.stacks.filter((s) => s.acceptances.length && s.name !== self).flatMap(lockedVolumes);
+// The volumes Docker has of the other stacks, which take theirs along when renamed.
+const ownedByOthers = (self) => db.volumes.filter((v) => v.stack !== self && db.stacks.some((s) => s.name === v.stack));
 const stackFindings = ({ name, compose, env }, self = name) => {
-  const found = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers, volumes: db.volumes, ownPaths: ['/opt/marineris/src/deploy'], portalHosts: portalHosts(), locked: othersVolumes(self) });
+  const found = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers, volumes: db.volumes, ownPaths: ['/opt/marineris/src/deploy'], portalHosts: portalHosts(), locked: othersVolumes(self), owned: ownedByOthers(self) });
   return name === OWN_PROJECT ? [...found, { setting: 'name', value: name, message: ownProject, level: 'refused' }] : found;
 };
+// Removes the volumes of a deleted stack and returns those that stay, as
+// internal/stacks/shared_volumes.go does.
+function removeVolumesOf(name) {
+  const kept = [];
+  for (const v of db.volumes.filter((x) => x.stack === name && !x.system)) {
+    const user = db.stacks.find((s) => volumesOf(s).some((x) => x.name === v.name));
+    const unread = !user && db.stacks.find((s) => !isReadable(s.compose, s.env));
+    if (user || unread) kept.push({ name: v.name, stack: (user || unread).name, ...(unread ? { unread: true } : {}) });
+  }
+  db.volumes = db.volumes.filter((v) => v.stack !== name || v.system || kept.some((k) => k.name === v.name));
+  return kept;
+}
+
 // The findings of a stack and its state, given what the Owner accepted.
 const stackReview = (s, accepted = s.acceptances) => review(stackFindings(s), accepted);
 
@@ -1027,15 +1042,16 @@ const routes = [
     return ok({ ok: true, content_type: 'image/png' });
   }],
   ['DELETE', '/api/stacks/{name}/icons/{service}', (p) => { db.serviceIcons.delete(`${p.name}/${p.service}`); return ok({ ok: true }); }],
-  ['DELETE', '/api/stacks/{name}', (p) => {
+  ['DELETE', '/api/stacks/{name}', (p, b, q) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s) return notFound();
     const locked = lockedOut(s);
     if (locked) return locked;
     db.stacks = db.stacks.filter((x) => x.name !== p.name);
     db.containers = db.containers.filter((c) => c.stack !== p.name);
+    const kept = q.get('volumes') === 'true' ? removeVolumesOf(p.name) : [];
     audit('stack.delete', p.name);
-    return ok({ ok: true });
+    return ok({ ok: true, kept_volumes: kept });
   }],
 
   ['GET', '/api/volumes', () => ok(db.volumes)],

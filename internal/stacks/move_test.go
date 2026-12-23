@@ -404,7 +404,7 @@ func TestDeletingVolumesRemovesThoseWithoutAName(t *testing.T) {
 					t.Fatal(err)
 				}
 				after(t, e, m)
-				if err := m.Down(t.Context(), "films", remove); err != nil {
+				if _, err := m.Down(t.Context(), "films", remove); err != nil {
 					t.Fatal(err)
 				}
 				want := 3

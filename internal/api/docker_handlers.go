@@ -551,6 +551,7 @@ func (s *Server) handleStackDelete(w http.ResponseWriter, r *http.Request, rc *r
 	}
 	defer end()
 	removeVolumes := r.URL.Query().Get("volumes") == "true"
+	kept := []stacks.KeptVolume{}
 	detail := "volumes removed: " + strconv.FormatBool(removeVolumes)
 	switch err := s.Stacks.CheckName(ctx, name); {
 	case errors.Is(err, stacks.ErrOwnProject):
@@ -567,8 +568,13 @@ func (s *Server) handleStackDelete(w http.ResponseWriter, r *http.Request, rc *r
 				return err
 			}
 		}
-		if err := s.Stacks.Down(ctx, name, removeVolumes); err != nil {
+		stay, err := s.Stacks.Down(ctx, name, removeVolumes)
+		if err != nil {
 			return dockerErr(err)
+		}
+		for _, v := range stay {
+			kept = append(kept, v)
+			detail += ", " + v.Name + " kept"
 		}
 	}
 	if err := s.Stacks.Remove(name); err != nil {
@@ -581,7 +587,7 @@ func (s *Server) handleStackDelete(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	s.audit(r, rc, "stack.delete", name, true, detail)
-	return ok(w, map[string]bool{"ok": true})
+	return ok(w, map[string]any{"ok": true, "kept_volumes": kept})
 }
 
 // --- Volumes & networks ----------------------------------------------------

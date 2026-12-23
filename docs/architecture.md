@@ -192,6 +192,16 @@ the stack that a route which is on leads to, unless Caddy already shares a netwo
 with them. Routes follow a renamed stack at once, stopped or not: the names its
 file gives its containers tell which ones lead to it.
 
+## Volumes of stacks
+
+Docker files a volume under the name its stack had when it was created, for good, so
+that name does not tell whose the volume is. A stack deleted with its volumes leaves
+those that another stack names in its file (saved or last deployed) or took along when
+it was renamed, and those that any other container has, running or not; when the file of
+another stack cannot be read, all of them stay. The answer and the page say which ones,
+and why. For the same reason a new stack is refused a volume of another one that Compose
+would give it only because of its name: its file has to declare it `external` to share it.
+
 CrowdSec's API only reads its allowlists, and the socket proxy offers no `exec`.
 Trusted addresses therefore go through that file ([ADR
 0006](adr/0006-trusted-addresses-go-through-a-file.md)): a loop in the start

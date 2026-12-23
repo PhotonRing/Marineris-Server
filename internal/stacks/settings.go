@@ -326,7 +326,7 @@ func (c *checker) add(setting, value string, v verdict) {
 		return
 	}
 	c.out = append(c.out, Violation{Service: c.service, Setting: setting, Value: value, Message: v.why, Level: v.level,
-		DockerAccess: v.dockerAccess, LockedBy: v.lockedBy})
+		DockerAccess: v.dockerAccess, VolumeOf: v.volumeOf})
 }
 
 // enter applies the classification of the objects inside a value.

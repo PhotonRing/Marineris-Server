@@ -110,3 +110,12 @@ test('what would change a stack is refused during its update', async (t) => {
   assert.equal(await code('PUT', '/api/stacks/media/icons/jellyfin', { name: 'jellyfin' }), undefined);
   assert.equal(await code('POST', '/api/stacks/monitoring/restart'), undefined);
 });
+
+test('a stack deleted with its volumes leaves those another stack uses, and tells', async (t) => {
+  const handle = await demo(t);
+  const volumes = async () => (await handle('GET', '/api/volumes')).data.map((v) => v.name).filter((n) => n.startsWith('media_'));
+  await handle('POST', '/api/stacks', { name: 'player', compose: 'services: {a: {image: x}}\nvolumes: {films: {external: true, name: media_config}}\n', env: '' });
+  assert.deepEqual((await handle('DELETE', '/api/stacks/media?volumes=true')).data, { ok: true, kept_volumes: [{ name: 'media_config', stack: 'player' }] });
+  assert.deepEqual(await volumes(), ['media_config']);
+  assert.deepEqual((await handle('DELETE', '/api/stacks/player?volumes=false')).data, { ok: true, kept_volumes: [] });
+});

@@ -79,83 +79,23 @@ func (m *Manager) mayHaveVolumes(name string, deployed bool) (bool, error) {
 	return err == nil, err
 }
 
-// formerVolumesToRemove returns the volumes a stack made under its former names
-// that go with it: its file still declares them as its own, Docker still files
-// them under that name, and no other stack uses them.
-func (m *Manager) formerVolumesToRemove(ctx context.Context, name string) ([]string, error) {
-	if m.stored == nil {
-		return nil, nil
+// formerVolumesOf returns the volumes a stack made under its former names that
+// are still its own: its file declares them as such, and Docker files them under
+// that name.
+func (m *Manager) formerVolumesOf(ctx context.Context, st StoredStack, vols []docker.Volume) []string {
+	if len(st.FormerVolumes) == 0 {
+		return nil
 	}
-	list, err := m.stored(ctx)
-	if err != nil {
-		return nil, err
-	}
-	i := slices.IndexFunc(list, func(st StoredStack) bool { return st.Name == name })
-	if i < 0 || len(list[i].FormerVolumes) == 0 {
-		return nil, nil
-	}
-	st := list[i]
-	project, _, err := m.parse(ctx, name, st.Compose, st.Env)
+	project, _, err := m.parse(ctx, st.Name, st.Compose, st.Env)
 	if err != nil || project == nil {
-		return nil, nil //nolint:nilerr // what it declares is unknown: no reason to refuse to delete the stack
+		return nil // what it declares is unknown: no reason to refuse to delete the stack
 	}
-	vols, err := m.docker.Volumes(ctx)
-	if err != nil {
-		return nil, err
-	}
+	used := volumesUsed(project)
 	var out []string
 	for _, v := range vols {
-		made, recorded := st.FormerVolumes[v.Name]
-		if !recorded || v.Stack != made || v.System {
-			continue
-		}
-		for _, declared := range project.Volumes {
-			if declared.Name == v.Name && !bool(declared.External) {
-				out = append(out, v.Name)
-				break
-			}
+		if made, recorded := st.FormerVolumes[v.Name]; recorded && v.Stack == made && !v.System && used[v.Name] {
+			out = append(out, v.Name)
 		}
 	}
-	if len(out) == 0 {
-		return nil, nil
-	}
-	used, known := m.volumesDeclared(ctx, slices.Delete(list, i, i+1))
-	if !known {
-		return nil, nil
-	}
-	return slices.DeleteFunc(out, func(v string) bool { return used[v] }), nil
-}
-
-// volumesDeclared returns the volumes stacks declare, external or not, in their
-// file and in the one last deployed: a stopped stack has no container that tells
-// Docker which ones it uses. known is false when a file cannot be read.
-func (m *Manager) volumesDeclared(ctx context.Context, list []StoredStack) (used map[string]bool, known bool) {
-	used = map[string]bool{}
-	add := func(name string, compose, env []byte) bool {
-		project, _, err := m.parse(ctx, name, compose, env)
-		if err != nil || project == nil {
-			return false
-		}
-		for _, v := range project.Volumes {
-			used[v.Name] = true
-		}
-		return true
-	}
-	for _, st := range list {
-		if !add(st.Name, st.Compose, st.Env) {
-			return nil, false
-		}
-		compose, err := os.ReadFile(filepath.Join(m.Dir(st.Name), "compose.yaml"))
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, false
-		}
-		env, err := os.ReadFile(filepath.Join(m.Dir(st.Name), ".env"))
-		if err != nil && !errors.Is(err, fs.ErrNotExist) || !add(st.Name, compose, env) {
-			return nil, false
-		}
-	}
-	return used, true
+	return out
 }

@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -97,5 +98,57 @@ volumes:
 	}
 	if strings.Contains(docker(t, "volume", "ls", "-q"), volume) {
 		t.Error("the volume without a name is still there once deleted with the stack")
+	}
+	anotherStacksVolumeIsKept(t, a)
+}
+
+// anotherStacksVolumeIsKept renames a stack, then deletes a new one that took
+// the name Docker files its volume under.
+func anotherStacksVolumeIsKept(t *testing.T, a *api) {
+	t.Helper()
+	const volume = "it-films_data"
+	compose := func(name, volumes string) map[string]any {
+		return map[string]any{"name": name, "compose": `services:
+  app:
+    image: caddy:2.11-alpine
+    command: ["caddy", "respond", "--listen", ":8000", "hello"]
+    volumes: ["data:/data"]
+volumes: ` + volumes + "\n"}
+	}
+	exists := func() bool {
+		return slices.Contains(strings.Fields(docker(t, "volume", "ls", "-q")), volume)
+	}
+	a.must("POST", "/api/stacks", compose("it-films", "{data: {}}"))
+	a.must("POST", "/api/stacks/it-films/deploy", nil)
+	docker(t, "exec", "it-films-app-1", "sh", "-c", "echo kept > /data/file")
+	a.must("POST", "/api/stacks/it-films/rename", map[string]any{"name": "it-movies"})
+	for _, running := range []bool{true, false} {
+		if !running {
+			a.must("POST", "/api/stacks/it-movies/down", nil)
+		}
+		// Without being told to share it, the new stack does not open it.
+		a.must("POST", "/api/stacks", compose("it-films", "{data: {}}"))
+		if code, body, raw := a.do("POST", "/api/stacks/it-films/deploy", nil); code != 422 || body["code"] != "policy" || !strings.Contains(string(raw), "it-movies") {
+			t.Fatalf("a new stack opens the volume of the renamed one (running %v): HTTP %d: %s", running, code, raw)
+		}
+		a.must("PUT", "/api/stacks/it-films", compose("it-films", "{data: {external: true, name: "+volume+"}}"))
+		a.must("POST", "/api/stacks/it-films/deploy", nil)
+		kept := fmt.Sprint(a.must("DELETE", "/api/stacks/it-films?volumes=true", nil)["kept_volumes"])
+		if want := "[map[name:" + volume + " stack:it-movies]]"; kept != want {
+			t.Errorf("volumes kept (running %v): %s, want %s", running, kept, want)
+		}
+		if !exists() {
+			t.Fatalf("the volume of the renamed stack went with another one (running %v)", running)
+		}
+	}
+	a.must("POST", "/api/stacks/it-movies/deploy", nil)
+	if got := strings.TrimSpace(docker(t, "exec", "it-movies-app-1", "cat", "/data/file")); got != "kept" {
+		t.Errorf("the file of the renamed stack is %q", got)
+	}
+	if kept := a.must("DELETE", "/api/stacks/it-movies?volumes=true", nil)["kept_volumes"]; fmt.Sprint(kept) != "[]" {
+		t.Errorf("volumes kept for nobody: %v", kept)
+	}
+	if exists() {
+		t.Error("the volume is still there once deleted with its own stack")
 	}
 }
