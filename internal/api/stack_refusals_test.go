@@ -39,6 +39,7 @@ var whileUpdating = []struct {
 	{"POST /api/stacks/check", allowedMeanwhile, stackBody(namedCompose, "")},
 	{"GET /api/stacks/{name}", allowedMeanwhile, nil},
 	{"GET /api/stacks/{name}/services", allowedMeanwhile, nil},
+	{"POST /api/stacks/{name}/automatic-failure/close", allowedMeanwhile, map[string]any{"started_at": "2026-12-23T04:00:00Z"}},
 	{"PUT /api/stacks/{name}", refusedMeanwhile, stackBody(namedCompose, "")},
 	{"POST /api/stacks/{name}/accept", refusedMeanwhile, map[string]any{"version": "x", "settings": []any{}}},
 	{"POST /api/stacks/{name}/deploy", refusedMeanwhile, nil},

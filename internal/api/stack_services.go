@@ -90,6 +90,9 @@ type stackSummary struct {
 	PendingChanges bool `json:"pending_changes"`
 	// Update is the Update that runs, or the last one; null when there was none.
 	Update *updateView `json:"update"`
+	// AutomaticFailure is the last Automatic update that failed, until it is closed
+	// or an Update succeeds; null without one.
+	AutomaticFailure *updateView `json:"automatic_failure"`
 	// UpdateAvailable: one of the services has an Update available.
 	UpdateAvailable bool      `json:"update_available"`
 	LastCheck       checkView `json:"last_check"`
@@ -238,6 +241,15 @@ func (s *Server) handleStackServices(w http.ResponseWriter, r *http.Request, rc 
 	}
 	if sum.Update, err = s.stackUpdate(ctx, st.Name); err != nil {
 		return err
+	}
+	failures, err := s.Store.AutomaticFailures(ctx)
+	if err != nil {
+		return err
+	}
+	for _, u := range failures {
+		if u.Stack == st.Name {
+			sum.AutomaticFailure = viewUpdate(u)
+		}
 	}
 	sum.UpdateProblem = s.updateProblem(ctx)
 	if err := s.showAutomatic(ctx, rc, st, &sum); err != nil {

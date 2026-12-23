@@ -380,7 +380,8 @@ ALTER TABLE routes DROP COLUMN hub_visible;
 CREATE TABLE stack_updates (
 	stack   TEXT PRIMARY KEY REFERENCES stacks(name) ON UPDATE CASCADE ON DELETE CASCADE,
 	running INTEGER NOT NULL,
-	record  TEXT NOT NULL
+	record  TEXT NOT NULL,
+	failure TEXT NOT NULL DEFAULT '' -- the record of the last Automatic update that failed, until it is closed
 );
 CREATE TABLE stack_service_images (
 	stack          TEXT NOT NULL REFERENCES stacks(name) ON UPDATE CASCADE ON DELETE CASCADE,

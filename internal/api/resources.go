@@ -157,16 +157,21 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 			enabled++
 		}
 	}
+	failures, err := s.automaticFailures(ctx)
+	if err != nil {
+		return err
+	}
 	return ok(w, map[string]any{
-		"version":      s.Version,
-		"containers":   containers,
-		"docker_ok":    dockerOK,
-		"routes":       map[string]int{"total": len(routes), "enabled": enabled},
-		"domains":      len(domains),
-		"dns_profiles": len(profiles),
-		"stacks":       len(stks),
-		"acme_staging": st.ACMEStaging,
-		"alerts":       alerts,
+		"automatic_failures": failures,
+		"version":            s.Version,
+		"containers":         containers,
+		"docker_ok":          dockerOK,
+		"routes":             map[string]int{"total": len(routes), "enabled": enabled},
+		"domains":            len(domains),
+		"dns_profiles":       len(profiles),
+		"stacks":             len(stks),
+		"acme_staging":       st.ACMEStaging,
+		"alerts":             alerts,
 	})
 }
 

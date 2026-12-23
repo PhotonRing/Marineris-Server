@@ -277,6 +277,7 @@ func (s *Server) table() []Route {
 		{P, "/api/stacks/{name}/start", Authed, Administrator, false, s.handleStackStart},
 		{P, "/api/stacks/{name}/rename", Authed, Administrator, false, s.handleStackRename},
 		{P, "/api/stacks/{name}/update", Authed, Administrator, false, s.handleImageUpdate},
+		{P, "/api/stacks/{name}/automatic-failure/close", Authed, Administrator, false, s.handleAutomaticFailureClose},
 		{G, "/api/stacks/{name}/services", Authed, Administrator, false, s.handleStackServices},
 		{U, "/api/stacks/{name}/services/{service}", Authed, Administrator, false, s.handleServiceUpdate},
 		{P, "/api/stacks/{name}/services/{service}/start", Authed, Administrator, false, s.handleServiceAction("start")},

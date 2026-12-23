@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -139,7 +140,9 @@ func (s *Store) SaveUpdate(ctx context.Context, u *Update) error {
 
 // EndUpdate records the result of an Update and, for the services given, what is
 // now remembered of their images. A Previous image without a time was replaced
-// now.
+// now. An Automatic update that failed is also kept apart (AutomaticFailures),
+// until an Update succeeds and leaves no service on an older image because of a
+// failure.
 func (s *Store) EndUpdate(ctx context.Context, u *Update, images map[string]ServiceImages) error {
 	now := s.now()
 	u.EndedAt = &now
@@ -169,8 +172,43 @@ func (s *Store) EndUpdate(ctx context.Context, u *Update, images map[string]Serv
 				return err
 			}
 		}
-		return nil
+		switch failed := u.Failure != nil || u.ReturnFailure != nil; {
+		case failed && u.Automatic:
+			_, err = tx.ExecContext(ctx, `UPDATE stack_updates SET failure = record WHERE stack = ?`, u.Stack)
+		case !failed && !u.Return && slices.ContainsFunc(u.Services, func(s UpdateService) bool { return s.New != "" }):
+			_, err = tx.ExecContext(ctx, `UPDATE stack_updates SET failure = '' WHERE stack = ?1
+				AND NOT EXISTS (SELECT 1 FROM stack_service_images WHERE stack = ?1 AND left_why = ?2)`, u.Stack, LeftByFailure)
+		}
+		return err
 	})
+}
+
+// AutomaticFailures returns the last Automatic update of each stack that failed,
+// by name of the stack, until it is closed or an Update succeeds (EndUpdate).
+func (s *Store) AutomaticFailures(ctx context.Context) ([]*Update, error) {
+	return s.updates(ctx, `SELECT stack, failure FROM stack_updates WHERE failure <> '' ORDER BY stack`)
+}
+
+// CloseAutomaticFailure closes the one of a stack that began at this time, and
+// tells whether it was still there.
+func (s *Store) CloseAutomaticFailure(ctx context.Context, stack string, startedAt time.Time) (closed bool, err error) {
+	var record string
+	if err := s.db.QueryRowContext(ctx, `SELECT failure FROM stack_updates WHERE stack = ? AND failure <> ''`, stack).Scan(&record); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	var u Update
+	if err := json.Unmarshal([]byte(record), &u); err != nil || !u.StartedAt.Equal(startedAt) {
+		return false, err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE stack_updates SET failure = '' WHERE stack = ? AND failure = ?`, stack, record)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // GetUpdate returns the Update of a stack that runs, or the last one
@@ -205,7 +243,17 @@ func (s *Store) RunningUpdates(ctx context.Context) (map[string]bool, error) {
 // UnfinishedUpdates returns the Updates that are not over, in the order they
 // were asked for.
 func (s *Store) UnfinishedUpdates(ctx context.Context) ([]*Update, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT stack, record FROM stack_updates WHERE running = 1`)
+	out, err := s.updates(ctx, `SELECT stack, record FROM stack_updates WHERE running = 1`)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(out, func(a, b *Update) int { return a.StartedAt.Compare(b.StartedAt) })
+	return out, nil
+}
+
+// updates reads the names of stacks and records of Updates that a query selects.
+func (s *Store) updates(ctx context.Context, query string) ([]*Update, error) {
+	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +270,6 @@ func (s *Store) UnfinishedUpdates(ctx context.Context) ([]*Update, error) {
 		}
 		out = append(out, u)
 	}
-	slices.SortStableFunc(out, func(a, b *Update) int { return a.StartedAt.Compare(b.StartedAt) })
 	return out, rows.Err()
 }
 

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/updates"
 )
 
@@ -442,5 +443,151 @@ func TestAStopBetweenTwoStacksStartsNothingMore(t *testing.T) {
 	n.now = n.now.Add(-time.Hour)
 	if got := n.night(); got != updates.Updated {
 		t.Errorf("the next night: %s", got)
+	}
+}
+
+// noticed is what is told of the Automatic updates that failed: "stack outcome",
+// on the Dashboard then on the page of the stack.
+func (n *nights) noticed(c *client, stack string) string {
+	n.t.Helper()
+	var out []string
+	failures, _ := mustDo(n.t, c, "GET", "/api/overview", nil).Body["automatic_failures"].([]any)
+	for _, f := range failures {
+		f := f.(map[string]any)
+		out = append(out, fmt.Sprintf("%s %s", f["stack"], f["update"].(map[string]any)["outcome"]))
+	}
+	if f, ok := mustDo(n.t, c, "GET", "/api/stacks/"+stack+"/services", nil).Body["automatic_failure"].(map[string]any); ok {
+		out = append(out, fmt.Sprintf("page %s", f["outcome"]))
+	}
+	return strings.Join(out, ", ")
+}
+
+func (n *nights) wantNoticed(when, want string) {
+	n.t.Helper()
+	if got := n.noticed(n.admin, "blog"); got != want {
+		n.t.Errorf("%s: %q, want %q", when, got, want)
+	}
+}
+
+func (n *nights) closeNotice(c *client, stack string, startedAt any) {
+	n.t.Helper()
+	mustDo(n.t, c, "POST", "/api/stacks/"+stack+"/automatic-failure/close", map[string]any{"started_at": startedAt})
+}
+
+const told = "blog returned, page returned"
+
+func TestAFailureIsToldUntilAnUpdateSucceeds(t *testing.T) {
+	t.Parallel()
+	n := newNights(t, "app ", "db ")
+	n.choose("app", "db")
+	n.wantNoticed("at first", "")
+	n.newer("app", unhealthy)
+	n.update("app")
+	n.wantNoticed("after a failure by hand", "")
+
+	n.engine.publishes(n.image("app"), newest(0), unhealthy)
+	n.night()
+	n.wantNoticed("after a failure at night", told)
+	n.night()
+	n.wantNoticed("the next night, with nothing to do", told)
+	n.update("db")
+	n.wantNoticed("already up to date, by hand", told)
+	n.update("app")
+	n.wantNoticed("a failure by hand after it", told)
+
+	// Another service succeeds: the one that failed still runs its older image.
+	n.newer("db", staysUp)
+	if got := n.night(); got != updates.Updated {
+		t.Fatal(got)
+	}
+	n.wantNoticed("another service updated", told)
+	mustDo(t, n.admin, "POST", "/api/stacks/blog/rename", map[string]any{"name": "diary"})
+	if got := n.noticed(n.admin, "diary"); got != "diary returned, page returned" {
+		t.Errorf("renamed: %q", got)
+	}
+	mustDo(t, n.admin, "POST", "/api/stacks/diary/rename", map[string]any{"name": "blog"})
+
+	n.engine.publishes(n.image("app"), imageNo(0x71), staysUp)
+	if got := n.update("app"); got != updates.Updated {
+		t.Fatal(got)
+	}
+	n.wantNoticed("the service updated", "")
+}
+
+func TestAFailureIsToldUntilAnAdministratorClosesIt(t *testing.T) {
+	t.Parallel()
+	n := newNights(t, "app ")
+	n.addUser("bob", store.GroupAdmins)
+	bob := n.signedIn("bob")
+	n.choose("app")
+	n.newer("app", unhealthy)
+	n.night()
+	first := n.stack("blog")["automatic_failure"].(map[string]any)["started_at"]
+
+	n.engine.publishes(n.image("app"), newest(0), unhealthy)
+	n.night()
+	n.closeNotice(n.admin, "blog", first) // the page showed the one before
+	n.wantNoticed("another one closed", told)
+
+	last := n.stack("blog")["automatic_failure"].(map[string]any)["started_at"]
+	n.closeNotice(bob, "blog", last)
+	n.closeNotice(bob, "blog", last)
+	n.wantNoticed("closed by bob", "")
+	if got := n.audited("stack.automatic_failure", "%s %s %s %v"); !slices.Equal(got, []string{"bob stack.automatic_failure.close blog true"}) {
+		t.Errorf("audit log: %q", got)
+	}
+	n.night()
+	n.wantNoticed("the same image", "")
+	n.engine.publishes(n.image("app"), imageNo(0x71), unhealthy)
+	n.night()
+	n.wantNoticed("another image that fails", told)
+	mustDo(t, n.admin, "DELETE", "/api/stacks/blog", nil)
+	if raw := string(mustDo(t, n.admin, "GET", "/api/overview", nil).Raw); strings.Contains(raw, "blog") {
+		t.Errorf("deleted: %s", raw)
+	}
+	if r := n.admin.do("POST", "/api/stacks/blog/automatic-failure/close", map[string]any{"started_at": last}); r.Status != http.StatusNotFound {
+		t.Errorf("no such stack: %d %s", r.Status, r.Raw)
+	}
+}
+
+func TestEveryKindOfFailureAtNightIsTold(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		fails func(n *nights)
+		want  string
+	}{
+		"the download": {func(n *nights) { n.engine.downloadErr = errors.New("connection reset by peer") }, "blog download_failed, page download_failed"},
+		"the return": {func(n *nights) {
+			n.newer("app", unhealthy)
+			n.engine.onReplace = func() {
+				n.engine.mu.Lock()
+				defer n.engine.mu.Unlock()
+				n.engine.lives[ran(0)] = ends(time.Second, 4)
+			}
+		}, "blog return_failed, page return_failed"},
+		"cut short": {func(n *nights) { n.engine.onReplace = n.cut }, told},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			n := newNights(t, "app ")
+			n.choose("app")
+			n.newer("app", staysUp)
+			tc.fails(n)
+			n.night()
+			if name == "cut short" {
+				n.restart()
+				n.resume()
+			}
+			n.wantNoticed("afterwards", tc.want)
+			// None of these judged the image: it is tried again, except when it failed.
+			if name == "the return" {
+				return
+			}
+			n.engine.downloadErr = nil
+			if got := n.night(); got != updates.Updated {
+				t.Errorf("the next night: %s", got)
+			}
+			n.wantNoticed("once it succeeded", "")
+		})
 	}
 }

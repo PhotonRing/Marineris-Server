@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
+	"time"
 
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/updates"
@@ -113,4 +115,44 @@ func (s *Server) updateStackAutomatically(ctx context.Context, name string) erro
 	slices.Sort(services)
 	_, err = s.updates.Start(ctx, updates.Request{Stack: name, Services: services, Actor: store.ActorMarineris, Automatic: true})
 	return err
+}
+
+// automaticFailure is an Automatic update that failed, for the Dashboard.
+type automaticFailure struct {
+	Stack  string      `json:"stack"`
+	Update *updateView `json:"update"`
+}
+
+func (s *Server) automaticFailures(ctx context.Context) ([]automaticFailure, error) {
+	failures, err := s.Store.AutomaticFailures(ctx)
+	out := []automaticFailure{}
+	for _, u := range failures {
+		out = append(out, automaticFailure{u.Stack, viewUpdate(u)})
+	}
+	return out, err
+}
+
+// handleAutomaticFailureClose closes, for every Administrator, the notice of an
+// Automatic update that failed.
+func (s *Server) handleAutomaticFailureClose(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	var req struct {
+		// StartedAt is that of the one the page showed: another may have failed
+		// since, which stays.
+		StartedAt time.Time `json:"started_at"`
+	}
+	if err := decode(r, &req); err != nil {
+		return err
+	}
+	st, err := s.Store.GetStack(r.Context(), r.PathValue("name"))
+	if err != nil {
+		return err
+	}
+	closed, err := s.Store.CloseAutomaticFailure(r.Context(), st.Name, req.StartedAt)
+	if err != nil {
+		return err
+	}
+	if closed {
+		s.audit(r, rc, "stack.automatic_failure.close", st.Name, true, "")
+	}
+	return ok(w, map[string]bool{"ok": true})
 }
