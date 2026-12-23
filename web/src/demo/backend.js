@@ -1183,7 +1183,7 @@ const routes = [
     if (!service) return notFound();
     const unsafe = isUnsafe(s);
     if (unsafe && !db.session?.rights?.owner) return fail(403, 'stack_unsafe', 'this stack has an unsafe setting: only the Owner chooses which of its services are updated automatically');
-    if (b.automatic && isPinned(service.image)) return fail(409, 'pinned', 'the file asks for this exact image: it never has an update');
+    if (b.automatic && isPinned(service.image)) return fail(409, 'pinned', 'the file names this image by its digest, or says never to download it (pull_policy: never): it never has an update');
     settleAutomatic(s);
     if (b.automatic !== automaticOf(s, unsafe).includes(p.service)) {
       if (b.automatic) s.automatic = { ...s.automatic, [p.service]: unsafe };
