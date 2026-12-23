@@ -477,6 +477,8 @@ type ServiceImage struct {
 	Image   string `json:"image"`
 	// Task: another service waits for it to end (service_completed_successfully).
 	Task bool `json:"-"`
+	// ContainerName is the name the file gives its container, if any.
+	ContainerName string `json:"-"`
 }
 
 // Images returns the image of each service, after interpolation: none when the
@@ -496,7 +498,8 @@ func (m *Manager) Images(ctx context.Context, name string, composeYAML, env []by
 		}
 	}
 	for _, service := range slices.Sorted(maps.Keys(project.Services)) {
-		out = append(out, ServiceImage{Service: service, Image: project.Services[service].Image, Task: tasks[service]})
+		out = append(out, ServiceImage{Service: service, Image: project.Services[service].Image, Task: tasks[service],
+			ContainerName: project.Services[service].ContainerName})
 	}
 	return out
 }

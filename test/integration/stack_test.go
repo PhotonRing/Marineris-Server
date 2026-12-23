@@ -490,6 +490,9 @@ networks:
 	// --- Volumes without a name keep their data ----------------------------
 	part("unnamed-volumes", func(t *testing.T) { unnamedVolumesAreKept(t, a) })
 
+	// --- Routes lead to the containers of a renamed stack ------------------
+	part("routes-follow-rename", func(t *testing.T) { routesFollowARename(t, a) })
+
 	// --- CrowdSec: Bans enforced at the edge, seen and lifted --------------
 	crowdsecPart("crowdsec-command-line-bans", func(t *testing.T) {
 		cur := a.must("GET", "/api/config/components/caddy/current", nil)

@@ -393,19 +393,55 @@ func (s *Store) ListStacks(ctx context.Context) ([]*Stack, error) {
 
 // RenameStack renames a stack, with its new compose file, .env and acceptances
 // (sealed for the new name), and moves its service icons. It fails with
-// ErrStackChanged when the stack is no longer read.
-func (s *Store) RenameStack(ctx context.Context, read, st *Stack) error {
+// ErrStackChanged when the stack is no longer read. Routes follow its containers:
+// follow gives the new name of each, and any other name as it is; rerouted tells
+// whether a route changed.
+func (s *Store) RenameStack(ctx context.Context, read, st *Stack, follow func(container string) string) (rerouted bool, err error) {
 	oldName := read.Name
 	st.UpdatedAt = s.now()
-	return s.tx(ctx, func(tx *sql.Tx) error {
+	err = s.tx(ctx, func(tx *sql.Tx) error {
 		if err := updateAsRead(ctx, tx, read, `name = ?, compose = ?, env = ?, acceptances = ?, updated_at = ?`,
 			st.Name, st.Compose, st.Env, st.Acceptances, st.UpdatedAt); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE images SET key = ? || substr(key, ?) WHERE kind = ? AND substr(key, 1, ?) = ?`,
-			st.Name+"/", len(oldName)+2, ImageService, len(oldName)+1, oldName+"/")
+		if _, err := tx.ExecContext(ctx, `UPDATE images SET key = ? || substr(key, ?) WHERE kind = ? AND substr(key, 1, ?) = ?`,
+			st.Name+"/", len(oldName)+2, ImageService, len(oldName)+1, oldName+"/"); err != nil {
+			return err
+		}
+		rerouted, err = s.reroute(ctx, tx, follow)
 		return err
 	})
+	return rerouted && err == nil, err
+}
+
+// reroute changes the container of the routes that lead to one, and nothing
+// else of them.
+func (s *Store) reroute(ctx context.Context, tx *sql.Tx, follow func(string) string) (changed bool, err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, COALESCE(json_extract(target, '$.container'), '') FROM routes WHERE kind = ?`, RouteContainer)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	to := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var container string
+		if err := rows.Scan(&id, &container); err != nil {
+			return false, err
+		}
+		if now := follow(container); now != container {
+			to[id] = now
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	for id, container := range to {
+		if _, err := tx.ExecContext(ctx, `UPDATE routes SET target = json_set(target, '$.container', ?), updated_at = ? WHERE id = ?`, container, s.now(), id); err != nil {
+			return false, err
+		}
+	}
+	return len(to) > 0, nil
 }
 
 // DeleteStack deletes a stack record.

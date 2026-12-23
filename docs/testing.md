@@ -47,6 +47,9 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - A file written in a volume without a name, still there after "Recreate", after
   "Apply changes", after a rename, and after "Stop" then "Deploy"; the same for a named volume,
   also when the stack is renamed while stopped.
+- Routes that answer again after a rename of their stack, running or stopped, and
+  after "Stop" then "Deploy", for containers the Routes page attached to the apps
+  network.
 - CrowdSec's container refused by both listeners, also once Docker has given
   Marineris a new address.
 - A Ban listed, found by the search through its range too, enforced at the edge
