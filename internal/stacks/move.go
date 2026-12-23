@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/containerd/errdefs"
 	"github.com/docker/compose/v5/pkg/api"
@@ -33,31 +34,23 @@ func (m *Manager) Stop(ctx context.Context, name string) error {
 	if _, err := m.compose(); err != nil {
 		return err
 	}
-	if err := m.dropReplaced(ctx, name); err != nil {
-		return err
-	}
 	old, err := m.toHold(ctx, name)
 	if err != nil {
 		return err
 	}
-	// The holders of an earlier Stop stay as they are.
-	old = slices.DeleteFunc(old, func(c container.InspectResponse) bool {
-		return c.Config.Labels[api.ConfigHashLabel] == docker.HolderHash
-	})
-	holders, err := m.holdAll(ctx, old, name)
+	held, err := m.held(ctx, name)
 	if err != nil {
 		return err
 	}
-	if _, err := m.Down(context.WithValue(ctx, holdersStayKey{}, true), name, false); err != nil {
-		errs := []error{err}
-		for i, c := range old { // a container still there holds its volumes itself
-			if _, err := m.engine.ContainerInspect(ctx, c.ID, client.ContainerInspectOptions{}); err == nil {
-				errs = append(errs, m.removeHolders(ctx, holders[i:i+1]))
-			}
-		}
-		return errors.Join(errs...)
+	// The holders of an earlier Stop stay as they are, those of one that failed too.
+	old = slices.DeleteFunc(old, func(c container.InspectResponse) bool { return held[placeOf(c.Config.Labels)] })
+	if _, err := m.holdAll(ctx, old, name); err != nil {
+		return err
 	}
-	return nil
+	// When it fails, the holders stay: Docker may still be removing a container
+	// that seems to be there. The next deployment drops those not needed.
+	_, err = m.Down(context.WithValue(ctx, holdersStayKey{}, true), name, false)
+	return err
 }
 
 // Move takes a stack down so that it can be deployed under another name, with
@@ -86,13 +79,32 @@ func (m *Manager) Move(ctx context.Context, from, to string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := m.Down(ctx, from, false); err != nil {
+	if err := m.downWithHolders(ctx, from); err != nil {
 		return errors.Join(err, m.moveBack(ctx, from, old, holders))
 	}
 	if len(old) > 0 {
 		m.moveFile(from, to)
 	}
 	return nil
+}
+
+// downWithHolders takes a stack down, then removes the holders it had: one after
+// the other, and none when a container could not go.
+func (m *Manager) downWithHolders(ctx context.Context, name string) error {
+	if _, err := m.Down(context.WithValue(ctx, holdersStayKey{}, true), name, false); err != nil {
+		return err
+	}
+	cs, err := m.containersOf(ctx, name)
+	if err != nil {
+		return err
+	}
+	var holders []string
+	for _, c := range cs {
+		if docker.IsHolder(c) {
+			holders = append(holders, c.ID)
+		}
+	}
+	return m.removeHolders(ctx, holders)
 }
 
 // PinVolumes returns the file of a stack about to be renamed, with the names of
@@ -145,6 +157,23 @@ func (m *Manager) containersOf(ctx context.Context, project string) ([]container
 	return res.Items, err
 }
 
+// placeOf tells which container of a stack one is, from its labels.
+func placeOf(labels map[string]string) string {
+	return labels[api.ServiceLabel] + "/" + labels[api.ContainerNumberLabel]
+}
+
+// held returns the places of a project that have a holder.
+func (m *Manager) held(ctx context.Context, project string) (map[string]bool, error) {
+	cs, err := m.containersOf(ctx, project)
+	out := map[string]bool{}
+	for _, c := range cs {
+		if docker.IsHolder(c) {
+			out[placeOf(c.Labels)] = true
+		}
+	}
+	return out, err
+}
+
 // placesOf returns the containers of a project, with the holders of those that
 // are gone. A holder whose container is there all the same, because a Stop or a
 // deployment was cut short, is in replaced.
@@ -153,17 +182,14 @@ func (m *Manager) placesOf(ctx context.Context, project string) (cs []container.
 	if err != nil {
 		return nil, nil, err
 	}
-	place := func(c container.Summary) string {
-		return c.Labels[api.ServiceLabel] + "/" + c.Labels[api.ContainerNumberLabel]
-	}
 	taken := map[string]bool{}
 	for _, c := range all {
 		if !docker.IsHolder(c) {
-			taken[place(c)] = true
+			taken[placeOf(c.Labels)] = true
 		}
 	}
 	for _, c := range all {
-		if docker.IsHolder(c) && taken[place(c)] {
+		if docker.IsHolder(c) && taken[placeOf(c.Labels)] {
 			replaced = append(replaced, c.ID)
 		} else {
 			cs = append(cs, c)
@@ -267,13 +293,18 @@ func (m *Manager) removeHolders(ctx context.Context, ids []string) error {
 	return errors.Join(errs...)
 }
 
-// moveBack undoes a Move that could not take the stack down: the containers
-// already removed get a holder under the name the stack keeps.
+// moveBack undoes a Move that could not take the stack down: every container
+// gets a holder under the name the stack keeps, also one that seems to be there:
+// Docker may still be removing it. The next deployment drops those not needed.
 func (m *Manager) moveBack(ctx context.Context, from string, old []container.InspectResponse, holders []string) error {
+	held, err := m.held(ctx, from)
+	if err != nil {
+		return fmt.Errorf("the volumes of %s stay in the containers %s: %w", from, strings.Join(holders, ", "), err)
+	}
 	var errs []error
 	for i, c := range old {
-		_, err := m.engine.ContainerInspect(ctx, c.ID, client.ContainerInspectOptions{})
-		if errdefs.IsNotFound(err) {
+		var err error
+		if !held[placeOf(c.Config.Labels)] {
 			_, err = m.hold(ctx, c, from)
 		}
 		if err == nil {
