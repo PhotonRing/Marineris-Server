@@ -1,6 +1,7 @@
 #!/bin/sh
 # Upgrades a published version to this checkout, on a real stack, then removes
-# everything. The published version starts with its own compose file.
+# everything. The published version starts with its own compose file, which this
+# checkout's images then run with first, as on a server where it was not replaced.
 #
 #   test/upgrade/run.sh          # from the last published version
 #   test/upgrade/run.sh 0.2.6    # from this one
@@ -33,5 +34,5 @@ SKIP_BUILD=1 "$old/deploy/demo/demo.sh" up >/dev/null
 echo "==> Upgrading it to this checkout"
 cd test/e2e
 [ -d node_modules ] || npm ci --no-audit --no-fund
-npx playwright test -c playwright.upgrade.config.js
+OLD_DEPLOY="$old/deploy" npx playwright test -c playwright.upgrade.config.js
 echo "==> The upgrade from $version passed"

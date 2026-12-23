@@ -107,7 +107,12 @@ changes: the images the containers run, and where their names point.
    already failing never makes the Update fail: the result says that it still is.
 4. **Return**, if one fails: the name points to the Previous image again, so that a
    later "Recreate" keeps it, and the service is recreated and watched once more
-   ([ADR 0008](adr/0008-a-failed-update-moves-the-tag-back.md)).
+   ([ADR 0008](adr/0008-a-failed-update-moves-the-tag-back.md)). Every service of the
+   operation returns, whichever failed. One that cannot, because its older image is
+   gone, stays on the newer one; the others return all the same. The policy does not
+   judge a return again: it recreates what ran a moment ago, from the same file.
+
+[Updates of your apps](updates.md) says what this means for an Administrator.
 
 Services that share the network, IPC or PID namespace of another, directly or not, are
 its **Followers** (`stacks.WithFollowers`): Docker cuts them off when its container is
@@ -125,15 +130,18 @@ Two things are remembered of each service: its Previous image, and the newer ima
 **left**, by a failed Update or by hand, with the digests its registry knows it by. As
 long as the registry gives that same image, "Update available" says which of the two
 happened, and deployments do not download it again although `pull_policy` asks for it
-(`Manager.SetImagesLeft`). An Update that succeeds forgets it. Both are forgotten when
-another image name is applied, and follow their stack.
+(`Manager.SetImagesLeft`). Every image left under the same name is remembered, not only
+the last. An Update that succeeds forgets them. All of this is forgotten when another
+image name is applied, and follows its stack.
 
 Replaced images are **deleted** (`clean.go`): the former Previous image once an Update
 has succeeded, the image left once a return has, and a Previous image that is forgotten
 with its image name, its service or its stack. A failed Update leaves the Previous image,
-and a failed return leaves both. Only images that Marineris replaced are considered, by
-full ID and never forced, and one stays when it has a name, a container (even stopped), or
-is the Previous image of any service or part of an operation that is not over. Docker
+and a failed return leaves both. A service that stayed on the newer image can then return
+to the one it ran before, if it is still there, and its older Previous image goes. Only
+images that Marineris replaced are considered, by full ID and never forced, and one stays
+when it has a name, a container (even stopped), or is the Previous image of any service or
+part of an operation that is not over. Docker
 deletes an image that has a single name along with it, so Marineris checks the names
 itself. This takes its turn among the Updates; a refusal is logged, and changes no result.
 

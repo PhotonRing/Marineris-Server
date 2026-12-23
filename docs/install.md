@@ -27,7 +27,7 @@ sudo ./install.sh
 of the Docker socket. Edit `.env`:
 
 - `MARINERIS_IMAGE` / `MARINERIS_CADDY_IMAGE`: pin a release, e.g.
-  `ghcr.io/photonring/marineris:0.2.7` (and verify it, see the release notes).
+  `ghcr.io/photonring/marineris:0.2.8` (and verify it, see the release notes).
 - `MARINERIS_ALLOWED_BIND_ROOTS`: host folders your stacks may mount
   (default `/srv,/mnt,/media`). Marineris's own data folder and the folder
   of this `compose.yml` stay refused there, and so does a folder that holds one
@@ -87,10 +87,15 @@ codes**.
 8. Optional: in **CrowdSec**, trust your own address so that it is never banned,
    and choose whether detected attacks are shared with CrowdSec (they are by
    default). See [The shield](crowdsec.md).
+9. Optional: in **Settings → Updates**, choose your time zone and when Marineris
+   looks for newer images of your apps (04:00 UTC until you do). Nothing is
+   installed by itself unless you choose it. See [Updates of your apps](updates.md).
 
 ## 5. Day-to-day
 
-- Updates: [upgrade runbook](runbooks/upgrade.md).
+- New versions of your apps: [Updates of your apps](updates.md).
+- New versions of Marineris, which the Dashboard announces:
+  [upgrade runbook](runbooks/upgrade.md).
 - Backups (until Phase 3 automates them): [backup and restore](runbooks/backup-restore.md).
 - If anything goes wrong: [rollback](runbooks/rollback.md),
   [break-glass](runbooks/break-glass.md), [locked out](runbooks/lockout.md).

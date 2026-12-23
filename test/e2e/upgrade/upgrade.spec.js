@@ -1,21 +1,64 @@
-// Upgrades the running stack to this checkout, as an Administrator does: a new
-// compose file and new images, on the same data. Run by test/upgrade/run.sh.
+// Upgrades the running stack to this checkout, on the same data: the new images
+// with the old compose file, which someone forgot to replace, then with the new
+// one. Run by test/upgrade/run.sh.
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DOMAIN, HELLO, PASSWORD, UI, autheliaSignIn, expect, openSignIn, owner, ownerAPI, test, waitServed } from '../stack/helpers.js';
 
 const demo = fileURLToPath(new URL('../../../deploy/demo/demo.sh', import.meta.url));
+const checkout = fileURLToPath(new URL('../../..', import.meta.url));
+const OLD_DEPLOY = process.env.OLD_DEPLOY;
+const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
+const build = (tag, folder) => docker('build', '-q', ...(process.env.BUILD_ARGS || '').split(' ').filter(Boolean), '-t', tag, folder);
+const start = (script) => execFileSync(script, ['up'], { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, SKIP_BUILD: '1' } });
+
+// A stack whose image has an Update: an older public image under the name of a
+// newer one, which the registry still gives.
+const STACK = 'upgrade-app';
+const OLDER = 'busybox:1.36.1';
+const NAME = 'busybox:1.37.0';
+const compose = `services:\n  app:\n    image: ${NAME}\n    command: [sleep, infinity]\n    stop_grace_period: 1s\n`;
+const runs = () => docker('inspect', '-f', '{{.Image}}', docker('ps', '-q', '--filter', `label=com.docker.compose.project=${STACK}`));
+
 const image = () => execFileSync('docker', ['inspect', '-f', '{{.Image}}', 'marineris'], { encoding: 'utf8' }).trim();
 
 // What a route is, in the fields every version has.
 const routes = async (call) => (await call('GET', '/api/routes'))
   .map(({ name, host, kind, auth, enabled }) => ({ name, host, kind, auth, enabled }));
 
+// The computer's own images get their names back.
+const own = {};
+test.beforeAll(() => {
+  for (const name of [OLDER, NAME]) {
+    own[name] = docker('images', '-q', '--no-trunc', name);
+    // Marineris deletes an image it replaced once it has no name.
+    if (own[name]) docker('tag', own[name], `marineris-upgrade-kept:${name.split(':')[1]}`);
+  }
+  docker('pull', '-q', OLDER);
+  docker('tag', OLDER, NAME);
+});
+test.afterAll(() => {
+  const left = docker('ps', '-aq', '--filter', `label=com.docker.compose.project=${STACK}`);
+  if (left) docker('rm', '-f', '-v', ...left.split('\n'));
+  if (docker('network', 'ls', '-q', '--filter', `name=^${STACK}_default$`)) docker('network', 'rm', `${STACK}_default`);
+  for (const name of [OLDER, NAME]) {
+    if (own[name]) {
+      docker('tag', own[name], name);
+      docker('rmi', `marineris-upgrade-kept:${name.split(':')[1]}`);
+    } else if (docker('images', '-q', name)) docker('rmi', name);
+  }
+});
+
 test('an upgrade keeps the routes, the settings and the open sessions', async ({ browser }) => {
+  test.setTimeout(20 * 60_000); // it builds the images, and starts the stack twice
   let { ctx, call } = await ownerAPI();
   for (const [name, auth] of [['hello', 'authelia'], ['open', 'none']]) {
     await call('POST', '/api/routes', { name, host: `${name}.${DOMAIN}`, kind: 'container', target: { container: 'demo-hello', port: 80 }, auth, enabled: true });
   }
+  await call('POST', '/api/stacks', { name: STACK, compose });
+  await call('POST', `/api/stacks/${STACK}/deploy`);
+  const older = runs();
   const before = { image: image(), routes: await routes(call), settings: await call('GET', '/api/settings') };
   await ctx.dispose();
   const page = await (await browser.newContext()).newPage();
@@ -23,10 +66,38 @@ test('an upgrade keeps the routes, the settings and the open sessions', async ({
   await autheliaSignIn(page, 'admin', PASSWORD, owner.secret);
   await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
 
-  execFileSync(demo, ['up'], { stdio: ['ignore', 'ignore', 'inherit'] });
+  // The new images alone.
+  build('marineris:demo', checkout);
+  build('marineris-caddy:demo', `${checkout}/deploy/caddy`);
+  start(`${OLD_DEPLOY}/demo/demo.sh`);
   expect(image()).not.toBe(before.image);
-
   ({ ctx, call } = await ownerAPI());
+  // The check is on, and nothing is automatic.
+  expect(await call('GET', '/api/settings')).toMatchObject({ update_check_enabled: true });
+  const app = async () => {
+    const summary = await call('GET', `/api/stacks/${STACK}/services`);
+    return { problem: summary.update_problem, update: summary.update, automatic: summary.services.map((s) => s.automatic) };
+  };
+  expect((await app()).automatic).toEqual([false]);
+  // From 0.2.8 on, the old file lets images be tagged and deleted by their ID.
+  if (!readFileSync(`${OLD_DEPLOY}/compose.yml`, 'utf8').includes('images/sha256:')) {
+    expect((await app()).problem).toBe('old_compose');
+    await expect(call('POST', `/api/stacks/${STACK}/update`)).rejects.toThrow(/HTTP 409.*old_compose/);
+    expect((await call('GET', '/api/overview')).alerts.map((a) => a.code)).toContain('old_compose');
+  }
+  expect((await app()).update).toBeNull();
+  expect(runs()).toBe(older);
+  await ctx.dispose();
+
+  // The new compose file too.
+  start(demo);
+  ({ ctx, call } = await ownerAPI());
+  await expect.poll(async () => (await app()).problem).toBeUndefined();
+  expect(await app()).toMatchObject({ update: null, automatic: [false] });
+  expect(runs()).toBe(older);
+  await call('POST', `/api/stacks/${STACK}/update`);
+  await expect.poll(async () => (await app()).update.outcome, { timeout: 5 * 60_000 }).toBe('updated');
+  expect(runs()).not.toBe(older);
   expect(await routes(call)).toEqual(before.routes);
   // Settings may be added, not changed.
   expect(await call('GET', '/api/settings')).toMatchObject(before.settings);

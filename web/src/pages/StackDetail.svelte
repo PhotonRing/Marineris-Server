@@ -505,6 +505,7 @@
             <div class="row small last-check">
               <span class="muted">{summary.last_check.finished_at ? `Last check for updates: ${fromNow(summary.last_check.finished_at)}` : 'Never checked for updates'}</span>
               <button class="small" disabled={checking || summary.last_check.running} onclick={checkNow} title="Ask the registries whether they have a newer image for the services of every stack. Nothing is downloaded">{checking || summary.last_check.running ? 'Checking…' : 'Check now'}</button>
+              <a href="https://github.com/PhotonRing/Marineris-Server/blob/main/docs/updates.md" target="_blank" rel="noopener noreferrer">How updates work</a>
             </div>
           {/if}
           {#if !stack.reserved && summary.services.length}

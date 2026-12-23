@@ -19,6 +19,7 @@
       {:else}
         Automatic updates are stopped too, and new versions of Marineris are no longer announced.
       {/if}
+      <a href="https://github.com/PhotonRing/Marineris-Server/blob/main/docs/updates.md" target="_blank" rel="noopener noreferrer">How updates work</a>
     </div>
   </div>
   {#if schedule.enabled}
