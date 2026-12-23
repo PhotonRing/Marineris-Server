@@ -24,32 +24,34 @@ import (
 // of the host or a named volume too, which the policy, reading the file, would
 // not see. keepingClient leaves it only what may be kept.
 func (m *Manager) up(ctx context.Context, svc api.Compose, project *types.Project, create api.CreateOptions) error {
-	if err := m.finishReplacements(ctx, project); err != nil {
+	ctx, create, err := m.keepingVolumes(ctx, project, create)
+	if err != nil {
 		return err
 	}
-	if err := m.dropReplaced(ctx, project.Name); err != nil {
-		return err
-	}
-	ctx, create = keepingVolumes(ctx, project, create)
 	return svc.Up(ctx, project, api.UpOptions{Create: create, Start: api.StartOptions{Project: project}})
 }
 
 // createOnly is up without the start.
 func (m *Manager) createOnly(ctx context.Context, svc api.Compose, project *types.Project, create api.CreateOptions) error {
-	if err := m.finishReplacements(ctx, project); err != nil {
+	ctx, create, err := m.keepingVolumes(ctx, project, create)
+	if err != nil {
 		return err
 	}
-	if err := m.dropReplaced(ctx, project.Name); err != nil {
-		return err
-	}
-	ctx, create = keepingVolumes(ctx, project, create)
 	return svc.Create(ctx, project, create)
 }
 
-func keepingVolumes(ctx context.Context, project *types.Project, create api.CreateOptions) (context.Context, api.CreateOptions) {
+// keepingVolumes leaves the project as Compose has to find it, and returns what
+// makes Compose keep the volumes without a name.
+func (m *Manager) keepingVolumes(ctx context.Context, project *types.Project, create api.CreateOptions) (context.Context, api.CreateOptions, error) {
+	if err := m.finishReplacements(ctx, project); err != nil {
+		return ctx, create, err
+	}
+	if err := m.dropReplaced(ctx, project.Name); err != nil {
+		return ctx, create, err
+	}
 	create.Inherit = true
 	create.QuietPull = true
-	return context.WithValue(ctx, fileMountsKey{}, mountsOfFile(project)), create
+	return context.WithValue(ctx, fileMountsKey{}, mountsOfFile(project)), create, nil
 }
 
 type fileMountsKey struct{}

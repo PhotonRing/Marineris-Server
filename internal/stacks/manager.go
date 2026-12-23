@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -296,6 +297,24 @@ func (m *Manager) Write(name string, composeYAML, env []byte) error {
 		return err
 	}
 	return secrets.WriteFileAtomic(filepath.Join(dir, ".env"), env, 0o600, false)
+}
+
+// lastDeployed returns the files of a stack that Write stored last. The error is
+// fs.ErrNotExist when there is no compose.yaml. A .env that is there but cannot be
+// read is an error too: without its variables, the file could name other volumes
+// than those the stack uses, and what is deleted is decided from them.
+func (m *Manager) lastDeployed(name string) (composeYAML, env []byte, err error) {
+	if composeYAML, err = os.ReadFile(filepath.Join(m.Dir(name), "compose.yaml")); err != nil {
+		return nil, nil, err
+	}
+	env, err = os.ReadFile(filepath.Join(m.Dir(name), ".env"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return composeYAML, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return composeYAML, env, nil
 }
 
 func (m *Manager) compose() (api.Compose, error) {

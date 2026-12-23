@@ -2,10 +2,13 @@ package stacks
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -465,5 +468,59 @@ func TestDeletingVolumesRemovesThoseWithoutAName(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// unreadableEnv makes the .env last deployed one that is there but cannot be
+// read, whoever runs the test.
+func unreadableEnv(t *testing.T, m *Manager, name string) {
+	t.Helper()
+	path := filepath.Join(m.Dir(name), ".env")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o750); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Without its .env, a file does not tell which volumes it names: all stay.
+func TestVolumesWithoutANameStayWhenTheEnvCannotBeRead(t *testing.T) {
+	const theirs = "4444444444444444444444444444444444444444444444444444444444444444"
+	const compose = "services: {app: {image: x, volumes: ['/cache', 'mine:/mine']}}\nvolumes: {mine: {external: true, name: '${THEIRS:-other}'}}\n"
+	env := []byte("THEIRS=" + theirs + "\n")
+	for name, c := range map[string]struct {
+		before func(t *testing.T, m *Manager) (stack string)
+		left   int
+	}{
+		"read": {func(*testing.T, *Manager) string { return "s" }, 1},
+		"unreadable when deleted": {func(t *testing.T, m *Manager) string {
+			unreadableEnv(t, m, "s")
+			return "s"
+		}, 3},
+		"unreadable when renamed": {func(t *testing.T, m *Manager) string {
+			unreadableEnv(t, m, "s")
+			if err := m.Move(t.Context(), "s", "films"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(m.Dir("films"), "compose.yaml")); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("the new name has a file without its .env: %v", err)
+			}
+			return "films"
+		}, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, m := newTestEngine(t)
+			e.volumes[theirs] = true
+			if err := m.Deploy(t.Context(), "s", []byte(compose), env, nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.Down(t.Context(), c.before(t, m), true); err != nil {
+				t.Fatal(err)
+			}
+			if n := e.unnamedLeft(); n != c.left || !e.volumes[theirs] {
+				t.Errorf("%d volumes left, want %d with the one the file names: %v", n, c.left, e.volumes)
+			}
+		})
 	}
 }
