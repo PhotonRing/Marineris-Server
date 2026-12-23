@@ -8,13 +8,14 @@ import (
 
 	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
+	"github.com/photonring/marineris-server/internal/updatecheck"
 )
 
 // tagLimit ends the request that puts a name back.
 const tagLimit = 30 * time.Second
 
-// download asks the registries which images have changed, downloads these and
-// those a registry says nothing of, then marks the services to replace: those
+// download asks the registries which images have changed, downloads these and,
+// unless the Update is automatic, those a registry says nothing of, then marks the services to replace: those
 // whose containers do not all run the image their name now points to.
 func (m *Manager) download(ctx context.Context, op *operation) *store.UpdateFailure {
 	limited, cancel := context.WithTimeout(ctx, downloadLimit)
@@ -31,7 +32,12 @@ func (m *Manager) download(ctx context.Context, op *operation) *store.UpdateFail
 	var wanted []*store.UpdateService
 	var images []string
 	for i := range op.Services {
-		if s := &op.Services[i]; !states[s.Name].Settled() {
+		s := &op.Services[i]
+		wants := !states[s.Name].Settled()
+		if op.Automatic {
+			wants = states[s.Name].Installable()
+		}
+		if wants {
 			wanted, images = append(wanted, s), append(images, s.Image)
 		}
 	}
@@ -50,6 +56,17 @@ func (m *Manager) download(ctx context.Context, op *operation) *store.UpdateFail
 		if err != nil {
 			return failure([]string{s.Name}, err.Error())
 		}
+		if left, err := m.wasLeft(limited, op, s, id); err != nil {
+			return failure([]string{s.Name}, err.Error())
+		} else if left {
+			// Docker may ask a mirror, which is late.
+			if s.Tagged != "" {
+				if err := m.Docker.TagImage(limited, s.Tagged, s.Image); err != nil {
+					return failure([]string{s.Name}, err.Error())
+				}
+			}
+			continue
+		}
 		for _, c := range containersOf(containers, op.Stack, s.Name) {
 			if c.ImageID != id {
 				s.New = id
@@ -60,6 +77,27 @@ func (m *Manager) download(ctx context.Context, op *operation) *store.UpdateFail
 		return failure(all, err.Error())
 	}
 	return nil
+}
+
+// wasLeft tells whether an Automatic update would give a service the image it
+// last left.
+func (m *Manager) wasLeft(ctx context.Context, op *operation, s *store.UpdateService, id string) (bool, error) {
+	if !op.Automatic {
+		return false, nil
+	}
+	images, err := m.Store.ServiceImages(ctx, op.Stack)
+	if err != nil {
+		return false, err
+	}
+	left := images[s.Name].Left
+	if left == nil || left.Name != s.Image {
+		return false, nil
+	}
+	d, err := m.Docker.ImageDigests(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(updatecheck.Digests(id, d), func(digest string) bool { return slices.Contains(left.Digests, digest) }), nil
 }
 
 // downloadImages downloads the images of services one after the other, each

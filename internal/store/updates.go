@@ -23,6 +23,8 @@ type Update struct {
 	Return bool `json:"return,omitempty"`
 	// Actor is who asked for it.
 	Actor string `json:"actor"`
+	// Automatic: Marineris makes it by itself, after its daily check.
+	Automatic bool `json:"automatic,omitempty"`
 	// Step is where it is, "" once it is over; Outcome is how it ended, ""
 	// until then. Package updates names them.
 	Step    string `json:"step,omitempty"`

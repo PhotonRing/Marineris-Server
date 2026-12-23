@@ -290,7 +290,7 @@ func New(d Deps) *Server {
 		if d.Docker != nil {
 			s.checks = updatecheck.New(updatecheck.Deps{Store: d.Store, Docker: d.Docker, Registry: d.Registry, Images: s.storedImages, Log: d.Log})
 			s.daily = &updatecheck.Daily{Checker: s.checks, Started: time.Now()}
-			s.daily.Follow = append(s.daily.Follow, s.askLatestRelease)
+			s.daily.Follow = append(s.daily.Follow, s.askLatestRelease, s.updateAutomatically) // the longest one last
 			s.updates = updates.New(updates.Deps{Store: d.Store, Docker: d.Docker, Stacks: d.Stacks, Definition: s.stackDefinition, Checks: s.checks, Attach: s.attachAgain, Clock: d.UpdateClock, Log: d.Log})
 		}
 	}

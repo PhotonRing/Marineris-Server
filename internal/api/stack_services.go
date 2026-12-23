@@ -97,6 +97,9 @@ type stackSummary struct {
 	UpdateProblem string `json:"update_problem,omitempty"`
 	// MayChooseAutomatic: the caller may change which services are Automatic.
 	MayChooseAutomatic bool `json:"may_choose_automatic"`
+	// AutomaticSkipped is why the services chosen are not updated automatically
+	// for now (automaticSkipped).
+	AutomaticSkipped string `json:"automatic_skipped,omitempty"`
 }
 
 // stackServices describes the services of a stack: definition, containers,

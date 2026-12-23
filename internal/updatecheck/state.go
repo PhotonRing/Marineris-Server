@@ -46,6 +46,11 @@ type State struct {
 // registry gives now, or follows no tag.
 func (s State) Settled() bool { return s.State == Pinned || s.State == UpToDate && s.Failure == "" }
 
+// Installable tells that an Automatic update may give a service the image its
+// registry has: a newer one, known from the last check, that the service has not
+// left.
+func (s State) Installable() bool { return s.State == Available && s.Failure == "" && s.Left == "" }
+
 // service names a service of a stack.
 type service struct{ stack, name string }
 

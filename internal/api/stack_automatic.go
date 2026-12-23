@@ -35,18 +35,61 @@ func (s *Server) stackSafety(ctx context.Context, st *store.Stack) store.Safety 
 	if locked(st) {
 		return store.Unsafe
 	}
+	safety, _ := s.judgeStack(ctx, st)
+	return safety
+}
+
+// judgeStack is what the policy makes of a stack as it is stored; the state is ""
+// when it could not be told.
+func (s *Server) judgeStack(ctx context.Context, st *store.Stack) (store.Safety, stacks.State) {
+	unknown := func() (store.Safety, stacks.State) {
+		return safetyOf(st, stacks.Review{Findings: []stacks.Violation{{Partial: true}}}), ""
+	}
 	if s.Stacks == nil {
-		return store.SafetyUnknown
+		return unknown()
 	}
 	env, err := s.stackEnv(st)
 	if err != nil {
-		return store.SafetyUnknown
+		return unknown()
 	}
-	review, err := s.reviewStack(ctx, st.Name, st.Compose, env, nil)
+	accepted, err := s.acceptances(st)
 	if err != nil {
-		return store.SafetyUnknown
+		return unknown()
 	}
-	return safetyOf(st, review)
+	review, err := s.reviewStack(ctx, st.Name, st.Compose, env, accepted)
+	if err != nil {
+		return unknown()
+	}
+	return safetyOf(st, review), review.Policy
+}
+
+// Why the Automatic updates skip a stack whose services were chosen, besides
+// codeOldCompose.
+const (
+	skippedCheckOff   = "check_off"
+	skippedNotChecked = "not_checked"
+	skippedRefused    = "refused"
+	skippedWaits      = "waits_for_owner"
+	skippedNotApplied = "changes_not_applied"
+)
+
+// automaticSkipped is why the Automatic updates skip a stack, "" when they do
+// not. It is worked out when it is read, and goes with its reason;
+// updateStackAutomatically refuses the same by itself.
+func automaticSkipped(rc *reqCtx, sum *stackSummary, safety store.Safety, policy stacks.State) string {
+	switch {
+	case !rc.settings.UpdateCheckEnabled:
+		return skippedCheckOff
+	case safety == store.SafetyUnknown, policy == "":
+		return skippedNotChecked
+	case policy == stacks.StateRefused:
+		return skippedRefused
+	case policy == stacks.StateWaiting:
+		return skippedWaits
+	case sum.PendingChanges:
+		return skippedNotApplied
+	}
+	return sum.UpdateProblem
 }
 
 // serviceNames are the services of a file, nil when it cannot be read.
@@ -97,9 +140,10 @@ func (s *Server) mayChooseAutomatic(ctx context.Context, u *store.User, safety s
 	return s.allowed(ctx, u, Owner)
 }
 
-// showAutomatic adds the choices to the answer about the services of a stack.
+// showAutomatic adds the choices to the answer about the services of a stack, and
+// why they are not followed. It comes after what these reasons are read from.
 func (s *Server) showAutomatic(ctx context.Context, rc *reqCtx, st *store.Stack, sum *stackSummary) error {
-	safety := s.stackSafety(ctx, st)
+	safety, policy := s.judgeStack(ctx, st)
 	chosen, err := s.Store.AutomaticServices(ctx, st.Name, safety)
 	if err != nil {
 		return err
@@ -109,6 +153,9 @@ func (s *Server) showAutomatic(ctx context.Context, rc *reqCtx, st *store.Stack,
 		v := &sum.Services[i]
 		v.Pinned = slices.Contains(pinned, v.Name)
 		v.Automatic = chosen[v.Name] && !v.Pinned
+		if v.Automatic && sum.State != stateNotDeployed {
+			sum.AutomaticSkipped = automaticSkipped(rc, sum, safety, policy)
+		}
 	}
 	sum.MayChooseAutomatic, err = s.mayChooseAutomatic(ctx, rc.user, safety)
 	return err

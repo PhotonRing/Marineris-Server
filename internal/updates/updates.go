@@ -142,6 +142,39 @@ func New(d Deps) *Manager {
 // Wait blocks until every Update is over.
 func (m *Manager) Wait() { m.runs.Wait() }
 
+// WaitForTurn blocks until the Updates asked for so far are over. It fails when
+// Marineris stops first, or ctx ends.
+func (m *Manager) WaitForTurn(ctx context.Context) error {
+	m.mu.Lock()
+	last := m.last
+	m.mu.Unlock()
+	select {
+	case <-last:
+		return m.life.Err()
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-m.life.Done():
+		return m.life.Err()
+	}
+}
+
+// Busy tells whether an Update waits or runs, whatever the stack.
+func (m *Manager) Busy() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return !m.free()
+}
+
+// free tells whether an Update would begin at once. The caller holds mu.
+func (m *Manager) free() bool {
+	select {
+	case <-m.last:
+		return true
+	default:
+		return false
+	}
+}
+
 // Stop interrupts the Updates, because Marineris stops, and waits for them.
 // They stay recorded as they were: running, at their last step.
 func (m *Manager) Stop() {
@@ -156,6 +189,9 @@ type Request struct {
 	Services []string
 	// Actor is who asks for it.
 	Actor string
+	// Automatic: nobody looks. It never waits (ErrBusy), and gives a service only
+	// an image that its registry announces and that it has not left.
+	Automatic bool
 }
 
 // State returns the Update of a stack that runs, or the last one; nil when it
@@ -186,7 +222,7 @@ func (m *Manager) Start(ctx context.Context, r Request) (*store.Update, error) {
 	if err != nil {
 		return nil, err
 	}
-	op := m.operation(ctx, def, &store.Update{Stack: r.Stack, Actor: r.Actor})
+	op := m.operation(ctx, def, &store.Update{Stack: r.Stack, Actor: r.Actor, Automatic: r.Automatic})
 	if op.Services, err = m.before(ctx, op, containers, r.Services); err != nil {
 		return nil, err
 	}
@@ -197,14 +233,15 @@ func (m *Manager) Start(ctx context.Context, r Request) (*store.Update, error) {
 func (m *Manager) enqueue(ctx context.Context, op *operation) (*store.Update, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	op.Step = StepDownloading
-	if op.Return {
-		op.Step = StepReturning
-	}
-	select {
-	case <-m.last:
-	default:
+	switch {
+	case !m.free() && op.Automatic:
+		return nil, ErrBusy
+	case !m.free():
 		op.Step = StepWaiting
+	case op.Return:
+		op.Step = StepReturning
+	default:
+		op.Step = StepDownloading
 	}
 	if err := m.Store.BeginUpdate(ctx, op.Update); err != nil {
 		return nil, err
