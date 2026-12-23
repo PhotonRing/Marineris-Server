@@ -50,6 +50,8 @@ func hubIsOpenedToVisitors(t *testing.T, a *api, secret string) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// As a browser's fetch: Authelia answers 401 without it.
+		req.Header.Set("Accept", "*/*")
 		res, err := c.Do(req)
 		if err != nil {
 			return 0, err.Error(), nil
