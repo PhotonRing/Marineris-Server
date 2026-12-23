@@ -108,7 +108,7 @@
             <td><span class="badge {stateBadge(c.state)}">{c.state}</span>{#if c.health}<span class="badge">{c.health}</span>{/if}</td>
             <td class="mono small">{c.image}</td>
             <td class="mono small">{c.ports.join(', ')}</td>
-            <td>{c.stack || ''}{#if c.update_running}{' '}<span class="badge" title={updatingTitle}>updating</span>{/if}</td>
+            <td>{c.stack || ''}{#if c.update_running}{' '}<span class="badge" title={updatingTitle}>Update running</span>{/if}</td>
             <td class="right">
               <div class="row end">
                 {#if c.state === 'running'}

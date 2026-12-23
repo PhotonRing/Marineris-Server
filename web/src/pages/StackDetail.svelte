@@ -7,19 +7,19 @@
   import Square from '@lucide/svelte/icons/square';
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import RefreshCcw from '@lucide/svelte/icons/refresh-ccw';
+  import Undo2 from '@lucide/svelte/icons/undo-2';
   import Download from '@lucide/svelte/icons/download';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   // One stack: its services with their status and actions, and per-service
   // tabs to read logs and edit the service (written back to compose.yaml).
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, tick } from 'svelte';
   import { get, post, put, del, describe } from '../lib/api.js';
-  import { isOldCompose } from '../lib/oldcompose.js';
   import { deletedToast } from '../lib/keptvolumes.js';
   import { path, navigate, link } from '../lib/router.js';
   import { app, toast } from '../lib/state.svelte.js';
   import { fromNow } from '../lib/fromnow.js';
-  import { isUpdating, updatingNote } from '../lib/stackupdate.js';
+  import { isPassing, isUpdating, returnOff, stackUpdateOff, updateOff } from '../lib/stackupdate.js';
   import Modal from '../components/Modal.svelte';
   import AppIcon from '../components/AppIcon.svelte';
   import StateBadge from '../components/StateBadge.svelte';
@@ -30,6 +30,8 @@
   import PolicyFindings from '../components/PolicyFindings.svelte';
   import AcceptDialog from '../components/AcceptDialog.svelte';
   import UpdateProblem from '../components/UpdateProblem.svelte';
+  import UpdateDialog from '../components/UpdateDialog.svelte';
+  import UpdateProgress from '../components/UpdateProgress.svelte';
 
   const name = decodeURIComponent($path.split('/')[2] || '');
   const base = `/api/stacks/${encodeURIComponent(name)}`;
@@ -61,7 +63,6 @@
     { key: 'io.marineris.main', values: ['true', 'false'], help: 'Main service: its icon represents the stack.' },
     { key: 'io.marineris.icon', placeholder: 'jellyfin or https://…/icon.png', help: 'Icon: a dashboard-icons name or an https URL, downloaded at the next deployment.' },
   ];
-  let timer;
 
   // Compose editor (whole stack).
   let compose = $state('');
@@ -93,13 +94,26 @@
   let dirty = $derived(!!form && JSON.stringify(form) !== saved);
   let long = $derived(new Set(svc?.long_syntax || []));
 
+  // Marineris did not answer the last time, during an update: it goes on.
+  let lost = $state(false);
+  let asked = 0;
+  let answered = 0;
+
   async function loadSummary() {
+    const turn = ++asked;
+    let next;
+    let failure = null;
     try {
-      summary = await get(`${base}/services`);
-      error = '';
+      next = await get(`${base}/services`);
     } catch (err) {
-      error = describe(err);
+      failure = err;
     }
+    if (turn < answered) return; // a newer answer is shown
+    answered = turn;
+    lost = !!failure && updating && isPassing(failure);
+    if (lost) return;
+    error = failure ? describe(failure) : '';
+    if (!failure) summary = next;
   }
 
   // Shows the stored stack. Text that was not saved stays in the editors, which
@@ -135,13 +149,16 @@
     get('/api/volumes')
       .then((vs) => (dockerVolumes = vs.filter((v) => !v.system && v.stack !== name).map((v) => v.name)))
       .catch(() => {});
-    timer = setInterval(() => !document.hidden && loadSummary(), 5000);
   });
 
-  onDestroy(() => {
-    clearInterval(timer);
-    clearInterval(logsTimer);
+  // An update is followed step by step.
+  $effect(() => {
+    if (!stack) return;
+    const timer = setInterval(() => !document.hidden && loadSummary(), updating ? 1000 : 5000);
+    return () => clearInterval(timer);
   });
+
+  onDestroy(() => clearInterval(logsTimer));
 
   function resetForm() {
     if (!svc) {
@@ -284,6 +301,46 @@
     }
   }
 
+  // An update, or a return, is confirmed first: service is '' for the whole stack.
+  let ask = $state({ service: '', returning: false });
+  let askOpen = $state(false);
+  let progress = $state(null);
+  let panel = $state(null);
+
+  function askUpdate(service, returning = false) {
+    ask = { service, returning };
+    askOpen = true;
+  }
+
+  async function startUpdate({ service, returning }) {
+    const before = summary.update?.started_at;
+    let failure = null;
+    busy = 'update';
+    try {
+      await post(`${base}${service && `/services/${encodeURIComponent(service)}`}/${returning ? 'return' : 'update'}`);
+    } catch (err) {
+      failure = err;
+    }
+    try {
+      if (failure?.code === 'waits_for_owner' && isOwner) return await askAcceptShown(() => startUpdate({ service, returning }));
+      if (failure && !isPassing(failure)) return await failed(failure);
+      await loadSummary();
+      // Without the answer, only the stack tells whether it started.
+      if (failure && summary.update?.started_at === before) return toast(describe(failure), 'error');
+    } finally {
+      busy = '';
+    }
+    await tick();
+    progress?.focus();
+  }
+
+  async function showLogs(service) {
+    if (selected !== service) pick(service);
+    openTab('logs');
+    await tick();
+    panel?.querySelector('[role=tab][aria-selected=true]')?.focus();
+  }
+
   const stackAction = (action, done) => run(action, () => post(`${base}/${action}`), done);
 
   async function doRename(e) {
@@ -305,8 +362,10 @@
 
   // What the stack buttons can do in its current state.
   let deployed = $derived(summary && summary.state !== 'not_deployed');
-  // Marineris could not undo an Update that fails: none can start.
-  let noUpdate = $derived(isOldCompose(summary?.update_problem) ? 'Updates need the compose.yml of this version of Marineris: see the top of the page' : '');
+  // Why neither the stack nor the service shown can be updated or returned.
+  let noStackUpdate = $derived(summary ? stackUpdateOff(summary) : '');
+  let noUpdate = $derived(svc ? updateOff(summary, svc) : '');
+  let noReturn = $derived(svc ? returnOff(summary, svc) : '');
   const stopNote = 'Stopping it removes its containers: it then needs a deployment to run again.';
   let anyRunning = $derived(!!summary?.services.some((s) => s.containers.some((c) => c.state === 'running')));
   let anyStopped = $derived(!!summary?.services.some((s) => s.containers.some((c) => c.state !== 'running')));
@@ -421,7 +480,7 @@
             {#if stack.policy === 'waiting'}<span class="badge warn" title="Its unsafe settings have to be accepted by the Owner before it is deployed">waits for the Owner</span>{/if}
             {#if stack.policy === 'refused' && !stack.reserved}<span class="badge error" title="It cannot be deployed as it is: the reasons are below">refused</span>{/if}
             {#if stack.policy === 'accepted'}<span class="badge" title="The Owner accepted settings that can give its containers control of the server">unsafe, accepted</span>{/if}
-            {#if summary.pending_changes}<span class="badge warn" title="compose.yaml was saved after the last deployment: press Apply changes">changes not applied</span>{/if}
+            {#if summary.pending_changes}<span class="badge warn" title="compose.yaml was saved after the last deployment: press Apply changes">changes not applied</span>{#if deployed}<span class="muted">Apply them before an update</span>{/if}{/if}
             {#if summary.update_available}<span class="badge info" title="The registry has a newer image under the tag a service follows">Update available</span>{/if}
           </div>
           {#if deployed && !stack.reserved}
@@ -445,7 +504,7 @@
             <button disabled={off} onclick={() => stackAction('start', `${name} started`)} title="Start the containers that are stopped"><Play size={16} aria-hidden="true" />Start</button>
           {/if}
           <button disabled={off || !anyRunning} onclick={() => stackAction('restart', `${name} restarted`)} title="Restart every container, without applying any change"><RotateCw size={16} aria-hidden="true" />Restart</button>
-          <button disabled={off || !!noUpdate} onclick={() => stackAction('update', `${name}: the update has started`)} title={noUpdate || 'Look for newer images, then recreate only the services that have one. If one does not start properly, their previous images come back'}><Download size={16} aria-hidden="true" />{busy === 'update' ? 'Starting…' : 'Update'}</button>
+          <button disabled={off || !!noStackUpdate} onclick={() => askUpdate('')} title={noStackUpdate || 'Look for newer images, then recreate only the services that have one. If one does not start properly, their previous images come back'}><Download size={16} aria-hidden="true" />Update</button>
           <button disabled={off} onclick={() => stackAction('down', `${name} stopped`)} title="Stop and remove the containers. Volumes, files and settings are kept: Deploy starts the stack again"><Square size={16} aria-hidden="true" />Stop</button>
         {/if}
         {#if !stack.reserved}
@@ -454,10 +513,6 @@
         <button class="danger" disabled={updating || lockedOut} onclick={() => ((deleteOpen = true), (deleteConfirm = ''), (deleteVolumes = false))} title={lockedOut ? 'Only the Owner can delete this stack' : stack.reserved ? 'Remove the entry and the files of this stack; containers and volumes are not touched' : 'Remove the containers and files of the stack (volumes only if you choose so)'}><Trash2 size={16} aria-hidden="true" />Delete</button>
       </div>
     </div>
-
-    {#if updating}
-      <div class="alert" role="status">{updatingNote}</div>
-    {/if}
 
     {#if !stack.reserved}<UpdateProblem problem={summary.update_problem} />{/if}
 
@@ -493,6 +548,8 @@
       <PolicyFindings check={stack} />
     {/if}
 
+    {#if !stack.reserved}<UpdateProgress bind:this={progress} {summary} {lost} onlogs={showLogs} />{/if}
+
     <div class={{ 'stack-layout': !stack.reserved }}>
       {#if !stack.reserved}
         <nav class="card service-list" aria-label="Services">
@@ -514,7 +571,7 @@
         </nav>
       {/if}
 
-      <section class="card service-panel">
+      <section class="card service-panel" bind:this={panel}>
         {#if selected === ''}
           <h3>compose.yaml</h3>
           {#if outdated}
@@ -553,6 +610,13 @@
                 <h3 class="no-margin">{svc.name}</h3>
                 <div class="row small"><StateBadge state={svc.state} /><span class="muted mono">{svc.image}</span></div>
                 {#if svc.update_check}<UpdateCheck check={svc.update_check} />{/if}
+                {#if svc.containers.length}
+                  <div class="muted small" id="previous-image">
+                    {#if !svc.previous_image}No previous image to return to: there is one after an update.
+                    {:else if svc.previous_image.gone}The previous image, replaced {fromNow(svc.previous_image.replaced_at)}, is no longer on the server: there is nothing to return to.
+                    {:else}Previous image: replaced {fromNow(svc.previous_image.replaced_at)}.{/if}
+                  </div>
+                {/if}
               </div>
             </div>
             <div class="row">
@@ -563,7 +627,8 @@
               {/if}
               <button class="small" disabled={off || !running(svc)} onclick={() => serviceAction('restart', `${selected} restarted`)} title="Restart the container, without applying any change"><RotateCw size={14} aria-hidden="true" />Restart</button>
               <button class="small" disabled={off} onclick={() => serviceAction('recreate', `${selected} recreated`)} title="Replace the container with a new one built from the saved definition (applies saved changes; volumes keep their data)"><RefreshCcw size={14} aria-hidden="true" />{busy === 'recreate' ? 'Recreating…' : 'Recreate'}</button>
-              <button class="small" disabled={off || !svc.containers.length || !!noUpdate} onclick={() => serviceAction('update', `${selected}: the update has started`)} title={noUpdate ? noUpdate : svc.containers.length ? 'Download a newer version of the image, then recreate the container. If it does not start properly, the previous image comes back' : 'No container yet: deploy the stack first'}><Download size={14} aria-hidden="true" />{busy === 'update' ? 'Starting…' : 'Update image'}</button>
+              <button class="small" disabled={off || !!noUpdate} onclick={() => askUpdate(selected)} aria-label={`Update ${svc.name}`} title={noUpdate || 'Look for a newer image, then recreate the container with it. If it does not start properly, the previous image comes back'}><Download size={14} aria-hidden="true" />Update</button>
+              <button class="small" disabled={off || !!noReturn} onclick={() => askUpdate(selected, true)} aria-describedby={svc.containers.length ? 'previous-image' : undefined} title={noReturn || 'Recreate the container with the image it ran before its last update. Its data stays as it is'}><Undo2 size={14} aria-hidden="true" />Return to previous image</button>
             </div>
           </div>
 
@@ -694,6 +759,7 @@
         {/if}
       </section>
     </div>
+    <UpdateDialog bind:open={askOpen} stack={name} services={summary.services} service={ask.service} returning={ask.returning} onconfirm={() => startUpdate(ask)} />
   {:else if !error}
     <p class="muted">Loading…</p>
   {/if}

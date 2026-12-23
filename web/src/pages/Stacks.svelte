@@ -8,7 +8,7 @@
   import PolicyFindings from '../components/PolicyFindings.svelte';
   import AcceptDialog from '../components/AcceptDialog.svelte';
   import UpdateProblem from '../components/UpdateProblem.svelte';
-  import { updatingTitle } from '../lib/stackupdate.js';
+  import { isPassing, updatingTitle } from '../lib/stackupdate.js';
   import { deletedToast } from '../lib/keptvolumes.js';
   import { link, navigate } from '../lib/router.js';
 
@@ -45,8 +45,10 @@
   async function load() {
     try {
       list = await get('/api/stacks');
+      error = '';
     } catch (err) {
-      error = describe(err);
+      // An update goes on while Marineris does not answer for a moment.
+      if (!updating || !isPassing(err)) error = describe(err);
     }
   }
   onMount(load);
@@ -179,8 +181,8 @@
               {#if s.reserved}<span class="badge warn" title="This is the name of Marineris's own Compose project: this stack can only be opened and deleted">reserved name</span>
               {:else if s.policy === 'waiting'}<span class="badge warn" title="Its unsafe settings have to be accepted by the Owner before its next deployment: open it to see them">to accept</span>
               {:else if s.policy === 'refused'}<span class="badge error" title="It cannot be deployed as it is: open it to see why. Its containers are left as they are">refused</span>{/if}
-              {#if s.update_available}<span class="badge info" title="The registry has a newer image under the tag a service follows: open the stack to see which">Update available</span>{/if}
-              {#if s.update_running}<span class="badge" title={updatingTitle}>updating</span>{/if}
+              {#if s.update_running}<span class="badge info" title={updatingTitle}>Update running</span>
+              {:else if s.update_available}<span class="badge info" title="The registry has a newer image under the tag a service follows: open the stack to see which">Update available</span>{/if}
             </td>
             <td><StateBadge state={s.state} /></td>
             <td>{s.running} / {s.containers} running</td>

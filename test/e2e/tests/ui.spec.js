@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { failuresOnThePage, oldComposeOnThePage } from './crowdsec-health.js';
 import { updatesNeedTheNewCompose } from './updates-old-compose.js';
+import { updateResults, updateThroughSilence } from './updates-states.js';
 import { searchesOnThePage } from './crowdsec-search.js';
 import { PASSWORD, noUpdates, setupToken, totp, watchConsole } from './helpers.js';
 import { portalInFront, visitorsWithoutAuthelia } from './visitors.js';
@@ -421,6 +422,18 @@ test('with an old compose.yml, the Dashboard and the Stacks pages say what Updat
   await login(page);
   await updatesNeedTheNewCompose(page);
   expect(problems).toEqual([]);
+});
+
+test('a stack says how its last update ended, and which previous image is gone', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page);
+  await updateResults(page);
+  expect(problems).toEqual([]);
+});
+
+test('an update goes on while Marineris does not answer for a moment', async ({ page }) => {
+  await login(page);
+  await updateThroughSilence(page);
 });
 
 test("without Authelia in front, the Visitors' Hub leads to Marineris's own sign-in, and logging out back to it", async ({ page, browser }) => {
