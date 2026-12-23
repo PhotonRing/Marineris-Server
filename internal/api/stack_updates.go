@@ -19,16 +19,18 @@ type updateView struct {
 	Services      []string             `json:"services"`
 	Failure       *store.UpdateFailure `json:"failure,omitempty"`
 	ReturnFailure *store.UpdateFailure `json:"return_failure,omitempty"`
-	Actor         string               `json:"actor"`
-	StartedAt     time.Time            `json:"started_at"`
-	EndedAt       *time.Time           `json:"ended_at,omitempty"`
+	// StillFailing are the services that did not work before either.
+	StillFailing []store.UpdateFailure `json:"still_failing,omitempty"`
+	Actor        string                `json:"actor"`
+	StartedAt    time.Time             `json:"started_at"`
+	EndedAt      *time.Time            `json:"ended_at,omitempty"`
 }
 
 func viewUpdate(u *store.Update) *updateView {
 	if u == nil {
 		return nil
 	}
-	v := &updateView{Step: u.Step, Outcome: u.Outcome, Services: []string{}, Failure: u.Failure, ReturnFailure: u.ReturnFailure,
+	v := &updateView{Step: u.Step, Outcome: u.Outcome, Services: []string{}, Failure: u.Failure, ReturnFailure: u.ReturnFailure, StillFailing: u.StillFailing,
 		Actor: u.Actor, StartedAt: u.StartedAt, EndedAt: u.EndedAt}
 	for _, s := range u.Services {
 		v.Services = append(v.Services, s.Name)

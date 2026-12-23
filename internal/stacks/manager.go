@@ -475,6 +475,8 @@ func parseEnv(env []byte) (map[string]string, error) {
 type ServiceImage struct {
 	Service string `json:"service"`
 	Image   string `json:"image"`
+	// Task: another service waits for it to end (service_completed_successfully).
+	Task bool `json:"-"`
 }
 
 // Images returns the image of each service, after interpolation: none when the
@@ -485,8 +487,16 @@ func (m *Manager) Images(ctx context.Context, name string, composeYAML, env []by
 	if err != nil || project == nil {
 		return out
 	}
+	tasks := map[string]bool{}
+	for _, s := range project.Services {
+		for service, d := range s.DependsOn {
+			if d.Condition == types.ServiceConditionCompletedSuccessfully {
+				tasks[service] = true
+			}
+		}
+	}
 	for _, service := range slices.Sorted(maps.Keys(project.Services)) {
-		out = append(out, ServiceImage{Service: service, Image: project.Services[service].Image})
+		out = append(out, ServiceImage{Service: service, Image: project.Services[service].Image, Task: tasks[service]})
 	}
 	return out
 }

@@ -88,6 +88,8 @@ type StacksAPI interface {
 	// DownloadImages and ReplaceContainers are the two halves of an Update.
 	DownloadImages(ctx context.Context, d stacks.Definition, services []string) error
 	ReplaceContainers(ctx context.Context, d stacks.Definition, services []string) error
+	// ReplaceStoppedContainers does not start the new ones.
+	ReplaceStoppedContainers(ctx context.Context, d stacks.Definition, services []string) error
 	Down(ctx context.Context, name string, removeVolumes bool) error
 	// Move takes a stack down so that it can be deployed under another name.
 	Move(ctx context.Context, from, to string) error

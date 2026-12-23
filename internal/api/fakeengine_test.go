@@ -77,6 +77,13 @@ type fakeEngine struct {
 	// containers, the oldest first.
 	containers []*engineContainer
 	made       int
+	// healthchecks are those of the images that have one, by ID; Docker's
+	// defaults for the others whose lives have a health.
+	healthchecks map[string]docker.Healthcheck
+	// replicas is how many containers a service has, 1 when it is not there;
+	// others is what they do from the second on, by image ID, when not the same.
+	replicas map[string]int
+	others   map[string][]moment
 
 	// downloadErr fails the downloads, once their images are there when
 	// downloadsAnyway is set; replaceErr fails the replacement of containers by
@@ -96,11 +103,15 @@ type published struct {
 type engineContainer struct {
 	id, stack, service, image, imageID string
 	started                            time.Time
+	number                             int // of the containers of its service, from 1
+	// state, when set, is "created" or "exited": it does not run.
+	state string
 }
 
 func newFakeEngine() *fakeEngine {
 	return &fakeEngine{clock: &fakeClock{now: time.Date(2026, 12, 23, 4, 0, 0, 0, time.UTC)},
-		lives: map[string][]moment{}, tags: map[string]string{}, registry: map[string]published{}, replaceErr: map[string]error{}}
+		lives: map[string][]moment{}, tags: map[string]string{}, registry: map[string]published{}, replaceErr: map[string]error{},
+		healthchecks: map[string]docker.Healthcheck{}, replicas: map[string]int{}, others: map[string][]moment{}}
 }
 
 // imageNo is the ID of an image of the tests.
@@ -122,8 +133,15 @@ func (f *fakeEngine) publishes(name, id string, life []moment) {
 
 // at is what a container says of itself now.
 func (f *fakeEngine) at(c *engineContainer) moment {
+	if c.state != "" {
+		return moment{state: c.state}
+	}
+	life := f.lives[c.imageID]
+	if other, ok := f.others[c.imageID]; ok && c.number > 1 {
+		life = other
+	}
 	var out moment
-	for _, m := range f.lives[c.imageID] {
+	for _, m := range life {
 		if f.clock.Now().Sub(c.started) >= m.after {
 			out = m
 		}
@@ -133,7 +151,7 @@ func (f *fakeEngine) at(c *engineContainer) moment {
 
 func (f *fakeEngine) summary(c *engineContainer) docker.Container {
 	m := f.at(c)
-	return docker.Container{ID: c.id, Name: c.stack + "-" + c.service + "-1", Image: c.image, ImageID: c.imageID,
+	return docker.Container{ID: c.id, Name: fmt.Sprintf("%s-%s-%d", c.stack, c.service, c.number), Image: c.image, ImageID: c.imageID,
 		Stack: c.stack, Service: c.service, State: m.state, Health: m.health, Ports: []int{}, Networks: []string{}}
 }
 
@@ -155,7 +173,11 @@ func (f *fakeEngine) inspect(id string) (d *docker.Detail, own bool, err error) 
 	for _, c := range f.containers {
 		if c.id == id {
 			m := f.at(c)
-			return &docker.Detail{Container: f.summary(c), StartedAt: c.started.Format(time.RFC3339Nano), RestartCount: m.restarts, ExitCode: m.exitCode}, true, nil
+			d := &docker.Detail{Container: f.summary(c), StartedAt: c.started.Format(time.RFC3339Nano), RestartCount: m.restarts, ExitCode: m.exitCode}
+			if h, ok := f.healthchecks[c.imageID]; ok {
+				d.Healthcheck = &h
+			}
+			return d, true, nil
 		}
 	}
 	return nil, strings.HasPrefix(id, "engine-"), cerrdefs.ErrNotFound
@@ -242,10 +264,33 @@ func (f *fakeEngine) replace(stack string, images []stacks.ServiceImage, force b
 			continue
 		}
 		f.containers = slices.DeleteFunc(f.containers, own)
-		f.made++
-		f.containers = append(f.containers, &engineContainer{id: "engine-" + strconv.Itoa(f.made), stack: stack, service: i.Service, image: i.Image, imageID: id, started: f.clock.Now()})
+		for n := range max(1, f.replicas[i.Service]) {
+			f.made++
+			f.containers = append(f.containers, &engineContainer{id: "engine-" + strconv.Itoa(f.made), stack: stack, service: i.Service, number: n + 1, image: i.Image, imageID: id, started: f.clock.Now()})
+		}
 	}
 	return nil
+}
+
+// halt leaves the containers of services in a state where they do not run.
+func (f *fakeEngine) halt(stack, state string, services ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.containers {
+		if c.stack == stack && slices.Contains(services, c.service) {
+			c.state = state
+		}
+	}
+}
+
+// stateOf is the state of the first container of a service.
+func (f *fakeEngine) stateOf(stack, service string) string {
+	for _, c := range f.list() {
+		if c.Stack == stack && c.Service == service {
+			return c.State
+		}
+	}
+	return ""
 }
 
 // --- What the server sees of it ------------------------------------------------
@@ -293,4 +338,16 @@ func (f *fakeStacks) ReplaceContainers(ctx context.Context, d stacks.Definition,
 		hook()
 	}
 	return f.engine.replace(d.Name, of(f.Images(ctx, d.Name, d.Compose, d.Env), services), true)
+}
+
+func (f *fakeStacks) ReplaceStoppedContainers(ctx context.Context, d stacks.Definition, services []string) error {
+	if _, err := f.manager().Deployable(ctx, d.Name, d.Compose, d.Env, d.Accepted); err != nil {
+		return err
+	}
+	f.record(fmt.Sprintf("replace stopped:%s %v", d.Name, services))
+	if err := f.engine.replace(d.Name, of(f.Images(ctx, d.Name, d.Compose, d.Env), services), true); err != nil {
+		return err
+	}
+	f.engine.halt(d.Name, "created", services...)
+	return nil
 }

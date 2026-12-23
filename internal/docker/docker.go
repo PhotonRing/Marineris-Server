@@ -234,6 +234,15 @@ type Detail struct {
 	ExitCode      int               `json:"exit_code"`
 	// RestartCount counts the restarts of its restart policy.
 	RestartCount int `json:"-"`
+	// Healthcheck is nil when it has none.
+	Healthcheck *Healthcheck `json:"-"`
+}
+
+// Healthcheck is how often Docker checks a container, from its image and its
+// compose file. A zero is Docker's default.
+type Healthcheck struct {
+	StartPeriod, Interval, Timeout time.Duration
+	Retries                        int
 }
 
 func checkRef(ref string) error {
@@ -276,6 +285,9 @@ func (c *Client) Inspect(ctx context.Context, ref string) (*Detail, error) {
 			return nil, err
 		}
 		d.Helper = in.Config.Labels[HelperLabel] == "true"
+		if h := in.Config.Healthcheck; h != nil && len(h.Test) > 0 && h.Test[0] != "NONE" {
+			d.Healthcheck = &Healthcheck{StartPeriod: h.StartPeriod, Interval: h.Interval, Timeout: h.Timeout, Retries: h.Retries}
+		}
 		d.Command = append(append(d.Command, in.Config.Entrypoint...), in.Config.Cmd...)
 		for _, e := range in.Config.Env {
 			k, _, _ := strings.Cut(e, "=")
