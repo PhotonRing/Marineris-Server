@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/photonring/marineris-server/internal/docker"
@@ -59,6 +60,8 @@ type Docker interface {
 	Inspect(ctx context.Context, ref string) (*docker.Detail, error)
 	ImageID(ctx context.Context, name string) (string, error)
 	TagImage(ctx context.Context, id, name string) error
+	// MayChangeImages tells whether images may be tagged and deleted.
+	MayChangeImages(ctx context.Context) (bool, error)
 }
 
 // Stacks is what an Update asks the stack manager.
@@ -94,6 +97,8 @@ type Manager struct {
 	life context.Context
 	end  context.CancelFunc
 	runs sync.WaitGroup
+	// mayChangeImages is the last answer to CheckCompose.
+	mayChangeImages atomic.Bool
 }
 
 // New returns a Manager.
@@ -149,6 +154,9 @@ func (m *Manager) Start(ctx context.Context, r Request) (*store.Update, error) {
 		return nil, err
 	}
 	if err := stacks.NewReview(findings, def.Accepted).Err(); err != nil {
+		return nil, err
+	}
+	if err := m.CheckCompose(ctx); err != nil {
 		return nil, err
 	}
 	u := &store.Update{Stack: r.Stack, Actor: r.Actor, Step: StepDownloading}

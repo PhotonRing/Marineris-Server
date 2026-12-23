@@ -261,6 +261,13 @@ func (f *fakeDocker) TagImage(_ context.Context, id, name string) error {
 	return f.engine.tag(id, name)
 }
 
+func (f *fakeDocker) MayChangeImages(context.Context) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.imagesAsked++
+	return !f.imagesFixed && f.imagesErr == nil, f.imagesErr
+}
+
 // of keeps the images of services, all of them when there is none.
 func of(images []stacks.ServiceImage, services []string) []stacks.ServiceImage {
 	return slices.DeleteFunc(images, func(i stacks.ServiceImage) bool { return len(services) > 0 && !slices.Contains(services, i.Service) })

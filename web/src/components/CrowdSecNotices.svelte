@@ -3,6 +3,7 @@
   // off, CrowdSec cannot be asked, or compose.yml is too old for this page.
   import { isOldCompose } from '../lib/oldcompose.js';
   import { link } from '../lib/router.js';
+  import OldComposeNotice from './OldComposeNotice.svelte';
 
   let { status } = $props();
 
@@ -21,16 +22,11 @@
   </div>
 {/if}
 {#if old}
-  <div class="alert notice" role="status">
+  <OldComposeNotice>
     <strong>Update compose.yml to use this page.</strong> The one your server runs is older than this version of Marineris.
     {status.enabled ? 'Bans are enforced as before, and' : 'Bans can be enforced as before:'} CrowdSec can be turned on and off below. The
     rest needs the new file:
-    <ol>
-      <li>On the server, replace <code>compose.yml</code> with the one of this version, as in the upgrade steps of its release notes.</li>
-      <li>In its folder, run <code>docker compose up -d</code>.</li>
-      <li>Reload this page.</li>
-    </ol>
-  </div>
+  </OldComposeNotice>
 {/if}
 {#if problem}
   <div class="alert error notice" role="status">
@@ -42,9 +38,5 @@
 <style>
   .notice {
     white-space: normal;
-  }
-  ol {
-    margin: 0.5rem 0 0;
-    padding-left: 1.4rem;
   }
 </style>

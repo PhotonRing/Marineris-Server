@@ -7,6 +7,7 @@
   import StateBadge from '../components/StateBadge.svelte';
   import PolicyFindings from '../components/PolicyFindings.svelte';
   import AcceptDialog from '../components/AcceptDialog.svelte';
+  import UpdateProblem from '../components/UpdateProblem.svelte';
   import { link, navigate } from '../lib/router.js';
 
   const template = `services:
@@ -154,6 +155,7 @@
     <button class="primary" onclick={newStack} title="Import or write a docker-compose file">New stack</button>
   </div>
   {#if error}<div class="alert error">{error}</div>{/if}
+  <UpdateProblem problem={list[0]?.update_problem} />
   <div class="card table-wrap">
     <table>
       <thead><tr><th>Name</th><th>Status</th><th>Containers</th><th>Deployed</th><th></th></tr></thead>

@@ -104,6 +104,11 @@ type fakeDocker struct {
 	crowdsec docker.Detail
 	// actionErr fails the actions on containers.
 	actionErr error
+	// imagesFixed: the socket proxy of an older compose.yml, which lets no image
+	// be changed. imagesErr is given instead of its answer.
+	imagesFixed bool
+	imagesErr   error
+	imagesAsked int
 	// engine has the images, and the containers made from them.
 	engine *fakeEngine
 }

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { failuresOnThePage, oldComposeOnThePage } from './crowdsec-health.js';
+import { updatesNeedTheNewCompose } from './updates-old-compose.js';
 import { searchesOnThePage } from './crowdsec-search.js';
 import { PASSWORD, setupToken, totp, watchConsole } from './helpers.js';
 import { portalInFront, visitorsWithoutAuthelia } from './visitors.js';
@@ -412,6 +413,13 @@ test('the Dashboard and the CrowdSec page say why CrowdSec cannot be asked, or t
   await login(page);
   await failuresOnThePage(page);
   await oldComposeOnThePage(page);
+  expect(problems).toEqual([]);
+});
+
+test('with an old compose.yml, the Dashboard and the Stacks pages say what Updates need', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page);
+  await updatesNeedTheNewCompose(page);
   expect(problems).toEqual([]);
 });
 

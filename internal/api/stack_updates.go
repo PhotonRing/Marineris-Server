@@ -92,6 +92,8 @@ func updateErr(err error) error {
 	switch {
 	case errors.Is(err, store.ErrUpdateRunning):
 		return &Error{Status: http.StatusConflict, Code: "update_running", Message: "an update of this stack is running"}
+	case errors.Is(err, updates.ErrOldCompose):
+		return oldComposeError()
 	case errors.Is(err, updates.ErrNotDeployed):
 		return &Error{Status: http.StatusConflict, Code: "not_deployed", Message: "the service has no container: deploy the stack first"}
 	}

@@ -73,6 +73,8 @@ One line per behaviour: a new test adds its own line, next to its subject.
   answered, nothing detected.
 - An Update of one service, and one that fails: the image it ran before comes back
   and stays after "Recreate" and "Apply changes".
+- With the socket proxy of 0.2.7's `compose.yml`, an Update is refused before any
+  download; with this version's, it is accepted without a restart of Marineris.
 - The socket proxy's deny list, and images tagged or deleted by their full ID only.
 - Runtime hardening of every container.
 

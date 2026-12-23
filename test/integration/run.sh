@@ -68,7 +68,7 @@ remove_base() {
 # the volumes and networks: a renamed stack keeps those of its first name.
 remove_deployed() {
   docker rm -f -v it-web it-unsafe it-refusing it-oidc-app it-volumes >/dev/null 2>&1 || true
-  for p in it-demo it-demo-renamed it-unsafe it-refusing it-update it-update-fails it-volumes; do
+  for p in it-demo it-demo-renamed it-unsafe it-refusing it-update it-update-fails it-old-compose it-volumes; do
     docker ps -aq --filter "label=com.docker.compose.project=$p" | xargs -r docker rm -f -v >/dev/null 2>&1 || true
     docker network ls -q --filter "label=com.docker.compose.project=$p" | xargs -r docker network rm >/dev/null 2>&1 || true
     docker volume ls -q --filter "label=com.docker.compose.project=$p" | xargs -r docker volume rm >/dev/null 2>&1 || true
