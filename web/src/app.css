@@ -382,6 +382,14 @@ button.small,
   font-size: 0.82rem;
 }
 
+/* A part of a form that asks one question, its title. */
+.question {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem 1.1rem;
+  margin-bottom: 1rem;
+}
+
 /* Tables ----------------------------------------------------------------- */
 .table-wrap {
   overflow-x: auto;
