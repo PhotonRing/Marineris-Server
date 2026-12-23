@@ -36,6 +36,18 @@ func localImage(name string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// unnamedVolumes lists the volumes without a name of a container: for tests to
+// delete, because "docker rm -v" leaves those taken from a former container.
+func unnamedVolumes(t *testing.T, container string) (names []string) {
+	t.Helper()
+	for _, v := range strings.Fields(docker(t, "inspect", "-f", `{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}`, container)) {
+		if len(v) == 64 {
+			names = append(names, v)
+		}
+	}
+	return names
+}
+
 // imagesAreUpdatedAndReturned gives an older image the tag of a newer one, on
 // this server only: the registry then has an Update for it.
 func imagesAreUpdatedAndReturned(t *testing.T, a *api) {
@@ -45,9 +57,12 @@ func imagesAreUpdatedAndReturned(t *testing.T, a *api) {
 	older, newer := localImage(oldName), ""
 	t.Cleanup(func() {
 		for _, stack := range []string{"it-update", "it-update-fails"} {
-			// First, with their volumes without a name: Marineris keeps those.
 			for _, id := range strings.Fields(docker(t, "ps", "-aq", "--filter", "label=com.docker.compose.project="+stack)) {
-				docker(t, "rm", "-f", "-v", id)
+				volumes := unnamedVolumes(t, id)
+				docker(t, "rm", "-f", id)
+				for _, v := range volumes {
+					docker(t, "volume", "rm", v)
+				}
 			}
 			_, _, _ = a.do("DELETE", "/api/stacks/"+stack, nil)
 		}

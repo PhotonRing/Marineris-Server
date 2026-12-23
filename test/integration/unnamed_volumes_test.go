@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -45,5 +46,9 @@ func unnamedVolumesAreKept(t *testing.T, a *api) {
 	a.must("PUT", "/api/stacks/it-volumes", compose("second"))
 	a.must("POST", "/api/stacks/it-volumes/deploy", nil)
 	replaced("apply changes")
+	volumes := unnamedVolumes(t, "it-volumes")
 	a.must("DELETE", "/api/stacks/it-volumes?volumes=true", nil)
+	for _, v := range volumes {
+		_ = exec.Command("docker", "volume", "rm", v).Run() // left by Docker once a container has replaced another
+	}
 }
