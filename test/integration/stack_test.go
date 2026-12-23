@@ -485,6 +485,7 @@ networks:
 	part("stack-update", func(t *testing.T) { imagesAreUpdatedAndReturned(t, a) })
 
 	// --- Updates wait for the compose.yml of this version ------------------
+	part("stack-update-whole", func(t *testing.T) { onlyWhatChangedIsUpdated(t, a) })
 	part("old-compose-file", func(t *testing.T) { anOlderComposeFileIsNoticed(t, a) })
 
 	// --- Volumes without a name keep their data ----------------------------

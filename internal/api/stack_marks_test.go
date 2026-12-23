@@ -177,7 +177,7 @@ func TestARefusedStackIsKeptRunningEditedAndDeleted(t *testing.T) {
 	storeStacks(t, e, map[string]string{"old": refusedCompose})
 	e.docker.system = []docker.Container{{ID: "5", Name: "old-app-1", Stack: "old", Service: "app", State: "exited"}}
 
-	for _, path := range []string{"/deploy", "/pull", "/services/app/recreate", "/services/app/update"} {
+	for _, path := range []string{"/deploy", "/update", "/services/app/recreate", "/services/app/update"} {
 		if r := owner.do("POST", "/api/stacks/old"+path, nil); r.Status != 422 || r.code() != "policy" {
 			t.Errorf("%s: %d %s", path, r.Status, r.Raw)
 		}

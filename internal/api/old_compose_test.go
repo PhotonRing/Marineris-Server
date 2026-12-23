@@ -39,7 +39,7 @@ func TestUpdatesAreRefusedWithAnOlderComposeFile(t *testing.T) {
 	}
 	e.setDocker(func(f *fakeDocker) { f.imagesFixed = true })
 	e.stacks.calls = nil
-	for _, path := range []string{"/api/stacks/blog/services/app/update", "/api/stacks/blog/pull"} {
+	for _, path := range []string{"/api/stacks/blog/services/app/update", "/api/stacks/blog/update"} {
 		r := admin.do("POST", path, nil)
 		if r.Status != http.StatusConflict || r.code() != "old_compose" || !strings.Contains(fmt.Sprint(r.Body["error"]), "docker compose up -d") {
 			t.Errorf("%s: %d %s", path, r.Status, r.Raw)

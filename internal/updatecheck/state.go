@@ -39,6 +39,10 @@ type State struct {
 	CheckedAt *time.Time `json:"checked_at,omitempty"`
 }
 
+// Settled tells that a service has nothing to download: it runs what its
+// registry gives now, or follows no tag.
+func (s State) Settled() bool { return s.State == Pinned || s.State == UpToDate && s.Failure == "" }
+
 // service names a service of a stack.
 type service struct{ stack, name string }
 

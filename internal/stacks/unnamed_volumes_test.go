@@ -121,17 +121,18 @@ func volumeAt(target, name string) map[string]any {
 
 // changesOf are the changes that replace the container of a deployed stack.
 func changesOf(compose string) map[string]func(*Manager) error {
-	recreate := func(services []string, pull bool) func(*Manager) error {
+	recreate := func(services ...string) func(*Manager) error {
 		return func(m *Manager) error {
-			return m.Recreate(context.Background(), "s", []byte(compose), nil, nil, services, pull)
+			return m.Recreate(context.Background(), "s", []byte(compose), nil, nil, services)
 		}
 	}
 	return map[string]func(*Manager) error{
 		"apply changes":        func(m *Manager) error { return m.Deploy(context.Background(), "s", []byte(compose), nil, nil) },
-		"recreate the service": recreate([]string{"app"}, false),
-		"recreate the stack":   recreate(nil, false),
-		"update the service":   recreate([]string{"app"}, true),
-		"update the stack":     recreate(nil, true),
+		"recreate the service": recreate("app"),
+		"recreate the stack":   recreate(),
+		"update the service": func(m *Manager) error {
+			return m.ReplaceContainers(context.Background(), Definition{Name: "s", Compose: []byte(compose)}, []string{"app"})
+		},
 	}
 }
 

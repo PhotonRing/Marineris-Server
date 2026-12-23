@@ -91,7 +91,7 @@ func TestOnlyTheOwnerAcceptsAnUnsafeStack(t *testing.T) {
 	}
 
 	// Until then nobody deploys it, by any way.
-	for _, path := range []string{"/deploy", "/pull", "/services/app/recreate", "/services/app/update"} {
+	for _, path := range []string{"/deploy", "/update", "/services/app/recreate", "/services/app/update"} {
 		r := owner.do("POST", "/api/stacks/home"+path, nil)
 		if r.Status != 422 || r.code() != "waits_for_owner" || !strings.Contains(string(r.Raw), `"setting":"privileged"`) {
 			t.Errorf("%s before: %d %s", path, r.Status, r.Raw)
@@ -105,7 +105,7 @@ func TestOnlyTheOwnerAcceptsAnUnsafeStack(t *testing.T) {
 	}
 
 	mustAccept(t, owner, "home")
-	for _, path := range []string{"/deploy", "/pull", "/services/app/recreate"} {
+	for _, path := range []string{"/deploy", "/services/app/recreate"} {
 		if r := bob.do("POST", "/api/stacks/home"+path, nil); r.Status != 200 {
 			t.Errorf("%s after: %d %s", path, r.Status, r.Raw)
 		}

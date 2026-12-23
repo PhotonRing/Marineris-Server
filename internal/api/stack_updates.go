@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/photonring/marineris-server/internal/stacks"
@@ -14,9 +15,12 @@ import (
 // updateView is an Update for the UI: where it is (step) or how it ended
 // (outcome), one of the two.
 type updateView struct {
-	Step          string               `json:"step,omitempty"`
-	Outcome       string               `json:"outcome,omitempty"`
+	Step    string `json:"step,omitempty"`
+	Outcome string `json:"outcome,omitempty"`
+	// Services are those it is about; Updated, once they are known, those that
+	// get a newer image.
 	Services      []string             `json:"services"`
+	Updated       []string             `json:"updated"`
 	Failure       *store.UpdateFailure `json:"failure,omitempty"`
 	ReturnFailure *store.UpdateFailure `json:"return_failure,omitempty"`
 	// StillFailing are the services that did not work before either.
@@ -30,10 +34,15 @@ func viewUpdate(u *store.Update) *updateView {
 	if u == nil {
 		return nil
 	}
-	v := &updateView{Step: u.Step, Outcome: u.Outcome, Services: []string{}, Failure: u.Failure, ReturnFailure: u.ReturnFailure, StillFailing: u.StillFailing,
+	v := &updateView{Step: u.Step, Outcome: u.Outcome, Services: []string{}, Updated: []string{}, Failure: u.Failure, ReturnFailure: u.ReturnFailure, StillFailing: u.StillFailing,
 		Actor: u.Actor, StartedAt: u.StartedAt, EndedAt: u.EndedAt}
 	for _, s := range u.Services {
-		v.Services = append(v.Services, s.Name)
+		if !s.Follows {
+			v.Services = append(v.Services, s.Name)
+		}
+		if s.New != "" && u.Outcome != updates.DownloadFailed {
+			v.Updated = append(v.Updated, s.Name)
+		}
 	}
 	return v
 }
@@ -60,9 +69,9 @@ func (s *Server) stackDefinition(ctx context.Context, name string) (stacks.Defin
 	return stacks.Definition{Name: st.Name, Compose: []byte(st.Compose), Env: []byte(env), Accepted: accepted}, err
 }
 
-// handleServiceImageUpdate starts the Update of one service. It goes on in the
-// background: the services of the stack say where it is.
-func (s *Server) handleServiceImageUpdate(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+// handleImageUpdate starts the Update of a stack, or of the service of the path.
+// It goes on in the background: the services of the stack say where it is.
+func (s *Server) handleImageUpdate(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	if err := s.requireStacks(); err != nil {
 		return err
 	}
@@ -75,16 +84,28 @@ func (s *Server) handleServiceImageUpdate(w http.ResponseWriter, r *http.Request
 		return err
 	}
 	defer end()
-	st, svc, err := s.lookupService(ctx, r, s.actionableStack)
+	st, err := s.actionableStack(ctx, r)
 	if err != nil {
 		return err
 	}
-	u, err := s.updates.Start(ctx, updates.Request{Stack: st.Name, Services: []string{svc}, Actor: rc.actor()})
-	s.audit(r, rc, "stack.update", st.Name+"/"+svc, err == nil, errString(err))
+	ask, target := updates.Request{Stack: st.Name, Actor: rc.actor()}, st.Name
+	if r.PathValue("service") != "" {
+		svc, err := serviceOf(st, r)
+		if err != nil {
+			return err
+		}
+		ask.Services, target = []string{svc}, target+"/"+svc
+	}
+	u, err := s.updates.Start(ctx, ask)
+	view, details := viewUpdate(u), errString(err)
+	if err == nil {
+		details = strings.Join(view.Services, ", ")
+	}
+	s.audit(r, rc, "stack.update", target, err == nil, details)
 	if err != nil {
 		return updateErr(err)
 	}
-	writeJSON(w, http.StatusAccepted, map[string]*updateView{"update": viewUpdate(u)})
+	writeJSON(w, http.StatusAccepted, map[string]*updateView{"update": view})
 	return nil
 }
 
@@ -101,7 +122,7 @@ func updateErr(err error) error {
 	case errors.Is(err, updates.ErrOldCompose):
 		return oldComposeError()
 	case errors.Is(err, updates.ErrNotDeployed):
-		return &Error{Status: http.StatusConflict, Code: "not_deployed", Message: "the service has no container: deploy the stack first"}
+		return &Error{Status: http.StatusConflict, Code: "not_deployed", Message: "there is no container to update: deploy the stack first"}
 	}
 	return dockerErr(err)
 }

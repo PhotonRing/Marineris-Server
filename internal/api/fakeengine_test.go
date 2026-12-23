@@ -118,6 +118,8 @@ type engineContainer struct {
 	// attached to the apps network.
 	name     string
 	routable bool
+	// joined are the containers whose namespaces it was made in, by service.
+	joined map[string]string
 }
 
 func newFakeEngine() *fakeEngine {
@@ -127,7 +129,7 @@ func newFakeEngine() *fakeEngine {
 }
 
 // imageNo is the ID of an image of the tests.
-func imageNo(n int) string { return fmt.Sprintf("sha256:%064x", n) }
+func imageNo(n int) string { return "sha256:" + strings.Repeat(fmt.Sprintf("%02x", n), 32) }
 
 // has puts an image on the server, under a name.
 func (f *fakeEngine) has(name, id string, life []moment) {
@@ -348,12 +350,52 @@ func (f *fakeEngine) replace(stack string, images []stacks.ServiceImage, force b
 			continue
 		}
 		f.containers = slices.DeleteFunc(f.containers, own)
+		joined := map[string]string{}
+		for _, shared := range i.Shares {
+			for _, c := range f.containers {
+				if c.stack == stack && c.service == shared {
+					joined[shared] = c.id
+				}
+			}
+		}
 		for n := range max(1, f.replicas[i.Service]) {
 			f.made++
-			f.containers = append(f.containers, &engineContainer{id: "engine-" + strconv.Itoa(f.made), stack: stack, service: i.Service, name: i.ContainerName, number: n + 1, image: i.Image, imageID: id, started: f.clock.Now()})
+			f.containers = append(f.containers, &engineContainer{id: "engine-" + strconv.Itoa(f.made), stack: stack, service: i.Service, name: i.ContainerName, number: n + 1, image: i.Image, imageID: id, joined: joined, started: f.clock.Now()})
 		}
 	}
 	return nil
+}
+
+// sharedFirst puts the services whose namespaces others share first, as Compose
+// does.
+func sharedFirst(images []stacks.ServiceImage) []stacks.ServiceImage {
+	var out []stacks.ServiceImage
+	made := func(name string) bool {
+		return slices.ContainsFunc(out, func(o stacks.ServiceImage) bool { return o.Service == name })
+	}
+	for len(out) < len(images) {
+		for _, i := range images {
+			if !made(i.Service) && !slices.ContainsFunc(i.Shares, func(s string) bool { return !made(s) }) {
+				out = append(out, i)
+			}
+		}
+	}
+	return out
+}
+
+// cutOff are the services of a stack left in the namespace of a container that
+// is gone.
+func (f *fakeEngine) cutOff(stack string) (out []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.containers {
+		for _, id := range c.joined {
+			if c.stack == stack && !slices.ContainsFunc(f.containers, func(o *engineContainer) bool { return o.id == id }) {
+				out = append(out, c.service)
+			}
+		}
+	}
+	return out
 }
 
 // halt leaves the containers of services in a state where they do not run.

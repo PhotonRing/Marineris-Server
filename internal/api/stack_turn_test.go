@@ -12,7 +12,7 @@ var deployments = map[string]struct {
 	body         any
 }{
 	"apply changes":      {"POST", "/deploy", nil},
-	"update the stack":   {"POST", "/pull", nil},
+	"update the stack":   {"POST", "/update", nil},
 	"recreate a service": {"POST", "/services/app/recreate", nil},
 	"update a service":   {"POST", "/services/app/update", nil},
 	"edit and recreate":  {"PUT", "/services/app", map[string]any{"image": "y", "deploy": true}},
@@ -77,8 +77,8 @@ func TestADeploymentDecidesOnTheStackReadInItsTurn(t *testing.T) {
 func TestAChangeWaitsForTheDeploymentUnderWay(t *testing.T) {
 	t.Parallel()
 	for name, d := range deployments {
-		if name == "update a service" {
-			continue // it takes its turn to start only, then goes on in the background
+		if name == "update a service" || name == "update the stack" {
+			continue // an Update takes its turn to start only, then goes on in the background
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

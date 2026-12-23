@@ -46,7 +46,7 @@ var whileUpdating = []struct {
 	{"POST /api/stacks/{name}/restart", refusedMeanwhile, nil},
 	{"POST /api/stacks/{name}/start", refusedMeanwhile, nil},
 	{"POST /api/stacks/{name}/rename", refusedMeanwhile, map[string]any{"name": "other"}},
-	{"POST /api/stacks/{name}/pull", refusedMeanwhile, nil},
+	{"POST /api/stacks/{name}/update", refusedMeanwhile, nil},
 	{"DELETE /api/stacks/{name}", refusedMeanwhile, nil},
 
 	{"PUT /api/stacks/{name}/services/{service}", refusedMeanwhile, map[string]any{"image": "y"}},

@@ -92,7 +92,7 @@ func TestEveryAdministratorRunsAnAcceptedStack(t *testing.T) {
 			{"POST", "/deploy", nil},
 			{"POST", "/start", nil},
 			{"POST", "/restart", nil},
-			{"POST", "/pull", nil},
+			{"POST", "/update", nil},
 			{"POST", "/services/app/start", nil},
 			{"POST", "/services/app/stop", nil},
 			{"POST", "/services/app/restart", nil},

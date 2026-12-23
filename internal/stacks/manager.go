@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -361,9 +362,8 @@ func (m *Manager) Deploy(ctx context.Context, name string, composeYAML, env []by
 }
 
 // Recreate recreates services of a deployed stack (every service when none
-// is given) from its current definition, pulling their images first when
-// pull is set ("update"). Other services are left as they are.
-func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []byte, accepted []Acceptance, services []string, pull bool) error {
+// is given) from its current definition. Other services are left as they are.
+func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []byte, accepted []Acceptance, services []string) error {
 	project, err := m.Deployable(ctx, name, composeYAML, env, accepted)
 	if err != nil {
 		return err
@@ -384,17 +384,6 @@ func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []
 		// Compose converges the whole project it is given: narrow it to the
 		// services and their dependencies.
 		if project, err = project.WithSelectedServices(services); err != nil {
-			return err
-		}
-	}
-	if pull {
-		targets := project
-		if len(services) > 0 {
-			if targets, err = project.WithSelectedServices(services, types.IgnoreDependencies); err != nil {
-				return err
-			}
-		}
-		if err := svc.Pull(ctx, targets, api.PullOptions{Quiet: true}); err != nil {
 			return err
 		}
 	}
@@ -490,6 +479,10 @@ type ServiceImage struct {
 	Task bool `json:"-"`
 	// ContainerName is the name the file gives its container, if any.
 	ContainerName string `json:"-"`
+	// Shares are the services whose network, IPC or PID namespace it uses: its
+	// containers are cut off when theirs are replaced. Needs are those it starts
+	// after, Shares included.
+	Shares, Needs []string `json:"-"`
 }
 
 // Images returns the image of each service, after interpolation: none when the
@@ -510,10 +503,34 @@ func (m *Manager) Images(ctx context.Context, name string, composeYAML, env []by
 	}
 	for _, service := range slices.Sorted(maps.Keys(project.Services)) {
 		s := project.Services[service]
-		out = append(out, ServiceImage{Service: service, Image: s.Image, PullPolicy: s.PullPolicy, Task: tasks[service],
-			ContainerName: s.ContainerName})
+		i := ServiceImage{Service: service, Image: s.Image, PullPolicy: s.PullPolicy, Task: tasks[service],
+			ContainerName: s.ContainerName, Shares: sharedBy(project, s)}
+		i.Needs = slices.Concat(i.Shares, slices.Collect(maps.Keys(s.DependsOn)))
+		slices.Sort(i.Needs)
+		i.Needs = slices.Compact(i.Needs)
+		out = append(out, i)
 	}
 	return out
+}
+
+// sharedBy returns the services of the project whose namespaces s uses, named as
+// services or by their containers.
+func sharedBy(project *types.Project, s types.ServiceConfig) []string {
+	var out []string
+	for _, mode := range []string{s.NetworkMode, s.Ipc, s.Pid} {
+		if name, ok := strings.CutPrefix(mode, types.ServicePrefix); ok {
+			out = append(out, name)
+		} else if container, ok := strings.CutPrefix(mode, types.ContainerPrefix); ok {
+			for name, other := range project.Services {
+				number, byDefault := strings.CutPrefix(container, project.Name+"-"+name+"-")
+				if _, err := strconv.Atoi(number); container == other.ContainerName || other.ContainerName == "" && byDefault && err == nil {
+					out = append(out, name)
+				}
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.DeleteFunc(slices.Compact(out), func(name string) bool { return name == s.Name })
 }
 
 // Check loads a stack and returns its policy findings without deploying.

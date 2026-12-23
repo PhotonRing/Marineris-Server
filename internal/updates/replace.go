@@ -1,0 +1,215 @@
+package updates
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/photonring/marineris-server/internal/stacks"
+	"github.com/photonring/marineris-server/internal/store"
+)
+
+// tagLimit ends the request that puts a name back.
+const tagLimit = 30 * time.Second
+
+// download asks the registries which images have changed, downloads these and
+// those a registry says nothing of, then marks the services to replace: those
+// whose containers do not all run the image their name now points to.
+func (m *Manager) download(ctx context.Context, op *operation) *store.UpdateFailure {
+	limited, cancel := context.WithTimeout(ctx, downloadLimit)
+	defer cancel()
+	all := names(op.Services)
+	st, err := m.Store.GetStack(limited, op.Stack)
+	if err != nil {
+		return failure(all, err.Error())
+	}
+	states, err := m.Checks.AskAbout(limited, st, all)
+	if err != nil {
+		return failure(all, err.Error())
+	}
+	var wanted []*store.UpdateService
+	var images []string
+	for i := range op.Services {
+		if s := &op.Services[i]; !states[s.Name].Settled() {
+			wanted, images = append(wanted, s), append(images, s.Image)
+		}
+	}
+	if len(wanted) == 0 {
+		return nil
+	}
+	if failed := m.downloadImages(limited, op, wanted, images); failed != nil {
+		return failed
+	}
+	containers, err := m.Docker.List(limited)
+	if err != nil {
+		return failure(names(op.Services), noAnswer(err))
+	}
+	for _, s := range wanted {
+		id, err := m.Docker.ImageID(limited, s.Image)
+		if err != nil {
+			return failure([]string{s.Name}, err.Error())
+		}
+		for _, c := range containersOf(containers, op.Stack, s.Name) {
+			if c.ImageID != id {
+				s.New = id
+			}
+		}
+	}
+	if err := m.addFollowers(limited, op, containers); err != nil {
+		return failure(all, err.Error())
+	}
+	return nil
+}
+
+// downloadImages downloads the images of services one after the other, each
+// once: a failure then says whose it is.
+func (m *Manager) downloadImages(ctx context.Context, op *operation, services []*store.UpdateService, images []string) *store.UpdateFailure {
+	defer m.Checks.Downloads(ctx, images)(ctx)
+	for n, s := range services {
+		if slices.Contains(images[:n], s.Image) {
+			continue
+		}
+		if err := m.Stacks.DownloadImages(ctx, op.def, []string{s.Name}); err != nil {
+			return failure([]string{s.Name}, err.Error())
+		}
+	}
+	return nil
+}
+
+// putTagsBack undoes a download: each name points again to the image it pointed
+// to before.
+func (m *Manager) putTagsBack(ctx context.Context, u *store.Update) *store.UpdateFailure {
+	for _, s := range u.Services {
+		if s.Tagged == "" {
+			continue // there is nothing to point it to
+		}
+		if id, err := m.Docker.ImageID(ctx, s.Image); err == nil && id == s.Tagged {
+			continue
+		}
+		if err := m.Docker.TagImage(ctx, s.Tagged, s.Image); err != nil {
+			return failure([]string{s.Name}, err.Error())
+		}
+	}
+	return nil
+}
+
+// replaceAll gives new containers to the services that have a new image and to
+// their followers, until one of them does not start properly.
+func (m *Manager) replaceAll(ctx context.Context, op *operation) *store.UpdateFailure {
+	waves := op.waves(func(s store.UpdateService) bool { return s.New != "" || s.Follows })
+	for _, wave := range waves {
+		m.step(ctx, op.Update, StepStarting)
+		if failed := m.replaceAndWatch(ctx, op, wave, false); failed != nil {
+			return failed
+		}
+	}
+	return nil
+}
+
+// bringBack returns the services to the images they ran before. Their names
+// point to them again, so that a later recreation does not start what failed.
+// Those whose containers were not replaced yet keep them, unless they share a
+// namespace of one that was. When one does not start properly, the others are
+// returned all the same: it says why the first one does not.
+func (m *Manager) bringBack(ctx context.Context, op *operation) (failed *store.UpdateFailure) {
+	op.StillFailing = nil
+	var replaced []string
+	for _, s := range op.Services {
+		if s.New != "" {
+			if err := m.Docker.TagImage(ctx, s.Ran, s.Image); err != nil {
+				return failure([]string{s.Name}, err.Error())
+			}
+		}
+		if s.Replaced {
+			replaced = append(replaced, s.Name)
+		}
+	}
+	replaced = op.withFollowers(replaced)
+	for _, wave := range op.waves(func(s store.UpdateService) bool { return slices.Contains(replaced, s.Name) }) {
+		if f := m.replaceAndWatch(ctx, op, wave, true); failed == nil {
+			failed = f
+		}
+		if ctx.Err() != nil {
+			return failed
+		}
+	}
+	return failed
+}
+
+// replaceAndWatch gives services that do not need each other new containers, with
+// their new images or those they ran, and says why one of them does not start
+// properly. Those that were stopped stay so. A service that did not work before
+// is no failure: it goes to op.StillFailing.
+func (m *Manager) replaceAndWatch(ctx context.Context, op *operation, services []*store.UpdateService, returning bool) (failed *store.UpdateFailure) {
+	var started []store.UpdateService
+	for _, s := range services {
+		s.Replaced = true
+		m.step(ctx, op.Update, op.Step) // before it is done: what is cut short is known
+		image := s.Ran
+		if s.New != "" && !returning {
+			image = s.New
+		}
+		err := m.replace(ctx, op.def, s, image)
+		m.Attach(ctx, op.Stack, s.Apps)
+		if err != nil {
+			still, f := blame([]store.UpdateService{*s}, err.Error())
+			op.StillFailing = append(op.StillFailing, still...)
+			if f != nil && !returning {
+				return f
+			}
+			if failed == nil {
+				failed = f
+			}
+			continue
+		}
+		if s.State != WasStopped {
+			started = append(started, *s)
+		}
+	}
+	if len(started) == 0 {
+		return failed
+	}
+	if !returning { // a return is one step, its watch included
+		m.step(ctx, op.Update, StepWatching)
+	}
+	still, f := m.watch(ctx, op.Stack, started)
+	op.StillFailing = append(op.StillFailing, still...)
+	if failed == nil {
+		failed = f
+	}
+	return failed
+}
+
+// replace gives a service new containers that run an image, by its ID. Compose
+// only knows the name of the image: when it points elsewhere, because another
+// stack or service moved it, it points there again afterwards.
+func (m *Manager) replace(ctx context.Context, def stacks.Definition, s *store.UpdateService, image string) error {
+	points, err := m.imageID(ctx, s.Image)
+	if err != nil {
+		return err
+	}
+	// A name with a digest leads to one image only.
+	if points != image && !strings.Contains(s.Image, "@") {
+		if err := m.Docker.TagImage(ctx, image, s.Image); err != nil {
+			return err
+		}
+		if points != "" {
+			defer func() {
+				// Also when Marineris stops.
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), tagLimit)
+				defer cancel()
+				if err := m.Docker.TagImage(ctx, points, s.Image); err != nil {
+					m.Log.Error("pointing the name of an image back failed", "stack", def.Name, "service", s.Name, "image", s.Image, "err", err)
+				}
+			}()
+		}
+	}
+	with := m.Stacks.ReplaceContainers
+	if s.State == WasStopped {
+		with = m.Stacks.ReplaceStoppedContainers
+	}
+	limited, cancel := context.WithTimeout(ctx, replaceLimit)
+	defer cancel()
+	return with(limited, def, []string{s.Name})
+}

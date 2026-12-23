@@ -16,7 +16,7 @@ import (
 // So routes follow a rename at once, in the same transaction, and what happens
 // to the deployment that comes next does not matter to them. Compose puts new
 // containers only on the networks of the file: attachRouted does the rest after
-// each deployment.
+// each deployment, and attachAgain after each replacement of an Update.
 
 // containerNames is what the containers of a stack are called.
 type containerNames struct {
@@ -105,6 +105,18 @@ func (s *Server) renamedContainers(ctx context.Context, st, next *store.Stack, e
 		}
 		return cmp.Or(after.of(service, number), container)
 	}, nil
+}
+
+// attachAgain puts new containers of a stack where those they replace were on the
+// apps network, with a route or not: containers names these. attachRouted then
+// does the rest. The stack runs all the same when it fails.
+func (s *Server) attachAgain(ctx context.Context, stack string, containers []string) {
+	for _, c := range containers {
+		if err := s.Docker.ConnectToApps(ctx, c); err != nil {
+			s.Log.Warn("putting a container back on the apps network failed", "stack", stack, "err", err)
+		}
+	}
+	s.attachRouted(ctx, stack)
 }
 
 // attachRouted puts the containers of a stack that was just deployed on the apps

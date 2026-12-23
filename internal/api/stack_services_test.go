@@ -101,7 +101,6 @@ func TestStackServices(t *testing.T) {
 	must("POST", "/api/stacks/media/services/jellyfin/restart", nil)
 	must("POST", "/api/stacks/media/services/jellyfin/recreate", nil)
 	must("POST", "/api/stacks/media/restart", nil)
-	must("POST", "/api/stacks/media/pull", nil)
 	e.srv.Wait()
 	e.docker.mu.Lock()
 	var stackActions []string

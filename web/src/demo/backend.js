@@ -549,16 +549,47 @@ function crossesUpdate(method, pattern, p) {
   if (isUpdating(db.stacks.find((s) => s.name === name))) return fail(409, 'update_running', 'an update of this stack is running: it cannot be changed until the update is over');
 }
 
-// Plays the Update of a service, which goes on once the answer is given.
-function startUpdate(s, service) {
-  s.update = { step: 'downloading', services: [service], actor: 'admin', started_at: iso() };
-  const then = (ms, update) => setTimeout(() => { s.update = { ...s.update, ...update }; }, ms);
-  then(1000, { step: 'starting' });
-  then(1500, { step: 'watching' });
-  setTimeout(() => {
-    converge(s, [service], { applied: false, pull: true });
-    s.update = { ...s.update, step: undefined, outcome: 'updated', ended_at: iso() };
-  }, 3000);
+const later = (ms) => new Promise((done) => setTimeout(done, ms));
+
+// The Updates of the server, one at a time.
+let updatesBefore = Promise.resolve();
+let updatesWaiting = 0;
+
+// Starts the Update of services, or refuses it: same rules and answers as
+// internal/updates. It goes on once the answer is given.
+function startUpdate(s, names, target) {
+  const services = names.filter((n) => db.containers.some((c) => c.stack === s.name && c.service === n));
+  const deployed = db.containers.some((c) => c.stack === s.name);
+  if (deployed && pendingChanges(s)) return fail(409, 'changes_not_applied', 'compose.yaml was saved but not applied: apply the changes first, an update never does it');
+  if (!services.length) return fail(409, 'not_deployed', 'there is no container to update: deploy the stack first');
+  s.update = { step: updatesWaiting ? 'waiting' : 'downloading', services, updated: [], actor: 'admin', started_at: iso() };
+  updatesWaiting++;
+  updatesBefore = updatesBefore.then(() => playUpdate(s)).finally(() => updatesWaiting--);
+  audit('stack.update', target, services.join(', '));
+  return { ok: true, status: 202, data: { update: s.update } };
+}
+
+async function playUpdate(s) {
+  const now = (update) => { s.update = { ...s.update, ...update }; };
+  const over = (outcome, details) => {
+    now({ step: undefined, outcome, ended_at: iso() });
+    audit('stack.update.end', s.name, details);
+  };
+  now({ step: 'downloading' });
+  await later(1000);
+  const updated = s.update.services.filter((name) => {
+    const { image } = parseServices(s.compose).find((d) => d.name === name);
+    askRegistry(db.images, image);
+    const check = checkState(db.images, image, db.containers.filter((c) => c.stack === s.name && c.service === name));
+    return check.state === 'update_available';
+  });
+  if (!updated.length) return over('up_to_date', 'already up to date');
+  now({ step: 'starting', updated });
+  await later(500);
+  now({ step: 'watching' });
+  await later(1500);
+  converge(s, updated, { applied: false, pull: true });
+  over('updated', updated.join(', '));
 }
 
 // Creates or refreshes the containers of a stack's services (deploy), from newly
@@ -970,15 +1001,16 @@ const routes = [
   }],
   ['POST', '/api/stacks/{name}/{action}', (p) => {
     const s = db.stacks.find((x) => x.name === p.name);
-    if (!s || !['deploy', 'down', 'restart', 'pull', 'start'].includes(p.action)) return notFound();
-    if (p.action === 'deploy' || p.action === 'pull') {
+    if (!s || !['deploy', 'down', 'restart', 'update', 'start'].includes(p.action)) return notFound();
+    if (p.action === 'deploy' || p.action === 'update') {
       const blocked = stackBlocked(stackReview(s).findings);
       if (blocked) return blocked;
     }
+    if (p.action === 'update') return startUpdate(s, parseServices(s.compose).map((d) => d.name), s.name);
     if (p.action === 'down') db.containers = db.containers.filter((c) => c.stack !== s.name);
     else if (p.action === 'restart' || p.action === 'start') for (const c of db.containers.filter((x) => x.stack === s.name)) Object.assign(c, { state: 'running', status: 'Up less than a second' });
-    else converge(s, null, { pull: p.action === 'pull' });
-    audit(`stack.${p.action === 'pull' ? 'update' : p.action}`, s.name);
+    else converge(s, null);
+    audit(`stack.${p.action}`, s.name);
     return ok({ ok: true });
   }],
   ['GET', '/api/stack-icons', () => {
@@ -1021,15 +1053,7 @@ const routes = [
     const own = db.containers.filter((c) => c.stack === s.name && c.service === p.service);
     const blocked = p.action === 'recreate' || p.action === 'update' ? stackBlocked(stackReview(s).findings) : undefined;
     if (blocked) return blocked;
-    if (p.action === 'update') {
-      const notDeployed = () => fail(409, 'not_deployed', 'the service has no container: deploy the stack first');
-      if (!db.containers.some((c) => c.stack === s.name)) return notDeployed();
-      if (pendingChanges(s)) return fail(409, 'changes_not_applied', 'compose.yaml was saved but not applied: apply the changes first, an update never does it');
-      if (!own.length) return notDeployed();
-      startUpdate(s, p.service);
-      audit('stack.update', `${s.name}/${p.service}`);
-      return { ok: true, status: 202, data: { update: s.update } };
-    }
+    if (p.action === 'update') return startUpdate(s, [p.service], `${s.name}/${p.service}`);
     if (p.action === 'recreate') converge(s, [p.service], { applied: !pendingChanges(s) || parseServices(s.compose).length === 1 });
     else if (!['start', 'stop', 'restart'].includes(p.action)) return notFound();
     else if (!own.length) return fail(409, 'not_deployed', 'the service has no container: deploy the stack first');

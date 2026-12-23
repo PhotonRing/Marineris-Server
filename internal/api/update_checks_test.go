@@ -286,6 +286,10 @@ func TestTheStateFollowsTheImageThatRuns(t *testing.T) {
 		}
 		wantStates(t, admin, "blog", map[string]string{"app": "update_available 1"})
 
+		if asked := e.registry.requests(); len(asked) != 2 {
+			t.Errorf("two updates asked the registry for %q", asked)
+		}
+
 		// Recreated from what is on the server: nothing newer came.
 		mustDo(t, admin, "POST", "/api/stacks/blog/services/app/recreate", nil)
 		wantStates(t, admin, "blog", map[string]string{"app": "update_available 1"})

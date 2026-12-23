@@ -300,7 +300,7 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 	// Saved all the same when it waits for the Owner: the answer says so.
 	deploy := req.Deploy && review.Err() == nil
 	if deploy {
-		if err := s.recreate(r, rc, st, env, []string{svc}, false, pending); err != nil {
+		if err := s.recreate(r, rc, st, env, []string{svc}, pending); err != nil {
 			return err
 		}
 	}
@@ -323,23 +323,20 @@ func hasContainers(cs []docker.Container, stack string) bool {
 // stack's turn, and read the stack in it. pending: the stack has changes that
 // these services may not be the only ones to need; it then still has them
 // afterwards, unless every service was recreated.
-func (s *Server) recreate(r *http.Request, rc *reqCtx, st *store.Stack, env string, services []string, pull, pending bool) error {
+func (s *Server) recreate(r *http.Request, rc *reqCtx, st *store.Stack, env string, services []string, pending bool) error {
 	ctx := context.WithoutCancel(r.Context())
 	accepted, err := s.acceptances(st)
 	if err != nil {
 		return err
 	}
 	downloaded := s.downloading(ctx, st)
-	err = s.Stacks.Recreate(ctx, st.Name, []byte(st.Compose), []byte(env), accepted, services, pull)
+	err = s.Stacks.Recreate(ctx, st.Name, []byte(st.Compose), []byte(env), accepted, services)
 	downloaded(ctx)
-	action, target := "stack.recreate", st.Name
-	if pull {
-		action = "stack.update"
-	}
+	target := st.Name
 	if len(services) == 1 {
 		target += "/" + services[0]
 	}
-	s.audit(r, rc, action, target, err == nil, errString(err))
+	s.audit(r, rc, "stack.recreate", target, err == nil, errString(err))
 	if err != nil {
 		return dockerErr(err)
 	}
@@ -382,7 +379,7 @@ func (s *Server) handleServiceAction(action string) func(http.ResponseWriter, *h
 			if err != nil {
 				return err
 			}
-			if err := s.recreate(r, rc, st, env, []string{svc}, false, s.pendingChanges(ctx, st)); err != nil {
+			if err := s.recreate(r, rc, st, env, []string{svc}, s.pendingChanges(ctx, st)); err != nil {
 				return err
 			}
 			return ok(w, map[string]bool{"ok": true})
@@ -438,37 +435,6 @@ func (s *Server) handleStackRestart(w http.ResponseWriter, r *http.Request, rc *
 		}
 	}
 	s.audit(r, rc, "stack.restart", st.Name, true, "")
-	return ok(w, map[string]bool{"ok": true})
-}
-
-// handleStackPull updates a stack: pulls the images of every service and
-// recreates all of them (which also applies the saved definition).
-func (s *Server) handleStackPull(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	if err := s.requireStacks(); err != nil {
-		return err
-	}
-	end, err := s.changingStack(r.Context(), r.PathValue("name"))
-	if err != nil {
-		return err
-	}
-	defer end()
-	st, err := s.actionableStack(r.Context(), r)
-	if err != nil {
-		return err
-	}
-	env, err := s.stackEnv(st)
-	if err != nil {
-		return err
-	}
-	if s.updates != nil {
-		if err := s.updates.CheckCompose(r.Context()); err != nil {
-			s.audit(r, rc, "stack.update", st.Name, false, errString(err))
-			return updateErr(err)
-		}
-	}
-	if err := s.recreate(r, rc, st, env, nil, true, false); err != nil {
-		return err
-	}
 	return ok(w, map[string]bool{"ok": true})
 }
 
@@ -734,17 +700,13 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 			return err
 		}
 		s.fetchServiceIcons(&next)
-		// Those that were on the apps network stay there, with a route or not.
+		var attached []string
 		for _, c := range own {
 			if c.Routable {
-				if err := s.Docker.ConnectToApps(ctx, follow(c.Name)); err != nil {
-					// Logged by its previous name (from Docker); the new one is
-					// derived from the request.
-					s.Log.Warn("reattaching a renamed container to the apps network failed", "previous_name", c.Name, "err", err)
-				}
+				attached = append(attached, follow(c.Name))
 			}
 		}
-		s.attachRouted(ctx, newName)
+		s.attachAgain(ctx, newName, attached)
 	}
 	if unapplied != nil {
 		return unapplied

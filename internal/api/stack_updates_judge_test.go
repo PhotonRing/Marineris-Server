@@ -212,6 +212,9 @@ func TestDockerMayBeSilentForAWhile(t *testing.T) {
 	}
 }
 
+// apartCompose is a stack of two services that do not need each other.
+const apartCompose = "services:\n  app:\n    image: " + appImage + "\n  db:\n    image: " + dbImage + "\n"
+
 // Each service of an Update is judged on what it was.
 func TestServicesOfOneUpdateAreJudgedEachOnItsOwn(t *testing.T) {
 	t.Parallel()
@@ -225,7 +228,7 @@ func TestServicesOfOneUpdateAreJudgedEachOnItsOwn(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			e, admin := updateEnv(t, unhealthy, unhealthy)
+			e, admin := updateEnvOf(t, apartCompose, 1, unhealthy, unhealthy)
 			e.engine.publishes(dbImage, newerDB, tc.dbLife)
 			if _, err := e.srv.updates.Start(t.Context(), updates.Request{Stack: "blog", Services: []string{"app", "db"}, Actor: "admin"}); err != nil {
 				t.Fatal(err)
@@ -238,7 +241,7 @@ func TestServicesOfOneUpdateAreJudgedEachOnItsOwn(t *testing.T) {
 	}
 	t.Run("a stopped one stays so after a return", func(t *testing.T) {
 		t.Parallel()
-		e, admin := updateEnv(t, staysUp, staysUp)
+		e, admin := updateEnvOf(t, apartCompose, 1, staysUp, staysUp)
 		e.engine.halt("blog", "exited", "app")
 		e.engine.publishes(dbImage, newerDB, unhealthy)
 		if _, err := e.srv.updates.Start(t.Context(), updates.Request{Stack: "blog", Services: []string{"app", "db"}, Actor: "admin"}); err != nil {

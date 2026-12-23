@@ -997,8 +997,8 @@ test('other Administrators run an accepted stack, and only the Owner changes it'
   await expect(page.getByLabel('compose.yaml', { exact: true })).not.toBeEditable();
   await expect(page.getByLabel(/^\.env/)).not.toBeEditable();
   await expect(page.getByRole('button', { name: /^Save/ })).toHaveCount(0);
-  for (const [name, done] of [['Apply changes', 'home: changes applied'], ['Restart', 'home restarted'], ['Update images', 'home updated']]) {
-    await page.getByRole('button', { name }).click();
+  for (const [name, done] of [['Apply changes', 'home: changes applied'], ['Restart', 'home restarted'], ['Update', 'home: the update has started']]) {
+    await page.getByRole('button', { name, exact: true }).click();
     await expect(page.getByText(done)).toBeVisible();
   }
   // A stack nobody accepted anything of is still everyone's.
@@ -1015,12 +1015,33 @@ test('the update of a service starts, and goes on after the answer', async ({ pa
   await expect(page.getByText('jellyfin: the update has started')).toBeVisible();
   // Until it is over, the page says why nothing else can be done.
   await expect(page.getByText(/^An update of this stack is running/)).toBeVisible();
-  for (const name of ['Apply changes', 'Update images', 'Rename', 'Delete', 'Recreate', 'Update image']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+  for (const name of ['Apply changes', 'Update', 'Rename', 'Delete', 'Recreate', 'Update image']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
   await page.getByRole('tab', { name: 'Icon' }).click();
   await expect(page.getByRole('button', { name: 'Set icon' })).toBeEnabled();
   await expect.poll(async () => (await call(page, 'GET', '/api/stacks/media/services')).update.outcome).toBe('updated');
   await expect(update).toBeEnabled({ timeout: 10_000 });
   await expect(page.getByText(/^An update of this stack is running/)).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test('the update of a stack changes only what has a newer image, and says when nothing has', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks/media');
+  const summary = () => call(page, 'GET', '/api/stacks/media/services');
+  const available = async () => (await summary()).services.filter((s) => s.update_check?.state === 'update_available').map((s) => s.name);
+  const update = page.getByRole('button', { name: 'Update', exact: true });
+  await call(page, 'POST', '/api/updates/check');
+  await expect.poll(async () => (await summary()).last_check.running).toBe(false);
+  const newer = await available();
+  expect(newer.length).toBeGreaterThan(0);
+  for (const [outcome, updated] of [['updated', newer], ['up_to_date', []]]) {
+    await update.click();
+    await expect(page.getByText('media: the update has started').last()).toBeVisible();
+    await expect.poll(async () => (await summary()).update.outcome).toBe(outcome);
+    expect((await summary()).update.updated).toEqual(updated);
+    await expect(update).toBeEnabled({ timeout: 10_000 });
+  }
+  expect(await available()).toEqual([]);
   expect(problems).toEqual([]);
 });
 
