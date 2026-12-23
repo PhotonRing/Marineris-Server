@@ -89,6 +89,11 @@ test('a Ban asked from a Detection is refused as in the Bans tab, with the reaso
   await expect(banning.getByRole('alert')).toContainText('Trusted address');
 });
 
+test('an address refused without a Ban is not called banned', async ({ page }) => {
+  await open(page, '203.0.113.180');
+  await expect(detection(page, '203.0.113.180')).toContainText('Not banned, but CrowdSec refuses it now in another way');
+});
+
 test('a Detection gone since says so', async ({ page }) => {
   await page.clock.install();
   await page.goto('./#/crowdsec');

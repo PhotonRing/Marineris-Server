@@ -1,6 +1,7 @@
 <script>
   // What an Administrator must know before reading the CrowdSec page: Bans are
   // off, CrowdSec cannot be asked, or compose.yml is too old for this page.
+  import { isOldCompose } from '../lib/oldcompose.js';
   import { link } from '../lib/router.js';
 
   let { status } = $props();
@@ -10,7 +11,7 @@
     crowdsec_slow: ['CrowdSec takes too long to answer.', 'It may be starting, or the server may be overloaded: see its logs.'],
     crowdsec_refused: ["CrowdSec refuses Marineris's account.", 'Restart its container, which registers the account again.'],
   };
-  const old = $derived(status.problem === 'old_compose');
+  const old = $derived(isOldCompose(status.problem));
   const problem = $derived(status.answering || old ? null : (problems[status.problem] ?? ['CrowdSec answers with an error.', 'See the log of Marineris.']));
 </script>
 

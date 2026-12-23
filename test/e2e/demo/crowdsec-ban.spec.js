@@ -1,7 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { watch } from './helpers.js';
-
-const line = (page, address) => page.getByRole('row').filter({ has: page.getByRole('button', { name: `Lift the Ban of ${address}`, exact: true }) });
+import { line, shot, watch } from './helpers.js';
 
 async function openForm(page) {
   await page.getByRole('button', { name: 'Ban an address' }).click();
@@ -41,9 +39,9 @@ test('a Ban that would do harm is refused, naming what it meets', async ({ page 
   await page.goto('./#/crowdsec');
   const dialog = await openForm(page);
   for (const [address, why] of [
-    ['198.51.100', 'address: must be an IP address (192.0.2.7) or a range (192.0.2.0/24)'],
-    ['198.51.0.0/12', 'address: is too wide: at most a /16'],
-    ['2001:db8::/20', 'address: is too wide: at most a /32 for IPv6'],
+    ['198.51.100', 'must be an IP address (192.0.2.7) or a range (192.0.2.0/24)'],
+    ['198.51.0.0/12', 'is too wide: at most a /16'],
+    ['2001:db8::/20', 'is too wide: at most a /32 for IPv6'],
     ['::ffff:192.168.1.7', '192.168.1.7 cannot be banned: it overlaps 192.168.0.0/16 (private networks)'],
     ['203.0.113.24', '203.0.113.24 cannot be banned: it overlaps your current address, 203.0.113.24'],
     ['203.0.113.0/24', '203.0.113.0/24 cannot be banned: it overlaps your current address, 203.0.113.24'],
@@ -70,19 +68,17 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('./#/crowdsec');
     const dialog = await openForm(page);
-    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/form-${width}.png` });
+    await shot(page, 'form');
     await dialog.getByLabel('Address or range').fill('192.0.2.192/26');
     await dialog.getByRole('button', { name: 'Ban', exact: true }).click();
     await expect(dialog.getByRole('alert')).toBeVisible();
     const box = await dialog.getByRole('button', { name: 'Ban', exact: true }).boundingBox();
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    if (process.env.SHOTS) {
-      await page.screenshot({ path: `${process.env.SHOTS}/refused-${width}.png` });
-      await dialog.getByLabel('Address or range').fill('192.0.2.77');
-      await dialog.getByRole('button', { name: 'Ban', exact: true }).click();
-      await expect(line(page, '192.0.2.77')).toBeVisible();
-      await page.screenshot({ path: `${process.env.SHOTS}/banned-${width}.png`, fullPage: true });
-    }
+    await shot(page, 'refused');
+    await dialog.getByLabel('Address or range').fill('192.0.2.77');
+    await dialog.getByRole('button', { name: 'Ban', exact: true }).click();
+    await expect(line(page, '192.0.2.77')).toBeVisible();
+    await shot(page, 'banned');
   });
 }

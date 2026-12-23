@@ -20,7 +20,7 @@ export function crowdsec({ db, ok, fail, audit, applied, unconfirmed }) {
     db.audit[0].success = false;
     return answer;
   }
-  const bans = demoBans({ ok, fail, audit, refused });
+  const bans = demoBans({ ok, fail, audit, refused, listedBy: (where) => search.listedBy(where) });
   const search = demoSearch({ ok, fail, bans, trusted: () => trusted.applied() });
   const trusted = demoTrusted({ ok, fail, audit, refused, unconfirmed, bans, visitor: VISITOR, elsewhere });
   const ban = demoBanAdd({ bans, visitor: VISITOR, trusted: trusted.current, elsewhere: () => elsewhere, ok, fail, audit, refused });

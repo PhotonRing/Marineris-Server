@@ -13,7 +13,8 @@ const sample = [
   { address: '198.51.100.0/24', reason: 'Scans from this hosting company', source: 'command_line', since: -30, until: 138 },
 ];
 
-export function demoBans({ ok, fail, audit, refused }) {
+// listedBy names the downloaded list that bans an address, '' for none.
+export function demoBans({ ok, fail, audit, refused, listedBy }) {
   const start = Date.now();
   let decisions = sample.map((d) => ({ ...d, where: parseAddress(d.address), since: start + d.since * HOUR, until: start + d.until * HOUR }));
 
@@ -49,7 +50,7 @@ export function demoBans({ ok, fail, audit, refused }) {
     }
     decisions = decisions.filter((d) => addressText(d.where) !== address);
     audit('ban.lift', address);
-    return ok({ address, still_covered_by: covering });
+    return ok({ address, still_covered_by: covering, still_banned_by: isRange(where) ? '' : listedBy(where) });
   }
 
   // What CrowdSec does by itself for a new Trusted address.

@@ -47,7 +47,7 @@ test('the Detections are filtered by address and by route', async ({ page }) => 
   await expect(lines(page)).toHaveCount(2);
   await address.fill('198.51');
   await page.getByRole('button', { name: 'Filter' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'must be an IP address' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'must be an IP address' })).toHaveText(/^\s*must be/);
 });
 
 test('what a visitor wrote is text, never a link', async ({ page }) => {

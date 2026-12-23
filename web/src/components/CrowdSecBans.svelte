@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
   import { get, describe } from '../lib/api.js';
   import { fromNow } from '../lib/fromnow.js';
-  import BanAddress from './BanAddress.svelte';
+  import BanDialog from './BanDialog.svelte';
   import CrowdSecSearch from './CrowdSecSearch.svelte';
   import LiftBanDialog from './LiftBanDialog.svelte';
 
@@ -12,6 +12,7 @@
 
   let bans = $state(null);
   let error = $state('');
+  let banning = $state(false);
   let lifting = $state('');
   let search;
 
@@ -41,7 +42,9 @@
 </script>
 
 <CrowdSecSearch bind:this={search} {status} onlift={(address) => (lifting = address)} />
-<BanAddress onbanned={changed} />
+<div class="row end">
+  <button class="primary" type="button" onclick={() => (banning = true)}>Ban an address</button>
+</div>
 
 <div class="card">
   <h2>Banned by this server</h2>
@@ -73,7 +76,8 @@
   {/if}
 </div>
 
-<LiftBanDialog bind:address={lifting} onlifted={changed} />
+<BanDialog bind:open={banning} onbanned={changed} />
+<LiftBanDialog bind:address={lifting} onlifted={changed} ontrust={(address) => search.trust(address)} />
 
 <style>
   .address,

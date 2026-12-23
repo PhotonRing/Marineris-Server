@@ -1,12 +1,12 @@
 import { expect } from '@playwright/test';
+import { shot } from '../demo/helpers.js';
 
-const SHOTS = process.env.E2E_SHOTS; // a folder: keep pictures
-async function shot(page, name) {
-  if (!SHOTS) return;
+async function shots(page, name) {
+  if (!process.env.E2E_SHOTS) return;
   const before = page.viewportSize();
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.screenshot({ path: `${SHOTS}/${name}-${width}.png`, fullPage: true });
+    await shot(page, name);
   }
   await page.setViewportSize(before);
 }
@@ -19,13 +19,13 @@ export async function failuresOnThePage(page) {
   await page.goto('/dashboard');
   const alert = page.locator('.alert.warning').filter({ hasText: 'CrowdSec does not answer. Your routes still work' });
   await expect(alert).toBeVisible();
-  await shot(page, 'dashboard-down');
+  await shots(page, 'dashboard-down');
   await alert.getByRole('link').click();
   await expect(page.getByRole('status').filter({ hasText: 'CrowdSec does not answer.' })).toBeVisible();
-  await shot(page, 'page-down');
+  await shots(page, 'page-down');
   await page.getByRole('tab', { name: 'Trusted addresses' }).click();
   await expect(page.getByRole('button', { name: 'Trust an address' })).toBeVisible();
-  await shot(page, 'trusted-down');
+  await shots(page, 'trusted-down');
   for (const [problem, words] of [
     ['crowdsec_slow', 'CrowdSec takes too long to answer.'],
     ['crowdsec_refused', "CrowdSec refuses Marineris's account."],
@@ -53,7 +53,7 @@ export async function oldComposeOnThePage(page) {
 
   await page.goto('/dashboard');
   const alert = page.locator('.alert').filter({ hasText: says });
-  await shot(page, 'dashboard-old');
+  await shots(page, 'dashboard-old');
   await alert.getByRole('link').click();
   const notice = page.getByRole('status').filter({ hasText: 'Update compose.yml to use this page.' });
   await expect(notice).toContainText('docker compose up -d');
@@ -62,7 +62,7 @@ export async function oldComposeOnThePage(page) {
 
   const panel = page.getByRole('tabpanel');
   await expect(panel).toHaveText('Bans cannot be seen, made or lifted here until compose.yml is updated.');
-  await shot(page, 'page-old');
+  await shots(page, 'page-old');
   await page.getByRole('tab', { name: 'Detections' }).click();
   await expect(panel).toHaveText('Detections cannot be seen here until compose.yml is updated.');
   await page.getByRole('tab', { name: 'Trusted addresses' }).click();
@@ -74,5 +74,5 @@ export async function oldComposeOnThePage(page) {
   await expect(sharing).toContainText('Waiting: your choice is saved');
   await expect(sharing).toContainText('once compose.yml is updated');
   await expect(sharing.getByRole('button')).toHaveCount(0);
-  await shot(page, 'trusted-old');
+  await shots(page, 'trusted-old');
 }

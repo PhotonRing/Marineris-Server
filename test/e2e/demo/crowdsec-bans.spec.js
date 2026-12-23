@@ -1,7 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { watch } from './helpers.js';
-
-const line = (page, address) => page.getByRole('row').filter({ has: page.getByRole('button', { name: `Lift the Ban of ${address}`, exact: true }) });
+import { confirmIdentity, line, shot, watch } from './helpers.js';
 
 test('the CrowdSec page lists the Bans of this server, says why, and lifts one', async ({ page }) => {
   const problems = watch(page);
@@ -43,13 +41,15 @@ test('a range that still covers the address is named, and lifted only when asked
   await dialog.getByRole('button', { name: 'Leave it banned' }).click();
   await expect(line(page, '198.51.100.0/24')).toBeVisible();
 
-  // On a new page, this time with the range.
+  // On a new page, this time with the range: the Community list is left.
   await page.reload();
   await page.getByRole('button', { name: 'Lift the Ban of 198.51.100.23' }).click();
   await dialog.getByRole('button', { name: 'Lift the Ban' }).click();
   await dialog.getByRole('button', { name: 'Lift 198.51.100.0/24' }).click();
-  await expect(dialog).toBeHidden();
   await expect(line(page, '198.51.100.0/24')).toHaveCount(0);
+  await expect(dialog.getByRole('alert')).toContainText('The Community list bans 198.51.100.23, though this server no longer does.');
+  await dialog.getByRole('button', { name: 'Leave it banned' }).click();
+  await expect(dialog).toBeHidden();
 
   for (const address of ['192.0.2.140', '2001:db8:bad:1::/64']) {
     await page.getByRole('button', { name: `Lift the Ban of ${address}` }).click();
@@ -59,6 +59,32 @@ test('a range that still covers the address is named, and lifted only when asked
   await expect(page.getByText('No address is banned by this server.')).toBeVisible();
   expect(problems).toEqual([]);
 });
+
+for (const width of [1280, 390]) {
+  test(`after a lift, a list that still bans the address is named, with a way to trust it, at ${width} px`, async ({ page }) => {
+    const problems = watch(page);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('./#/crowdsec');
+    const dialog = page.getByRole('dialog');
+    await page.getByRole('button', { name: 'Lift the Ban of 198.51.100.23' }).click();
+    await dialog.getByRole('button', { name: 'Lift the Ban' }).click();
+    await expect(dialog).toContainText('The Community list bans 198.51.100.23 too.');
+    await shot(page, 'lift-range-and-list');
+    await dialog.getByRole('button', { name: 'Lift 198.51.100.0/24' }).click();
+    await expect(dialog.getByRole('heading', { name: '198.51.100.23 is still banned' })).toBeVisible();
+    await expect(dialog).not.toContainText('banned range');
+    await shot(page, 'lift-list');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await dialog.getByRole('button', { name: 'Trust this address' }).click();
+    await expect(dialog.getByRole('heading', { name: 'Trust an address' })).toBeVisible();
+    await expect(dialog.getByLabel('Address or range')).toHaveValue('198.51.100.23');
+    await dialog.getByRole('button', { name: 'Trust this address' }).click();
+    await confirmIdentity(page);
+    await page.getByRole('tab', { name: 'Trusted addresses' }).click();
+    await expect(line(page, '198.51.100.23')).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+}
 
 test("the page has Marineris's words, CrowdSec's own only in the help, and a link to the rate limits", async ({ page }) => {
   await page.goto('./#/crowdsec');

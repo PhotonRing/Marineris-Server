@@ -12,8 +12,8 @@
 
   let detection = $state(null);
   let error = $state('');
-  // Whether its address is banned now: 'server', 'elsewhere' or 'no'; ''
-  // when not known, and then every action is offered.
+  // Whether its address is banned now: 'server', 'elsewhere', 'other' (refused
+  // without a Ban) or 'no'; '' when not known, and then every action is offered.
   let banned = $state('');
   let checked = $state(false);
   let unknown = $state('');
@@ -29,7 +29,8 @@
     let why = '';
     try {
       const { bans } = await get(`/api/crowdsec/bans/search?address=${encodeURIComponent(detection.address)}`);
-      found = bans.some((b) => b.by === 'server') ? 'server' : bans.length ? 'elsewhere' : 'no';
+      const by = (...names) => bans.some((b) => names.includes(b.by));
+      found = by('server') ? 'server' : by('community', 'list') ? 'elsewhere' : bans.length ? 'other' : 'no';
     } catch (err) {
       // The search knows addresses only, not ranges.
       if (err.code !== 'invalid') why = describe(err);
@@ -53,7 +54,7 @@
   onMount(load);
 
   const kept = $derived(detection?.requests_kept ?? []);
-  const states = { server: 'Banned now by this server.', elsewhere: 'Banned now by the Community list or another list CrowdSec downloads.', no: 'Not banned now.' };
+  const states = { server: 'Banned now by this server.', elsewhere: 'Banned now by the Community list or another list CrowdSec downloads.', other: 'Not banned, but CrowdSec refuses it now in another way, such as a captcha.', no: 'Not banned now.' };
 </script>
 
 {#if error}
@@ -99,7 +100,7 @@
   </section>
 
   <BanDialog bind:open={banning} address={detection.address} onbanned={checkBan} />
-  <LiftBanDialog bind:address={lifting} onlifted={checkBan} />
+  <LiftBanDialog bind:address={lifting} onlifted={checkBan} ontrust={(address) => (trusting = { address })} />
   <TrustAddressDialog bind:asked={trusting} onsaved={() => { trusted = true; checkBan(); }} />
 {/if}
 
@@ -117,12 +118,6 @@
   .requests li {
     border-top: 1px solid var(--border);
     padding: 0.45rem 0;
-    overflow-wrap: anywhere;
-  }
-  /* Whatever letters it holds, it does not change the order of what is around. */
-  .outside {
-    unicode-bidi: isolate;
-    direction: ltr;
     overflow-wrap: anywhere;
   }
 </style>

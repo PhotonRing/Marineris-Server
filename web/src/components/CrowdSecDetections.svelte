@@ -4,7 +4,8 @@
   // networks and names come from outside: the server has made them safe to
   // show, and they are shown as text only, never as a link.
   import { onMount } from 'svelte';
-  import { get, describe } from '../lib/api.js';
+  import { get } from '../lib/api.js';
+  import { formError } from '../lib/formerror.svelte.js';
   import { fromNow } from '../lib/fromnow.js';
   import CrowdSecDetection from './CrowdSecDetection.svelte';
 
@@ -12,8 +13,7 @@
 
   let list = $state(null);
   let routes = $state([]);
-  let error = $state('');
-  let refused = $state(''); // the address typed
+  const failure = formError();
   let typed = $state('');
   let address = $state(''); // the filters in use
   let route = $state('');
@@ -31,13 +31,11 @@
       if (mine !== asked) return; // another filter meanwhile
       list = answer;
       page = answer.page;
-      error = refused = '';
+      failure.clear();
     } catch (err) {
       if (mine !== asked) return;
       list = null;
-      error = refused = '';
-      if (err.details?.field === 'address') refused = describe(err);
-      else error = describe(err);
+      failure.set(err);
     }
   }
   onMount(() => {
@@ -83,24 +81,26 @@
     <div>
       <label for="detections-address">Address or range</label>
       <div class="row nowrap">
-        <input id="detections-address" bind:value={typed} autocomplete="off" spellcheck="false" placeholder="192.0.2.7" aria-invalid={!!refused} aria-describedby="detections-refused" />
+        <input id="detections-address" bind:value={typed} autocomplete="off" spellcheck="false" placeholder="192.0.2.7" aria-invalid={!!failure.of('address')} aria-describedby="detections-refused" />
         <button type="submit">Filter</button>
       </div>
     </div>
     <div>
       <label for="detections-route">Route</label>
-      <select id="detections-route" bind:value={route} onchange={() => filter()}>
+      <select id="detections-route" bind:value={route} aria-invalid={!!failure.of('route')} aria-describedby="detections-refused" onchange={() => filter()}>
         <option value="">All routes</option>
         {#each routes as r (r.id)}<option value={String(r.id)}>{r.name} ({r.host}{r.path_prefix})</option>{/each}
       </select>
     </div>
   </form>
-  <div id="detections-refused" class="field-error" role="alert">{refused}</div>
+  <div id="detections-refused" class="field-error" role="alert">
+    {#if failure.of('address')}{failure.of('address')}{:else if failure.of('route')}This route {failure.of('route')}.{/if}
+  </div>
 
-  {#if error}
-    <div class="alert error" role="alert">The Detections cannot be listed: {error}</div>
+  {#if failure.general}
+    <div class="alert error" role="alert">The Detections cannot be listed: {failure.general}</div>
     <button class="mt" type="button" onclick={retry}>Try again</button>
-  {:else if !refused}
+  {:else if !failure.of('address') && !failure.of('route')}
     <div class="table-wrap">
       <table class="stacked detections">
         <thead><tr><th>When</th><th>Address</th><th>What it did</th><th>Route</th><th>Ban</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
@@ -171,12 +171,6 @@
     margin-bottom: 0.6rem;
   }
   .target {
-    overflow-wrap: anywhere;
-  }
-  /* Whatever letters it holds, it does not change the order of what is around. */
-  .outside {
-    unicode-bidi: isolate;
-    direction: ltr;
     overflow-wrap: anywhere;
   }
 </style>
