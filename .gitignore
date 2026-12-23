@@ -35,6 +35,7 @@ CLAUDE.md
 node_modules/
 /web/.vite/
 /test/e2e/test-results/
+/test/e2e/test-results-demo/
 /test/e2e/playwright-report/
 /test/presets/out/
 

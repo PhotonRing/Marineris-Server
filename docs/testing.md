@@ -10,8 +10,8 @@ below runs in GitHub Actions (see [When the CI runs](#when-the-ci-runs)).
 | Fuzzing | Hostnames, paths, folders, upstream URLs, sealed values, password hashes, compose pre-scan, Caddy JSON injection, the values and texts of Overrides, the names of the Server e-mail, the titles shown to Users, the client IDs, Callback addresses and secret hashes of OIDC clients, the addresses and ranges of Bans | `Fuzz*` | `make fuzz` (CI: seed corpus with the unit tests, 4 min each weekly, in 4 parallel jobs). A test fails when a validator of `internal/validate` has no fuzz test |
 | Real binaries | Generated Caddy config through `caddy validate` (every module and field exists), then run in the real Caddy with a stand-in for CrowdSec: the page of a banned visitor on every site, those of an Override included, and every other error unchanged; generated Authelia config through `authelia validate-config` | `TestCaddyValidate`, `TestCaddyServesTheBannedPage`, `TestAutheliaValidateConfig` | CI job *real-tools* |
 | Browser e2e | Setup wizard, login, wrong credentials, every page without CSP violations, **passkey registration and login** with a virtual authenticator, cookie flags | `test/e2e` | `make e2e` |
-| Browser e2e, whole stack | Against `deploy/demo/demo.sh up` (Caddy, Authelia, Valkey): an Invite accepted with an authenticator or a passkey (virtual authenticator), sign-in through Authelia, what a non-Administrator sees and is refused, a disabled User's open session refused, a Reset link, a route Restricted to a Group (a User not on its Allow-list stopped by Authelia right after the password; Group membership changes taking effect on the next request, without signing in again), a shorter session and an Authelia Override applied while the Owner stays signed in, an OIDC sign-in to a small app that is only on the apps network and trusts only the stack's CA (`oidc-app/app.mjs`: Consent remembered when the User asks for it, claims received, a wrong Callback address refused, a replaced Client secret refused; as a Public client, sign-in refused without PKCE and refresh tokens that work; Restricted to a Group, then to a User too, then to an empty Allow-list: who is admitted signs in, everyone else is sent back to the app with `access_denied`; a disabled User refused, and their refresh token dead while the others' work; nobody signed in through a client that is off, nor by a token from before once it is on again) | `test/e2e/stack` | `npx playwright test -c playwright.stack.config.js` in `test/e2e`, on a fresh demo (CI job *e2e-stack*) |
-| Integration | The real compose stack with a test ACME CA (Pebble + DNS): setup, certificates issued, routing, Authelia forward-auth and header spoofing, an Authelia sign-in surviving Authelia's and Valkey's restarts, Authelia restarted with a Server e-mail and without it, stack deployed through the socket proxy, an Unsafe stack that waits for the Owner, is accepted, then deploys, CrowdSec's container refused by both listeners (also once Docker has given Marineris a new address), a Ban listed, found by the search through its range too, enforced at the edge with its page (also while Marineris is stopped) and lifted through the API, an address refused by a captcha decision found by the search, a scan that gives a Detection with its route, which opens on its requests, a Ban that lets the visitor through while CrowdSec is turned off, what holds while CrowdSec is stopped (the status, the Dashboard's warning), its account's new password taken, a Ban made through the API that refuses one visitor or range and no other, a Trusted address applied by CrowdSec's container (its Ban lifted, no new one possible, added while CrowdSec is stopped, still there once the container is recreated, removed, an allowlist made by hand untouched), sharing turned off as CrowdSec itself reports it (also on new, empty volumes, with only the database left to know the choice) and on again, rejected config rolled back with traffic intact, the portal reached from a container that is only on the apps network, again after Caddy's container is recreated and still without a way out to the internet, socket-proxy deny list, runtime hardening of every container | `test/integration` | `make integration` |
+| Browser e2e, whole stack | Against `deploy/demo/demo.sh up` (Caddy, Authelia, Valkey): [the list](#in-the-browser-on-the-whole-stack) | `test/e2e/stack` | `npx playwright test -c playwright.stack.config.js` in `test/e2e`, on a fresh demo (CI job *e2e-stack*) |
+| Integration | The real compose stack with a test ACME CA (Pebble + DNS): [the list](#in-the-integration-suite) | `test/integration` | `make integration` |
 | Presets with the real apps | Grafana, Paperless-ngx, Forgejo, Gitea and Vaultwarden, set up only with what the OIDC clients page shows, then signed in to with a browser: a User admitted, one off the Allow-list, one without an e-mail, one who already has an account in the app | `test/presets` | `test/presets/run.sh`, by hand before a release that changes a preset (not in the CI) |
 | Static analysis | golangci-lint (gosec, errorlint, staticcheck…), svelte-check, shellcheck, hadolint, actionlint-clean workflows | `.golangci.yml` | `make lint` |
 | Supply chain & secrets | gitleaks (full history), govulncheck, npm audit, Trivy (images and IaC), CodeQL (Go, JS) | `ci.yml` | CI |
@@ -26,6 +26,66 @@ for `t.Parallel()`): each has its own server, database and folder.
 In the browser tests on the whole stack, open a page of the portal with
 `waitServed` or `openSignIn` (`test/e2e/stack/helpers.js`) after anything that restarts
 Authelia: Chromium drops what it is loading when a container restarts.
+
+## What the real stack is tested for
+
+One line per behaviour: a new test adds its own line, next to its subject.
+
+### In the integration suite
+
+- Setup, certificates issued, routing.
+- Authelia forward-auth and header spoofing.
+- An Authelia sign-in surviving Authelia's and Valkey's restarts.
+- Authelia restarted with a Server e-mail and without it.
+- A stack deployed through the socket proxy.
+- An Unsafe stack that waits for the Owner, is accepted, then deploys.
+- CrowdSec's container refused by both listeners, also once Docker has given
+  Marineris a new address.
+- A Ban listed, found by the search through its range too, enforced at the edge
+  with its page (also while Marineris is stopped) and lifted through the API.
+- An address refused by a captcha decision, found by the search.
+- A scan that gives a Detection with its route, which opens on its requests.
+- A Ban that lets the visitor through while CrowdSec is turned off.
+- What holds while CrowdSec is stopped: the status, the Dashboard's warning.
+- The new password of CrowdSec's account taken.
+- A Ban made through the API that refuses one visitor or range and no other.
+- A Trusted address applied by CrowdSec's container: its Ban lifted, no new one
+  possible, added while CrowdSec is stopped, still there once the container is
+  recreated, removed, an allowlist made by hand untouched.
+- Sharing turned off as CrowdSec itself reports it (also on new, empty volumes,
+  with only the database left to know the choice) and on again.
+- A rejected configuration rolled back with traffic intact.
+- The portal reached from a container that is only on the apps network, again
+  after Caddy's container is recreated, and still without a way out to the
+  internet.
+- The socket proxy's deny list.
+- Runtime hardening of every container.
+
+### In the browser, on the whole stack
+
+- An Invite accepted with an authenticator or a passkey (virtual authenticator).
+- Sign-in through Authelia.
+- What a non-Administrator sees and is refused.
+- A disabled User's open session refused.
+- A Reset link.
+- A route Restricted to a Group: a User not on its Allow-list stopped by
+  Authelia right after the password; Group membership changes taking effect on
+  the next request, without signing in again.
+- A shorter session and an Authelia Override applied while the Owner stays
+  signed in.
+- An OIDC sign-in to a small app that is only on the apps network and trusts
+  only the stack's CA (`oidc-app/app.mjs`):
+  - Consent remembered when the User asks for it, claims received, a wrong
+    Callback address refused, a replaced Client secret refused;
+  - as a Public client, sign-in refused without PKCE and refresh tokens that
+    work;
+  - Restricted to a Group, then to a User too, then to an empty Allow-list: who
+    is admitted signs in, everyone else is sent back to the app with
+    `access_denied`;
+  - a disabled User refused, and their refresh token dead while the others'
+    work;
+  - nobody signed in through a client that is off, nor by a token from before
+    once it is on again.
 
 ## When the CI runs
 
