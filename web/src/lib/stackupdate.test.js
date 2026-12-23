@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { concerned, describeUpdate, isPassing, returnOff, sayReason, stackUpdateOff, updateOff } from './stackupdate.js';
+import { concerned, describeUpdate, isPassing, returnOff, sayFollowers, sayReason, stackUpdateOff, updateOff } from './stackupdate.js';
 
 const now = Date.parse('2026-12-23T12:00:00Z');
 const ended = '2026-12-23T11:50:00Z';
@@ -111,4 +111,10 @@ test('no answer, or one of the proxy in front, may pass; a refusal does not', ()
   assert.equal(isPassing({ status: 502, code: '' }), true);
   assert.equal(isPassing({ status: 404, code: 'not_found' }), false);
   assert.equal(isPassing({ status: 0, code: 'signed_out_at_portal' }), false);
+});
+
+test('what else is recreated with a service is said', () => {
+  assert.equal(sayFollowers({ name: 'vpn', followers: [] }), '');
+  assert.match(sayFollowers({ name: 'vpn', followers: ['browser'] }), /^Recreating, updating or restarting vpn does the same to browser, which shares its/);
+  assert.match(sayFollowers({ name: 'vpn', followers: ['browser', 'debug'] }), /to browser and debug, which share its/);
 });
