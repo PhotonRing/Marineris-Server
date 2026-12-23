@@ -116,7 +116,8 @@ func (s *Server) stackServices(ctx context.Context, st *store.Stack, containers 
 		v.State = containersState(v.Containers)
 		key := st.Name + "/" + def.Name
 		if t, ok := iconVersions[key]; ok {
-			v.Icon = "/api/stacks/" + st.Name + "/icons/" + def.Name + "?v=" + strconv.FormatInt(t.UnixNano(), 36)
+			// It ends as hubIcon does: the Stacks page shows an icon per stack.
+			v.Icon = "/api/stacks/" + st.Name + "/icons/" + def.Name + "/image?v=" + strconv.FormatInt(t.UnixNano(), 36)
 			v.IconSource = "custom"
 		}
 		for _, c := range v.Containers {
@@ -156,11 +157,18 @@ func (s *Server) stackServices(ctx context.Context, st *store.Stack, containers 
 	return sum, nil
 }
 
-func (s *Server) listContainers(ctx context.Context) []docker.Container {
+// askContainers lists the containers, none without Docker.
+func (s *Server) askContainers(ctx context.Context) ([]docker.Container, error) {
 	if s.Docker == nil {
-		return nil
+		return nil, nil
 	}
-	cs, err := s.Docker.List(ctx)
+	return s.Docker.List(ctx)
+}
+
+// listContainers is askContainers for what does without Docker: no container
+// when it fails.
+func (s *Server) listContainers(ctx context.Context) []docker.Container {
+	cs, err := s.askContainers(ctx)
 	if err != nil {
 		return nil
 	}

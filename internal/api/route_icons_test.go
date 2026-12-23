@@ -96,7 +96,7 @@ func TestMovingARouteToAnotherStackDropsTheOldLink(t *testing.T) {
 		t.Fatalf("the link to the old stack is kept: %v", link)
 	}
 	// The route then shows its new service's icon automatically.
-	if icon := admin.do("GET", fmt.Sprintf("/api/hub/icons/%d", films), nil); !strings.Contains(string(icon.Raw), "<svg") {
+	if icon := admin.do("GET", fmt.Sprintf("/api/hub/icons/%d/image", films), nil); !strings.Contains(string(icon.Raw), "<svg") {
 		t.Fatalf("the hub does not serve the new service's icon: %d %s", icon.Status, icon.Raw)
 	}
 
@@ -117,12 +117,12 @@ func TestAnExistingCrossStackLinkStillResolves(t *testing.T) {
 	if err := e.store.SetRouteIconLink(t.Context(), films, "tools/app"); err != nil {
 		t.Fatal(err)
 	}
-	if icon := admin.do("GET", fmt.Sprintf("/api/hub/icons/%d", films), nil); !strings.Contains(string(icon.Raw), "<svg") {
+	if icon := admin.do("GET", fmt.Sprintf("/api/hub/icons/%d/image", films), nil); !strings.Contains(string(icon.Raw), "<svg") {
 		t.Fatalf("the existing link is not served: %d %s", icon.Status, icon.Raw)
 	}
 	// Saving the route without moving it keeps the link.
 	must("PUT", fmt.Sprintf("/api/routes/%d", films), map[string]any{"name": "films", "host": "films.example.com", "kind": "container",
-		"target": map[string]any{"container": "media-jellyfin-1", "port": 8096}, "auth": "none", "enabled": true, "hub": map[string]any{"visible": true, "title": "Films"}})
+		"target": map[string]any{"container": "media-jellyfin-1", "port": 8096}, "auth": "none", "enabled": true, "hub": map[string]any{"visibility": "users", "title": "Films"}})
 	if link := iconLink(t, must, films); link != "tools/app" {
 		t.Fatalf("an unrelated save drops the existing link: %v", link)
 	}

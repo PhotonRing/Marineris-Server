@@ -363,6 +363,13 @@ CREATE TABLE trusted_addresses (
 	updated_at TIMESTAMP NOT NULL
 );
 `,
+	// 18: a route says who finds it on the Hub. Those that were on it are
+	// shown to the Users, never to everyone.
+	`
+ALTER TABLE routes ADD COLUMN hub_visibility TEXT NOT NULL DEFAULT 'users';
+UPDATE routes SET hub_visibility = 'hidden' WHERE hub_visible = 0;
+ALTER TABLE routes DROP COLUMN hub_visible;
+`,
 }
 
 // migrationSteps are the parts of migrations, by number, that SQL cannot

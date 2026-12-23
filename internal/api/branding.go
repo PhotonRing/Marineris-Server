@@ -18,6 +18,10 @@ import (
 // colour and three images. They are public (the login page uses them).
 var brandAssets = map[string]bool{"favicon": true, "logo": true, "background": true}
 
+// brandingPrefix is where the UI gets the images from, except for Visitors
+// (visitorsBrandImages).
+const brandingPrefix = "/api/branding/"
+
 var accentRE = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 // DefaultBrandName is shown when no name is set.
@@ -33,7 +37,8 @@ type brand struct {
 	Background string `json:"background"`
 }
 
-func (s *Server) brand(ctx context.Context, st store.Settings) (brand, error) {
+// brand is the server's brand, the addresses of its images starting with prefix.
+func (s *Server) brand(ctx context.Context, st store.Settings, prefix string) (brand, error) {
 	b := brand{Name: st.BrandName, Custom: st.BrandName != "", Accent: st.AccentColor}
 	if b.Name == "" {
 		b.Name = DefaultBrandName
@@ -47,14 +52,14 @@ func (s *Server) brand(ctx context.Context, st store.Settings) (brand, error) {
 		if !ok {
 			return ""
 		}
-		return "/api/branding/" + asset + "?v=" + strconv.FormatInt(t.UnixNano(), 36)
+		return prefix + asset + "?v=" + strconv.FormatInt(t.UnixNano(), 36)
 	}
 	b.Favicon, b.Logo, b.Background = url("favicon"), url("logo"), url("background")
 	return b, nil
 }
 
 func (s *Server) handleBrandingGet(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	b, err := s.brand(r.Context(), rc.settings)
+	b, err := s.brand(r.Context(), rc.settings, brandingPrefix)
 	if err != nil {
 		return err
 	}
@@ -92,7 +97,7 @@ func (s *Server) handleBrandingPut(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	s.audit(r, rc, "branding.update", "", true, "name="+name+" accent="+accent)
-	b, err := s.brand(ctx, st)
+	b, err := s.brand(ctx, st, brandingPrefix)
 	if err != nil {
 		return err
 	}

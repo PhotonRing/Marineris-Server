@@ -112,8 +112,9 @@ A client can be linked to the route of its app:
 
 - A new client starts with the route's access. After that, each keeps its own:
   changing one does not change the other.
-- While the client is on, the Hub shows the app only to the Users whom both
-  admit.
+- The client does not change who sees the app on the Hub: only the route does. A
+  User whom the client does not admit may see the app there, and is refused when
+  they sign in to it through Marineris.
 - Deleting the route keeps the client, without a route.
 
 **If the route is not Public**, people sign in at the portal before they reach

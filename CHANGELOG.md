@@ -18,6 +18,74 @@ the list of commits and the image digests — then deletes merged branches.
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-23
+
+A Hub for people who are not signed in: family and friends without an account can
+find the public apps you choose to show them, at the usual address. It is off
+until you turn it on.
+
+**Upgrading from 0.2.6:** in `.env`, set `MARINERIS_IMAGE` and
+`MARINERIS_CADDY_IMAGE` to the `0.2.7` tags, then
+`docker compose pull && docker compose up -d` (see the
+[upgrade runbook](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/runbooks/upgrade.md)).
+`compose.yml` is unchanged. On start:
+
+- The database moves to its new schema by itself. The Hub stays closed to people
+  who are not signed in. The routes that were on the Hub are shown to Users only,
+  the others stay hidden.
+- Marineris and Caddy are created again: your sites are unreachable for a moment.
+  Nobody is signed out.
+
+**Some Users will see more apps on their Hub.** An app's OIDC client no longer
+hides it: the Hub shows every app whose route the User may open, because many apps
+can be used without single sign-on. Nobody gains access to anything: someone the
+client does not admit is still refused when they sign in to the app through
+Marineris. To take an app off the Hub, edit its route and untick "Show this app on
+the Hub".
+
+**If you use Marineris's API** in scripts of your own:
+
+- In a route's `hub`, `visibility` (`hidden`, `users` or `everyone`) replaces
+  `visible`, which is now refused. `everyone` is only for a Public route.
+- Icons are read at `/api/hub/icons/{id}/image` and
+  `/api/stacks/{name}/icons/{service}/image`. The addresses that change an icon
+  are the same as before.
+- `/api/meta` no longer gives the version. The Dashboard still shows it.
+
+### Added
+
+- **Open the Hub to people who are not signed in**, in Settings → Home page. They
+  see the Hub's title, your logo and background, their local time, a search, the
+  apps you show to everyone and a **Sign in** button, which leads to the full Hub.
+  Everything else in Marineris still asks for a sign-in, and links to the settings
+  or the Account go straight to it. Opening or closing the Hub asks you to confirm
+  your identity and is in the audit log. Closing it works at once.
+- **Who sees each app on the Hub**: no one, the Users who may open it, or everyone.
+  Only a Public route can be shown to everyone. If it stops being Public, it is
+  shown to Users only from then on, even if you make it Public again later. Changes
+  are in the audit log.
+- The [online demo](https://photonring.github.io/Marineris-Server/) shows this Hub
+  when you log out.
+
+### Changed
+
+- **The form of a route asks two separate questions**: "Who can open the app?" and
+  "Who sees it on the Hub?". A sentence sums up your choices before you save. The
+  list of routes answers both, in two columns.
+- While the Hub is open, logging out leads to the Hub of people who are not signed
+  in.
+- The Proxy & SSO page says when the Hub is open, and shows which methods (GET,
+  POST...) each Authelia rule covers.
+- Search engines are asked not to index the web interface (`noindex`).
+
+### Fixed
+
+- CrowdSec could ban a signed-in User whose Hub, Routes or Stacks page showed more
+  than 40 icons: it took them for a crawl.
+- When your session ends while a page is open, the page now leads to the sign-in,
+  then back. Text typed in an open form is lost.
+- The Proxy & SSO page no longer says that Users and Groups are still to come.
+
 ## [0.2.6] - 2026-12-23
 
 See and correct what CrowdSec does, from the web interface: who is banned and
@@ -900,7 +968,8 @@ First public version: Phase 1.
   the real stack with a test ACME CA, gitleaks, govulncheck, Trivy, CodeQL,
   OWASP ZAP; multi-arch signed images with SBOM and provenance.
 
-[Unreleased]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.7...HEAD
+[0.2.7]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/PhotonRing/Marineris-Server/compare/v0.2.3...v0.2.4

@@ -128,7 +128,7 @@ func TestHubIconOfAnAppTheUserMayNotOpenIsNotFound(t *testing.T) {
 		if id == "4" {
 			// A hidden route for signed-in Users.
 			r := owner.do("POST", "/api/routes", map[string]any{"name": "hidden", "host": "hidden.example.com", "kind": "spa",
-				"target": map[string]any{"folder": "hidden"}, "auth": store.AuthAuthelia, "enabled": true, "hub": map[string]any{"visible": false}})
+				"target": map[string]any{"folder": "hidden"}, "auth": store.AuthAuthelia, "enabled": true, "hub": map[string]any{"visibility": "hidden"}})
 			if r.Status != 200 && r.Status != 201 {
 				t.Fatalf("hidden route: %d %s", r.Status, r.Raw)
 			}
@@ -139,12 +139,12 @@ func TestHubIconOfAnAppTheUserMayNotOpenIsNotFound(t *testing.T) {
 	}
 	carol := e.autheliaClient("carol")
 	for id, want := range map[string]int{"1": 200, "2": 200, "3": 404, "4": 404, "99": 404} {
-		if r := carol.do("GET", "/api/hub/icons/"+id, nil); r.Status != want {
+		if r := carol.do("GET", "/api/hub/icons/"+id+"/image", nil); r.Status != want {
 			t.Errorf("carol, icon %s: %d, want %d", id, r.Status, want)
 		}
 	}
 	for _, id := range []string{"1", "2", "3", "4"} {
-		if r := owner.do("GET", "/api/hub/icons/"+id, nil); r.Status != 200 {
+		if r := owner.do("GET", "/api/hub/icons/"+id+"/image", nil); r.Status != 200 {
 			t.Errorf("Owner, icon %s: %d", id, r.Status)
 		}
 	}

@@ -9,6 +9,7 @@ const demo = import.meta.env.VITE_DEMO === '1' ? import('../demo/backend.js') : 
 let csrf = '';
 let stepUpHandler = null;
 let unauthenticatedHandler = null;
+let signedOutHandler = null;
 let changedHandler = null;
 let slowHandler = null;
 
@@ -22,6 +23,12 @@ export function onStepUp(fn) {
 
 export function onUnauthenticated(fn) {
   unauthenticatedHandler = fn;
+}
+
+// onSignedOut: called when Authelia, in front, asks for a sign-in: only a page
+// load can lead to its portal.
+export function onSignedOut(fn) {
+  signedOutHandler = fn;
 }
 
 // onChanged: called after every successful change.
@@ -61,9 +68,15 @@ export class ApiError extends Error {
   }
 }
 
+// Behind Authelia, a request of someone who is not signed in is answered with a
+// redirect to its portal. With redirect: 'manual', the browser reports it
+// without following it: this code, and nothing refused in the console or in what
+// CrowdSec counts.
+export const SIGNED_OUT = 'signed_out_at_portal';
+
 async function send(method, path, body, raw) {
   if (demo) return (await demo).handle(method, path, raw && body ? JSON.parse(body) : body);
-  const opts = { method, headers: {}, credentials: 'same-origin' };
+  const opts = { method, headers: {}, credentials: 'same-origin', redirect: 'manual' };
   if (body !== undefined && body !== null) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = raw ? body : JSON.stringify(body);
@@ -77,6 +90,7 @@ async function send(method, path, body, raw) {
     // The server finishes what it started, whether or not anyone waits.
     throw new Error('The connection was lost before the answer. The change may still be going on: wait a few minutes and reload the page before trying again.', { cause: err });
   }
+  if (res.type === 'opaqueredirect') return { ok: false, status: 0, data: { code: SIGNED_OUT, error: 'please sign in' } };
   const text = await res.text();
   let data = null;
   try {
@@ -87,14 +101,16 @@ async function send(method, path, body, raw) {
   return { ok: res.ok, status: res.status, data };
 }
 
-export async function api(method, path, body, { raw = false, retry = true } = {}) {
+// signIn: false leaves it to the caller to act on SIGNED_OUT.
+export async function api(method, path, body, { raw = false, retry = true, signIn = true } = {}) {
   const { ok, status, data } = await (method === 'GET' ? send(method, path, body, raw) : watched(send(method, path, body, raw)));
   if (!ok) {
     const err = new ApiError(status, data);
     if (err.code === 'reauth_required' && retry && stepUpHandler) {
-      if (await stepUpHandler()) return api(method, path, body, { raw, retry: false });
+      if (await stepUpHandler()) return api(method, path, body, { raw, retry: false, signIn });
     }
     if (err.code === 'unauthenticated' && unauthenticatedHandler) unauthenticatedHandler();
+    if (err.code === SIGNED_OUT && signIn) signedOutHandler?.();
     throw err;
   }
   if (data && typeof data === 'object' && data.csrf_token) csrf = data.csrf_token;

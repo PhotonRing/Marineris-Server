@@ -128,7 +128,7 @@ func TestWalkthrough(t *testing.T) {
 		t.Fatalf("domain with routes deleted: %d %s", r.Status, r.Raw)
 	}
 	// Hub: tiles, custom title/subtitle, hidden routes, icons, widgets.
-	route["hub"] = map[string]any{"visible": true, "title": "Jellyfin", "subtitle": "Films & séries"}
+	route["hub"] = map[string]any{"visibility": "users", "title": "Jellyfin", "subtitle": "Films & séries"}
 	must("PUT", "/api/routes/1", route)
 	hub := must("GET", "/api/hub", nil)
 	tiles := hub.Body["tiles"].([]any)
@@ -154,15 +154,15 @@ func TestWalkthrough(t *testing.T) {
 		t.Fatal("bad icon name accepted")
 	}
 	hub = must("GET", "/api/hub", nil)
-	if !strings.Contains(string(hub.Raw), "/api/hub/icons/1?v=") {
+	if !strings.Contains(string(hub.Raw), "/api/hub/icons/1/image?v=") {
 		t.Fatalf("icon URL missing: %s", hub.Raw)
 	}
-	icon := admin.do("GET", "/api/hub/icons/1", nil)
+	icon := admin.do("GET", "/api/hub/icons/1/image", nil)
 	if icon.Status != 200 || icon.Header.Get("Content-Type") != "image/svg+xml" || !strings.Contains(icon.Header.Get("Content-Security-Policy"), "sandbox") {
 		t.Fatalf("icon served unsafely: %d %v", icon.Status, icon.Header)
 	}
 	must("DELETE", "/api/routes/1/icon", nil)
-	if r := admin.do("GET", "/api/hub/icons/1", nil); r.Status != 404 {
+	if r := admin.do("GET", "/api/hub/icons/1/image", nil); r.Status != 404 {
 		t.Fatal("icon not deleted")
 	}
 	// Updating a route without hub fields keeps them.
@@ -171,7 +171,7 @@ func TestWalkthrough(t *testing.T) {
 	if got, _ := e.store.GetRoute(context.Background(), 1); got.Hub.Title != "Jellyfin" {
 		t.Fatal("hub fields lost on update")
 	}
-	route["hub"] = map[string]any{"visible": false}
+	route["hub"] = map[string]any{"visibility": "hidden"}
 	must("PUT", "/api/routes/1", route)
 	if r := must("GET", "/api/hub", nil); len(r.Body["tiles"].([]any)) != 1 {
 		t.Fatal("hidden route shown on the hub")

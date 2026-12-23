@@ -69,7 +69,7 @@ func (s *Server) handleLinkRead(w http.ResponseWriter, r *http.Request, rc *reqC
 		return err
 	}
 	ctx := r.Context()
-	b, err := s.brand(ctx, rc.settings)
+	b, err := s.brand(ctx, rc.settings, brandingPrefix)
 	if err != nil {
 		return err
 	}
@@ -393,15 +393,16 @@ func (s *Server) linkDoneAnswer(ctx context.Context, w http.ResponseWriter, st s
 }
 
 // signInURL is where a link's page sends the person once done: the Authelia
-// sign-in, back to the UI, when Authelia protects the UI; the UI otherwise.
+// sign-in, back to the UI, when Authelia protects the UI; the full Hub
+// otherwise, which asks for the sign-in even while "/" is open to Visitors.
 func (s *Server) signInURL(ctx context.Context, st store.Settings) string {
 	ui := "https://" + st.UIHost + "/"
 	if !st.UIProtectWithAuthelia {
-		return ui
+		return ui + "hub"
 	}
 	portal, err := s.linkPortal(ctx, st)
 	if err != nil || portal == "" {
-		return ui
+		return ui + "hub"
 	}
 	return portal + "/?rd=" + url.QueryEscape(ui)
 }

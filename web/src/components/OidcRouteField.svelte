@@ -15,7 +15,7 @@
     {#each routes as r (r.id)}<option value={r.id}>{r.name} ({routeAddress(r)})</option>{/each}
   </select>
   <div class="help" id="oc-route-help">
-    {existing ? '' : 'It fills in the name, the domain, the start of the Callback address and who may sign in. '}The route itself is not changed. While the client is on, the Hub shows the app only to Users whom both admit.
+    {existing ? '' : 'It fills in the name, the domain, the start of the Callback address and who may sign in. '}The route itself is not changed.
   </div>
   {#if error.of('route_id')}<div class="field-error" role="alert">{error.of('route_id')}</div>{/if}
 </div>

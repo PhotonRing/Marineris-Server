@@ -56,12 +56,32 @@ type Route struct {
 // Access is who may open the route, whether it is enabled or not.
 func (r *Route) Access() Access { return Access{Auth: r.Auth, AllowList: r.AllowList} }
 
+// Hub visibility (GLOSSARY): who finds a route on the Hub.
+const (
+	HubHidden   = "hidden"   // no one
+	HubUsers    = "users"    // the Users who may open it
+	HubEveryone = "everyone" // Visitors too; only for a Public route
+)
+
+// OnUsersHub reports whether the route is a tile on u's Hub: it is on, shown on
+// the Hub, and one they may open (Access.Admits). With OnVisitorsHub, the one
+// definition of who sees a tile, for the list and the icons alike.
+func (r *Route) OnUsersHub(u *User) bool {
+	return r.Enabled && (r.Hub.Visibility == HubUsers || r.Hub.Visibility == HubEveryone) && r.Access().Admits(u)
+}
+
+// OnVisitorsHub reports whether the route is a tile for Visitors, once the Hub
+// is open to them: it is on, shown to everyone and, whatever is stored, Public.
+func (r *Route) OnVisitorsHub() bool {
+	return r.Enabled && r.Hub.Visibility == HubEveryone && r.Auth == AuthNone
+}
+
 // HubEntry is how a route appears on the hub (app launcher).
 type HubEntry struct {
-	Visible  bool   `json:"visible"`
-	Title    string `json:"title"`    // empty: the route name
-	Subtitle string `json:"subtitle"` // optional
-	HasIcon  bool   `json:"has_icon"` // read-only: the route has an icon of its own
+	Visibility string `json:"visibility"` // HubHidden, HubUsers or HubEveryone
+	Title      string `json:"title"`      // empty: the route name
+	Subtitle   string `json:"subtitle"`   // optional
+	HasIcon    bool   `json:"has_icon"`   // read-only: the route has an icon of its own
 	// IconLink shows the icon of a stack ("media") or of a service
 	// ("media/jellyfin") instead (read-only: see SetRouteIconLink). Without
 	// an icon of its own nor a link, a route to a stack's container shows
@@ -70,13 +90,13 @@ type HubEntry struct {
 }
 
 const routeCols = `id, name, host, path_prefix, kind, target, auth, rate_limit, enabled, created_at, updated_at,
-	hub_visible, hub_title, hub_subtitle, EXISTS(SELECT 1 FROM route_icons i WHERE i.route_id = routes.id), hub_icon_link`
+	hub_visibility, hub_title, hub_subtitle, EXISTS(SELECT 1 FROM route_icons i WHERE i.route_id = routes.id), hub_icon_link`
 
 func scanRoute(row interface{ Scan(...any) error }) (*Route, error) {
 	var r Route
 	var target, rl string
 	if err := row.Scan(&r.ID, &r.Name, &r.Host, &r.PathPrefix, &r.Kind, &target, &r.Auth, &rl, &r.Enabled, &r.CreatedAt, &r.UpdatedAt,
-		&r.Hub.Visible, &r.Hub.Title, &r.Hub.Subtitle, &r.Hub.HasIcon, &r.Hub.IconLink); err != nil {
+		&r.Hub.Visibility, &r.Hub.Title, &r.Hub.Subtitle, &r.Hub.HasIcon, &r.Hub.IconLink); err != nil {
 		return nil, notFound(err)
 	}
 	if err := json.Unmarshal([]byte(target), &r.Target); err != nil {
@@ -114,9 +134,9 @@ func (s *Store) CreateRoute(ctx context.Context, r *Route) error {
 	now := s.now()
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
-			`INSERT INTO routes(name, host, path_prefix, kind, target, auth, rate_limit, enabled, created_at, updated_at, hub_visible, hub_title, hub_subtitle)
+			`INSERT INTO routes(name, host, path_prefix, kind, target, auth, rate_limit, enabled, created_at, updated_at, hub_visibility, hub_title, hub_subtitle)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			r.Name, r.Host, r.PathPrefix, r.Kind, t, r.Auth, rl, r.Enabled, now, now, r.Hub.Visible, r.Hub.Title, r.Hub.Subtitle)
+			r.Name, r.Host, r.PathPrefix, r.Kind, t, r.Auth, rl, r.Enabled, now, now, r.Hub.Visibility, r.Hub.Title, r.Hub.Subtitle)
 		if isUnique(err) {
 			return ErrConflict
 		}
@@ -146,8 +166,8 @@ func (s *Store) UpdateRoute(ctx context.Context, r *Route) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
 			`UPDATE routes SET name = ?, host = ?, path_prefix = ?, kind = ?, target = ?, auth = ?, rate_limit = ?, enabled = ?, updated_at = ?,
-			 hub_visible = ?, hub_title = ?, hub_subtitle = ?, hub_icon_link = ? WHERE id = ?`,
-			r.Name, r.Host, r.PathPrefix, r.Kind, t, r.Auth, rl, r.Enabled, r.UpdatedAt, r.Hub.Visible, r.Hub.Title, r.Hub.Subtitle, r.Hub.IconLink, r.ID)
+			 hub_visibility = ?, hub_title = ?, hub_subtitle = ?, hub_icon_link = ? WHERE id = ?`,
+			r.Name, r.Host, r.PathPrefix, r.Kind, t, r.Auth, rl, r.Enabled, r.UpdatedAt, r.Hub.Visibility, r.Hub.Title, r.Hub.Subtitle, r.Hub.IconLink, r.ID)
 		if isUnique(err) {
 			return ErrConflict
 		}

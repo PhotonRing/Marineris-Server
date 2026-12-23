@@ -233,6 +233,43 @@ func TestRestrictedRules(t *testing.T) {
 	}
 }
 
+// While the Hub is open, one rule comes before the web interface's own; the
+// rest of the configuration does not change.
+func TestAnOpenHubAddsOneRuleBeforeTheWebInterfaces(t *testing.T) {
+	const host = "marineris.example.com"
+	render := func(open bool) string {
+		in := input()
+		in.Protected = []Resource{{Host: "media.example.com"}, {Host: host, OpenHub: open}, {Host: "apps.example.com"}}
+		cfg, _, err := Render(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(cfg)
+	}
+	const rule = `        - domain:
+            - marineris.example.com
+          methods:
+            - GET
+            - HEAD
+          policy: bypass
+          resources:
+            - ^/(\?.*)?$
+            - ^/assets/[A-Za-z0-9_-]+\.(css|js)$
+            - ^/branding/(theme\.json|favicon-32\.png|icon-192\.png|background\.webp|wordmark\.svg)$
+            - ^/api/visitors/hub$
+            - ^/api/visitors/icons/[0-9]+/image(\?.*)?$
+            - ^/api/visitors/brand/(favicon|logo|background)(\?.*)?$
+`
+	const own = "        - domain:\n            - " + host + "\n          policy: two_factor\n"
+	open, closed := render(true), render(false)
+	if !strings.Contains(open, rule+own) {
+		t.Errorf("open:\n%s\nwant, before the two-factor rule:\n%s", open, rule)
+	}
+	if strings.Replace(open, rule, "", 1) != closed || strings.Contains(closed, "bypass") {
+		t.Errorf("closed:\n%s", closed)
+	}
+}
+
 // TestAutheliaValidateConfig runs the real `authelia validate-config` in
 // Docker when MARINERIS_TEST_DOCKER=1 (CI integration job).
 func TestAutheliaValidateConfig(t *testing.T) {
@@ -265,6 +302,8 @@ func TestAutheliaValidateConfig(t *testing.T) {
 			Callbacks: []string{"https://photos.example.com/cb"}, Restricted: true, Subjects: []string{"group:family", "user:lea"}},
 		{ID: "nobody", Name: "Nobody", SecretHash: hash, SecretMethod: SecretMethods[0], PKCE: true,
 			Callbacks: []string{"https://nobody.example.com/cb"}, Restricted: true}}
+	openHub := input()
+	openHub.Protected = []Resource{{Host: "marineris.example.com", OpenHub: true}}
 	// Each option, on its own and all of them.
 	base := withClient.Clients[0]
 	withOptions := input()
@@ -304,7 +343,7 @@ definitions: {network: {home: [192.168.1.0/24]}}
     cors: {endpoints: [token, userinfo], allowed_origins_from_client_redirect_uris: true}
 `
 	for name, in := range map[string]Input{
-		"configured": input(), "overridden": input(), "tuned": tuned, "placeholder": {Settings: store.DefaultSettings()},
+		"configured": input(), "overridden": input(), "tuned": tuned, "open Hub": openHub, "placeholder": {Settings: store.DefaultSettings()},
 		"email over TLS": withEmail(store.EmailTLS, 465), "email over STARTTLS": withEmail(store.EmailSTARTTLS, 587),
 		"OIDC client": withClient, "OIDC client, overridden": withClient, "OIDC clients with options": withOptions, "OIDC part without a client": input(),
 	} {

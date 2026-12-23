@@ -75,6 +75,25 @@ type Resource struct {
 	PathPrefix string
 	Restricted bool
 	Subjects   []string
+	// OpenHub is for the Marineris web interface only: its Hub is open to
+	// Visitors, who reach visitorsPaths without a sign-in.
+	OpenHub bool
+}
+
+// visitorsPaths are the only paths of the Marineris web interface served
+// without a sign-in while its Hub is open (docs/adr/0007): the home page, the
+// built UI, the brand files the page uses and the Visitors' API, whose handlers
+// ignore any identity (internal/api/visitors.go). Never add a path that acts on
+// one: Authelia passes on the name of a User who gave only their password.
+//
+// Authelia matches them against the decoded, cleaned path, with the query.
+var visitorsPaths = []string{
+	`^/(\?.*)?$`,
+	`^/assets/[A-Za-z0-9_-]+\.(css|js)$`,
+	`^/branding/(theme\.json|favicon-32\.png|icon-192\.png|background\.webp|wordmark\.svg)$`,
+	`^/api/visitors/hub$`,
+	`^/api/visitors/icons/[0-9]+/image(\?.*)?$`,
+	`^/api/visitors/brand/(favicon|logo|background)(\?.*)?$`,
 }
 
 // Render returns configuration.yml, as generated (without any Override), and
@@ -183,6 +202,10 @@ func configDoc(in Input) m {
 	// Allow-list, only the deny rule is left.
 	rules := []m{}
 	for _, res := range resources(in.Protected) {
+		if res.OpenHub {
+			rules = append(rules, m{"domain": []string{res.Host}, "resources": visitorsPaths,
+				"methods": []string{"GET", "HEAD"}, "policy": "bypass"})
+		}
 		rule := m{"domain": []string{res.Host}}
 		if res.PathPrefix != "" {
 			rule["resources"] = []string{"^" + regexp.QuoteMeta(res.PathPrefix) + "([/?#].*)?$"}

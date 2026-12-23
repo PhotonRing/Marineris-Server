@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { newestVersion } from '../../../web/scripts/changelog-version.js';
-import { watch } from './helpers.js';
+import { call, watch } from './helpers.js';
 
 test('every page of the demo renders, signed in, with sample data', async ({ page }) => {
   const problems = watch(page);
@@ -83,6 +83,49 @@ test('a route can be published and shows on the hub', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test('the route form hides an app from the Hub, and keeps one shown to everyone', async ({ page }) => {
+  const problems = watch(page);
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Edit route' });
+  const shown = dialog.getByLabel('Show this app on the Hub');
+  const change = async (edit) => {
+    await page.goto('./#/routes');
+    await page.getByRole('row', { name: /docs\.valles\.example/ }).getByRole('button', { name: 'Edit' }).click();
+    await edit();
+    await dialog.getByRole('button', { name: 'Save & apply' }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  // What the audit log says of the route's Hub visibility, newest first.
+  const audited = async (...want) => {
+    await page.goto('./#/audit');
+    await expect(page.getByRole('row', { name: /route\.update/ }).first()).toBeVisible();
+    const rows = page.getByRole('row', { name: /route\.hub_visibility/ });
+    await expect(rows).toHaveCount(want.length);
+    for (const [i, text] of want.entries()) await expect(rows.nth(i)).toContainText(text);
+  };
+  // Shown to everyone in the sample data: another change leaves it so.
+  await change(() => dialog.getByLabel('Subtitle').fill('Everything about it'));
+  await audited();
+  await change(async () => {
+    await expect(shown).toBeChecked();
+    await dialog.getByRole('radio', { name: 'Signed-in' }).check();
+  });
+  await audited('from everyone to Users');
+  // Public again: not announced again by itself.
+  await change(() => dialog.getByRole('radio', { name: 'Public' }).check());
+  await audited('from everyone to Users');
+  await change(() => shown.uncheck());
+  await audited('from Users to no one', 'from everyone to Users');
+  await page.goto('./#/hub');
+  await expect(page.getByRole('link', { name: /^Jellyfin/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Documentation/ })).toHaveCount(0);
+  await change(async () => {
+    await expect(shown).not.toBeChecked();
+    await shown.check();
+  });
+  await audited('from no one to Users', 'from Users to no one', 'from everyone to Users');
+  expect(problems).toEqual([]);
+});
+
 test('the Proxy & SSO page lists the anchors, and a new route gets its own', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/routes');
@@ -116,7 +159,7 @@ test('a route Restricted to Users and Groups: the routes list, the picker and th
   await page.getByLabel('Container', { exact: true }).selectOption('whoami');
   await page.getByLabel('Subdomain').fill('friends');
   await page.getByLabel('Name', { exact: true }).fill('friends-app');
-  await page.getByLabel('Access').selectOption('restricted');
+  await page.getByRole('radio', { name: 'Restricted' }).check();
   await page.getByRole('button', { name: 'Save & apply' }).click();
   await expect(page.getByText(/admits at least one User or Group/)).toBeVisible();
   const allow = page.getByRole('group', { name: 'Allow-list' });
@@ -148,7 +191,7 @@ test('the Allow-list picker works with the keyboard alone', async ({ page }) => 
   const problems = watch(page);
   await page.goto('./#/routes');
   await page.getByRole('button', { name: 'New route' }).click();
-  await page.getByLabel('Access').selectOption('restricted');
+  await page.getByRole('radio', { name: 'Restricted' }).check();
   const allow = page.getByRole('group', { name: 'Allow-list' });
   const search = allow.getByRole('combobox', { name: 'Allow-list' });
   await search.focus();
@@ -228,7 +271,7 @@ test("Allow-lists on Group and User pages; a Group's deletion can leave a route'
   await page.getByLabel('Container', { exact: true }).selectOption('whoami');
   await page.getByLabel('Subdomain').fill('pals');
   await page.getByLabel('Name', { exact: true }).fill('pals-app');
-  await page.getByLabel('Access').selectOption('restricted');
+  await page.getByRole('radio', { name: 'Restricted' }).check();
   await page.getByRole('combobox', { name: 'Allow-list' }).fill('friends');
   await page.getByRole('option', { name: 'Group friends' }).click();
   await page.getByRole('button', { name: 'Save & apply' }).click();
@@ -259,6 +302,7 @@ test("Allow-lists on Group and User pages; a Group's deletion can leave a route'
 test('sign out and sign in again (any password, any code)', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Log out' }).click();
+  await page.getByRole('link', { name: 'Sign in', exact: true }).click();
   // Passkeys need a real server: the demo says so.
   await page.getByRole('button', { name: /Sign in with a passkey/ }).click();
   await expect(page.getByText(/not available in the demo/)).toBeVisible();
@@ -807,17 +851,11 @@ test('the Owner accepts an Unsafe stack, then deploys it', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-// Somebody else changes a stack while this page is open: the answers of the
-// demo come from a module of the page.
-const elsewhere = (page, name, from, to) =>
-  page.evaluate(
-    async ([name, from, to]) => {
-      const { handle } = await import(performance.getEntriesByType('resource').find((r) => /\/backend-[^/]*\.js$/.test(r.name)).name);
-      const { data: s } = await handle('GET', `/api/stacks/${name}`);
-      await handle('PUT', `/api/stacks/${name}`, { compose: s.compose.replace(from, to), env: s.env });
-    },
-    [name, from, to],
-  );
+// Somebody else changes a stack while this page is open.
+async function elsewhere(page, name, from, to) {
+  const s = await call(page, 'GET', `/api/stacks/${name}`);
+  await call(page, 'PUT', `/api/stacks/${name}`, { compose: s.compose.replace(from, to), env: s.env });
+}
 
 test('the Owner accepts the file the page shows, not one saved since', async ({ page }) => {
   const problems = watch(page);
@@ -1742,10 +1780,10 @@ test('single sign-on is added from the route of the app, and follows what become
     questions.push(d.message());
     d.accept();
   });
-  const tile = async (shown) => {
+  const tile = async () => {
     await page.goto('./#/hub');
     await expect(page.getByRole('link', { name: /^Jellyfin/ })).toBeVisible();
-    await expect(page.getByRole('link', { name: /^pictures/ })).toHaveCount(shown ? 1 : 0);
+    await expect(page.getByRole('link', { name: /^pictures/ })).toBeVisible();
   };
   await page.goto('./#/routes');
   await page.getByRole('button', { name: 'New route' }).click();
@@ -1753,7 +1791,7 @@ test('single sign-on is added from the route of the app, and follows what become
   await routeForm.getByLabel('Container', { exact: true }).selectOption('whoami');
   await routeForm.getByLabel('Subdomain').fill('pictures');
   await routeForm.getByLabel('Name', { exact: true }).fill('pictures');
-  await routeForm.getByLabel('Access', { exact: true }).selectOption('restricted');
+  await routeForm.getByRole('radio', { name: 'Restricted' }).check();
   const allow = page.getByRole('group', { name: 'Allow-list' });
   const pick = async (text, option) => {
     await allow.getByRole('combobox', { name: 'Allow-list' }).fill(text);
@@ -1793,7 +1831,7 @@ test('single sign-on is added from the route of the app, and follows what become
   const row = page.getByRole('row', { name: /pictures/ });
   await expect(row).toContainText('Route: pictures');
   await expect(row).not.toContainText('address mismatch');
-  await tile(true);
+  await tile();
 
   // The route has its client: no other one can take it.
   await page.goto('./#/oidc-clients');
@@ -1801,7 +1839,8 @@ test('single sign-on is added from the route of the app, and follows what become
   await expect(route.locator('option', { hasText: 'pictures' })).toHaveCount(0);
   await form.getByRole('button', { name: 'Cancel' }).click();
 
-  // The Hub follows the client's access while it is on. The route's stays.
+  // The client's access changes neither the route's nor the Hub: admin is no
+  // longer admitted by the client, and keeps the tile.
   await row.getByRole('button', { name: 'Edit' }).click();
   const edit = page.getByRole('dialog').filter({ hasText: 'Edit pictures' });
   await pick('friends', 'Group friends');
@@ -1809,11 +1848,7 @@ test('single sign-on is added from the route of the app, and follows what become
   await expect(routeAccess).toContainText('Restricted admins');
   await edit.getByRole('button', { name: 'Save' }).click();
   await expect(row).toContainText('Restricted friends');
-  await tile(false);
-  await page.goto('./#/oidc-clients');
-  await row.getByRole('button', { name: 'Turn off' }).click();
-  await expect(row.getByText('Off', { exact: true })).toBeVisible();
-  await tile(true);
+  await tile();
 
   // The route moves: the client is flagged, and says which address is wrong.
   await page.goto('./#/routes');

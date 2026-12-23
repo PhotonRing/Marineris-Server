@@ -84,6 +84,8 @@ type fakeDocker struct {
 	// listed counts the lists of containers asked for; listErr fails them.
 	listed  atomic.Int64
 	listErr error
+	// listHangs: a list of containers never comes, until its context ends.
+	listHangs atomic.Bool
 	// Caddy's place on the apps network, the calls that changed it, and how
 	// many of the next ones fail (-1: all).
 	caddyAt    docker.AppsEndpoint
@@ -205,8 +207,12 @@ func (f *fakeDocker) Action(_ context.Context, ref, action string) error {
 	return nil
 }
 func (f *fakeDocker) Ping(context.Context) error { return nil }
-func (f *fakeDocker) List(context.Context) ([]docker.Container, error) {
+func (f *fakeDocker) List(ctx context.Context) ([]docker.Container, error) {
 	f.listed.Add(1)
+	if f.listHangs.Load() {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	if f.listErr != nil {
 		return nil, f.listErr
 	}

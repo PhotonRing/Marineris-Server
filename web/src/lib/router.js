@@ -6,13 +6,15 @@ import { writable } from 'svelte/store';
 const DEMO = import.meta.env.VITE_DEMO === '1';
 const current = () => (DEMO ? window.location.hash.slice(1) || '/' : window.location.pathname);
 
+// The address of a page, for a link the browser follows by itself.
+export const address = (to) => (DEMO ? '#' + to : to);
+
 export const path = writable(current());
 
 export function navigate(to, { replace = false } = {}) {
   if (to === current()) return;
-  const url = DEMO ? '#' + to : to;
-  if (replace) history.replaceState({}, '', url);
-  else history.pushState({}, '', url);
+  if (replace) history.replaceState({}, '', address(to));
+  else history.pushState({}, '', address(to));
   path.set(to);
   window.scrollTo(0, 0);
 }

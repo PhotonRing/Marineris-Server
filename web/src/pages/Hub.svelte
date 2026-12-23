@@ -1,10 +1,10 @@
 <script>
-  import Lock from '@lucide/svelte/icons/lock';
-  import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import Server from '@lucide/svelte/icons/server';
   import { onMount, onDestroy } from 'svelte';
+  import HubHead from '../components/HubHead.svelte';
+  import HubTiles from '../components/HubTiles.svelte';
   import { get, describe } from '../lib/api.js';
   import { link } from '../lib/router.js';
   import { app } from '../lib/state.svelte.js';
@@ -12,18 +12,12 @@
   let hub = $state(null);
   let stats = $state(null);
   let error = $state('');
-  let search = $state('');
-  let now = $state(Date.now());
-  let offsetMs = 0; // server clock minus browser clock
+  // Server clock minus browser clock. The hub is read in a browser: its clock
+  // shows the viewer's local time, and the tooltip the server's own zone, which
+  // is UTC unless TZ is set on the container.
+  let offsetMs = $state(0);
   let statsTimer;
-  let clockTimer;
 
-  let tiles = $derived(
-    (hub?.tiles || []).filter((t) => {
-      const q = search.trim().toLowerCase();
-      return !q || t.title.toLowerCase().includes(q) || t.subtitle.toLowerCase().includes(q) || t.url.includes(q);
-    }),
-  );
   let widgets = $derived(new Set(hub?.widgets || []));
 
   async function loadStats() {
@@ -47,25 +41,9 @@
       await loadStats();
       statsTimer = setInterval(loadStats, 3000);
     }
-    clockTimer = setInterval(() => (now = Date.now()), 1000);
   });
 
-  onDestroy(() => {
-    clearInterval(statsTimer);
-    clearInterval(clockTimer);
-  });
-
-  // The hub is read in a browser: the clock shows the viewer's local time
-  // (corrected by the server's clock when known), and the tooltip the server's
-  // own zone, which is UTC unless TZ is set on the container.
-  function localClock(n) {
-    const d = new Date(n + offsetMs);
-    return {
-      time: d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
-      date: d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }),
-    };
-  }
-  let clock = $derived(localClock(now));
+  onDestroy(() => clearInterval(statsTimer));
 
   function serverZone(s) {
     if (!s) return '';
@@ -90,36 +68,17 @@
   function level(p) {
     return p >= 90 ? 'error' : p >= 75 ? 'warn' : 'ok';
   }
-  function initials(title) {
-    return title
-      .split(/\s+/)
-      .map((w) => w[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase();
-  }
 </script>
 
 <div class="hub" class:hub-bg={hub?.background}>
   {#if error}
     <div class="alert error">{error}</div>
   {:else if hub}
-    <div class="spread hub-head">
-      <div>
-        <h2 class="hub-title">{hub.title || 'Marineris'}</h2>
-        {#if widgets.has('clock')}
-          <div class="muted hub-date">
-            <span>{clock.date}</span>
-            {#if stats?.hostname}
-              <span class="hub-host" title="Server: the machine Marineris runs on"><Server size={14} aria-label="Server" />{stats.hostname}</span>
-            {/if}
-          </div>
-        {/if}
-      </div>
-      {#if widgets.has('clock')}
-        <div class="hub-clock" title={stats ? serverZone(stats) : 'Your local time'}>{clock.time}</div>
+    <HubHead title={hub.title} clock={widgets.has('clock')} {offsetMs} clockTitle={stats ? serverZone(stats) : undefined}>
+      {#if stats?.hostname}
+        <span class="hub-host" title="Server: the machine Marineris runs on"><Server size={14} aria-label="Server" />{stats.hostname}</span>
       {/if}
-    </div>
+    </HubHead>
 
     {#if stats && widgets.size}
       <div class="widgets">
@@ -164,31 +123,13 @@
       </div>
     {/if}
 
-    <input class="hub-search" type="search" placeholder="Search apps…" bind:value={search} aria-label="Search apps" />
-
-    {#if !hub.tiles.length}
+    <HubTiles tiles={hub.tiles}>
       {#if app.session?.rights?.administrator}
         <div class="alert">No apps yet. Publish one on the <a href="/routes" use:link>Routes</a> page: it appears here.</div>
       {:else}
         <div class="alert">No apps for you yet. Ask an Administrator of this server.</div>
       {/if}
-    {:else}
-      <div class="tiles">
-        {#each tiles as t (t.id)}
-          <a class="tile" href={t.url} target="_blank" rel="noopener noreferrer">
-            {#if t.icon}
-              <img class="tile-icon" src={t.icon} alt="" loading="lazy" />
-            {:else}
-              <span class="tile-icon tile-initials" aria-hidden="true">{initials(t.title)}</span>
-            {/if}
-            <span class="tile-text">
-              <span class="tile-title">{t.title}{#if t.auth === 'restricted'}<span class="tile-lock" title="Restricted"><ShieldCheck size={14} aria-label="Restricted" /></span>{:else if t.auth === 'authelia'}<span class="tile-lock" title="Protected by Authelia"><Lock size={14} aria-label="Protected by Authelia" /></span>{/if}</span>
-              {#if t.subtitle}<span class="tile-sub muted">{t.subtitle}</span>{/if}
-            </span>
-          </a>
-        {/each}
-      </div>
-    {/if}
+    </HubTiles>
   {:else}
     <p class="muted">Loading…</p>
   {/if}

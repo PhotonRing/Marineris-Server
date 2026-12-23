@@ -495,6 +495,9 @@ networks:
 	// --- Apps reach the portal again once Caddy's container is recreated --
 	portalStaysReachable(t, a, secret)
 
+	// --- The Hub, opened to people who are not signed in -------------------
+	hubIsOpenedToVisitors(t, a, secret)
+
 	// --- Overview and audit ---------------------------------------------
 	ov := a.must("GET", "/api/overview", nil)
 	if ov["docker_ok"] != true {
@@ -505,6 +508,12 @@ networks:
 		if !strings.Contains(string(auditRaw), action) {
 			t.Errorf("audit log misses %s", action)
 		}
+	}
+
+	// --- A large Hub, reloaded --------------------------------------------
+	// Last: its many changes fill the first page of the audit log.
+	if crowdsec {
+		aLargeHubIsReloaded(t, a, secret)
 	}
 }
 
@@ -522,14 +531,10 @@ func freshStepUp(t *testing.T, a *api, secret string) {
 	})
 }
 
-// sessionSurvivesRestarts signs in through the Authelia portal, then edits a
-// route (which changes Authelia's configuration and restarts it) and
-// restarts Valkey: the same session must still open the protected route.
-func sessionSurvivesRestarts(t *testing.T, a *api, secret string) {
+// signInAtPortal signs the Owner in to Authelia with their two factors, as c,
+// which keeps cookies: signedIn then finds what target serves.
+func signInAtPortal(t *testing.T, c *http.Client, secret, target string, signedIn func() error) {
 	t.Helper()
-	jar, _ := cookiejar.New(nil)
-	c := edgeClient()
-	c.Jar = jar
 	post := func(path string, body map[string]any) {
 		t.Helper()
 		b, _ := json.Marshal(body)
@@ -544,19 +549,6 @@ func sessionSurvivesRestarts(t *testing.T, a *api, secret string) {
 		if res.StatusCode != 200 {
 			t.Fatalf("%s: %d %s", path, res.StatusCode, raw)
 		}
-	}
-	target := "https://secure." + zone + "/"
-	signedIn := func() error {
-		res, err := c.Get(target)
-		if err != nil {
-			return err
-		}
-		defer res.Body.Close()
-		b, _ := io.ReadAll(res.Body)
-		if res.StatusCode != 200 || !strings.Contains(string(b), "hello user=[admin]") {
-			return fmt.Errorf("status %d %q", res.StatusCode, b)
-		}
-		return nil
 	}
 	waitFor(t, "the authenticator registered in Authelia", 2*time.Minute, func() error {
 		// Authelia refuses a code it has seen: a new one each time.
@@ -576,6 +568,29 @@ func sessionSurvivesRestarts(t *testing.T, a *api, secret string) {
 		}
 		return signedIn()
 	})
+}
+
+// sessionSurvivesRestarts signs in through the Authelia portal, then edits a
+// route (which changes Authelia's configuration and restarts it) and
+// restarts Valkey: the same session must still open the protected route.
+func sessionSurvivesRestarts(t *testing.T, a *api, secret string) {
+	t.Helper()
+	c := edgeClient()
+	c.Jar, _ = cookiejar.New(nil)
+	target := "https://secure." + zone + "/"
+	signedIn := func() error {
+		res, err := c.Get(target)
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		if res.StatusCode != 200 || !strings.Contains(string(b), "hello user=[admin]") {
+			return fmt.Errorf("status %d %q", res.StatusCode, b)
+		}
+		return nil
+	}
+	signInAtPortal(t, c, secret, target, signedIn)
 
 	startedAt := func() string {
 		return strings.TrimSpace(docker(t, "inspect", "-f", "{{.State.StartedAt}}", "marineris-authelia"))

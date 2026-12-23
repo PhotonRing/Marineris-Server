@@ -6,6 +6,10 @@
 A person who can sign in, to the apps behind routes and to Marineris itself. There is one kind of User: what one may do depends only on the Groups they belong to.
 _Avoid_: account, Authelia user, Marineris account
 
+**Visitor**:
+A person who is not signed in, whether or not they are a User. Someone who has given only their password is still one. A Visitor reaches the Public routes and, when it is open to them, the Hub.
+_Avoid_: guest, anonymous user
+
 **Administrator**:
 A User who is a member of the `admins` Group. Administrators manage the server; other Users only see the Hub and their Account.
 _Avoid_: admin role
@@ -42,12 +46,12 @@ The part of Marineris where a User manages their own password, second factor and
 _Avoid_: profile, settings
 
 **Marineris web interface**:
-The host serving the Hub and the Account to every User, and the settings to Administrators.
+The host serving the Hub and the Account to every User, and the settings to Administrators. Visitors get nothing from it but the Hub, once it is open to them.
 _Avoid_: Marineris UI, dashboard
 
 **Hub**:
-The home page listing the apps as tiles. Every User has access to it and sees only the apps they may open; Administrators also see the server widgets.
-_Avoid_: dashboard (the status dashboard is a different page), home
+The home page listing the apps as tiles. Every User has access to it and sees only the apps they may open, except those hidden from it (see Hub visibility); Administrators also see the server widgets. When an Administrator has opened it to Visitors, they see it too, with only the apps shown to everyone.
+_Avoid_: dashboard (the status dashboard is a different page), home, public Hub (there is one Hub)
 
 ## Routes
 
@@ -57,6 +61,10 @@ _Avoid_: auth, protection, policy
 
 **Allow-list**:
 The Users and Groups a Restricted route or OIDC client admits, and nobody else: the Owner and Administrators get no implicit access (see `docs/adr/0002-allow-list-is-the-only-rule.md`). "Administrators only" is the Allow-list holding the `admins` Group.
+
+**Hub visibility**:
+Who finds a route on the Hub: no one, the Users who may open it, or everyone, Visitors included. Only a Public route can be shown to everyone. It never changes who may reach the route.
+_Avoid_: access (see Route access), public tile
 
 ## Stacks
 
@@ -71,7 +79,7 @@ _Avoid_: privileged stack, dangerous stack, trusted stack
 ## Single sign-on
 
 **OIDC client**:
-An app that signs its users in through Marineris's single sign-on instead of keeping its own passwords (e.g. Nextcloud, Immich). Administrators manage them. Any User may sign in to it unless it is Restricted to an Allow-list, as a route can be; the app also receives the User's Groups to decide what each one may do. It may be linked to the route that serves the app (a route has at most one): a new client starts with the route's access, then each keeps its own, and while the client is on, the Hub shows that route only to Users both admit. Deleting the route leaves the client, without a route.
+An app that signs its users in through Marineris's single sign-on instead of keeping its own passwords (e.g. Nextcloud, Immich). Administrators manage them. Any User may sign in to it unless it is Restricted to an Allow-list, as a route can be; the app also receives the User's Groups to decide what each one may do. It may be linked to the route that serves the app (a route has at most one): a new client starts with the route's access, then each keeps its own. The client's access does not change who sees the route on the Hub. Deleting the route leaves the client, without a route.
 _Avoid_: OAuth app, SSO app, integration
 
 **Preset**:

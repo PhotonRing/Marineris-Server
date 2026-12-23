@@ -116,9 +116,16 @@ function accessText(r) {
   return `Restricted to ${names.join(', ') || 'no one'}`;
 }
 
-// The Hub texts as the server stores them, or why it refuses them.
-function hubTexts(b) {
-  if (!b.hub) return { hub: {} };
+// Like visibilityText in internal/api/access.go.
+const visibilityText = (r) => ({ everyone: 'everyone', users: 'Users' })[r.hub.visibility] || 'no one';
+
+// The Hub entry as the server stores it, or why it refuses it. prev is the
+// route's: kept without one in the request, but not shown to everyone once the
+// route is no longer Public.
+function hubEntry(b, prev) {
+  if (!b.hub) return { hub: prev?.visibility === 'everyone' && b.auth !== 'none' ? { visibility: 'users' } : {} };
+  if (!['hidden', 'users', 'everyone'].includes(b.hub.visibility)) return { err: fail(400, 'invalid', 'visibility: must be hidden, users or everyone', { field: 'visibility' }) };
+  if (b.hub.visibility === 'everyone' && b.auth !== 'none') return { err: fail(400, 'invalid', 'visibility: only a Public route can be shown to everyone on the Hub', { field: 'visibility' }) };
   const hub = { ...b.hub, title: sharedText(b.hub.title), subtitle: sharedText(b.hub.subtitle) };
   let why = '';
   if ([...hub.title].length > 64 || [...hub.subtitle].length > 120) why = 'title is limited to 64 characters and subtitle to 120';
@@ -183,7 +190,7 @@ function overview() {
     containers: { running: db.containers.filter((c) => c.state === 'running').length, total: db.containers.length },
     dns_profiles: db.profiles.length, docker_ok: true, domains: db.domains.length,
     routes: { enabled: db.routes.filter((r) => r.enabled).length, total: db.routes.length },
-    stacks: db.stacks.length, version: db.meta.version,
+    stacks: db.stacks.length, version: db.version,
   };
 }
 
@@ -237,10 +244,29 @@ function routeStack(r) {
   return c && db.stacks.some((s) => s.name === c.stack) ? c.stack : '';
 }
 
-// The OIDC client linked to a route, and whether the route is a tile for u:
-// like onHub in internal/api/hub.go.
+// The OIDC client linked to a route.
 const clientOf = (r) => db.oidcClients.find((c) => c.route_id === r.id);
-const onHub = (r, u) => r.enabled && r.hub.visible && admits(r, u) && (!clientOf(r)?.enabled || admits(clientOf(r), u));
+// Whether a route is a tile on u's Hub: like store.Route.OnUsersHub.
+const onUsersHub = (r, u) => r.enabled && r.hub.visibility !== 'hidden' && admits(r, u);
+
+// Whether a route is a tile on the Visitors' Hub: like store.Route.OnVisitorsHub.
+const onVisitorsHub = (r) => r.enabled && r.hub.visibility === 'everyone' && r.auth === 'none';
+
+const tileURL = (r) => `https://${r.host}${r.path_prefix || ''}/`;
+const byTitle = (a, b) => a.title.localeCompare(b.title);
+
+// Like internal/api/visitors.go: all that people who are not signed in are told.
+function visitorsHub() {
+  if (!db.settings.hub_open_to_visitors) return notFound();
+  const { name, accent, images } = db.brand;
+  return ok({
+    title: db.settings.hub_title, background: db.settings.hub_background,
+    brand: { name: name || 'Marineris', accent, ...images },
+    tiles: db.routes.filter(onVisitorsHub)
+      .map((r) => ({ id: r.id, title: r.hub.title || r.name, subtitle: r.hub.subtitle, url: tileURL(r), icon: routeIcon(r) }))
+      .sort(byTitle),
+  });
+}
 
 // Like internal/api/hub.go: the User's tiles, and the widgets only for
 // Administrators.
@@ -250,9 +276,9 @@ function hub() {
   return {
     title: db.settings.hub_title, widgets: admin ? db.settings.hub_widgets : [], background: db.settings.hub_background,
     tiles: db.routes
-      .filter((r) => me && onHub(r, me))
-      .map((r) => ({ id: r.id, title: r.hub.title || r.name, subtitle: r.hub.subtitle, url: `https://${r.host}${r.path_prefix || ''}/`, auth: r.auth, ...(routeIcon(r) ? { icon: routeIcon(r) } : {}) }))
-      .sort((a, b) => a.title.localeCompare(b.title)),
+      .filter((r) => me && onUsersHub(r, me))
+      .map((r) => ({ id: r.id, title: r.hub.title || r.name, subtitle: r.hub.subtitle, url: tileURL(r), auth: r.auth, ...(routeIcon(r) ? { icon: routeIcon(r) } : {}) }))
+      .sort(byTitle),
   };
 }
 
@@ -380,6 +406,17 @@ function saveAuthelia(b) {
   return ok({ settings: db.authelia, limits: AUTHELIA_LIMITS });
 }
 
+// visitorsPaths of internal/authelia/authelia.go (backend.test.js compares them).
+const VISITORS_PATHS = [
+  String.raw`^/(\?.*)?$`,
+  String.raw`^/assets/[A-Za-z0-9_-]+\.(css|js)$`,
+  // In two parts: the demo's build moves the paths of the branding folder.
+  '^/branding' + String.raw`/(theme\.json|favicon-32\.png|icon-192\.png|background\.webp|wordmark\.svg)$`,
+  String.raw`^/api/visitors/hub$`,
+  String.raw`^/api/visitors/icons/[0-9]+/image(\?.*)?$`,
+  String.raw`^/api/visitors/brand/(favicon|logo|background)(\?.*)?$`,
+];
+
 // Plain-terms view of the generated configurations (internal/api/config_summary.go).
 function configSummary() {
   const st = db.settings;
@@ -392,7 +429,7 @@ function configSummary() {
   };
   const target = (r) => (r.kind === 'container' ? `container ${r.target.container}:${r.target.port}` : r.kind === 'external' ? r.target.url : `${r.kind === 'spa' ? 'single-page app' : 'static folder'} · ${r.target.folder}`);
   const sites = [];
-  if (st.ui_host) sites.push({ address: st.ui_host, role: 'ui', name: 'Marineris', target: 'Marineris web interface', access: st.ui_protect_with_authelia ? 'admins' : 'none', rate_limit: `${rate(st.login_rate_limit)} (login)`, tls: cert(st.ui_host), enabled: true, link: '/settings' });
+  if (st.ui_host) sites.push({ address: st.ui_host, role: 'ui', name: 'Marineris', target: 'Marineris web interface', access: st.ui_protect_with_authelia ? 'admins' : 'none', rate_limit: `${rate(st.login_rate_limit)} (login)`, tls: cert(st.ui_host), enabled: true, link: '/settings', hub_open: st.hub_open_to_visitors });
   for (const d of db.domains) sites.push({ address: `${st.auth_subdomain}.${d.name}`, role: 'portal', name: 'Authelia portal', target: 'Authelia login portal', access: 'none', rate_limit: '', tls: cert(`${st.auth_subdomain}.${d.name}`), enabled: true, link: '/domains' });
   for (const r of [...db.routes].sort((a, b) => (a.host + a.path_prefix).localeCompare(b.host + b.path_prefix))) {
     sites.push({ address: r.host + (r.path_prefix || ''), role: 'route', name: r.name, target: target(r), access: r.auth, allow_list: allowNames(r), rate_limit: rate(r.rate_limit || st.default_rate_limit), tls: cert(r.host), enabled: r.enabled, link: '/routes' });
@@ -413,15 +450,16 @@ function configSummary() {
   ];
   const protectedRes = [
     ...db.routes.filter((r) => r.enabled && r.auth !== 'none').map((r) => ({ host: r.host, path: r.path_prefix || '', restricted: r.auth === 'restricted', subjects: [...r.allow_list.groups.map((g) => `group:${g.name}`), ...r.allow_list.users.map((x) => `user:${x.username}`)] })),
-    ...(st.ui_host && st.ui_protect_with_authelia ? [{ host: st.ui_host, path: '', restricted: false, subjects: [] }] : []),
+    ...(st.ui_host && st.ui_protect_with_authelia ? [{ host: st.ui_host, path: '', restricted: false, subjects: [], openHub: st.hub_open_to_visitors }] : []),
   ].sort((a, b) => a.host.localeCompare(b.host) || b.path.length - a.path.length);
   const rules = [];
   for (const res of protectedRes) {
+    if (res.openHub) rules.push({ domains: [res.host], resources: VISITORS_PATHS, methods: ['GET', 'HEAD'], subjects: [], policy: 'bypass' });
     const resources = res.path ? [`^${res.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([/?#].*)?$`] : [];
     if (res.restricted) {
-      if (res.subjects.length) rules.push({ domains: [res.host], resources, subjects: res.subjects, policy: 'two_factor' });
-      rules.push({ domains: [res.host], resources, subjects: [], policy: 'deny' });
-    } else rules.push({ domains: [res.host], resources, subjects: [], policy: 'two_factor' });
+      if (res.subjects.length) rules.push({ domains: [res.host], resources, methods: [], subjects: res.subjects, policy: 'two_factor' });
+      rules.push({ domains: [res.host], resources, methods: [], subjects: [], policy: 'deny' });
+    } else rules.push({ domains: [res.host], resources, methods: [], subjects: [], policy: 'two_factor' });
   }
   return {
     overrides: override.states(),
@@ -558,7 +596,7 @@ const code = () => Array.from({ length: 2 }, () => Math.random().toString(36).sl
 // [method, pattern, handler(params, body, query)]
 const routes = [
   ['GET', '/api/health', () => ok({ status: 'ok' })],
-  ['GET', '/api/meta', () => ok({ ...db.meta, setup_complete: true, brand: brand() })],
+  ['GET', '/api/meta', () => ok({ ...db.meta, setup_complete: true, signed_in: !!db.session, hub_open_to_visitors: db.settings.hub_open_to_visitors, brand: brand() })],
   ['PUT', '/api/branding', (p, b) => {
     const name = sharedText(b.name);
     const why = [...name].length > 40 ? 'is limited to 40 characters' : titleError(name);
@@ -605,6 +643,7 @@ const routes = [
   ['POST', '/api/account/sessions/revoke-others', () => ok({ ok: true })],
 
   ['GET', '/api/hub', () => ok(hub())],
+  ['GET', '/api/visitors/hub', visitorsHub],
   ['GET', '/api/system/stats', () => ok(stats())],
   ['PUT', '/api/routes/{id}/icon', (p, b) => {
     const r = db.routes.find((x) => x.id === +p.id);
@@ -647,10 +686,11 @@ const routes = [
     const title = sharedText(b.hub_title);
     const why = [...title].length > 64 ? 'is limited to 64 characters' : titleError(title);
     if (why) return fail(400, 'invalid', `hub_title: ${why}`, { field: 'hub_title' });
+    const was = db.settings.hub_open_to_visitors;
     db.settings = { ...db.settings, ...b, hub_title: title, setup_complete: true };
     db.meta.ui_host = db.settings.ui_host;
     applied('settings updated', ['caddy', 'authelia']);
-    audit('settings.update', 'settings');
+    audit('settings.update', 'settings', b.hub_open_to_visitors === undefined || b.hub_open_to_visitors === was ? '' : `Hub: ${b.hub_open_to_visitors ? 'open' : 'closed'} to Visitors`);
     return ok(db.settings);
   }],
   ['GET', '/api/audit', () => ok(db.audit.slice(0, 200))],
@@ -730,15 +770,16 @@ const routes = [
   ['POST', '/api/routes', (p, b) => {
     const { err: accessErr, allow } = routeAccess(b);
     if (accessErr) return accessErr;
-    const { err: hubErr, hub } = hubTexts(b);
+    const { err: hubErr, hub } = hubEntry(b);
     if (hubErr) return hubErr;
     const err = validateRoute(b, 0);
     if (err) return err;
-    const r = { id: nextId++, name: b.name, host: b.host, path_prefix: b.path_prefix || '', kind: b.kind, target: b.target, auth: b.auth, allow_list: allow, rate_limit: b.rate_limit ?? null, enabled: b.enabled !== false, created_at: iso(), updated_at: iso(), hub: { visible: true, title: '', subtitle: '', ...hub, has_icon: false, icon_link: '' } };
+    const r = { id: nextId++, name: b.name, host: b.host, path_prefix: b.path_prefix || '', kind: b.kind, target: b.target, auth: b.auth, allow_list: allow, rate_limit: b.rate_limit ?? null, enabled: b.enabled !== false, created_at: iso(), updated_at: iso(), hub: { visibility: 'users', title: '', subtitle: '', ...hub, has_icon: false, icon_link: '' } };
     db.routes.push(r);
     applied(`route ${r.name} added`, r.auth !== 'none' ? ['caddy', 'authelia'] : ['caddy']);
     audit('route.create', r.name, r.host);
     audit('route.access', r.name, accessText(r));
+    audit('route.hub_visibility', r.name, visibilityText(r));
     return ok(r);
   }],
   ['PUT', '/api/routes/{id}', (p, b) => {
@@ -746,20 +787,22 @@ const routes = [
     if (!r) return notFound();
     const { err: accessErr, allow } = routeAccess(b);
     if (accessErr) return accessErr;
-    const { err: hubErr, hub } = hubTexts(b);
+    const { err: hubErr, hub } = hubEntry(b, r.hub);
     if (hubErr) return hubErr;
     const err = validateRoute(b, r.id);
     if (err) return err;
     const before = accessText(r);
+    const shownTo = visibilityText(r);
     const prev = { kind: r.kind, container: r.target?.container };
     Object.assign(r, { name: b.name, host: b.host, path_prefix: b.path_prefix || '', kind: b.kind, target: b.target, auth: b.auth, allow_list: allow, rate_limit: b.rate_limit ?? null, enabled: b.enabled !== false, updated_at: iso() });
-    if (b.hub) r.hub = { ...r.hub, ...hub, has_icon: r.hub.has_icon, icon_link: r.hub.icon_link };
+    r.hub = { ...r.hub, ...hub, has_icon: r.hub.has_icon, icon_link: r.hub.icon_link };
     // A new target in another stack (or none) drops a link to the old one.
     const moved = prev.kind !== r.kind || prev.container !== r.target?.container;
     if (moved && r.hub.icon_link && r.hub.icon_link.split('/')[0] !== routeStack(r)) r.hub.icon_link = '';
     applied(`route ${r.name} updated`, ['caddy', 'authelia']);
     audit('route.update', r.name, r.host);
     if (accessText(r) !== before) audit('route.access', r.name, `from ${before} to ${accessText(r)}`);
+    if (visibilityText(r) !== shownTo) audit('route.hub_visibility', r.name, `from ${shownTo} to ${visibilityText(r)}`);
     return ok(r);
   }],
   ['DELETE', '/api/routes/{id}', (p) => {
@@ -1225,7 +1268,7 @@ export async function handle(method, url, body) {
     const m = path.match(r.re);
     if (!m) continue;
     const params = Object.fromEntries(r.names.map((n, i) => [n, decodeURIComponent(m[i + 1])]));
-    const open = path === '/api/meta' || path.startsWith('/api/branding/') && method === 'GET' || path === '/api/health' || path.startsWith('/api/auth/login') || path === '/api/auth/passkey/begin';
+    const open = path === '/api/meta' || path === '/api/visitors/hub' || path.startsWith('/api/branding/') && method === 'GET' || path === '/api/health' || path.startsWith('/api/auth/login') || path === '/api/auth/passkey/begin';
     if (!open && !db.session) return unauthenticated();
     return r.fn(params, body || {}, new URLSearchParams(qs));
   }

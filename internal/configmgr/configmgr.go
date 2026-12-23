@@ -468,7 +468,7 @@ func (m *Manager) autheliaInput(ctx context.Context, st store.Settings) (autheli
 	// Every User opens the UI (their Hub and Account); the API decides what
 	// each may do there (routes.go).
 	if st.UIHost != "" && st.UIProtectWithAuthelia {
-		in.Protected = append(in.Protected, authelia.Resource{Host: st.UIHost})
+		in.Protected = append(in.Protected, authelia.Resource{Host: st.UIHost, OpenHub: st.HubOpenToVisitors})
 	}
 	users, err := m.store.ListUsers(ctx)
 	if err != nil {

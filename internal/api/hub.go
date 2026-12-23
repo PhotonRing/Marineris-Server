@@ -3,8 +3,9 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,11 @@ type hubTile struct {
 	Auth     string `json:"auth"`
 }
 
+// hubIcon is the address of a User's icon, %d being the route's id. The
+// addresses of the images a page shows many of end with the same name: CrowdSec
+// takes 40 names without a file extension, asked for within seconds, for a crawl.
+const hubIcon = "/api/hub/icons/%d/image"
+
 // iconResolver finds where a route's hub icon comes from: its own icon,
 // else the stack or service it links to, else (for a route to a stack's
 // container) its service's icon. Icons of services are only their own:
@@ -35,23 +41,29 @@ type hubTile struct {
 type iconResolver struct {
 	s          *Server
 	ctx        context.Context
-	versions   map[string]time.Time // service icons by "stack/service"
+	address    string                                   // of an icon, %d being the route's id
+	find       func(context.Context) []docker.Container // what list keeps
+	versions   map[string]time.Time                     // service icons by "stack/service"
 	containers []docker.Container
 	listed     bool
 	mains      map[string]string // stack → main service
 }
 
 func (s *Server) newIconResolver(ctx context.Context) (*iconResolver, error) {
+	return s.iconResolverFor(ctx, hubIcon, s.listContainers)
+}
+
+func (s *Server) iconResolverFor(ctx context.Context, address string, find func(context.Context) []docker.Container) (*iconResolver, error) {
 	v, err := s.Store.ImageVersions(ctx, store.ImageService)
 	if err != nil {
 		return nil, err
 	}
-	return &iconResolver{s: s, ctx: ctx, versions: v, mains: map[string]string{}}, nil
+	return &iconResolver{s: s, ctx: ctx, address: address, find: find, versions: v, mains: map[string]string{}}, nil
 }
 
 func (ir *iconResolver) list() []docker.Container {
 	if !ir.listed {
-		ir.containers, ir.listed = ir.s.listContainers(ir.ctx), true
+		ir.containers, ir.listed = ir.find(ir.ctx), true
 	}
 	return ir.containers
 }
@@ -103,26 +115,35 @@ func (ir *iconResolver) url(rt *store.Route) string {
 	if !own && service == "" {
 		return ""
 	}
-	return "/api/hub/icons/" + strconv.FormatInt(rt.ID, 10) + "?v=" + strconv.FormatInt(version.UnixNano(), 36)
+	return fmt.Sprintf(ir.address, rt.ID) + "?v=" + strconv.FormatInt(version.UnixNano(), 36)
 }
 
-// onHub reports whether a route is a tile on the User's Hub: enabled,
-// visible, and one they may open (store.Access.Admits). client is the OIDC client
-// linked to it, or nil: while it is enabled, it must admit them too. One that is
-// off hides nothing, as the app may have a sign-in of its own.
-func onHub(u *store.User, rt *store.Route, client *store.OIDCClient) bool {
-	return rt.Enabled && rt.Hub.Visible && rt.Access().Admits(u) &&
-		(client == nil || !client.Enabled || client.Admits(u))
+// hubRoutes are the routes shows admits, with the title and in the order of
+// their tiles.
+func (s *Server) hubRoutes(ctx context.Context, shows func(*store.Route) bool) ([]*store.Route, error) {
+	routes, err := s.Store.ListRoutes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	routes = slices.DeleteFunc(routes, func(rt *store.Route) bool { return !shows(rt) })
+	for _, rt := range routes {
+		if rt.Hub.Title == "" {
+			rt.Hub.Title = rt.Name
+		}
+	}
+	slices.SortStableFunc(routes, func(a, b *store.Route) int {
+		return strings.Compare(strings.ToLower(a.Hub.Title), strings.ToLower(b.Hub.Title))
+	})
+	return routes, nil
 }
+
+// tileURL is the address a tile opens.
+func tileURL(rt *store.Route) string { return "https://" + rt.Host + rt.PathPrefix + "/" }
 
 // handleHub returns the launcher tiles: every route on the User's Hub. The
 // system widgets are only for Administrators.
 func (s *Server) handleHub(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	routes, err := s.Store.ListRoutes(r.Context())
-	if err != nil {
-		return err
-	}
-	clients, err := s.Store.OIDCClientsByRoute(r.Context())
+	routes, err := s.hubRoutes(r.Context(), func(rt *store.Route) bool { return rt.OnUsersHub(rc.user) })
 	if err != nil {
 		return err
 	}
@@ -132,17 +153,8 @@ func (s *Server) handleHub(w http.ResponseWriter, r *http.Request, rc *reqCtx) e
 	}
 	tiles := []hubTile{}
 	for _, rt := range routes {
-		if !onHub(rc.user, rt, clients[rt.ID]) {
-			continue
-		}
-		t := hubTile{ID: rt.ID, Title: rt.Hub.Title, Subtitle: rt.Hub.Subtitle, URL: "https://" + rt.Host + rt.PathPrefix + "/", Auth: rt.Auth}
-		if t.Title == "" {
-			t.Title = rt.Name
-		}
-		t.Icon = ir.url(rt)
-		tiles = append(tiles, t)
+		tiles = append(tiles, hubTile{ID: rt.ID, Title: rt.Hub.Title, Subtitle: rt.Hub.Subtitle, URL: tileURL(rt), Icon: ir.url(rt), Auth: rt.Auth})
 	}
-	sort.SliceStable(tiles, func(i, j int) bool { return strings.ToLower(tiles[i].Title) < strings.ToLower(tiles[j].Title) })
 	st := rc.settings
 	widgets := []string{}
 	if rc.user.IsAdministrator() && st.HubWidgets != nil {
@@ -166,29 +178,30 @@ func (s *Server) handleHubIcon(w http.ResponseWriter, r *http.Request, rc *reqCt
 	if err != nil {
 		return err
 	}
-	clients, err := s.Store.OIDCClientsByRoute(ctx)
-	if err != nil {
-		return err
-	}
 	// Administrators see every route's icon (the Routes page shows them);
 	// anyone else only those of their own tiles, as if the rest did not exist.
-	if !rc.user.IsAdministrator() && !onHub(rc.user, rt, clients[rt.ID]) {
+	if !rc.user.IsAdministrator() && !rt.OnUsersHub(rc.user) {
 		return store.ErrNotFound
 	}
 	ir, err := s.newIconResolver(ctx)
 	if err != nil {
 		return err
 	}
+	return ir.serve(w, rt)
+}
+
+// serve answers with the hub icon of a route.
+func (ir *iconResolver) serve(w http.ResponseWriter, rt *store.Route) error {
 	service, own, _ := ir.resolve(rt)
 	switch {
 	case own:
-		ic, err := s.Store.GetRouteIcon(ctx, id)
+		ic, err := ir.s.Store.GetRouteIcon(ir.ctx, rt.ID)
 		if err != nil {
 			return err
 		}
 		serveImage(w, &store.Image{ContentType: ic.ContentType, Data: ic.Data})
 	case service != "":
-		im, err := s.Store.GetImage(ctx, store.ImageService, service)
+		im, err := ir.s.Store.GetImage(ir.ctx, store.ImageService, service)
 		if err != nil {
 			return err
 		}

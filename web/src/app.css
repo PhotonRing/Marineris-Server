@@ -382,6 +382,14 @@ button.small,
   font-size: 0.82rem;
 }
 
+/* A part of a form that asks one question, its title. */
+.question {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem 1.1rem;
+  margin-bottom: 1rem;
+}
+
 /* Tables ----------------------------------------------------------------- */
 .table-wrap {
   overflow-x: auto;
@@ -807,11 +815,13 @@ dialog::backdrop {
    sidebar too, with a strong overlay so tiles and widgets stay readable. A
    fixed layer rather than background-attachment: fixed, which some mobile
    browsers ignore. */
-.shell:has(.hub-bg) {
+.shell:has(.hub-bg),
+.visitors.hub-bg {
   position: relative;
   isolation: isolate; /* keeps the layer below above the page background */
 }
-.shell:has(.hub-bg)::before {
+.shell:has(.hub-bg)::before,
+.visitors.hub-bg::before {
   content: '';
   position: fixed;
   inset: var(--chrome-top) 0 0 0;
@@ -830,6 +840,43 @@ dialog::backdrop {
   background: color-mix(in srgb, var(--surface) 85%, transparent);
   backdrop-filter: blur(8px);
 }
+
+/* The Hub of someone who is not signed in: Sign in stays in sight. */
+.visitors {
+  min-height: calc(100vh - var(--chrome-top));
+}
+.visitors-bar {
+  position: sticky;
+  top: var(--chrome-top);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 2rem;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+}
+.visitors-bar .brand {
+  min-width: 0;
+  padding: 0;
+}
+.visitors-bar .btn {
+  flex: none;
+}
+.visitors .tile {
+  scroll-margin-top: calc(var(--chrome-top) + 5rem); /* not under the bar when reached by keyboard */
+}
+.visitors .hub-title {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 860px) {
+  .visitors-bar {
+    padding: 0.6rem 1rem;
+  }
+}
+
 .label {
   display: block;
   font-weight: 600;

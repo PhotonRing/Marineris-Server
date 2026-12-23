@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -186,6 +187,9 @@ type Server struct {
 	// sharingMu orders the choices about sharing detected attacks (sharing.go).
 	sharingMu sync.Mutex
 
+	// recent is Docker's list of containers, for Visitors (visitors.go).
+	recent recentContainers
+
 	// bg tracks background applies (see applyAsync).
 	bg sync.WaitGroup
 }
@@ -218,7 +222,7 @@ func (s *Server) Handler(listener string) http.Handler {
 	mux := http.NewServeMux()
 	for _, rt := range s.routes {
 		rt := rt
-		if (rt.LocalOnly && listener != Local) || (rt.Access == Ticket && listener != Edge) {
+		if (rt.LocalOnly && listener != Local) || ((rt.Access == Ticket || rt.Access == Visitors) && listener != Edge) {
 			continue
 		}
 		mux.Handle(rt.Method+" "+rt.Pattern, s.wrap(listener, rt))
@@ -251,6 +255,8 @@ func (s *Server) common(listener string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
+		// No robots.txt: search engines that obey one never read this.
+		h.Set("X-Robots-Tag", "noindex")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
@@ -261,10 +267,27 @@ func (s *Server) common(listener string, next http.Handler) http.Handler {
 		if listener == Edge {
 			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
+		if listener == Edge && !plainPath(r.URL) {
+			w.Header().Set("Cache-Control", "no-store")
+			writeError(w, badRequest("invalid path"))
+			return
+		}
 		r = auth.WithClientIP(r, clientIP(listener, r))
 		r.Body = http.MaxBytesReader(w, r.Body, MaxBody)
 		next.ServeHTTP(w, r)
 	})
+}
+
+// plainPath reports whether a path reads the same for everyone. Authelia
+// decides on the decoded and cleaned path ("/a/%2e%2e%2fb" is "/b"), while
+// requests are routed here on the path as it was sent: only a path on which
+// both agree is served, so that what Authelia allowed is what is answered.
+func plainPath(u *url.URL) bool {
+	clean := path.Clean(u.Path)
+	if clean != "/" && strings.HasSuffix(u.Path, "/") {
+		clean += "/"
+	}
+	return clean == u.Path && !strings.Contains(u.Path, "?") && !strings.Contains(strings.ToLower(u.EscapedPath()), "%2f")
 }
 
 // clientIP resolves the client address. On the edge listener the request
@@ -316,6 +339,14 @@ func (s *Server) wrap(listener string, rt Route) http.Handler {
 			return
 		}
 		rc := &reqCtx{listener: listener, settings: settings}
+
+		if rt.Access == Visitors {
+			// Before anything that reads who is asking.
+			if err := s.serveVisitors(w, r, rc, rt); err != nil {
+				s.fail(w, r, err)
+			}
+			return
+		}
 
 		// Before setup, the edge listener answers nothing but health/meta.
 		if listener == Edge && !settings.SetupComplete && (rt.Access != Public || r.Method != http.MethodGet) {

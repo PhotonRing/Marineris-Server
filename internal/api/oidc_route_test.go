@@ -167,48 +167,39 @@ func TestARouteThatCannotBeDeletedKeepsItsOIDCClient(t *testing.T) {
 	}
 }
 
-func TestTheHubShowsWhatTheRouteAndItsOIDCClientBothAdmit(t *testing.T) {
+// The Hub looks at the route alone. Who may sign in to the app stays Authelia's to refuse.
+func TestAnOIDCClientDoesNotChangeWhoSeesItsRouteOnTheHub(t *testing.T) {
 	t.Parallel()
 	e, owner, domain := oidcAccessEnv(t)
-	e.addUser("erin", "family", "friends")
-	e.addUser("frank")
 	id := mustDo(t, owner, "POST", "/api/routes", routeBody("cloud", store.AuthRestricted, "family")).Body["id"]
-	icon := fmt.Sprintf("/api/hub/icons/%v", id)
-	mustDo(t, owner, "PUT", fmt.Sprintf("/api/routes/%v/icon", id), map[string]any{"data": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4="})
-	users := map[string]*client{}
-	for _, u := range []string{"carol", "dave", "erin", "frank"} {
-		users[u] = e.signedIn(u)
-	}
-	check := func(step string, want ...string) {
+	icon := fmt.Sprintf("/api/hub/icons/%v/image", id)
+	mustDo(t, owner, "PUT", fmt.Sprintf("/api/routes/%v/icon", id), map[string]any{"data": svgIcon})
+	carol, dave := e.signedIn("carol"), e.signedIn("dave")
+	check := func(step string) {
 		t.Helper()
-		for u, c := range users {
-			shown := slices.Contains(want, u)
-			status := map[bool]int{true: 200, false: 404}[shown]
-			if got := slices.Contains(hubTitles(c.do("GET", "/api/hub", nil)), "cloud"); got != shown {
-				t.Errorf("%s: tile for %s: %v", step, u, got)
+		for user, tc := range map[string]struct {
+			c      *client
+			tile   bool
+			status int
+		}{"carol (on the route's Allow-list)": {carol, true, 200}, "dave (on the client's)": {dave, false, 404}} {
+			if got := slices.Contains(hubTitles(tc.c.do("GET", "/api/hub", nil)), "cloud"); got != tc.tile {
+				t.Errorf("%s: tile for %s: %v", step, user, got)
 			}
-			if got := c.do("GET", icon, nil).Status; got != status {
-				t.Errorf("%s: icon for %s: %d, want %d", step, u, got, status)
+			if got := tc.c.do("GET", icon, nil).Status; got != tc.status {
+				t.Errorf("%s: icon for %s: %d, want %d", step, user, got, tc.status)
 			}
 		}
 	}
-	// carol is admitted by the route, dave by the client, erin by both, frank by neither.
+	check("no client")
 	access := restrictedTo(nil, "friends")
-	path, _ := mustCreateClient(t, owner, cloudClient(domain, access))
-	check("not linked", "carol", "erin")
 	access["route_id"] = id
-	mustDo(t, owner, "PUT", path, updateWith(domain, access))
-	check("linked", "erin")
-	mustDo(t, owner, "POST", path+"/disable", nil)
-	check("client off", "carol", "erin")
-	mustDo(t, owner, "POST", path+"/enable", nil)
-	check("client on again", "erin")
-	// Administrators manage every route: the Routes page shows its icon.
-	if r := owner.do("GET", icon, nil); r.Status != 200 {
-		t.Errorf("the Owner's icon: %d", r.Status)
+	path, _ := mustCreateClient(t, owner, cloudClient(domain, access))
+	check("client on")
+	if got := e.clientPolicy("nextcloud"); !strings.Contains(got, "group:friends") || strings.Contains(got, "group:family") {
+		t.Errorf("Authelia's policy of the client: %s", got)
 	}
-	mustDo(t, owner, "DELETE", path, nil)
-	check("client deleted", "carol", "erin")
+	mustDo(t, owner, "POST", path+"/disable", nil)
+	check("client off")
 }
 
 func TestAnOIDCClientSaysWhatItsRouteMeansForIt(t *testing.T) {

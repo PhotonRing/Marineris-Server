@@ -1,10 +1,11 @@
 // Global application state.
-import { get, post, api, setCsrf } from './api.js';
+import { get, post, api, setCsrf, SIGNED_OUT } from './api.js';
 import { createPasskey, getPasskey } from './webauthn.js';
 
 export const app = $state({
-  meta: null, // { name, version, listener, setup_complete, ui_host }
+  meta: null, // { name, listener, setup_complete, signed_in, hub_open_to_visitors, ui_host, … }
   session: null, // { user, csrf_token, method, ... }
+  visitorsHub: null, // the Hub of someone who is not signed in, while it is open to them
   loading: true,
   toasts: [],
   stepUp: null, // pending step-up promise resolver
@@ -24,6 +25,35 @@ export function toast(message, kind = 'ok') {
 export async function loadMeta() {
   app.meta = await get('/api/meta');
   applyBrand(app.meta.brand);
+}
+
+// loadHomeMeta is loadMeta for the home page, which people who are not signed in
+// may open too: it returns false for them, when Authelia is in front. It asks
+// for what every start needs, not for /api/auth/session, whose rate limit is
+// the one of sign-ins: reloading the page often would use it up.
+export async function loadHomeMeta() {
+  try {
+    app.meta = await api('GET', '/api/meta', undefined, { signIn: false });
+  } catch (err) {
+    if (err.code === SIGNED_OUT) return false;
+    throw err;
+  }
+  // The Visitors' Hub brings its own brand, whose images have other addresses.
+  if (app.meta.signed_in || !app.meta.hub_open_to_visitors) applyBrand(app.meta.brand);
+  return true;
+}
+
+// loadVisitorsHub fills app.visitorsHub, the Hub of someone who is not signed
+// in; it returns false while the Hub is closed to them.
+export async function loadVisitorsHub() {
+  try {
+    const hub = await get('/api/visitors/hub');
+    applyBrand({ ...hub.brand, custom_name: hub.brand.name !== 'Marineris' });
+    app.visitorsHub = hub;
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Branding chosen in Settings: page title, favicon, accent colour and hub
@@ -50,6 +80,7 @@ export async function loadSession() {
     const s = await get('/api/auth/session');
     setCsrf(s.csrf_token);
     app.session = s;
+    app.visitorsHub = null;
   } catch {
     app.session = null;
   }
@@ -79,9 +110,13 @@ export async function setSession(s) {
   await loadSession();
 }
 
+// logout returns true when it leaves the page, for the portal.
 export async function logout() {
   try {
-    await post('/api/auth/logout');
+    await api('POST', '/api/auth/logout', {}, { signIn: false });
+  } catch (err) {
+    // The session had ended already: what follows is the same.
+    if (err.code !== 'unauthenticated' && err.code !== SIGNED_OUT) throw err;
   } finally {
     app.session = null;
     app.home = '';
@@ -90,10 +125,10 @@ export async function logout() {
   // Behind Authelia, its sign-in opens the UI: sign out there too, or the
   // next page would sign in again.
   const portal = app.meta?.portal_url;
-  if (portal) {
-    const back = `https://${app.meta.ui_host}/`;
-    window.location.assign(`${portal}/logout?rd=${encodeURIComponent(back)}`);
-  }
+  if (!portal) return false;
+  const back = `https://${app.meta.ui_host}/`;
+  window.location.assign(`${portal}/logout?rd=${encodeURIComponent(back)}`);
+  return true;
 }
 
 // Passwordless login (or step-up when already logged in).

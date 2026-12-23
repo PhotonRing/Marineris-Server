@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/photonring/marineris-server/internal/caddy"
 	"github.com/photonring/marineris-server/internal/store"
@@ -27,10 +28,15 @@ const (
 	// page adding an Authelia passkey, or an Invite's or Reset link's
 	// token), and requests from a portal host.
 	Ticket
+	// Visitors routes answer people who are not signed in, while the Hub is
+	// open to them (visitors.go): edge listener only, read-only, under
+	// visitorsPrefix. Authelia lets them through without a sign-in, so any
+	// identity in the request is ignored.
+	Visitors
 )
 
 func (a Access) String() string {
-	return [...]string{"public", "setup", "authed", "stepup", "ticket"}[a]
+	return [...]string{"public", "setup", "authed", "stepup", "ticket", "visitors"}[a]
 }
 
 // Who may call a route, next to its access level. There is no default: the
@@ -39,7 +45,7 @@ type Who int
 
 const (
 	unclassified Who = iota
-	// Anyone: routes without a session (Public, SetupOnly, Ticket).
+	// Anyone: routes without a session (Public, SetupOnly, Ticket, Visitors).
 	Anyone
 	// AnyUser: any signed-in User (their session, Account and the Hub).
 	AnyUser
@@ -68,14 +74,19 @@ type Route struct {
 
 // validateRoutes checks that every route states who may call it, in a way
 // that fits its access level: Anyone exactly for routes without a session.
+// Visitors routes, and only they, are under visitorsPrefix, and they only read.
 func validateRoutes(routes []Route) error {
 	for _, rt := range routes {
-		sessionless := rt.Access == Public || rt.Access == SetupOnly || rt.Access == Ticket
+		sessionless := rt.Access == Public || rt.Access == SetupOnly || rt.Access == Ticket || rt.Access == Visitors
 		switch {
 		case rt.Who <= unclassified || rt.Who > Owner:
 			return fmt.Errorf("%s %s: no decision on who may call it", rt.Method, rt.Pattern)
 		case sessionless != (rt.Who == Anyone):
 			return fmt.Errorf("%s %s: %s access cannot be called by %s", rt.Method, rt.Pattern, rt.Access, rt.Who)
+		case (rt.Access == Visitors) != strings.HasPrefix(rt.Pattern, visitorsPrefix):
+			return fmt.Errorf("%s %s: %s access does not go with this path", rt.Method, rt.Pattern, rt.Access)
+		case rt.Access == Visitors && (rt.Method != http.MethodGet || rt.LocalOnly):
+			return fmt.Errorf("%s %s: visitors routes are GET, on the edge listener", rt.Method, rt.Pattern)
 		}
 	}
 	return nil
@@ -136,9 +147,16 @@ func (s *Server) table() []Route {
 		{P, caddy.PortalLinkPath + "/api/passkey", Ticket, Anyone, false, s.handleLinkPasskey},
 		{P, caddy.PortalLinkPath + "/api/finish", Ticket, Anyone, false, s.handleLinkFinish},
 
+		// The Hub of people who are not signed in, while it is open to them.
+		// A new path also needs a place on Authelia's list (visitorsPaths,
+		// internal/authelia).
+		{G, visitorsPrefix + "hub", Visitors, Anyone, false, s.handleVisitorsHub},
+		{G, visitorsPrefix + "icons/{id}/image", Visitors, Anyone, false, s.handleVisitorsIcon},
+		{G, visitorsPrefix + "brand/{asset}", Visitors, Anyone, false, s.handleBrandingAsset},
+
 		// Hub (app launcher) and system widgets
 		{G, "/api/hub", Authed, AnyUser, false, s.handleHub},
-		{G, "/api/hub/icons/{id}", Authed, AnyUser, false, s.handleHubIcon},
+		{G, "/api/hub/icons/{id}/image", Authed, AnyUser, false, s.handleHubIcon},
 		{G, "/api/system/stats", Authed, Administrator, false, s.handleSystemStats},
 		{U, "/api/routes/{id}/icon", Authed, Administrator, false, s.handleRouteIconSet},
 		{D, "/api/routes/{id}/icon", Authed, Administrator, false, s.handleRouteIconDelete},
@@ -266,7 +284,7 @@ func (s *Server) table() []Route {
 		{P, "/api/stacks/{name}/services/{service}/restart", Authed, Administrator, false, s.handleServiceAction("restart")},
 		{P, "/api/stacks/{name}/services/{service}/recreate", Authed, Administrator, false, s.handleServiceAction("recreate")},
 		{P, "/api/stacks/{name}/services/{service}/update", Authed, Administrator, false, s.handleServiceAction("update")},
-		{G, "/api/stacks/{name}/icons/{service}", Authed, Administrator, false, s.handleServiceIcon},
+		{G, "/api/stacks/{name}/icons/{service}/image", Authed, Administrator, false, s.handleServiceIcon},
 		{U, "/api/stacks/{name}/icons/{service}", Authed, Administrator, false, s.handleServiceIconSet},
 		{D, "/api/stacks/{name}/icons/{service}", Authed, Administrator, false, s.handleServiceIconDelete},
 		{D, "/api/stacks/{name}", StepUp, Administrator, false, s.handleStackDelete},

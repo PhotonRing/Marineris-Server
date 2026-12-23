@@ -34,11 +34,14 @@ type site struct {
 	TLS       string   `json:"tls"`
 	Enabled   bool     `json:"enabled"`
 	Link      string   `json:"link"`
+	// HubOpen, for the UI only: its Hub is open to Visitors.
+	HubOpen bool `json:"hub_open"`
 }
 
 type accessRule struct {
 	Domains   []string `json:"domains"`
 	Resources []string `json:"resources"`
+	Methods   []string `json:"methods"` // none: every method
 	Subjects  []string `json:"subjects"`
 	Policy    string   `json:"policy"`
 }
@@ -105,7 +108,7 @@ func (s *Server) handleConfigSummary(w http.ResponseWriter, r *http.Request, rc 
 			access = accessAdmins
 		}
 		sites = append(sites, site{Address: st.UIHost, Role: "ui", Name: "Marineris", Target: "Marineris web interface",
-			Access: access, AllowList: []string{}, RateLimit: rateText(&st.LoginRateLimit) + " (login)", TLS: certFor(st.UIHost, cin.Domains), Enabled: true, Link: "/settings"})
+			Access: access, AllowList: []string{}, RateLimit: rateText(&st.LoginRateLimit) + " (login)", TLS: certFor(st.UIHost, cin.Domains), Enabled: true, Link: "/settings", HubOpen: st.HubOpenToVisitors})
 	}
 	for _, d := range cin.Domains {
 		host := st.PortalHost(d.Name)
@@ -137,6 +140,7 @@ func (s *Server) handleConfigSummary(w http.ResponseWriter, r *http.Request, rc 
 			Rules         []struct {
 				Domain    []string `yaml:"domain"`
 				Resources []string `yaml:"resources"`
+				Methods   []string `yaml:"methods"`
 				Subject   []string `yaml:"subject"`
 				Policy    string   `yaml:"policy"`
 			} `yaml:"rules"`
@@ -163,7 +167,7 @@ func (s *Server) handleConfigSummary(w http.ResponseWriter, r *http.Request, rc 
 		if len(ru.Domain) == 1 && ru.Domain[0] == "deny."+authelia.PlaceholderDomain {
 			continue // placeholder keeping the configuration valid
 		}
-		rules = append(rules, accessRule{Domains: ru.Domain, Resources: nonNil(ru.Resources), Subjects: nonNil(ru.Subject), Policy: ru.Policy})
+		rules = append(rules, accessRule{Domains: ru.Domain, Resources: nonNil(ru.Resources), Methods: nonNil(ru.Methods), Subjects: nonNil(ru.Subject), Policy: ru.Policy})
 	}
 	portals := []map[string]string{}
 	for _, c := range doc.Session.Cookies {

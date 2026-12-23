@@ -80,7 +80,7 @@ func TestHubIconOfARestrictedRouteIsOnlyForItsGroupsMembers(t *testing.T) {
 	path := "/api/routes/" + strconv.Itoa(id)
 	svg := "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4="
 	mustDo(t, owner, "PUT", path+"/icon", map[string]any{"data": svg})
-	icon := "/api/hub/icons/" + strconv.Itoa(id)
+	icon := "/api/hub/icons/" + strconv.Itoa(id) + "/image"
 	if r := e.autheliaClient("carol").do("GET", icon, nil); r.Status != 200 {
 		t.Errorf("carol (family): %d", r.Status)
 	}
@@ -284,7 +284,7 @@ func TestAUserListedDirectlyOpensARestrictedRoute(t *testing.T) {
 		if user == testUser {
 			continue // Administrators see every route's icon on the Routes page
 		}
-		status := c.do("GET", "/api/hub/icons/"+id, nil).Status
+		status := c.do("GET", "/api/hub/icons/"+id+"/image", nil).Status
 		if (status == 200) != want {
 			t.Errorf("%s's icon: %d", user, status)
 		}

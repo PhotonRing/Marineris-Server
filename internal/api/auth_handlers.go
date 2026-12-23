@@ -42,14 +42,17 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request, _ *reqCtx)
 }
 
 func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	b, err := s.brand(r.Context(), rc.settings)
+	b, err := s.brand(r.Context(), rc.settings, brandingPrefix)
+	if err != nil {
+		return err
+	}
+	signedIn, err := s.signedIn(r, rc)
 	if err != nil {
 		return err
 	}
 	return ok(w, map[string]any{
 		"name":           "Marineris",
 		"brand":          b,
-		"version":        s.Version,
 		"listener":       rc.listener,
 		"setup_complete": rc.settings.SetupComplete,
 		"ui_host":        rc.settings.UIHost,
@@ -61,7 +64,27 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request, rc *reqCtx) 
 			}
 			return s.portalURL(r.Context(), rc.settings)
 		}(),
+		// What the home page shows: the Visitors' Hub, when it is open and
+		// nobody is signed in. Told here, the UI need not ask for a session
+		// there is not: that counts as a sign-in attempt in the rate limit.
+		"signed_in":            signedIn,
+		"hub_open_to_visitors": rc.listener == Edge && rc.settings.SetupComplete && rc.settings.HubOpenToVisitors,
 	})
+}
+
+// signedIn reports whether a request without a guard comes from someone
+// signed in. It gives no right: what needs a session checks it. Behind
+// Authelia, whoever gets here is; their session is made by the first request
+// that needs one (autheliaSession).
+func (s *Server) signedIn(r *http.Request, rc *reqCtx) (bool, error) {
+	if rc.listener == Edge && rc.settings.UIProtectWithAuthelia {
+		return rc.settings.SetupComplete, nil
+	}
+	_, u, err := s.Sessions.Load(r.Context(), r)
+	if errors.Is(err, auth.ErrNoSession) {
+		return false, nil
+	}
+	return err == nil && signInRefused(u) == nil, err
 }
 
 func qrDataURL(text string) string {
