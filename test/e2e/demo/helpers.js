@@ -27,3 +27,15 @@ export async function confirmIdentity(page) {
   await dialog.getByLabel(/code/i).fill('123456');
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
 }
+
+// Changes settings through the demo's own backend, which the page holds: what
+// a test needs that is not its subject. The page must have loaded some data.
+export async function changeSettings(page, change) {
+  await page.evaluate(async (change) => {
+    const file = performance.getEntriesByType('resource').find((r) => /\/assets\/backend-[^/]+\.js$/.test(r.name)).name;
+    const { handle } = await import(file);
+    const { data } = await handle('GET', '/api/settings');
+    const { status } = await handle('PUT', '/api/settings', { ...data, ...change });
+    if (status !== 200) throw new Error(`settings refused: ${status}`);
+  }, change);
+}

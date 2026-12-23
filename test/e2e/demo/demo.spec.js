@@ -86,7 +86,7 @@ test('a route can be published and shows on the hub', async ({ page }) => {
 test('the route form hides an app from the Hub, and keeps one shown to everyone', async ({ page }) => {
   const problems = watch(page);
   const dialog = page.getByRole('dialog').filter({ hasText: 'Edit route' });
-  const shown = dialog.getByLabel('Show this app on the hub');
+  const shown = dialog.getByLabel('Show this app on the Hub');
   const change = async (edit) => {
     await page.goto('./#/routes');
     await page.getByRole('row', { name: /docs\.valles\.example/ }).getByRole('button', { name: 'Edit' }).click();
@@ -107,11 +107,11 @@ test('the route form hides an app from the Hub, and keeps one shown to everyone'
   await audited();
   await change(async () => {
     await expect(shown).toBeChecked();
-    await dialog.getByLabel('Access', { exact: true }).selectOption('authelia');
+    await dialog.getByRole('radio', { name: 'Signed-in' }).check();
   });
   await audited('from everyone to Users');
   // Public again: not announced again by itself.
-  await change(() => dialog.getByLabel('Access', { exact: true }).selectOption('none'));
+  await change(() => dialog.getByRole('radio', { name: 'Public' }).check());
   await audited('from everyone to Users');
   await change(() => shown.uncheck());
   await audited('from Users to no one', 'from everyone to Users');
@@ -159,7 +159,7 @@ test('a route Restricted to Users and Groups: the routes list, the picker and th
   await page.getByLabel('Container', { exact: true }).selectOption('whoami');
   await page.getByLabel('Subdomain').fill('friends');
   await page.getByLabel('Name', { exact: true }).fill('friends-app');
-  await page.getByLabel('Access').selectOption('restricted');
+  await page.getByRole('radio', { name: 'Restricted' }).check();
   await page.getByRole('button', { name: 'Save & apply' }).click();
   await expect(page.getByText(/admits at least one User or Group/)).toBeVisible();
   const allow = page.getByRole('group', { name: 'Allow-list' });
@@ -191,7 +191,7 @@ test('the Allow-list picker works with the keyboard alone', async ({ page }) => 
   const problems = watch(page);
   await page.goto('./#/routes');
   await page.getByRole('button', { name: 'New route' }).click();
-  await page.getByLabel('Access').selectOption('restricted');
+  await page.getByRole('radio', { name: 'Restricted' }).check();
   const allow = page.getByRole('group', { name: 'Allow-list' });
   const search = allow.getByRole('combobox', { name: 'Allow-list' });
   await search.focus();
@@ -271,7 +271,7 @@ test("Allow-lists on Group and User pages; a Group's deletion can leave a route'
   await page.getByLabel('Container', { exact: true }).selectOption('whoami');
   await page.getByLabel('Subdomain').fill('pals');
   await page.getByLabel('Name', { exact: true }).fill('pals-app');
-  await page.getByLabel('Access').selectOption('restricted');
+  await page.getByRole('radio', { name: 'Restricted' }).check();
   await page.getByRole('combobox', { name: 'Allow-list' }).fill('friends');
   await page.getByRole('option', { name: 'Group friends' }).click();
   await page.getByRole('button', { name: 'Save & apply' }).click();
@@ -1796,7 +1796,7 @@ test('single sign-on is added from the route of the app, and follows what become
   await routeForm.getByLabel('Container', { exact: true }).selectOption('whoami');
   await routeForm.getByLabel('Subdomain').fill('pictures');
   await routeForm.getByLabel('Name', { exact: true }).fill('pictures');
-  await routeForm.getByLabel('Access', { exact: true }).selectOption('restricted');
+  await routeForm.getByRole('radio', { name: 'Restricted' }).check();
   const allow = page.getByRole('group', { name: 'Allow-list' });
   const pick = async (text, option) => {
     await allow.getByRole('combobox', { name: 'Allow-list' }).fill(text);

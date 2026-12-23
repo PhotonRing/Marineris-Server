@@ -1,24 +1,26 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { get, post, put, del, describe } from '../lib/api.js';
+  import { formError } from '../lib/formerror.svelte.js';
   import { toast } from '../lib/state.svelte.js';
   import { link, navigate } from '../lib/router.js';
   import { accessBody, accessForm } from '../lib/access.js';
-  import { visibleTextError } from '../lib/titles.js';
+  import { VISIBILITY_NAMES, hubForm, hubVisibility, routeSummary } from '../lib/hubvisibility.js';
   import Modal from '../components/Modal.svelte';
-  import AllowListField from '../components/AllowListField.svelte';
   import RouteAccess from '../components/RouteAccess.svelte';
-  import TitleField from '../components/TitleField.svelte';
+  import RouteHubField from '../components/RouteHubField.svelte';
+  import RouteOpenField from '../components/RouteOpenField.svelte';
 
   let routes = $state([]);
   let domains = $state([]);
   let containers = $state([]);
   let groups = $state([]); // every Group, for the Allow-list picker
   let users = $state([]); // every User, for the Allow-list picker
+  let hubOpen = $state(false); // to people who are not signed in
   let error = $state('');
   let open = $state(false);
   let busy = $state(false);
-  let formError = $state('');
+  const refused = formError();
   let form = $state(blank());
 
   function blank() {
@@ -41,8 +43,7 @@
       custom_rate: false,
       rate_events: 100,
       rate_window: '1m',
-      hub_visible: true,
-      hub_everyone: false, // set through the API: kept while the route is Public
+      ...hubForm(),
       hub_title: '',
       hub_subtitle: '',
       has_icon: false,
@@ -61,7 +62,9 @@
     // Containers and stack icons are optional (Docker may be unreachable).
     const optional = Promise.all([get('/api/containers').catch(() => []), get('/api/stack-icons').catch(() => []), get('/api/groups').catch(() => []), get('/api/users').catch(() => [])]);
     try {
-      [routes, domains] = await Promise.all([get('/api/routes'), get('/api/domains')]);
+      let settings;
+      [routes, domains, settings] = await Promise.all([get('/api/routes'), get('/api/domains'), get('/api/settings')]);
+      hubOpen = !!settings.hub_open_to_visitors;
     } catch (err) {
       error = describe(err);
     }
@@ -118,11 +121,13 @@
     return /^[a-z0-9][a-z0-9-]{0,63}$/.test(s) ? s : '';
   }
 
+  let iconError = $state('');
   function pickFile(e) {
+    iconError = '';
     const f = e.currentTarget.files?.[0];
     if (!f) return;
     if (f.size > 512 * 1024) {
-      formError = 'Icons are limited to 512 KB.';
+      iconError = 'Icons are limited to 512 KB.';
       return;
     }
     const reader = new FileReader();
@@ -144,7 +149,8 @@
   function create() {
     form = blank();
     form.domain = domains[0]?.name || '';
-    formError = '';
+    refused.clear();
+    iconError = '';
     open = true;
   }
 
@@ -170,8 +176,7 @@
       custom_rate: !!r.rate_limit,
       rate_events: r.rate_limit?.events ?? 100,
       rate_window: r.rate_limit?.window ?? '1m',
-      hub_visible: r.hub.visibility !== 'hidden',
-      hub_everyone: r.hub.visibility === 'everyone',
+      ...hubForm(r.hub.visibility),
       hub_title: r.hub.title,
       hub_subtitle: r.hub.subtitle,
       has_icon: r.hub.has_icon,
@@ -179,11 +184,14 @@
       icon: r.icon,
       client: r.client,
     };
-    formError = '';
+    refused.clear();
+    iconError = '';
     open = true;
   }
 
   let host = $derived(form.sub ? `${form.sub}.${form.domain}` : form.domain);
+
+  let summary = $derived(routeSummary({ auth: form.auth, visibility: hubVisibility(form), enabled: form.enabled }, hubOpen));
 
   function body() {
     const target = {};
@@ -197,8 +205,6 @@
     } else {
       target.folder = form.folder.trim();
     }
-    let visibility = 'hidden';
-    if (form.hub_visible) visibility = form.hub_everyone && form.auth === 'none' ? 'everyone' : 'users';
     return {
       name: form.name.trim(),
       host,
@@ -209,7 +215,7 @@
       enabled: form.enabled,
       connect_network: form.kind === 'container' && form.connect_network,
       rate_limit: form.custom_rate ? { events: Number(form.rate_events), window: form.rate_window } : null,
-      hub: { visibility, title: form.hub_title.trim(), subtitle: form.hub_subtitle.trim() },
+      hub: { visibility: hubVisibility(form), title: form.hub_title.trim(), subtitle: form.hub_subtitle.trim() },
     };
   }
 
@@ -217,7 +223,7 @@
   async function save(e, signOn = false) {
     e.preventDefault();
     busy = true;
-    formError = '';
+    refused.clear();
     try {
       const saved = form.id ? await put(`/api/routes/${form.id}`, body()) : await post('/api/routes', body());
       try {
@@ -233,7 +239,10 @@
       open = false;
       if (signOn) navigate(`/oidc-clients/new/${saved.id}`);
     } catch (err) {
-      formError = describe(err);
+      refused.set(err);
+      // The form is long: bring the refusal in sight of Save, just clicked.
+      await tick();
+      document.querySelector('#route-form [role="alert"]')?.scrollIntoView({ block: 'center' });
     } finally {
       busy = false;
     }
@@ -273,31 +282,33 @@
   {/if}
   {#if error}<div class="alert error">{error}</div>{/if}
   <div class="card table-wrap">
-    <table>
-      <thead><tr><th>Name</th><th>Address</th><th>Target</th><th>Access</th><th></th></tr></thead>
+    <table class="stacked routes">
+      <thead><tr><th>Name</th><th>Address</th><th>Target</th><th>Who can open it</th><th>On the Hub</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
       <tbody>
         {#each routes as r (r.id)}
           <tr>
             <td><strong>{r.name}</strong> {#if !r.enabled}<span class="badge">disabled</span>{/if}</td>
             <td class="mono small"><a href={'https://' + r.host + r.path_prefix} target="_blank" rel="noopener noreferrer">{r.host}{r.path_prefix}</a></td>
-            <td class="mono small">{targetText(r)}</td>
-            <td>
-              <RouteAccess route={r} />
-              {#if r.rate_limit}<span class="badge">{r.rate_limit.events}/{r.rate_limit.window}</span>{/if}
-            </td>
-            <td><div class="row end"><button class="small" onclick={() => edit(r)} disabled={busy}>Edit</button><button class="small danger" onclick={() => remove(r)} disabled={busy}>Delete</button></div></td>
+            <td class="mono small">{targetText(r)}{#if r.rate_limit}{' '}<span class="badge" title="Rate limit">{r.rate_limit.events}/{r.rate_limit.window}</span>{/if}</td>
+            <td data-label="Who can open it"><RouteAccess route={r} /></td>
+            <td data-label="On the Hub">{VISIBILITY_NAMES[r.hub.visibility]}</td>
+            <td class="right"><div class="row end"><button class="small" onclick={() => edit(r)} disabled={busy}>Edit</button><button class="small danger" onclick={() => remove(r)} disabled={busy}>Delete</button></div></td>
           </tr>
         {:else}
-          <tr><td colspan="5" class="muted">No routes yet.</td></tr>
+          <tr><td colspan="6" class="muted">No routes yet.</td></tr>
         {/each}
       </tbody>
     </table>
   </div>
 </div>
 
+{#snippet refusal(field)}
+  {#if refused.of(field)}<div class="field-error" role="alert">{refused.of(field)}</div>{/if}
+{/snippet}
+
 <Modal bind:open title={form.id ? 'Edit route' : 'New route'} wide>
   <form id="route-form" onsubmit={save}>
-    {#if formError}<div class="alert error">{formError}</div>{/if}
+    {#if refused.general}<div class="alert error" role="alert">{refused.general}</div>{/if}
     <div class="field">
       <label for="rk">Target type</label>
       <select id="rk" bind:value={form.kind}>
@@ -352,6 +363,7 @@
         <div class="help">A folder inside <code>data/static/</code> on the server.</div>
       </div>
     {/if}
+    {@render refusal('target')}
 
     <div class="grid mt">
       <div class="field">
@@ -370,51 +382,16 @@
       </div>
     </div>
     <p class="small muted">Address: <span class="mono">https://{host}{form.path_prefix}</span></p>
+    {@render refusal('host')}
 
-    <div class="grid">
-      <div class="field">
-        <label for="rn">Name</label>
-        <input id="rn" bind:value={form.name} required />
-      </div>
-      <div class="field">
-        <label for="ra">Access</label>
-        <select id="ra" bind:value={form.auth}>
-          <option value="authelia">Signed-in (any User, two factors)</option>
-          <option value="restricted">Restricted (the Allow-list, two factors)</option>
-          <option value="none">Public (the app handles its own login)</option>
-        </select>
-      </div>
+    <div class="field">
+      <label for="rn">Name</label>
+      <input id="rn" bind:value={form.name} required aria-invalid={!!refused.of('name')} />
+      {@render refusal('name')}
     </div>
-    {#if form.auth === 'restricted'}
-      <AllowListField bind:value={form.allow_list} {groups} {users}>
-        Only these Users and the members of these Groups get in, after a two-factor sign-in; Authelia refuses everyone else, and the app is not on their Hub.
-      </AllowListField>
-    {/if}
-    <div class="field" role="group" aria-labelledby="route-sso">
-      <span id="route-sso" class="label">Single sign-on</span>
-      {#if form.client}
-        <p class="small muted">The app signs its Users in with the OIDC client {form.client.name}, set on the <a href="/oidc-clients" use:link>OIDC clients</a> page.</p>
-      {:else}
-        <p class="small muted">If the app speaks OpenID Connect, its Users can sign in to it with their Marineris sign-in. This saves the route, then opens the form of its OIDC client.</p>
-        <button type="button" onclick={addSignOn} disabled={busy}>Add single sign-on</button>
-      {/if}
-    </div>
-    <label class="check"><input type="checkbox" bind:checked={form.custom_rate} /> Custom rate limit</label>
-    {#if form.custom_rate}
-      <div class="grid">
-        <div class="field"><label for="re">Requests</label><input id="re" type="number" min="1" bind:value={form.rate_events} /></div>
-        <div class="field"><label for="rw">Per window</label><input id="rw" bind:value={form.rate_window} placeholder="1m" /></div>
-      </div>
-    {/if}
-    <label class="check"><input type="checkbox" bind:checked={form.enabled} /> Enabled</label>
 
-    <h3 class="mt">Hub</h3>
-    <label class="check"><input type="checkbox" bind:checked={form.hub_visible} /> Show this app on the hub</label>
-    {#if form.hub_visible}
-      <div class="grid mt">
-        <TitleField id="hbt" label="Title" bind:value={form.hub_title} check={visibleTextError} placeholder={form.name || 'App name'} maxlength="64" />
-        <TitleField id="hbs" label="Subtitle" bind:value={form.hub_subtitle} check={visibleTextError} placeholder="Films & séries" maxlength="120" />
-      </div>
+    <RouteOpenField {form} {groups} {users} error={refused} />
+    <RouteHubField {form} {hubOpen} error={refused}>
       <div class="field">
         <label for="hbi">Icon</label>
         <div class="row">
@@ -447,15 +424,53 @@
         {:else if form.icon_mode === 'upload'}
           <input class="mt" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/x-icon" onchange={pickFile} />
           <div class="help">PNG, JPEG, WebP, GIF, ICO or SVG, up to 512 KB.</div>
+          {#if iconError}<div class="field-error" role="alert">{iconError}</div>{/if}
         {/if}
         {#if ['name', 'url', 'upload'].includes(form.icon_mode) && service}
           <div class="help">This icon is the route's only. To change the app's icon everywhere, set it on the service (stack page → Icon).</div>
         {/if}
       </div>
+    </RouteHubField>
+    <p class="alert" class:warning={!form.enabled} role="status" aria-label="Summary">{summary}</p>
+
+    <div class="field" role="group" aria-labelledby="route-sso">
+      <span id="route-sso" class="label">Single sign-on</span>
+      {#if form.client}
+        <p class="small muted">The app signs its Users in with the OIDC client {form.client.name}, set on the <a href="/oidc-clients" use:link>OIDC clients</a> page.</p>
+      {:else}
+        <p class="small muted">If the app speaks OpenID Connect, its Users can sign in to it with their Marineris sign-in. This saves the route, then opens the form of its OIDC client.</p>
+        <button type="button" onclick={addSignOn} disabled={busy}>Add single sign-on</button>
+      {/if}
+    </div>
+    <label class="check"><input type="checkbox" bind:checked={form.custom_rate} /> Custom rate limit</label>
+    {#if form.custom_rate}
+      <div class="grid">
+        <div class="field"><label for="re">Requests</label><input id="re" type="number" min="1" bind:value={form.rate_events} /></div>
+        <div class="field"><label for="rw">Per window</label><input id="rw" bind:value={form.rate_window} placeholder="1m" /></div>
+      </div>
     {/if}
+    <label class="check"><input type="checkbox" bind:checked={form.enabled} /> Enabled</label>
   </form>
   {#snippet actions()}
     <button onclick={() => (open = false)}>Cancel</button>
     <button class="primary" type="submit" form="route-form" disabled={busy}>{busy ? 'Applying…' : 'Save & apply'}</button>
   {/snippet}
 </Modal>
+
+<style>
+  /* On a phone, two buttons beside the name, and the two answers told apart. */
+  @media (max-width: 600px) {
+    .routes td:first-child:not([colspan]) {
+      padding-right: 9rem;
+      min-height: 2rem;
+    }
+    .routes td {
+      overflow-wrap: anywhere;
+    }
+    .routes td[data-label]::before {
+      content: attr(data-label) ': ';
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+  }
+</style>
