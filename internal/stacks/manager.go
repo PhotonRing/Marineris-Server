@@ -83,6 +83,8 @@ type Manager struct {
 
 	// locked is the source of the locked stacks (SetLocked).
 	locked func(context.Context) ([]LockedStack, error)
+	// stored is the source of all the stacks (SetStored).
+	stored func(context.Context) ([]StoredStack, error)
 	// portalHosts is the source of the portal hosts (SetPortalHosts).
 	portalHosts func(context.Context) (map[string]bool, error)
 }
@@ -401,7 +403,8 @@ func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []
 }
 
 // Down stops and removes a stack's containers and networks. Volumes are kept
-// unless removeVolumes is set, those without a name included.
+// unless removeVolumes is set, those without a name and those of its former
+// names included.
 func (m *Manager) Down(ctx context.Context, name string, removeVolumes bool) error {
 	if err := validate.StackName(name); err != nil {
 		return err
@@ -413,16 +416,21 @@ func (m *Manager) Down(ctx context.Context, name string, removeVolumes bool) err
 	if err != nil {
 		return err
 	}
-	var unnamed []string
+	var more []string // that Compose leaves
 	if removeVolumes {
-		if unnamed, err = m.unnamedVolumes(ctx, name); err != nil {
+		former, err := m.formerVolumesToRemove(ctx, name)
+		if err != nil {
 			return err
 		}
+		if more, err = m.unnamedVolumes(ctx, name); err != nil {
+			return err
+		}
+		more = append(more, former...)
 	}
 	if err := svc.Down(ctx, name, api.DownOptions{RemoveOrphans: true, Volumes: removeVolumes}); err != nil {
 		return err
 	}
-	return m.removeVolumes(ctx, unnamed)
+	return m.removeVolumes(ctx, more)
 }
 
 // Remove deletes the stack directory from disk.

@@ -18,8 +18,9 @@ import (
 type testEngine struct {
 	mu         sync.Mutex
 	made       int
-	containers map[string]*engineContainer // by ID
-	volumes    map[string]bool             // those without a name
+	containers map[string]*engineContainer  // by ID
+	volumes    map[string]bool              // those without a name
+	named      map[string]map[string]string // labels of the others
 	// refuses fails a request with an error.
 	refuses func(method, path string) bool
 }
@@ -37,7 +38,7 @@ var engineImage = map[string]any{"Id": "sha256:1", "Os": "linux", "Architecture"
 
 func newTestEngine(t *testing.T) (*testEngine, *Manager) {
 	t.Helper()
-	e := &testEngine{containers: map[string]*engineContainer{}, volumes: map[string]bool{}}
+	e := &testEngine{containers: map[string]*engineContainer{}, volumes: map[string]bool{}, named: map[string]map[string]string{}}
 	srv := httptest.NewServer(e)
 	t.Cleanup(srv.Close)
 	return e, NewManager(filepath.Join(t.TempDir(), "stacks"), "tcp://"+strings.TrimPrefix(srv.URL, "http://"), nil, nil, installation(t, "marineris", "marineris-apps"), "marineris-apps")
@@ -107,11 +108,32 @@ func (e *testEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		delete(e.volumes, id)
+		delete(e.named, id)
 		answer(http.StatusNoContent, nil)
+	case path == "volumes/create":
+		var asked struct {
+			Name   string
+			Labels map[string]string
+		}
+		_ = json.NewDecoder(r.Body).Decode(&asked)
+		if _, found := e.named[asked.Name]; !found {
+			e.named[asked.Name] = asked.Labels
+		}
+		answer(http.StatusCreated, volumeAnswer(asked.Name, e.named[asked.Name]))
 	case path == "volumes":
-		answer(http.StatusOK, map[string]any{"Volumes": []any{}})
+		out := []any{}
+		for _, name := range slices.Sorted(maps.Keys(e.named)) {
+			if hasLabels(e.named[name], r.URL.Query().Get("filters")) {
+				out = append(out, volumeAnswer(name, e.named[name]))
+			}
+		}
+		answer(http.StatusOK, map[string]any{"Volumes": out})
 	case kind == "volumes":
-		answer(http.StatusOK, map[string]any{"Name": id, "Driver": "local"})
+		if labels, found := e.named[id]; found || e.volumes[id] {
+			answer(http.StatusOK, volumeAnswer(id, labels))
+		} else {
+			answer(http.StatusNotFound, missing)
+		}
 	case path == "networks":
 		answer(http.StatusOK, []any{})
 	case path == "networks/create":
@@ -184,14 +206,20 @@ func (c *engineContainer) summary(id string) map[string]any {
 	return map[string]any{"Id": id, "Names": []string{"/" + c.name}, "Image": "x", "ImageID": "sha256:1", "State": c.state(), "Labels": c.labels, "Mounts": mounts}
 }
 
-func (c *engineContainer) matches(filters string) bool {
+func volumeAnswer(name string, labels map[string]string) map[string]any {
+	return map[string]any{"Name": name, "Driver": "local", "Labels": labels}
+}
+
+func (c *engineContainer) matches(filters string) bool { return hasLabels(c.labels, filters) }
+
+func hasLabels(labels map[string]string, filters string) bool {
 	var f struct {
 		Label map[string]bool `json:"label"`
 	}
 	_ = json.Unmarshal([]byte(filters), &f)
 	for l := range f.Label {
 		k, v, valued := strings.Cut(l, "=")
-		if got, found := c.labels[k]; !found || valued && got != v {
+		if got, found := labels[k]; !found || valued && got != v {
 			return false
 		}
 	}

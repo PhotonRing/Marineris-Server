@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -79,8 +80,19 @@ volumes:
 	if !strings.Contains(docker(t, "volume", "ls", "-q"), volume) {
 		t.Fatal("the volume without a name went with Stop")
 	}
-	a.must("DELETE", "/api/stacks/it-volumes?volumes=true", nil)
-	if left := docker(t, "ps", "-aq", "--filter", "label=com.docker.compose.project=it-volumes"); strings.TrimSpace(left) != "" {
+	named := func() bool {
+		return slices.Contains(strings.Fields(docker(t, "volume", "ls", "-q")), "it-volumes_named")
+	}
+	// Under another name than the one Docker files the named volume under.
+	a.must("POST", "/api/stacks/it-volumes/rename", map[string]any{"name": "it-volumes-renamed"})
+	if !named() {
+		t.Fatal("the volume with a name went with the rename")
+	}
+	a.must("DELETE", "/api/stacks/it-volumes-renamed?volumes=true", nil)
+	if named() {
+		t.Error("the volume with a name is still there once deleted with the renamed stack")
+	}
+	if left := docker(t, "ps", "-aq", "--filter", "label=com.docker.compose.project=it-volumes-renamed"); strings.TrimSpace(left) != "" {
 		t.Errorf("containers left by the deleted stack: %s", left)
 	}
 	if strings.Contains(docker(t, "volume", "ls", "-q"), volume) {
