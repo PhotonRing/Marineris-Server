@@ -96,17 +96,12 @@ func (m *Manager) Move(ctx context.Context, from, to string) error {
 }
 
 // PinVolumes returns the file of a stack about to be renamed, with the names of
-// the volumes it already has (PinVolumeNames). deployed: it has containers, or a
-// deployment of it succeeded. One that failed can have created volumes too: it
-// left its file in the stack's folder. A stack never deployed has none, and a
-// volume with such a name is what a deleted stack left.
+// the volumes it already has (PinVolumeNames). deployed: see mayHaveVolumes.
 func (m *Manager) PinVolumes(ctx context.Context, name string, composeYAML []byte, deployed bool) ([]byte, error) {
-	if !deployed {
-		if _, err := os.Stat(filepath.Join(m.Dir(name), "compose.yaml")); errors.Is(err, os.ErrNotExist) {
-			return composeYAML, nil
-		} else if err != nil {
-			return nil, err
-		}
+	if has, err := m.mayHaveVolumes(name, deployed); err != nil {
+		return nil, err
+	} else if !has {
+		return composeYAML, nil
 	}
 	vols, err := m.docker.Volumes(ctx)
 	if err != nil {

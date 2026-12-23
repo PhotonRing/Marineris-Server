@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -327,6 +328,15 @@ func TestARenameNamesTheVolumesTheStackHas(t *testing.T) {
 			}
 			if got := strings.Contains(st.Compose, "name: books_data"); got != c.pinned || strings.Contains(st.Compose, "books_new") || !c.pinned && st.Compose != before {
 				t.Errorf("renamed stack:\n%s", st.Compose)
+			}
+			// What a later deletion with its volumes goes by.
+			var former map[string]string
+			if c.pinned {
+				former = map[string]string{"books_data": "books"}
+			}
+			list, err := e.stacks.stored(t.Context())
+			if err != nil || len(list) != 1 || list[0].Name != "films" || string(list[0].Compose) != st.Compose || !maps.Equal(list[0].FormerVolumes, former) {
+				t.Errorf("stored: %+v, %v, want the former volumes %v", list, err, former)
 			}
 		})
 	}

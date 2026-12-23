@@ -277,10 +277,13 @@ type Stack struct {
 	Env     string `json:"-"` // sealed .env contents
 	// Acceptances are the unsafe settings the Owner accepted, sealed; "" when
 	// there are none.
-	Acceptances string     `json:"-"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-	DeployedAt  *time.Time `json:"deployed_at"`
+	Acceptances string `json:"-"`
+	// FormerVolumes are the volumes it made under its former names, with the
+	// name Docker files each one under. Only a rename changes them.
+	FormerVolumes map[string]string `json:"-"`
+	CreatedAt     time.Time         `json:"created_at"`
+	UpdatedAt     time.Time         `json:"updated_at"`
+	DeployedAt    *time.Time        `json:"deployed_at"`
 }
 
 // PendingChanges tells whether the stack was changed after its last deployment.
@@ -293,16 +296,17 @@ func (st *Stack) PendingChanges(hasContainers bool) bool {
 	return st.UpdatedAt.After(*st.DeployedAt)
 }
 
-const stackCols = `name, compose, env, acceptances, created_at, updated_at, deployed_at`
+const stackCols = `name, compose, env, acceptances, former_volumes, created_at, updated_at, deployed_at`
 
 func scanStack(row interface{ Scan(...any) error }) (*Stack, error) {
 	var st Stack
 	var dep sql.NullTime
-	if err := row.Scan(&st.Name, &st.Compose, &st.Env, &st.Acceptances, &st.CreatedAt, &st.UpdatedAt, &dep); err != nil {
+	var former string
+	if err := row.Scan(&st.Name, &st.Compose, &st.Env, &st.Acceptances, &former, &st.CreatedAt, &st.UpdatedAt, &dep); err != nil {
 		return nil, notFound(err)
 	}
 	st.DeployedAt = nullTime(dep)
-	return &st, nil
+	return &st, json.Unmarshal([]byte(former), &st.FormerVolumes)
 }
 
 // CreateStack inserts a stack.
@@ -391,17 +395,21 @@ func (s *Store) ListStacks(ctx context.Context) ([]*Stack, error) {
 	return out, rows.Err()
 }
 
-// RenameStack renames a stack, with its new compose file, .env and acceptances
-// (sealed for the new name), and moves its service icons. It fails with
+// RenameStack renames a stack, with its new compose file, .env, acceptances
+// (sealed for the new name) and former volumes, and moves its service icons. It fails with
 // ErrStackChanged when the stack is no longer read. Routes follow its containers:
 // follow gives the new name of each, and any other name as it is; rerouted tells
 // whether a route changed.
 func (s *Store) RenameStack(ctx context.Context, read, st *Stack, follow func(container string) string) (rerouted bool, err error) {
 	oldName := read.Name
 	st.UpdatedAt = s.now()
+	former, err := json.Marshal(st.FormerVolumes)
+	if err != nil {
+		return false, err
+	}
 	err = s.tx(ctx, func(tx *sql.Tx) error {
-		if err := updateAsRead(ctx, tx, read, `name = ?, compose = ?, env = ?, acceptances = ?, updated_at = ?`,
-			st.Name, st.Compose, st.Env, st.Acceptances, st.UpdatedAt); err != nil {
+		if err := updateAsRead(ctx, tx, read, `name = ?, compose = ?, env = ?, acceptances = ?, former_volumes = ?, updated_at = ?`,
+			st.Name, st.Compose, st.Env, st.Acceptances, string(former), st.UpdatedAt); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE images SET key = ? || substr(key, ?) WHERE kind = ? AND substr(key, 1, ?) = ?`,

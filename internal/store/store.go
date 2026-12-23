@@ -373,7 +373,7 @@ ALTER TABLE routes ADD COLUMN hub_visibility TEXT NOT NULL DEFAULT 'users';
 UPDATE routes SET hub_visibility = 'hidden' WHERE hub_visible = 0;
 ALTER TABLE routes DROP COLUMN hub_visible;
 `,
-	// 19: Updates (0.2.8): the operation of a stack that runs, or its last
+	// 19 (0.2.8): the volumes a stack made under its former names. Updates: the operation of a stack that runs, or its last
 	// result, and what is remembered of each service. Both follow a renamed
 	// stack and go with a deleted one.
 	`
@@ -390,6 +390,7 @@ CREATE TABLE stack_service_images (
 	previous_at    TIMESTAMP,
 	PRIMARY KEY (stack, service)
 );
+ALTER TABLE stacks ADD COLUMN former_volumes TEXT NOT NULL DEFAULT '{}';
 `,
 }
 

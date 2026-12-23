@@ -50,6 +50,7 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - Routes that answer again after a rename of their stack, running or stopped, and
   after "Stop" then "Deploy", for containers the Routes page attached to the apps
   network.
+- A renamed stack deleted with its volumes: the ones with and without a name are gone.
 - CrowdSec's container refused by both listeners, also once Docker has given
   Marineris a new address.
 - A Ban listed, found by the search through its range too, enforced at the edge

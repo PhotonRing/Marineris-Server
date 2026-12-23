@@ -664,6 +664,9 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return err
 	}
+	if next.FormerVolumes, err = s.Stacks.FormerVolumes(ctx, s.asStored(st), deployed || st.DeployedAt != nil); err != nil {
+		return dockerErr(err)
+	}
 	// Without a container too: a stopped stack still has volumes to take along.
 	if err := s.Stacks.Move(ctx, oldName, newName); err != nil {
 		return dockerErr(err)
