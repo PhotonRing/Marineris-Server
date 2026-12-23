@@ -107,16 +107,17 @@ remove_base() {
   as_root 'rm -rf /base/data /base/certs /base/compose /base/it.env /base/unfinished' && rmdir "$IT_BASE"
 }
 
-# The projects of the stacks the tests deployed, found by what is left of them: a
-# container, a network or a volume. Their name begins with "it-", and Marineris
-# started their containers: one started from another folder is someone else's.
+# The projects of the stacks the tests deployed: those the tests name, "it-...",
+# with a container, a network or a volume left. Marineris started their
+# containers: a project with one started from another folder is someone else's.
 deployed() {
   elsewhere=$(docker ps -a --format '{{.Label "com.docker.compose.project"}} {{.Label "com.docker.compose.project.working_dir"}}' |
     awk -v ours=" $DATA/stacks/" 'index($0, ours) == 0 { print $1 }')
   for kind in 'ps -a' 'network ls' 'volume ls'; do
     # shellcheck disable=SC2086 # two words
     docker $kind --format '{{.Label "com.docker.compose.project"}}'
-  done | grep '^it-' | sort -u | grep -vxF -- "$elsewhere" || true
+  done | sort -u | grep -xF -- "$(grep -ohE '"it-[a-z0-9-]+"' test/integration/*_test.go | tr -d '"')" |
+    grep -vxF -- "$elsewhere" || true
 }
 
 # What the tests deploy or create beside the Marineris project. A label finds
