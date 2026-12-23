@@ -310,6 +310,22 @@ test('the CrowdSec page: off, not answering, a lift that fails, and for Administ
   // It can be tried again from there.
   await expect(page.getByRole('button', { name: 'Lift the Ban', exact: true })).toBeEnabled();
 
+  // Lifted, but what the downloaded lists say is not known, or is a Ban.
+  let still = 'unknown';
+  await page.route('**/api/crowdsec/bans/lift', (r) => r.fulfill({ json: { address: '198.51.100.7', still_covered_by: [], still_banned_by: still } }));
+  await page.getByRole('button', { name: 'Lift the Ban', exact: true }).click();
+  const lifting = page.getByRole('dialog');
+  await expect(lifting.getByRole('heading', { name: 'Ban lifted' })).toBeVisible();
+  await expect(lifting.getByRole('alert')).toContainText('could not be checked');
+  await expect(lifting.getByRole('button', { name: 'Trust this address' })).toHaveCount(0);
+  await lifting.getByRole('button', { name: 'Close', exact: true }).last().click();
+  still = 'list';
+  await page.getByRole('button', { name: 'Lift the Ban of 198.51.100.7' }).click();
+  await page.getByRole('button', { name: 'Lift the Ban', exact: true }).click();
+  await expect(lifting.getByRole('alert')).toContainText('Another list CrowdSec downloads bans 198.51.100.7');
+  await expect(lifting.getByRole('button', { name: 'Trust this address' })).toBeVisible();
+  await lifting.getByRole('button', { name: 'Leave it banned' }).click();
+
   // A User who is not an Administrator has neither the page nor its menu entry.
   await page.route('**/api/auth/session', async (r) => {
     const response = await r.fetch();

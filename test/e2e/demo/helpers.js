@@ -1,3 +1,14 @@
+// A picture of the page, named after its width, when E2E_SHOTS names a folder.
+export async function shot(page, name) {
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${page.viewportSize().width}.png`, fullPage: true });
+}
+
+// The line of a Ban or of a Trusted address, by the button it holds.
+export const line = (page, address) => {
+  const button = new RegExp(`^(Lift the Ban of|Change) ${address.replaceAll('.', '\\.')}$`);
+  return page.getByRole('row').filter({ has: page.getByRole('button', { name: button }) });
+};
+
 // Fails on any page error, failed request to the site itself, or CSP report.
 export function watch(page) {
   const problems = [];

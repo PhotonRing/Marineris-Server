@@ -495,6 +495,14 @@ tr:hover td {
   margin: 0 0 0.4rem;
 }
 
+/* Text written by a stranger: whatever letters it holds, it does not change
+   the order of what is around. */
+.outside {
+  unicode-bidi: isolate;
+  direction: ltr;
+  overflow-wrap: anywhere;
+}
+
 /* Auth screens --------------------------------------------------------------- */
 .center {
   min-height: calc(100vh - var(--chrome-top));

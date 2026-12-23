@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { get, del, describe } from '../lib/api.js';
   import { fromNow } from '../lib/fromnow.js';
+  import { isOldCompose } from '../lib/oldcompose.js';
   import { toast } from '../lib/state.svelte.js';
   import ChangeTrustedDialog from './ChangeTrustedDialog.svelte';
   import Modal from './Modal.svelte';
@@ -20,7 +21,7 @@
   let busy = $state(false);
 
   // CrowdSec's container cannot be given any: adding one is refused.
-  const old = $derived([status?.problem, list?.problem].includes('old_compose'));
+  const old = $derived(isOldCompose(status?.problem) || isOldCompose(list?.problem));
 
   let gone = false;
   let timer;

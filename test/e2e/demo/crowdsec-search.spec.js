@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { confirmIdentity, watch } from './helpers.js';
+import { confirmIdentity, shot, watch } from './helpers.js';
 
 const card = (page) => page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Is this address banned?' }) });
 
@@ -75,15 +75,34 @@ test('an address only the Community list bans can be trusted from the search', a
   expect(problems).toEqual([]);
 });
 
+for (const width of [1280, 390]) {
+  test(`an address refused without a Ban is told apart, and can only be trusted, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('./#/crowdsec');
+    await search(page, '203.0.113.180');
+    await expect(card(page)).toContainText('203.0.113.180 is not banned, but CrowdSec refuses it.');
+    const found = card(page).locator('.found');
+    await expect(found).toHaveCount(1);
+    await expect(found).toContainText('Refused in another way than a Ban, such as a captcha');
+    await expect(found).toContainText('Why: Looked for which software the server runs');
+    await expect(found).toContainText('made outside Marineris, so it cannot be lifted here');
+    await expect(found.getByRole('button')).toHaveCount(0);
+    await expect(card(page)).not.toContainText('next receives the list');
+    await expect(card(page).getByRole('button', { name: 'Trust this address' })).toBeVisible();
+    await shot(page, 'search-other');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+}
+
 test('what is not one address is refused with the reason, and no answer stays', async ({ page }) => {
   await page.goto('./#/crowdsec');
   await search(page, '192.0.2.1');
   await expect(card(page)).toContainText('is not banned.');
   await search(page, '192.0.2');
-  await expect(card(page).getByRole('alert')).toHaveText('It must be an IP address, such as 192.0.2.7 or 2001:db8::7');
+  await expect(card(page).getByRole('alert')).toHaveText('must be an IP address, such as 192.0.2.7 or 2001:db8::7');
   await expect(card(page)).not.toContainText('is not banned.');
   await search(page, '198.51.100.0/24');
-  await expect(card(page).getByRole('alert')).toHaveText('It must be one IP address, not a range');
+  await expect(card(page).getByRole('alert')).toHaveText('must be one IP address, not a range');
 });
 
 test('the search and its answer fit the width of a phone', async ({ page }) => {

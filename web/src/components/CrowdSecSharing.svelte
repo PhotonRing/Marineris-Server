@@ -2,6 +2,7 @@
   // Whether the attacks CrowdSec detects are shared with its community. The
   // choice is saved at once, and applied by a restart of CrowdSec's container.
   import { post, describe } from '../lib/api.js';
+  import { isOldCompose } from '../lib/oldcompose.js';
   import { toast } from '../lib/state.svelte.js';
 
   let { status } = $props();
@@ -10,7 +11,7 @@
   let shared = $derived(status.sharing);
   let applied = $derived(status.sharing_applied);
   // CrowdSec's container cannot be given the choice: a restart is no use.
-  const old = $derived(status.problem === 'old_compose');
+  const old = $derived(isOldCompose(status.problem));
   let error = $state('');
   let busy = $state(false);
 

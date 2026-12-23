@@ -1,7 +1,7 @@
 <script>
   // Adds a Trusted address, from wherever an address is shown: set `asked` to
-  // { address, note } to open the form filled in ({} for an empty one); it is
-  // null again once closed. onsaved: called once the address is saved.
+  // { address } to open the form filled in ({} for an empty one); it is null
+  // again once closed. onsaved: called once the address is saved.
   import { get, post, describe } from '../lib/api.js';
   import { formError } from '../lib/formerror.svelte.js';
   import { toast } from '../lib/state.svelte.js';
@@ -29,7 +29,7 @@
   $effect(() => {
     open = !!asked;
     address = asked?.address ?? '';
-    note = asked?.note ?? '';
+    note = '';
     day = '';
     busy = false;
     failure.clear();
@@ -97,7 +97,7 @@
     try {
       const saved = await post('/api/crowdsec/trusted-addresses', { address: typed, note, ends_at: endFor(day) });
       toast(`${saved.address} is saved. Once CrowdSec has applied it, Caddy can need 15 more seconds to let it in.`);
-      onsaved(saved);
+      onsaved();
       if (asked === form) asked = null;
     } catch (err) {
       if (asked === form) refuse(err);

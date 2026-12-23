@@ -1,10 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { watch } from './helpers.js';
+import { confirmIdentity, line, shot, watch } from './helpers.js';
 
-const SHOTS = process.env.E2E_SHOTS; // a folder: keep pictures of the tab
-const shot = (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}-${page.viewportSize().width}.png`, fullPage: true });
-
-const line = (page, address) => page.getByRole('row').filter({ has: page.getByRole('button', { name: `Change ${address}`, exact: true }) });
 const dialog = (page, name) => page.getByRole('dialog').filter({ has: page.getByRole('heading', { name }) });
 const adding = (page) => dialog(page, 'Trust an address');
 
@@ -12,13 +8,6 @@ async function openTab(page) {
   await page.goto('./#/crowdsec');
   await page.getByRole('tab', { name: 'Trusted addresses' }).click();
   await expect(line(page, '192.0.2.32/28')).toBeVisible();
-}
-
-async function confirmIdentity(page) {
-  const stepUp = dialog(page, "Confirm it's you");
-  await stepUp.getByLabel('Password').fill('anything');
-  await stepUp.getByLabel('Authenticator code').fill('123456');
-  await stepUp.getByRole('button', { name: 'Confirm' }).click();
 }
 
 // inDays is the value of a date field.

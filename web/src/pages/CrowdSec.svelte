@@ -5,6 +5,7 @@
   // With an old compose.yml, a tab that needs CrowdSec shows `without` instead.
   import { onMount } from 'svelte';
   import { get, describe } from '../lib/api.js';
+  import { isOldCompose } from '../lib/oldcompose.js';
   import { link } from '../lib/router.js';
   import CrowdSecNotices from '../components/CrowdSecNotices.svelte';
   import CrowdSecSwitch from '../components/CrowdSecSwitch.svelte';
@@ -53,7 +54,7 @@
     {/each}
   </div>
   <div id="panel-{tab.id}" class="stack" role="tabpanel" aria-labelledby="tab-{tab.id}">
-    {#if status?.problem === 'old_compose' && tab.without}
+    {#if isOldCompose(status?.problem) && tab.without}
       <div class="card">{tab.without}</div>
     {:else}
       <tab.component {status} recheck={load} />
