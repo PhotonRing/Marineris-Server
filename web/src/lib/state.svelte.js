@@ -3,7 +3,7 @@ import { get, post, api, setCsrf, SIGNED_OUT } from './api.js';
 import { createPasskey, getPasskey } from './webauthn.js';
 
 export const app = $state({
-  meta: null, // { name, version, listener, setup_complete, ui_host }
+  meta: null, // { name, listener, setup_complete, ui_host }
   session: null, // { user, csrf_token, method, ... }
   visitorsHub: null, // the Hub of someone who is not signed in, while it is open to them
   loading: true,

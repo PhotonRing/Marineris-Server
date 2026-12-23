@@ -49,7 +49,6 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request, rc *reqCtx) 
 	return ok(w, map[string]any{
 		"name":           "Marineris",
 		"brand":          b,
-		"version":        s.Version,
 		"listener":       rc.listener,
 		"setup_complete": rc.settings.SetupComplete,
 		"ui_host":        rc.settings.UIHost,

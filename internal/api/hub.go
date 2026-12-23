@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -35,23 +36,29 @@ type hubTile struct {
 type iconResolver struct {
 	s          *Server
 	ctx        context.Context
-	versions   map[string]time.Time // service icons by "stack/service"
+	address    string                                   // of an icon, %d being the route's id
+	find       func(context.Context) []docker.Container // what list keeps
+	versions   map[string]time.Time                     // service icons by "stack/service"
 	containers []docker.Container
 	listed     bool
 	mains      map[string]string // stack → main service
 }
 
 func (s *Server) newIconResolver(ctx context.Context) (*iconResolver, error) {
+	return s.iconResolverFor(ctx, "/api/hub/icons/%d", s.listContainers)
+}
+
+func (s *Server) iconResolverFor(ctx context.Context, address string, find func(context.Context) []docker.Container) (*iconResolver, error) {
 	v, err := s.Store.ImageVersions(ctx, store.ImageService)
 	if err != nil {
 		return nil, err
 	}
-	return &iconResolver{s: s, ctx: ctx, versions: v, mains: map[string]string{}}, nil
+	return &iconResolver{s: s, ctx: ctx, address: address, find: find, versions: v, mains: map[string]string{}}, nil
 }
 
 func (ir *iconResolver) list() []docker.Container {
 	if !ir.listed {
-		ir.containers, ir.listed = ir.s.listContainers(ir.ctx), true
+		ir.containers, ir.listed = ir.find(ir.ctx), true
 	}
 	return ir.containers
 }
@@ -103,7 +110,7 @@ func (ir *iconResolver) url(rt *store.Route) string {
 	if !own && service == "" {
 		return ""
 	}
-	return "/api/hub/icons/" + strconv.FormatInt(rt.ID, 10) + "?v=" + strconv.FormatInt(version.UnixNano(), 36)
+	return fmt.Sprintf(ir.address, rt.ID) + "?v=" + strconv.FormatInt(version.UnixNano(), 36)
 }
 
 // hubRoutes are the routes shows admits, with the title and in the order of
@@ -175,16 +182,21 @@ func (s *Server) handleHubIcon(w http.ResponseWriter, r *http.Request, rc *reqCt
 	if err != nil {
 		return err
 	}
+	return ir.serve(w, rt)
+}
+
+// serve answers with the hub icon of a route.
+func (ir *iconResolver) serve(w http.ResponseWriter, rt *store.Route) error {
 	service, own, _ := ir.resolve(rt)
 	switch {
 	case own:
-		ic, err := s.Store.GetRouteIcon(ctx, id)
+		ic, err := ir.s.Store.GetRouteIcon(ir.ctx, rt.ID)
 		if err != nil {
 			return err
 		}
 		serveImage(w, &store.Image{ContentType: ic.ContentType, Data: ic.Data})
 	case service != "":
-		im, err := s.Store.GetImage(ctx, store.ImageService, service)
+		im, err := ir.s.Store.GetImage(ir.ctx, store.ImageService, service)
 		if err != nil {
 			return err
 		}

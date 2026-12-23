@@ -257,7 +257,7 @@ func TestAnOpenHubAddsOneRuleBeforeTheWebInterfaces(t *testing.T) {
             - ^/assets/[A-Za-z0-9_-]+\.(css|js)$
             - ^/branding/(theme\.json|favicon-32\.png|icon-192\.png|background\.webp|wordmark\.svg)$
             - ^/api/visitors/hub$
-            - ^/api/visitors/icons/[0-9]+(\?.*)?$
+            - ^/api/visitors/icons/[0-9]+/image(\?.*)?$
             - ^/api/visitors/brand/(favicon|logo|background)(\?.*)?$
 `
 	const own = "        - domain:\n            - " + host + "\n          policy: two_factor\n"

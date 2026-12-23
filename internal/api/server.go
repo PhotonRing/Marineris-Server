@@ -187,6 +187,9 @@ type Server struct {
 	// sharingMu orders the choices about sharing detected attacks (sharing.go).
 	sharingMu sync.Mutex
 
+	// recent is Docker's list of containers, for Visitors (visitors.go).
+	recent recentContainers
+
 	// bg tracks background applies (see applyAsync).
 	bg sync.WaitGroup
 }
@@ -252,6 +255,8 @@ func (s *Server) common(listener string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
+		// No robots.txt: search engines that obey one never read this.
+		h.Set("X-Robots-Tag", "noindex")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")

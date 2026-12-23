@@ -24,6 +24,8 @@ test.beforeAll(async ({ browser }) => {
       name, host: `${name}.${DOMAIN}`, kind: 'container', target: { container: 'demo-hello', port: 80 }, auth, enabled: true, hub: { visibility },
     }));
   }
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><circle cx="24" cy="24" r="20" fill="#e8743b"/></svg>';
+  for (const r of made) await call('PUT', `/api/routes/${r.id}/icon`, { data: Buffer.from(svg).toString('base64') });
   await setHub(call, true);
   await ctx.dispose();
   const page = await (await browser.newContext()).newPage();
@@ -59,7 +61,8 @@ test('someone who is not signed in sees the apps shown to everyone, then signs i
   }).toPass({ timeout: 20_000 });
   await visit(() => page.goto(UI));
   await expect(page.locator('a.tile')).toHaveAttribute('href', `https://welcome.${DOMAIN}/`);
-  expect(asked.filter((p) => p.startsWith('/api/'))).toEqual(['/api/meta', '/api/visitors/hub']);
+  expect(asked.filter((p) => p.startsWith('/api/'))).toEqual(['/api/meta', '/api/visitors/hub', `/api/visitors/icons/${made[0].id}/image`]);
+  expect(await page.locator('a.tile img').evaluateAll((all) => all.map((img) => img.naturalWidth))).toEqual([48]);
   expect(problems).toEqual([]);
   // Reloading often shows the same page: nothing it asks for has the rate limit
   // of the sign-ins (20 a minute).

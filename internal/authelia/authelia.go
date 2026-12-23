@@ -92,7 +92,7 @@ var visitorsPaths = []string{
 	`^/assets/[A-Za-z0-9_-]+\.(css|js)$`,
 	`^/branding/(theme\.json|favicon-32\.png|icon-192\.png|background\.webp|wordmark\.svg)$`,
 	`^/api/visitors/hub$`,
-	`^/api/visitors/icons/[0-9]+(\?.*)?$`,
+	`^/api/visitors/icons/[0-9]+/image(\?.*)?$`,
 	`^/api/visitors/brand/(favicon|logo|background)(\?.*)?$`,
 }
 

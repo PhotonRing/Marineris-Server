@@ -497,6 +497,9 @@ networks:
 
 	// --- The Hub, opened to people who are not signed in -------------------
 	hubIsOpenedToVisitors(t, a, secret)
+	if crowdsec {
+		aLargeHubIsReloaded(t, a, secret)
+	}
 
 	// --- Overview and audit ---------------------------------------------
 	ov := a.must("GET", "/api/overview", nil)

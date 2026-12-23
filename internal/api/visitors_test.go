@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -65,14 +66,26 @@ func TestVisitorsSeeTheAppsShownToEveryoneAndNothingElse(t *testing.T) {
 	t.Parallel()
 	e, owner := visitorsEnv(t)
 	mustDo(t, owner, "PUT", "/api/branding", map[string]any{"name": "Olympus", "accent": "#e8743b"})
-	r := mustDo(t, e.edgeClient(), "GET", visitorsHubPath, nil)
+	version := regexp.MustCompile(`\?v=[a-z0-9]+`)
 	// The whole answer: a new field is a new thing told to strangers.
-	want := `{"title":"Marineris","background":false,"brand":{"name":"Olympus","accent":"#e8743b"},"tiles":[` +
-		`{"id":1,"title":"photos","subtitle":"","url":"https://photos.example.com/"},` +
-		`{"id":6,"title":"The blog","subtitle":"News of Mars","url":"https://blog.example.com/news/"}]}`
-	if got := strings.TrimSpace(string(r.Raw)); got != want {
-		t.Errorf("the Visitors' Hub:\n%s\nwant:\n%s", got, want)
+	answer := func(what, images, icon string) {
+		t.Helper()
+		r := mustDo(t, e.edgeClient(), "GET", visitorsHubPath, nil)
+		want := `{"title":"Marineris","background":false,"brand":{"name":"Olympus","accent":"#e8743b",` + images + `},"tiles":[` +
+			`{"id":1,"title":"photos","subtitle":"","url":"https://photos.example.com/","icon":""},` +
+			`{"id":6,"title":"The blog","subtitle":"News of Mars","url":"https://blog.example.com/news/","icon":"` + icon + `"}]}`
+		if got := version.ReplaceAllString(strings.TrimSpace(string(r.Raw)), "?v="); got != want {
+			t.Errorf("the Visitors' Hub, %s:\n%s\nwant:\n%s", what, got, want)
+		}
 	}
+	answer("without images", `"favicon":"","logo":"","background":""`, "")
+	for _, image := range []string{"favicon", "logo", "background"} {
+		mustDo(t, owner, "PUT", "/api/branding/"+image, map[string]any{"data": svgIcon})
+	}
+	mustDo(t, owner, "PUT", "/api/routes/6/icon", map[string]any{"data": svgIcon})
+	answer("with images", `"favicon":"/api/visitors/brand/favicon?v=","logo":"/api/visitors/brand/logo?v=","background":"/api/visitors/brand/background?v="`,
+		"/api/visitors/icons/6/image?v=")
+
 	// Whatever is stored, a route that is not Public is not shown.
 	if _, err := e.openDB().Exec(`UPDATE routes SET hub_visibility = 'everyone'`); err != nil {
 		t.Fatal(err)
@@ -82,10 +95,136 @@ func TestVisitorsSeeTheAppsShownToEveryoneAndNothingElse(t *testing.T) {
 	}
 }
 
+// imagesOf are the addresses of the images an answer of the Visitors' Hub gives.
+func imagesOf(r resp) []string {
+	return regexp.MustCompile(`/api/[^"]+`).FindAllString(string(r.Raw), -1)
+}
+
+func TestVisitorsGetTheImagesOfTheirHub(t *testing.T) {
+	t.Parallel()
+	e, owner := visitorsEnv(t)
+	for _, image := range []string{"favicon", "logo", "background"} {
+		mustDo(t, owner, "PUT", "/api/branding/"+image, map[string]any{"data": svgIcon})
+	}
+	// An icon of its own, and one that follows a stack's service.
+	mustDo(t, owner, "PUT", "/api/routes/6/icon", map[string]any{"data": pngPixel})
+	mustDo(t, owner, "POST", "/api/stacks", map[string]any{"name": "media", "compose": testCompose})
+	mustDo(t, owner, "PUT", "/api/stacks/media/icons/jellyfin", map[string]any{"data": svgIcon})
+	films := withHub(routeBody("films", store.AuthNone), "everyone")
+	films["kind"], films["target"] = "container", map[string]any{"container": "media-jellyfin-1", "port": 8096}
+	mustDo(t, owner, "POST", "/api/routes", films)
+
+	visitor := e.edgeClient()
+	images := imagesOf(visitor.do("GET", visitorsHubPath, nil))
+	if len(images) != 5 {
+		t.Fatalf("images: %q, want three of the brand and two icons", images)
+	}
+	rules := e.accessRules()
+	for _, address := range images {
+		r := visitor.do("GET", address, nil)
+		if ct := r.Header.Get("Content-Type"); r.Status != 200 || !strings.HasPrefix(ct, "image/") || !strings.Contains(r.Header.Get("Content-Security-Policy"), "sandbox") {
+			t.Errorf("%s: %d %q", address, r.Status, ct)
+		}
+		if policyFor(t, rules, "GET", address) != "bypass" {
+			t.Errorf("Authelia does not let a Visitor get %s", address)
+		}
+	}
+	for _, name := range []string{"theme", "Logo", "logo.svg", "media"} {
+		if r := visitor.do("GET", "/api/visitors/brand/"+name, nil); r.Status != 404 {
+			t.Errorf("brand image %s: %d %s", name, r.Status, r.Raw)
+		}
+	}
+	if policyFor(t, rules, "GET", "/api/branding/logo") == "bypass" {
+		t.Error("the images of the sign-in's API are open to Visitors")
+	}
+}
+
+// An icon is served with its tile. Without it, the answer is the one for a
+// route that does not exist.
+func TestVisitorsGetTheIconsOfTheirTilesOnly(t *testing.T) {
+	t.Parallel()
+	e, _ := restrictedEnv(t)
+	owner := e.signedIn(testUser)
+	openHub(t, owner, true)
+	visitor := e.edgeClient()
+	image := func(id any) resp { return visitor.do("GET", fmt.Sprintf("/api/visitors/icons/%v/image", id), nil) }
+	unknown := image(9999)
+	if unknown.Status != 404 || unknown.code() != "not_found" {
+		t.Fatalf("an unknown route: %d %s", unknown.Status, unknown.Raw)
+	}
+	check := func(what string, id any, shown bool) {
+		t.Helper()
+		switch r := image(id); {
+		case shown && r.Status != 200:
+			t.Errorf("%s: %d %s", what, r.Status, r.Raw)
+		case !shown && (r.Status != 404 || string(r.Raw) != string(unknown.Raw) || r.Header.Get("Cache-Control") != unknown.Header.Get("Cache-Control")):
+			t.Errorf("%s: %d %s, want the answer for an unknown route", what, r.Status, r.Raw)
+		}
+	}
+	ids := map[string]any{}
+	for _, auth := range []string{store.AuthNone, store.AuthAuthelia, store.AuthRestricted} {
+		for _, visibility := range []string{"hidden", "users", "everyone"} {
+			for _, enabled := range []bool{true, false} {
+				name := fmt.Sprintf("%s-%s-%v", auth, visibility, enabled)
+				var groups []string
+				if auth == store.AuthRestricted {
+					groups = []string{"family"}
+				}
+				body := routeBody(name, auth, groups...)
+				if visibility != "everyone" || auth == store.AuthNone {
+					withHub(body, visibility)
+				}
+				body["enabled"] = enabled
+				id := mustDo(t, owner, "POST", "/api/routes", body).Body["id"]
+				mustDo(t, owner, "PUT", fmt.Sprintf("/api/routes/%v/icon", id), map[string]any{"data": svgIcon})
+				if visibility == "everyone" && auth != store.AuthNone {
+					// The API refuses it; the answer holds whatever is stored.
+					if _, err := e.openDB().Exec(`UPDATE routes SET hub_visibility = 'everyone' WHERE id = ?`, id); err != nil {
+						t.Fatal(err)
+					}
+				}
+				ids[name] = id
+				check(name, id, name == store.AuthNone+"-everyone-true")
+			}
+		}
+	}
+	bare := mustDo(t, owner, "POST", "/api/routes", withHub(routeBody("bare", store.AuthNone), "everyone")).Body["id"]
+	check("a tile without an icon", bare, false)
+	for _, id := range []string{"x", "0", "-1", "01", "99999999999999999999"} {
+		check("id "+id, id, false)
+	}
+	// Hidden, the icon goes with the tile.
+	shown := store.AuthNone + "-everyone-true"
+	mustDo(t, owner, "PUT", fmt.Sprintf("/api/routes/%v", ids[shown]), withHub(routeBody(shown, store.AuthNone), "users"))
+	check("no longer shown to everyone", ids[shown], false)
+}
+
+// Anyone may ask for the page and its icons, as often as they like: Docker is
+// not asked each time.
+func TestVisitorsShareOneListOfContainers(t *testing.T) {
+	t.Parallel()
+	e, _ := visitorsEnv(t)
+	before := e.docker.listed.Load()
+	for range 20 {
+		e.edgeClient().do("GET", visitorsHubPath, nil)
+		e.edgeClient().do("GET", "/api/visitors/icons/1/image", nil)
+	}
+	if n := e.docker.listed.Load() - before; n > 5 {
+		t.Errorf("Docker was asked %d times for 40 requests", n)
+	}
+}
+
 func TestVisitorsEndpointsIgnoreWhoAsks(t *testing.T) {
 	t.Parallel()
 	e, owner := visitorsEnv(t)
-	want := e.edgeClient().do("GET", visitorsHubPath, nil).Raw
+	mustDo(t, owner, "PUT", "/api/branding/logo", map[string]any{"data": svgIcon})
+	mustDo(t, owner, "PUT", "/api/routes/1/icon", map[string]any{"data": svgIcon})
+	mustDo(t, owner, "PUT", "/api/routes/2/icon", map[string]any{"data": svgIcon}) // for Users only
+	paths := []string{visitorsHubPath, "/api/visitors/brand/logo", "/api/visitors/icons/1/image", "/api/visitors/icons/2/image"}
+	want := map[string]resp{}
+	for _, p := range paths {
+		want[p] = e.edgeClient().do("GET", p, nil)
+	}
 	sessions := func() (n int) {
 		if err := e.openDB().QueryRow(`SELECT count(*) FROM sessions`).Scan(&n); err != nil {
 			t.Fatal(err)
@@ -99,9 +238,11 @@ func TestVisitorsEndpointsIgnoreWhoAsks(t *testing.T) {
 	both := e.autheliaClient("carol")
 	both.cookie = owner.cookie
 	for name, c := range map[string]*client{"Remote-User": named, "a session cookie": withCookie, "both, of two people": both} {
-		r := c.do("GET", visitorsHubPath, nil)
-		if r.Status != 200 || string(r.Raw) != string(want) || r.Header.Get("Set-Cookie") != "" {
-			t.Errorf("%s: %d %s, cookies %q", name, r.Status, r.Raw, r.Header.Get("Set-Cookie"))
+		for i, p := range paths {
+			r := c.do("GET", p, nil)
+			if (r.Status == 200) != (i < 3) || r.Status != want[p].Status || string(r.Raw) != string(want[p].Raw) || r.Header.Get("Set-Cookie") != "" {
+				t.Errorf("%s, %s: %d %s, cookies %q", name, p, r.Status, r.Raw, r.Header.Get("Set-Cookie"))
+			}
 		}
 	}
 	if got := sessions(); got != before {
@@ -114,8 +255,10 @@ func TestVisitorsEndpointsExistOnlyWhileTheHubIsOpen(t *testing.T) {
 	e := newEnv(t)
 	visitor := func(what string, c *client, status int) {
 		t.Helper()
-		if r := c.do("GET", visitorsHubPath, nil); r.Status != status || (status != 200 && r.code() != "not_found") {
-			t.Errorf("%s: %d %s, want %d", what, r.Status, r.Raw, status)
+		for _, p := range []string{visitorsHubPath, "/api/visitors/icons/1/image", "/api/visitors/brand/logo"} {
+			if r := c.do("GET", p, nil); r.Status != status || (status != 200 && r.code() != "not_found") {
+				t.Errorf("%s, %s: %d %s, want %d", what, p, r.Status, r.Raw, status)
+			}
 		}
 	}
 	open := func(on bool) {
@@ -126,7 +269,11 @@ func TestVisitorsEndpointsExistOnlyWhileTheHubIsOpen(t *testing.T) {
 	open(true)
 	visitor("before setup", e.edgeClient(), 404)
 	open(false)
-	e.completeSetup()
+	owner, _ := e.completeSetup()
+	mustDo(t, owner, "POST", "/api/domains", map[string]any{"name": "example.com"})
+	mustDo(t, owner, "POST", "/api/routes", withHub(routeBody("blog", store.AuthNone), "everyone"))
+	mustDo(t, owner, "PUT", "/api/routes/1/icon", map[string]any{"data": svgIcon})
+	mustDo(t, owner, "PUT", "/api/branding/logo", map[string]any{"data": svgIcon})
 	visitor("a new server", e.edgeClient(), 404)
 	open(true)
 	visitor("open", e.edgeClient(), 200)
@@ -329,7 +476,7 @@ func TestAutheliaLetsVisitorsReachTheirListOnly(t *testing.T) {
 	for _, method := range everyMethod {
 		for _, uri := range []string{"/", "/?from=portal", "/assets/index--ZZOtJq9.js", "/assets/index-CM94ljVY.css", "/branding/theme.json",
 			"/branding/favicon-32.png", "/branding/icon-192.png", "/branding/background.webp", "/branding/wordmark.svg", visitorsHubPath,
-			"/api/visitors/icons/12?v=abc", "/api/visitors/brand/logo?v=abc"} {
+			"/api/visitors/icons/12/image?v=abc", "/api/visitors/brand/logo?v=abc"} {
 			if got := passes(method, uri); got != reads(method) {
 				t.Errorf("%s %s: passes=%v", method, uri, got)
 			}
@@ -345,8 +492,8 @@ func TestAutheliaLetsVisitorsReachTheirListOnly(t *testing.T) {
 		"/branding/", "/branding/x.png", "/branding/theme.json/", "/branding/themeXjson", "/branding/logo-full.svg", "/%0a", "/%0A?x", "/x?/", "/index.html",
 		"/api", "/api/", "/api/visitors", "/api/visitors/", "/api/visitors/hub/", "/api/visitors/hub/x", "/api/visitors/hub%0a", "/api/visitors/hub%0a/x",
 		"/api/visitors/hub/../../auth/session", "/api/visitors/hub/%2e%2e/%2e%2e/auth/session", "/api/visitors%2f..%2fauth%2fsession",
-		"/api/visitors/icons/", "/api/visitors/icons/x", "/api/visitors/icons/1x", "/api/visitors/icons/1/x", "/api/visitors/icons/-1", "/api/visitors/icons/1%0a",
-		"/api/visitors/icons/%D9%A1", "/api/visitors/brand/x", "/api/visitors/brand/logo/x", "/API/visitors/hub", "/x/api/visitors/hub",
+		"/api/visitors/icons/", "/api/visitors/icons/1", "/api/visitors/icons/x/image", "/api/visitors/icons/1x/image", "/api/visitors/icons/1/x", "/api/visitors/icons/1/image/x",
+		"/api/visitors/icons/-1/image", "/api/visitors/icons//image", "/api/visitors/icons/1/image%0a", "/api/visitors/icons/1%0a/image", "/api/visitors/icons/%D9%A1/image", "/api/visitors/brand/x", "/api/visitors/brand/logo/x", "/API/visitors/hub", "/x/api/visitors/hub",
 		"//api//auth//session", "/assets/../api/auth/session", "/assets/..%2fapi/auth/session", "/api/auth/session?/", "/api/auth/session#/",
 	} {
 		if passes("GET", uri) {
@@ -370,7 +517,7 @@ func TestAPathSpelledOtherwiseIsAnsweredToNobody(t *testing.T) {
 	t.Parallel()
 	e, _ := visitorsEnv(t)
 	rules := e.accessRules()
-	targets := []string{"", "api/visitors/hub", "api/visitors/icons/1", "assets/x.js"}
+	targets := []string{"", "api/visitors/hub", "api/visitors/icons/1/image", "assets/x.js"}
 	uris := []string{"//", "//api/visitors/hub", "/./api/visitors/hub", "/api//visitors/hub", "/api%2Fvisitors%2Fhub", "/api/visitors%2fhub", "/%3Fapi", "/%3f/api/auth/session",
 		"/api/auth/session/../../../", "/api/auth/session/%2e%2e/%2e%2e/visitors/hub", "/api/auth/session/%2e%2e%2f%2e%2e%2f%2e%2e%2f"}
 	// A value of a path that climbs out of its endpoint.

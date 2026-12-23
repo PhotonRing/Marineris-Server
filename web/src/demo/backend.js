@@ -190,7 +190,7 @@ function overview() {
     containers: { running: db.containers.filter((c) => c.state === 'running').length, total: db.containers.length },
     dns_profiles: db.profiles.length, docker_ok: true, domains: db.domains.length,
     routes: { enabled: db.routes.filter((r) => r.enabled).length, total: db.routes.length },
-    stacks: db.stacks.length, version: db.meta.version,
+    stacks: db.stacks.length, version: db.version,
   };
 }
 

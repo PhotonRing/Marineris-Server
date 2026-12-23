@@ -43,6 +43,13 @@ func hubIsOpenedToVisitors(t *testing.T, a *api, secret string) {
 		"target": map[string]any{"container": "it-web", "port": 8000}, "auth": "none", "enabled": true,
 		"hub": map[string]any{"visibility": "everyone", "title": "Shown app"}})
 	defer a.must("DELETE", fmt.Sprintf("/api/routes/%.0f", shown["id"]), nil)
+	unseen := a.must("POST", "/api/routes", map[string]any{"name": "unseen", "host": "unseen." + zone, "kind": "container",
+		"target": map[string]any{"container": "it-web", "port": 8000}, "auth": "none", "enabled": true})
+	defer a.must("DELETE", fmt.Sprintf("/api/routes/%.0f", unseen["id"]), nil)
+	for _, rt := range []map[string]any{shown, unseen} {
+		a.must("PUT", fmt.Sprintf("/api/routes/%.0f/icon", rt["id"]), map[string]any{"data": "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4="})
+	}
+	icon := func(rt map[string]any) string { return fmt.Sprintf("/api/visitors/icons/%.0f/image", rt["id"]) }
 
 	do := func(c *http.Client, method, path string) (int, string, http.Header) {
 		t.Helper()
@@ -85,9 +92,12 @@ func hubIsOpenedToVisitors(t *testing.T, a *api, secret string) {
 	set(map[string]any{"hub_open_to_visitors": true})
 	page := ""
 	served("the home page for a Visitor", func() error {
-		status, body, _ := do(visitor, "GET", "/")
+		status, body, h := do(visitor, "GET", "/")
 		if status != 200 || !strings.Contains(body, `<div id="app">`) {
 			return fmt.Errorf("%d %q", status, body)
+		}
+		if got := h.Get("X-Robots-Tag"); got != "noindex" {
+			t.Errorf("X-Robots-Tag of the home page: %q", got)
 		}
 		page = body
 		return nil
@@ -110,6 +120,15 @@ func hubIsOpenedToVisitors(t *testing.T, a *api, secret string) {
 	_, answer, _ := do(visitor, "GET", hub)
 	if !strings.Contains(answer, `"tiles":[{"id":`) || strings.Count(answer, `"url"`) != 1 || !strings.Contains(answer, `"url":"https://shown.`+zone+`/"`) {
 		t.Errorf("the Visitors' Hub: %s", answer)
+	}
+	if !strings.Contains(answer, `"icon":"`+icon(shown)+`?v=`) {
+		t.Errorf("no icon on the Visitors' Hub: %s", answer)
+	}
+	if status, _, h := do(visitor, "GET", icon(shown)); status != 200 || h.Get("Content-Type") != "image/svg+xml" {
+		t.Errorf("the icon of a tile: %d %s", status, h.Get("Content-Type"))
+	}
+	if status, body, _ := do(visitor, "GET", icon(unseen)); status != 404 {
+		t.Errorf("the icon of a route shown to Users only: %d %s", status, body)
 	}
 
 	// Every endpoint of the API, whatever the method, and pages of the UI.
@@ -171,6 +190,8 @@ func hubIsOpenedToVisitors(t *testing.T, a *api, secret string) {
 			t.Errorf("%s: %s", p, body)
 		}
 	}
+	nobody(icon(shown), 200)
+	nobody(icon(unseen), 404)
 	refusedToBoth(halfway, "after the password alone")
 
 	set(map[string]any{"hub_open_to_visitors": false})

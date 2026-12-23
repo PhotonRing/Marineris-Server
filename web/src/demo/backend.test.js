@@ -17,7 +17,9 @@ async function demo(t) {
 
 test('the demo starts and answers', async (t) => {
   const handle = await demo(t);
-  assert.equal((await handle('GET', '/api/meta')).status, 200);
+  const meta = await handle('GET', '/api/meta');
+  assert.equal(meta.status, 200);
+  assert.ok(!('version' in meta.data));
 });
 
 test('Hub visibility follows the rules of the server', async (t) => {

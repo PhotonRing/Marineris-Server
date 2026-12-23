@@ -15,6 +15,7 @@
     <div class="tiles">
       {#each hub.tiles as t (t.id)}
         <a class="tile" href={t.url} target="_blank" rel="noopener noreferrer">
+          {#if t.icon}<img class="tile-icon" src={t.icon} alt="" loading="lazy" />{/if}
           <span class="tile-text">
             <span class="tile-title">{t.title}</span>
             {#if t.subtitle}<span class="tile-sub muted">{t.subtitle}</span>{/if}

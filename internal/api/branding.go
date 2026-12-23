@@ -18,6 +18,9 @@ import (
 // colour and three images. They are public (the login page uses them).
 var brandAssets = map[string]bool{"favicon": true, "logo": true, "background": true}
 
+// brandingPrefix is where the UI gets the images from.
+const brandingPrefix = "/api/branding/"
+
 var accentRE = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 // DefaultBrandName is shown when no name is set.
@@ -47,7 +50,7 @@ func (s *Server) brand(ctx context.Context, st store.Settings) (brand, error) {
 		if !ok {
 			return ""
 		}
-		return "/api/branding/" + asset + "?v=" + strconv.FormatInt(t.UnixNano(), 36)
+		return brandingPrefix + asset + "?v=" + strconv.FormatInt(t.UnixNano(), 36)
 	}
 	b.Favicon, b.Logo, b.Background = url("favicon"), url("logo"), url("background")
 	return b, nil

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/photonring/marineris-server/internal/auth"
+	"github.com/photonring/marineris-server/internal/caddy"
 	"github.com/photonring/marineris-server/internal/golden"
 	"github.com/photonring/marineris-server/internal/store"
 )
@@ -332,7 +333,8 @@ func TestSecurityHeaders(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	for _, base := range []string{e.edge.URL, e.local.URL} {
-		for _, p := range []string{"/", "/api/health", "/api/nope"} {
+		for _, p := range []string{"/", "/stacks/x", "/assets/index.js", "/robots.txt", "/api/health", "/api/nope", "/api/overview", visitorsHubPath,
+			"//api/health", caddy.PortalPasskeyPath + "/", caddy.PortalLinkPath + "/nope"} {
 			res, err := http.Get(base + p)
 			if err != nil {
 				t.Fatal(err)
@@ -342,6 +344,9 @@ func TestSecurityHeaders(t *testing.T) {
 				if res.Header.Get(h) == "" {
 					t.Errorf("%s%s missing %s", base, p, h)
 				}
+			}
+			if got := res.Header.Get("X-Robots-Tag"); got != "noindex" {
+				t.Errorf("%s%s: X-Robots-Tag %q", base, p, got)
 			}
 			if !strings.Contains(res.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
 				t.Error("CSP must forbid framing")
@@ -355,6 +360,25 @@ func TestSecurityHeaders(t *testing.T) {
 	res, _ = http.Get(e.local.URL + "/api/meta")
 	if res.Header.Get("Cache-Control") != "no-store" {
 		t.Error("API responses must not be cached")
+	}
+}
+
+func TestTheVersionIsOnlyOnTheDashboard(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	noVersion := func(who string, c *client) {
+		t.Helper()
+		r := c.do("GET", "/api/meta", nil)
+		if _, told := r.Body["version"]; r.Status != 200 || told {
+			t.Errorf("%s: %d %s", who, r.Status, r.Raw)
+		}
+	}
+	noVersion("before setup", e.edgeClient())
+	owner, _ := e.completeSetup()
+	noVersion("not signed in", e.edgeClient())
+	noVersion("the Owner", owner)
+	if got := mustDo(t, owner, "GET", "/api/overview", nil).Body["version"]; got != "test" {
+		t.Errorf("on the Dashboard: %v", got)
 	}
 }
 

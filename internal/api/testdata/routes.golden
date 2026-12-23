@@ -67,7 +67,9 @@ GET    /api/stacks/{name}/services                authed  admin  both
 GET    /api/system/stats                          authed  admin  both
 GET    /api/users                                 authed  admin  both
 GET    /api/users/{id}                            authed  admin  both
+GET    /api/visitors/brand/{asset}                visitors anyone edge
 GET    /api/visitors/hub                          visitors anyone edge
+GET    /api/visitors/icons/{id}/image             visitors anyone edge
 GET    /api/volumes                               authed  admin  both
 POST   /api/account/authelia-passkeys             stepup  user   both
 POST   /api/account/passkeys/begin                stepup  user   both

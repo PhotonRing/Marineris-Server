@@ -74,7 +74,8 @@ export function seed() {
     route(4, 'docs', 'docs.valles.example', 'static', { folder: 'docs' }, 'none', { visibility: 'everyone', title: 'Documentation', subtitle: 'Static site' }, 1500),
   ];
   return {
-    meta: { listener: 'edge', name: 'Marineris', setup_complete: true, ui_host: 'mars.example', version: `${VERSION} (demo)` },
+    meta: { listener: 'edge', name: 'Marineris', setup_complete: true, ui_host: 'mars.example' },
+    version: `${VERSION} (demo)`,
     user: admin,
     // The Users page (admin is the Owner).
     // Marc has Léa's e-mail: both are flagged.

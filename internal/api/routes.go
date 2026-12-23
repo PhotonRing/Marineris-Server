@@ -151,6 +151,8 @@ func (s *Server) table() []Route {
 		// A new path also needs a place on Authelia's list (visitorsPaths,
 		// internal/authelia).
 		{G, visitorsPrefix + "hub", Visitors, Anyone, false, s.handleVisitorsHub},
+		{G, visitorsPrefix + "icons/{id}/image", Visitors, Anyone, false, s.handleVisitorsIcon},
+		{G, visitorsPrefix + "brand/{asset}", Visitors, Anyone, false, s.handleBrandingAsset},
 
 		// Hub (app launcher) and system widgets
 		{G, "/api/hub", Authed, AnyUser, false, s.handleHub},
