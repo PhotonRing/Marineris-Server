@@ -93,8 +93,39 @@ A failure is logged and left to the next pass; it never undoes the change.
 
 | Listener | Reachable from | Serves |
 |---|---|---|
-| edge `:8080` | Caddy, as `marineris-ui` on the `ui` network; never the `crowdsec` network | nothing but `/api/health` and `/api/meta` before setup; the UI after setup (behind Authelia by default) |
-| local `:8081` | host loopback `127.0.0.1:8081` (SSH tunnel); never a container of the `crowdsec` network | first-run setup, break-glass login (not affected by edge lockouts) |
+| edge `:8080` | Caddy, as `marineris-ui` on the `ui` network; never the `crowdsec` network | nothing but `/api/health` and `/api/meta` before setup; the UI after setup (behind Authelia by default), and the [Visitors' Hub](#the-hub-of-visitors) while it is open |
+| local `:8081` | host loopback `127.0.0.1:8081` (SSH tunnel); never a container of the `crowdsec` network | first-run setup, break-glass login (not affected by edge lockouts); never the Visitors' Hub |
+
+## The Hub of Visitors
+
+Closed by default. When an Administrator opens it, people who are not signed in
+get the Hub at the usual address, with the routes shown to everyone only
+([ADR 0007](adr/0007-visitors-get-a-short-list-of-paths.md)):
+
+- **Authelia** gets one more rule for the host of the web interface, before the
+  one that asks for two factors: `bypass`, for GET and HEAD, on a short list of
+  exact paths (`visitorsPaths` in `internal/authelia/authelia.go`). They are the
+  home page, the built files, a few brand files and `/api/visitors/*`. With the
+  Hub closed, the generated configuration has no trace of it. Caddy's
+  configuration is the same either way.
+- **Marineris** serves `/api/visitors/hub`, `/api/visitors/icons/{id}/image` and
+  `/api/visitors/brand/{asset}`, which ignore any identity in the request. It
+  reads the setting on each request, so closing the Hub works before Authelia
+  has restarted.
+- **The page**: on `/`, the UI asks for `/api/meta` without following redirects.
+  A redirect means that Authelia is in front and nobody is signed in: it then
+  asks for the Visitors' Hub. Without Authelia in front, `/api/meta` answers and
+  says whether someone is signed in. **Sign in** loads `/hub`, which is not on
+  the list: Authelia, or Marineris's own page without it, asks for the sign-in.
+
+The edge listener refuses paths that Authelia and Marineris could read
+differently (`..`, `//`, an encoded slash), so what Authelia let through is what
+is answered.
+
+A route holds who finds it on the Hub: `hidden`, `users` or `everyone`, the last
+for a Public route only. Two functions decide who sees a tile and its icon,
+`OnUsersHub` and `OnVisitorsHub` (`internal/store/routes.go`); OIDC clients have
+no part in it.
 
 ## Hub metrics
 
@@ -104,7 +135,9 @@ counters are per namespace, so compose.yml bind-mounts the host's
 `/proc/1/net/dev` read-only at `/host/net-dev` (counters only, no other host
 information). Hub icons, service icons and branding images are stored in the database and
 served by Marineris (the browser never loads third-party images); remote
-icons are downloaded once over HTTPS from public addresses only. After a stack
+icons are downloaded once over HTTPS from public addresses only. The addresses
+of the icons all end with the same name (`/image`): CrowdSec takes many different
+names without a file extension, asked for within seconds, for a crawl. After a stack
 is deployed, Marineris looks up an icon for each service that has none on the
 dashboard-icons CDN (cdn.jsdelivr.net), by its `io.marineris.icon` label or
 its image name: the only request it makes without being asked to.

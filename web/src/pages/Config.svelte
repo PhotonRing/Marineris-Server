@@ -284,7 +284,7 @@
             {/each}
           </tbody>
         </table>
-        <p class="muted small mt">Users and groups beyond the administrator come in Phase 2.</p>
+        <p class="muted small mt">Add and change them on the <a href="/users" use:link>Users</a> and <a href="/groups" use:link>Groups</a> pages.</p>
       </div>
     {/if}
   {:else if view === 'history'}
