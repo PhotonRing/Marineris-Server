@@ -7,8 +7,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test, expect } from '@playwright/test';
-import { DOMAIN, PASSWORD, PORTAL, autheliaFirstFactor, autheliaSecondFactor, freshCode, newUser, openSignIn, owner, ownerAPI, waitServed } from './helpers.js';
+import { test, expect, DOMAIN, PASSWORD, PORTAL, autheliaFirstFactor, autheliaSecondFactor, freshCode, newUser, openSignIn, owner, ownerAPI, waitServed } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -310,7 +309,6 @@ test('nobody signs in through a client that is off', async ({ browser }) => {
 
   const { ctx, call } = await ownerAPI();
   await call('POST', `/api/oidc-clients/${publicClient.id}/disable`);
-  // Authelia has just restarted: the browser may lose a request (openSignIn).
   await waitServed(page, `${APP}/refresh`, (p) => p.getByText('invalid_client').first().waitFor({ timeout: 10_000 }).then(() => true, () => false));
   await waitServed(page, `${APP}/login`, async (p) => p.url().startsWith(PORTAL)
     && p.getByText('invalid_client').first().waitFor({ timeout: 10_000 }).then(() => true, () => false));

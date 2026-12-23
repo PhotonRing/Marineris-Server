@@ -1,9 +1,8 @@
 // Users and Groups against the real stack (playwright.stack.config.js): the
 // Owner invites someone, who accepts on the portal's host and signs in
 // through Authelia; Disable, Reset links and a passkey Invite.
-import { test, expect } from '@playwright/test';
 import { watchConsole } from '../tests/helpers.js';
-import { DOMAIN, HELLO, OPS, PASSWORD, PORTAL, UI, autheliaFirstFactor, autheliaSecondFactor, autheliaSignIn, freshCode, openSignIn, owner as OWNER, ownerAPI } from './helpers.js';
+import { test, expect, DOMAIN, HELLO, OPS, PASSWORD, PORTAL, UI, autheliaFirstFactor, autheliaSecondFactor, autheliaSignIn, freshCode, openSignIn, owner as OWNER, ownerAPI } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 

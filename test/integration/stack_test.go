@@ -228,6 +228,8 @@ func caddyAdminVolume(t *testing.T) string {
 	return name
 }
 
+// TestStack prepares the stack once (first-run setup, certificates, the routes
+// "web", "secure" and "ops"), then runs its parts in order.
 func TestStack(t *testing.T) {
 	a := &api{t: t}
 	waitFor(t, "marineris", 2*time.Minute, func() error {
@@ -324,25 +326,25 @@ networks:
     external: true
     name: marineris-apps
 `
-	a.must("POST", "/api/stacks", map[string]any{"name": "demo", "compose": compose})
-	a.must("POST", "/api/stacks/demo/deploy", nil)
+	a.must("POST", "/api/stacks", map[string]any{"name": "it-demo", "compose": compose})
+	a.must("POST", "/api/stacks/it-demo/deploy", nil)
 
 	// An unsafe setting waits for the Owner, then the stack deploys.
-	saved := a.must("POST", "/api/stacks", map[string]any{"name": "unsafe",
+	saved := a.must("POST", "/api/stacks", map[string]any{"name": "it-unsafe",
 		"compose": "services:\n  app:\n    image: caddy:2.11-alpine\n    container_name: it-unsafe\n    command: [caddy, respond]\n    cap_add: [SYS_PTRACE]\n"})
-	if c, body, _ := a.do("POST", "/api/stacks/unsafe/deploy", nil); saved["policy"] != "waiting" || c != 422 || body["code"] != "waits_for_owner" {
+	if c, body, _ := a.do("POST", "/api/stacks/it-unsafe/deploy", nil); saved["policy"] != "waiting" || c != 422 || body["code"] != "waits_for_owner" {
 		t.Fatalf("unsafe stack: saved as %v, deployment answered %d %v", saved["policy"], c, body)
 	}
 	if c, _, _ := a.do("GET", "/api/containers/it-unsafe", nil); c != 404 {
 		t.Fatalf("the unsafe stack has a container before it is accepted (HTTP %d)", c)
 	}
-	a.must("POST", "/api/stacks/unsafe/accept", map[string]any{"version": saved["version"],
+	a.must("POST", "/api/stacks/it-unsafe/accept", map[string]any{"version": saved["version"],
 		"settings": []map[string]string{{"service": "app", "setting": "cap_add", "value": "SYS_PTRACE"}}})
-	a.must("POST", "/api/stacks/unsafe/deploy", nil)
+	a.must("POST", "/api/stacks/it-unsafe/deploy", nil)
 	if d := a.must("GET", "/api/containers/it-unsafe", nil); d["state"] != "running" {
 		t.Fatalf("the accepted stack is %v", d["state"])
 	}
-	a.must("DELETE", "/api/stacks/unsafe", nil)
+	a.must("DELETE", "/api/stacks/it-unsafe", nil)
 
 	a.must("POST", "/api/routes", map[string]any{"name": "web", "host": "web." + zone, "kind": "container",
 		"target": map[string]any{"container": "it-web", "port": 8000}, "auth": "none", "enabled": true})
@@ -400,121 +402,155 @@ networks:
 		}
 		return nil
 	})
+	// --- The parts --------------------------------------------------------
+	// Each needs only what is above, so that run.sh can run one alone. A part
+	// that fails may leave the stack broken: the next ones do not run.
+	part := func(name string, fn func(t *testing.T)) {
+		t.Helper()
+		if !t.Run(name, func(t *testing.T) {
+			parent := a.t
+			a.t = t
+			defer func() { a.t = parent }()
+			fn(t)
+		}) {
+			t.FailNow()
+		}
+	}
+	crowdsecPart := func(name string, fn func(t *testing.T)) {
+		t.Helper()
+		part(name, func(t *testing.T) {
+			if !crowdsec {
+				t.Skip("IT_CROWDSEC=0")
+			}
+			fn(t)
+		})
+	}
+
 	// --- Signing in survives Authelia's restarts (sessions in Valkey) ------
-	sessionSurvivesRestarts(t, a, secret)
+	part("sessions", func(t *testing.T) { sessionSurvivesRestarts(t, a, secret) })
 
 	// Unknown hosts get nothing useful.
-	if status, _, _ := edgeGet(t, "https://unknown."+zone+"/", nil); status == 200 {
-		t.Fatal("unknown host served content")
-	}
+	part("unknown-host", func(t *testing.T) {
+		if status, _, _ := edgeGet(t, "https://unknown."+zone+"/", nil); status == 200 {
+			t.Fatal("unknown host served content")
+		}
+	})
 
 	// --- Stack services: status, edit and recreate, restart, update -------
-	sv := a.must("GET", "/api/stacks/demo/services", nil)
-	if sv["main"] != "web" || sv["state"] != "running" {
-		t.Fatalf("stack services: %v", sv)
-	}
-	before := a.must("GET", "/api/containers/it-web", nil)
-	a.must("PUT", "/api/stacks/demo/services/web", map[string]any{
-		"environment": []map[string]string{{"key": "GREETING", "value": "hello"}},
-		"labels":      []map[string]string{{"key": "io.marineris.main", "value": "true"}},
-		"mounts":      []map[string]any{{"type": "volume", "source": "files", "target": "/srv/files", "read_only": true}},
-		"deploy":      true,
-	})
-	after := a.must("GET", "/api/containers/it-web", nil)
-	if after["id"] == before["id"] || !strings.Contains(fmt.Sprint(after["env"]), "GREETING=") {
-		t.Fatalf("the edited service was not recreated with its new environment: %v", after["env"])
-	}
-	if !strings.Contains(fmt.Sprint(after["mounts"]), "demo_files:/srv/files") || fmt.Sprint(after["labels"].(map[string]any)["io.marineris.main"]) != "true" {
-		t.Fatalf("the new volume or label is missing: %v %v", after["mounts"], after["labels"])
-	}
-	a.must("POST", "/api/stacks/demo/services/web/restart", nil)
-	a.must("POST", "/api/stacks/demo/services/web/update", nil)
-	waitFor(t, "the recreated service behind its route", time.Minute, func() error {
-		if status, _, _ := edgeGet(t, "https://web."+zone+"/", nil); status != 200 {
-			return fmt.Errorf("status %d", status)
+	part("stack-services", func(t *testing.T) {
+		sv := a.must("GET", "/api/stacks/it-demo/services", nil)
+		if sv["main"] != "web" || sv["state"] != "running" {
+			t.Fatalf("stack services: %v", sv)
 		}
-		return nil
-	})
+		before := a.must("GET", "/api/containers/it-web", nil)
+		a.must("PUT", "/api/stacks/it-demo/services/web", map[string]any{
+			"environment": []map[string]string{{"key": "GREETING", "value": "hello"}},
+			"labels":      []map[string]string{{"key": "io.marineris.main", "value": "true"}},
+			"mounts":      []map[string]any{{"type": "volume", "source": "files", "target": "/srv/files", "read_only": true}},
+			"deploy":      true,
+		})
+		after := a.must("GET", "/api/containers/it-web", nil)
+		if after["id"] == before["id"] || !strings.Contains(fmt.Sprint(after["env"]), "GREETING=") {
+			t.Fatalf("the edited service was not recreated with its new environment: %v", after["env"])
+		}
+		if !strings.Contains(fmt.Sprint(after["mounts"]), "it-demo_files:/srv/files") || fmt.Sprint(after["labels"].(map[string]any)["io.marineris.main"]) != "true" {
+			t.Fatalf("the new volume or label is missing: %v %v", after["mounts"], after["labels"])
+		}
+		a.must("POST", "/api/stacks/it-demo/services/web/restart", nil)
+		a.must("POST", "/api/stacks/it-demo/services/web/update", nil)
+		waitFor(t, "the recreated service behind its route", time.Minute, func() error {
+			if status, _, _ := edgeGet(t, "https://web."+zone+"/", nil); status != 200 {
+				return fmt.Errorf("status %d", status)
+			}
+			return nil
+		})
 
-	// --- Renaming a running stack keeps its data and its routes ----------
-	a.must("POST", "/api/stacks/demo/rename", map[string]any{"name": "demo-renamed"})
-	moved := a.must("GET", "/api/containers/it-web", nil)
-	if moved["stack"] != "demo-renamed" || !strings.Contains(fmt.Sprint(moved["mounts"]), "demo_files:/srv/files") {
-		t.Fatalf("renamed stack: stack %v, mounts %v (the volume must keep its name and data)", moved["stack"], moved["mounts"])
-	}
-	waitFor(t, "the renamed stack behind its route", time.Minute, func() error {
-		if status, _, _ := edgeGet(t, "https://web."+zone+"/", nil); status != 200 {
-			return fmt.Errorf("status %d", status)
+		// --- Renaming a running stack keeps its data and its routes ----------
+		a.must("POST", "/api/stacks/it-demo/rename", map[string]any{"name": "it-demo-renamed"})
+		moved := a.must("GET", "/api/containers/it-web", nil)
+		if moved["stack"] != "it-demo-renamed" || !strings.Contains(fmt.Sprint(moved["mounts"]), "it-demo_files:/srv/files") {
+			t.Fatalf("renamed stack: stack %v, mounts %v (the volume must keep its name and data)", moved["stack"], moved["mounts"])
 		}
-		return nil
+		waitFor(t, "the renamed stack behind its route", time.Minute, func() error {
+			if status, _, _ := edgeGet(t, "https://web."+zone+"/", nil); status != 200 {
+				return fmt.Errorf("status %d", status)
+			}
+			return nil
+		})
 	})
 
 	// --- CrowdSec: Bans enforced at the edge, seen and lifted --------------
-	if crowdsec {
+	crowdsecPart("crowdsec-command-line-bans", func(t *testing.T) {
 		cur := a.must("GET", "/api/config/components/caddy/current", nil)
 		if !strings.Contains(fmt.Sprint(cur["content"]), `"handler": "crowdsec"`) {
 			t.Fatal("the CrowdSec handler is not in the Caddy configuration")
 		}
 		bansAreSeenAndLifted(t, a)
-		banMadeByAnAdministrator(t, a)
+	})
+	crowdsecPart("crowdsec-api-bans", func(t *testing.T) { banMadeByAnAdministrator(t, a) })
+	crowdsecPart("crowdsec-trusted", func(t *testing.T) {
 		freshStepUp(t, a, secret)
 		trustedAddressesAreApplied(t, a)
-		crowdSecStopsAndComesBack(t, a)
-		sharingIsChosen(t, a, secret)
-		bannedVisitorPage(t, a)
-		scanIsDetected(t, a)
-		crowdSecIsTurnedOffAndOn(t, a)
-	}
+	})
+	crowdsecPart("crowdsec-stopped", func(t *testing.T) { crowdSecStopsAndComesBack(t, a) })
+	crowdsecPart("crowdsec-sharing", func(t *testing.T) { sharingIsChosen(t, a, secret) })
+	crowdsecPart("crowdsec-banned-page", func(t *testing.T) { bannedVisitorPage(t, a) })
+	crowdsecPart("crowdsec-detections", func(t *testing.T) { scanIsDetected(t, a) })
+	crowdsecPart("crowdsec-switch", func(t *testing.T) { crowdSecIsTurnedOffAndOn(t, a) })
 
 	// --- A configuration Caddy rejects is rolled back --------------------
-	settings = a.must("GET", "/api/settings", nil)
-	delete(settings, "setup_complete")
-	good := settings["acme_trusted_root_file"]
-	settings["acme_trusted_root_file"] = "/it-certs/does-not-exist.pem"
-	if c, body, raw := a.do("PUT", "/api/settings", settings); c != 502 || body["code"] != "apply_failed" {
-		t.Fatalf("expected apply failure, got %d %s", c, raw)
-	}
-	if now := a.must("GET", "/api/settings", nil); now["acme_trusted_root_file"] != good {
-		t.Fatal("settings not reverted after failed apply")
-	}
-	if status, out, _ := edgeGet(t, "https://web."+zone+"/", nil); status != 200 {
-		t.Fatalf("traffic broken after rejected config: %d %q", status, out)
-	}
+	part("rejected-configuration", func(t *testing.T) {
+		settings := a.must("GET", "/api/settings", nil)
+		delete(settings, "setup_complete")
+		good := settings["acme_trusted_root_file"]
+		settings["acme_trusted_root_file"] = "/it-certs/does-not-exist.pem"
+		if c, body, raw := a.do("PUT", "/api/settings", settings); c != 502 || body["code"] != "apply_failed" {
+			t.Fatalf("expected apply failure, got %d %s", c, raw)
+		}
+		if now := a.must("GET", "/api/settings", nil); now["acme_trusted_root_file"] != good {
+			t.Fatal("settings not reverted after failed apply")
+		}
+		if status, out, _ := edgeGet(t, "https://web."+zone+"/", nil); status != 200 {
+			t.Fatalf("traffic broken after rejected config: %d %q", status, out)
+		}
+	})
 
 	// --- Server e-mail: Authelia restarts with it, and without it --------
-	// (a 200 means Authelia is healthy again; nothing is sent)
-	a.must("PUT", "/api/config/email", map[string]any{"host": "smtp." + zone, "port": 465, "security": "tls",
-		"username": "server", "password": "it-smtp-password", "sender": "server@" + zone})
-	if cur := a.must("GET", "/api/config/components/authelia/current", nil); !strings.Contains(fmt.Sprint(cur["content"]), "submissions://smtp."+zone) {
-		t.Error("Authelia runs without the Server e-mail")
-	}
-	docker(t, "exec", "marineris-authelia", "test", "-s", "/secrets/smtp")
-	a.must("DELETE", "/api/config/email", nil)
-	docker(t, "exec", "marineris-authelia", "test", "!", "-s", "/secrets/smtp")
+	part("server-email", func(t *testing.T) {
+		// (a 200 means Authelia is healthy again; nothing is sent)
+		a.must("PUT", "/api/config/email", map[string]any{"host": "smtp." + zone, "port": 465, "security": "tls",
+			"username": "server", "password": "it-smtp-password", "sender": "server@" + zone})
+		if cur := a.must("GET", "/api/config/components/authelia/current", nil); !strings.Contains(fmt.Sprint(cur["content"]), "submissions://smtp."+zone) {
+			t.Error("Authelia runs without the Server e-mail")
+		}
+		docker(t, "exec", "marineris-authelia", "test", "-s", "/secrets/smtp")
+		a.must("DELETE", "/api/config/email", nil)
+		docker(t, "exec", "marineris-authelia", "test", "!", "-s", "/secrets/smtp")
+	})
 
 	// --- Apps reach the portal again once Caddy's container is recreated --
-	portalStaysReachable(t, a, secret)
+	part("portal-from-apps", func(t *testing.T) { portalStaysReachable(t, a, secret) })
 
 	// --- The Hub, opened to people who are not signed in -------------------
-	hubIsOpenedToVisitors(t, a, secret)
+	part("visitors-hub", func(t *testing.T) { hubIsOpenedToVisitors(t, a, secret) })
 
 	// --- Overview and audit ---------------------------------------------
-	ov := a.must("GET", "/api/overview", nil)
-	if ov["docker_ok"] != true {
-		t.Fatalf("docker not reachable through the proxy: %v", ov)
-	}
-	_, _, auditRaw := a.do("GET", "/api/audit", nil)
-	for _, action := range []string{"setup.finish", "route.create", "stack.deploy", "settings.update"} {
-		if !strings.Contains(string(auditRaw), action) {
-			t.Errorf("audit log misses %s", action)
+	part("overview-audit", func(t *testing.T) {
+		ov := a.must("GET", "/api/overview", nil)
+		if ov["docker_ok"] != true {
+			t.Fatalf("docker not reachable through the proxy: %v", ov)
 		}
-	}
+		_, _, auditRaw := a.do("GET", "/api/audit", nil)
+		for _, action := range []string{"setup.finish", "route.create", "stack.deploy", "settings.update"} {
+			if !strings.Contains(string(auditRaw), action) {
+				t.Errorf("audit log misses %s", action)
+			}
+		}
+	})
 
 	// --- A large Hub, reloaded --------------------------------------------
-	// Last: its many changes fill the first page of the audit log.
-	if crowdsec {
-		aLargeHubIsReloaded(t, a, secret)
-	}
+	// After the audit: its many changes fill the first page of that log.
+	crowdsecPart("large-hub", func(t *testing.T) { aLargeHubIsReloaded(t, a, secret) })
 }
 
 // freshStepUp proves the Owner's identity again.

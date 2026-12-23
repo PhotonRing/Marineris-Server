@@ -12,7 +12,7 @@ make test                          # unit and security tests (race detector)
 make lint                          # golangci-lint (incl. gosec)
 scripts/check.sh                   # the checks to run before a push, side by side
 make e2e                           # Playwright end-to-end tests
-make integration                   # full stack with a test ACME CA (needs sudo)
+make integration                   # full stack with a test ACME CA
 ```
 
 Run the UI with live reload against a local server:
@@ -60,7 +60,9 @@ The release pull request:
 - bumps the version examples in `deploy/.env.example` and `docs/install.md`;
 - ticks the Roadmap item it completes in the README (`✅ X.Y.Z` in the
   Roadmap table) and updates the README's status note;
-- leaves the demo alone: it reads its version from `CHANGELOG.md`.
+- leaves the demo alone: it reads its version from `CHANGELOG.md`;
+- waits for `test/upgrade/run.sh`, which upgrades the last published version to
+  the final code on a real stack.
 
 When a release fixes a vulnerability, its details stay private until the images
 are published, so that nobody learns of it before being able to upgrade:

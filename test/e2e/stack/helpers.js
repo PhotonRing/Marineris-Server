@@ -1,8 +1,45 @@
 import { execFileSync } from 'node:child_process';
-import { expect, request } from '@playwright/test';
+import { test as base, expect, request } from '@playwright/test';
 import { PASSWORD, totp } from '../tests/helpers.js';
 
-export { PASSWORD, totp };
+export { PASSWORD, totp, expect };
+
+// A container that starts or stops changes the network interfaces of this
+// computer, and Chromium then drops what it is loading (ERR_NETWORK_CHANGED).
+// In every context of this test's browser, goto and reload try again on that
+// error, and on no other. Not covered: a page reached by a click, and the files
+// a page loads.
+const patient = Symbol('patient');
+function retryDropped(page) {
+  if (page[patient]) return;
+  page[patient] = true;
+  for (const name of ['goto', 'reload']) {
+    const open = page[name].bind(page);
+    page[name] = async (...args) => {
+      for (let left = 10; ; left--) {
+        try {
+          return await open(...args);
+        } catch (err) {
+          if (!left || !err.message.includes('ERR_NETWORK_CHANGED')) throw err;
+          await new Promise((r) => setTimeout(r, 1000));
+        }
+      }
+    };
+  }
+}
+
+export const test = base.extend({
+  browser: [async ({ browser }, use) => {
+    const newContext = browser.newContext.bind(browser);
+    browser.newContext = async (...args) => {
+      const context = await newContext(...args);
+      context.on('page', retryDropped);
+      return context;
+    };
+    await use(browser);
+    browser.newContext = newContext;
+  }, { scope: 'worker' }],
+});
 
 // The demo's names (deploy/demo/demo.sh).
 export const LOCAL = 'http://localhost:8081';
@@ -98,9 +135,7 @@ export async function waitServed(page, url, check, timeout = 3 * 60_000) {
   throw new Error(`${url} not served as expected: ${last}`);
 }
 
-// Opens url, which leads to Authelia's sign-in page, until that page shows. A
-// container that restarts changes the network interfaces of this computer, and
-// Chromium then drops what it is loading (ERR_NETWORK_CHANGED).
+// Opens url, which leads to Authelia's sign-in page, until that page shows.
 export async function openSignIn(page, url) {
   await waitServed(page, url, async (p) =>
     p.url().startsWith(PORTAL) && p.getByRole('textbox', { name: 'Username' }).waitFor({ timeout: 10_000 }).then(() => true, () => false));

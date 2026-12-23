@@ -13,6 +13,7 @@ below runs in GitHub Actions (see [When the CI runs](#when-the-ci-runs)).
 | Browser e2e, whole stack | Against `deploy/demo/demo.sh up` (Caddy, Authelia, Valkey): [the list](#in-the-browser-on-the-whole-stack) | `test/e2e/stack` | `npx playwright test -c playwright.stack.config.js` in `test/e2e`, on a fresh demo (CI job *e2e-stack*) |
 | Integration | The real compose stack with a test ACME CA (Pebble + DNS): [the list](#in-the-integration-suite) | `test/integration` | `make integration` |
 | Presets with the real apps | Grafana, Paperless-ngx, Forgejo, Gitea and Vaultwarden, set up only with what the OIDC clients page shows, then signed in to with a browser: a User admitted, one off the Allow-list, one without an e-mail, one who already has an account in the app | `test/presets` | `test/presets/run.sh`, by hand before a release that changes a preset (not in the CI) |
+| Upgrade | The stack of a published version, with its own compose file, upgraded to this checkout: routes, settings and an open session kept, an app still served | `test/upgrade` | `test/upgrade/run.sh`, by hand before a release (not in the CI) |
 | Static analysis | golangci-lint (gosec, errorlint, staticcheck…), svelte-check, shellcheck, hadolint, actionlint-clean workflows | `.golangci.yml` | `make lint` |
 | Supply chain & secrets | gitleaks (full history), govulncheck, npm audit, Trivy (images and IaC), CodeQL (Go, JS) | `ci.yml` | CI |
 | Dynamic scan | OWASP ZAP baseline on both listeners, failing on missing security headers, cookie flags, information leaks | `ci.yml`, `.zap/rules.tsv` | CI |
@@ -23,9 +24,13 @@ above their minimums (validators 90 %, setup and the listeners' guard 80 %, …)
 The tests of `internal/api` and `internal/configmgr` run in parallel (lint asks
 for `t.Parallel()`): each has its own server, database and folder.
 
-In the browser tests on the whole stack, open a page of the portal with
-`waitServed` or `openSignIn` (`test/e2e/stack/helpers.js`) after anything that restarts
-Authelia: Chromium drops what it is loading when a container restarts.
+The browser tests on the whole stack take `test` from `test/e2e/stack/helpers.js`:
+its `goto` and `reload` try again when Chromium drops the page because a container
+restarted. A click that opens a page does not.
+
+`test/integration/run.sh <part>...` prepares the stack, then runs only these parts of
+`TestStack` (an unknown name lists them). A new behaviour is a part of its own, or goes
+in the part of its subject.
 
 ## What the real stack is tested for
 
