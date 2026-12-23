@@ -81,34 +81,36 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 		Level   string `json:"level"`
 		Message string `json:"message"`
 		Link    string `json:"link,omitempty"`
+		// Code: the page adds what to do.
+		Code string `json:"code,omitempty"`
 	}
-	alerts := []any{}
+	alerts := []alert{}
 	st := rc.settings
 	if st.ACMEStaging && st.ACMEDirectory == "" {
-		alerts = append(alerts, alert{"warning", "Certificates come from the Let's Encrypt staging CA (not trusted by browsers). Switch to production in Settings once everything works.", "/settings"})
+		alerts = append(alerts, alert{Level: "warning", Message: "Certificates come from the Let's Encrypt staging CA (not trusted by browsers). Switch to production in Settings once everything works.", Link: "/settings"})
 	}
 	if len(domains) == 0 {
-		alerts = append(alerts, alert{"info", "Add your first domain to start serving routes.", "/domains"})
+		alerts = append(alerts, alert{Level: "info", Message: "Add your first domain to start serving routes.", Link: "/domains"})
 	}
 	if st.UIHost == "" {
-		alerts = append(alerts, alert{"info", "The Marineris web interface is only reachable through the SSH tunnel. Set a public UI host in Settings.", "/settings"})
+		alerts = append(alerts, alert{Level: "info", Message: "The Marineris web interface is only reachable through the SSH tunnel. Set a public UI host in Settings.", Link: "/settings"})
 	} else {
 		inside := false
 		for _, d := range domains {
 			inside = inside || validate.HostInZone(st.UIHost, d.Name)
 		}
 		if !inside {
-			alerts = append(alerts, alert{"warning", "The public UI host " + st.UIHost + " is not served yet: add its domain.", "/domains"})
+			alerts = append(alerts, alert{Level: "warning", Message: "The public UI host " + st.UIHost + " is not served yet: add its domain.", Link: "/domains"})
 		}
 	}
 	if !st.UIProtectWithAuthelia {
-		alerts = append(alerts, alert{"warning", "The public Marineris web interface is not protected by Authelia.", "/settings"})
+		alerts = append(alerts, alert{Level: "warning", Message: "The public Marineris web interface is not protected by Authelia.", Link: "/settings"})
 	}
 	for _, p := range profiles {
 		if p.LastTestAt == nil {
-			alerts = append(alerts, alert{"info", "DNS profile \"" + p.Name + "\" has never been tested.", "/dns"})
+			alerts = append(alerts, alert{Level: "info", Message: "DNS profile \"" + p.Name + "\" has never been tested.", Link: "/dns"})
 		} else if !p.LastTestOK {
-			alerts = append(alerts, alert{"error", "DNS profile \"" + p.Name + "\" failed its last test.", "/dns"})
+			alerts = append(alerts, alert{Level: "error", Message: "DNS profile \"" + p.Name + "\" failed its last test.", Link: "/dns"})
 		}
 	}
 	for _, comp := range []string{configmgr.Caddy, configmgr.Authelia} {
@@ -116,7 +118,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 			if _, err := s.hideOverrides(ctx, rc, vs...); err != nil {
 				return err
 			}
-			alerts = append(alerts, alert{"error", "The last " + comp + " configuration change failed: " + vs[0].Error, "/proxy"})
+			alerts = append(alerts, alert{Level: "error", Message: "The last " + comp + " configuration change failed: " + vs[0].Error, Link: "/proxy"})
 		}
 	}
 	containers := map[string]int{"total": 0, "running": 0}
@@ -133,23 +135,19 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 		}
 	}
 	if !dockerOK {
-		alerts = append(alerts, alert{"error", "Docker is not reachable through the socket proxy.", ""})
+		alerts = append(alerts, alert{Level: "error", Message: "Docker is not reachable through the socket proxy."})
 	}
 	if s.Configs != nil {
 		if problem := s.Configs.PortalAliasesProblem(); problem != "" {
-			alerts = append(alerts, alert{"error", problem + ". Marineris tries again every minute.", ""})
+			alerts = append(alerts, alert{Level: "error", Message: problem + ". Marineris tries again every minute."})
 		}
 	}
 	crowdsecAlert, crowdsecOld := s.crowdsecAlert(ctx)
 	if crowdsecAlert != nil {
-		alerts = append(alerts, alert{crowdsecAlert.level, crowdsecAlert.message, "/crowdsec"})
+		alerts = append(alerts, alert{Level: crowdsecAlert.level, Message: crowdsecAlert.message, Link: "/crowdsec"})
 	}
 	if message, link := oldComposeAlert(crowdsecOld, len(stks) > 0 && s.updateProblem(ctx) != ""); message != "" {
-		// With the code, the page adds what to do.
-		alerts = append(alerts, struct {
-			alert
-			Code string `json:"code"`
-		}{alert{"info", message, link}, codeOldCompose})
+		alerts = append(alerts, alert{Level: "info", Message: message, Link: link, Code: codeOldCompose})
 	}
 	enabled := 0
 	for _, rt := range routes {
