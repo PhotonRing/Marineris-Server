@@ -44,6 +44,8 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - Authelia restarted with a Server e-mail and without it.
 - A stack deployed through the socket proxy.
 - An Unsafe stack that waits for the Owner, is accepted, then deploys.
+- A file written in a volume without a name, still there after "Recreate" and after
+  "Apply changes".
 - CrowdSec's container refused by both listeners, also once Docker has given
   Marineris a new address.
 - A Ban listed, found by the search through its range too, enforced at the edge

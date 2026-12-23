@@ -1,0 +1,91 @@
+package stacks
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/compose-spec/compose-go/v2/types"
+	"github.com/docker/cli/cli/command"
+	"github.com/docker/compose/v5/pkg/api"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
+	"github.com/moby/moby/client"
+)
+
+// up creates or recreates, then starts, containers of a project. Every change
+// that replaces containers goes through it: the new ones keep the volumes
+// without a name of those they replace.
+//
+// Compose does it with Inherit, but takes whatever the previous container
+// mounts where the file or the image asks for a volume without a name: a folder
+// of the host or a named volume too, which the policy, reading the file, would
+// not see. keepingClient leaves it only what may be kept.
+func up(ctx context.Context, svc api.Compose, project *types.Project, create api.CreateOptions) error {
+	create.Inherit = true
+	create.QuietPull = true
+	ctx = context.WithValue(ctx, fileMountsKey{}, mountsOfFile(project))
+	return svc.Up(ctx, project, api.UpOptions{Create: create, Start: api.StartOptions{Project: project}})
+}
+
+type fileMountsKey struct{}
+
+// fileMounts tells, by service and target, what the file mounts there: true for a
+// source it names, false for a tmpfs. Volumes without a name are left out.
+type fileMounts map[string]map[string]bool
+
+func mountsOfFile(project *types.Project) fileMounts {
+	out := fileMounts{}
+	for name, s := range project.Services {
+		at := map[string]bool{}
+		for _, t := range s.Tmpfs {
+			target, _, _ := strings.Cut(t, ":")
+			at[target] = false
+		}
+		for _, v := range s.Volumes {
+			if v.Source != "" || v.Type != types.VolumeTypeVolume {
+				at[v.Target] = v.Source != ""
+			}
+		}
+		out[name] = at
+	}
+	return out
+}
+
+// keeps tells whether Compose may see a mount of the previous container of a
+// service. Where the file names a source, Compose uses that one, and compares
+// the mount with it to know whether the container is up to date.
+func (f fileMounts) keeps(service string, m container.MountPoint) bool {
+	if named, found := f[service][m.Destination]; found {
+		return named
+	}
+	return m.Type == mount.TypeVolume && unnamed(m.Name)
+}
+
+// unnamed tells the names Docker gives to volumes that have none.
+func unnamed(volume string) bool {
+	return len(volume) == 64 && strings.Trim(volume, "0123456789abcdef") == ""
+}
+
+// keepingCli gives Compose a keepingClient.
+type keepingCli struct{ command.Cli }
+
+func (c keepingCli) Client() client.APIClient { return keepingClient{c.Cli.Client()} }
+
+// keepingClient hides, during up, the mounts that must not pass from a
+// container to the one that replaces it.
+type keepingClient struct{ client.APIClient }
+
+func (c keepingClient) ContainerList(ctx context.Context, options client.ContainerListOptions) (client.ContainerListResult, error) {
+	res, err := c.APIClient.ContainerList(ctx, options)
+	file, during := ctx.Value(fileMountsKey{}).(fileMounts)
+	if err != nil || !during {
+		return res, err
+	}
+	for i, ctr := range res.Items {
+		res.Items[i].Mounts = slices.DeleteFunc(ctr.Mounts, func(m container.MountPoint) bool {
+			return !file.keeps(ctr.Labels[api.ServiceLabel], m)
+		})
+	}
+	return res, nil
+}
