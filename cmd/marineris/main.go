@@ -286,6 +286,10 @@ func serve() error {
 		UI:               webui.Handler(a.cfg.BrandingDir),
 	})
 
+	if err := srv.ResumeUpdates(ctx); err != nil {
+		return fmt.Errorf("resuming the updates of stacks: %w", err)
+	}
+
 	guard := netguard.New(a.cfg.CrowdSecSide, log)
 	guard.Start()
 	servers := []*http.Server{

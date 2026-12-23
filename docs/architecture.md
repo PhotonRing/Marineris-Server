@@ -115,6 +115,14 @@ stack or its containers is refused (`update_running`). An Update is itself refus
 it is, or has a saved file that was not applied: an Update never applies one. Changes and
 the start of an Update take turns, per stack.
 
+A restart of Marineris in the middle leaves the operation recorded, so the stack still
+refuses changes. At start, before anything is served, `internal/updates/resume.go` puts
+what is recorded back in the queue, ahead of new Updates, and waits for Docker to answer.
+One that waited is made. When every service to replace has its new containers, they are
+watched from that moment. Otherwise the operation returns: only the names point back if
+nothing was replaced yet. A return goes to its end, and what it had already brought back
+is watched, not replaced again.
+
 A `compose.yml` older than 0.2.8 has a socket proxy that refuses to tag and delete
 images: the Previous image could not come back, so no Update starts (`old_compose`).
 Marineris finds out by asking for both with an image ID that cannot exist: `403` comes

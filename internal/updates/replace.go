@@ -144,6 +144,12 @@ func (m *Manager) bringBack(ctx context.Context, op *operation) (failed *store.U
 func (m *Manager) replaceAndWatch(ctx context.Context, op *operation, services []*store.UpdateService, returning bool) (failed *store.UpdateFailure) {
 	var started []store.UpdateService
 	for _, s := range services {
+		if s.Made { // before Marineris restarted
+			if s.State != WasStopped {
+				started = append(started, *s)
+			}
+			continue
+		}
 		s.Replaced = true
 		m.step(ctx, op.Update, op.Step) // before it is done: what is cut short is known
 		image := s.Ran
@@ -158,11 +164,15 @@ func (m *Manager) replaceAndWatch(ctx context.Context, op *operation, services [
 			if f != nil && !returning {
 				return f
 			}
+			// The Update goes on without it; a return would try again.
+			s.Made = f == nil && !returning
 			if failed == nil {
 				failed = f
 			}
 			continue
 		}
+		s.Made = true
+		m.step(ctx, op.Update, op.Step)
 		if s.State != WasStopped {
 			started = append(started, *s)
 		}

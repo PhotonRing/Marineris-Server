@@ -4,6 +4,7 @@ package integration
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -333,4 +334,101 @@ func onlyWhatChangedIsUpdated(t *testing.T, a *api) {
 	if container(fails, "db", "{{.Id}}") != db {
 		t.Error("the return recreated the service whose image did not change")
 	}
+}
+
+// anUpdateCutShortIsConcluded restarts Marineris while an Update watches a
+// service, then kills it while another one replaces a container.
+func anUpdateCutShortIsConcluded(t *testing.T, a *api) {
+	const stack, killed = "it-update-cut", "it-update-killed"
+	b := anImageBehind(t, a, stack, killed)
+	container := func(stack, format string) string {
+		id := strings.TrimSpace(docker(t, "ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project="+stack))
+		return strings.TrimSpace(docker(t, "inspect", "--format", format, id))
+	}
+	deploy := func(stack, grace string) {
+		t.Helper()
+		docker(t, "tag", b.older, b.name)
+		a.must("POST", "/api/stacks", map[string]any{"name": stack, "compose": "services:\n  app:\n    image: " + b.name +
+			"\n    command: [sleep, infinity]\n    volumes: [/data]\n    stop_grace_period: " + grace + "\n"})
+		a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
+		docker(t, "exec", container(stack, "{{.Id}}"), "touch", "/data/kept")
+	}
+	// asked starts an Update, and waits for a step of it.
+	asked := func(stack, step string) {
+		t.Helper()
+		if code, _, raw := a.do("POST", "/api/stacks/"+stack+"/update", nil); code != 202 {
+			t.Fatalf("update of %s: HTTP %d: %s", stack, code, raw)
+		}
+		waitFor(t, "the step "+step, 3*time.Minute, func() error {
+			u, _ := a.must("GET", "/api/stacks/"+stack+"/services", nil)["update"].(map[string]any)
+			if u["outcome"] != nil {
+				t.Fatalf("the update of %s was over before the step %s: %v", stack, step, u)
+			}
+			if u["step"] != step {
+				return fmt.Errorf("%v", u)
+			}
+			return nil
+		})
+	}
+	// concluded waits for Marineris, then for the result of an Update.
+	concluded := func(stack string) map[string]any {
+		t.Helper()
+		waitFor(t, "Marineris", time.Minute, func() error {
+			res, err := http.Get(localURL + "/api/health")
+			if err != nil {
+				return err
+			}
+			res.Body.Close()
+			if res.StatusCode != 200 {
+				return fmt.Errorf("HTTP %d", res.StatusCode)
+			}
+			return nil
+		})
+		var u map[string]any
+		waitFor(t, "the end of the update of "+stack, 3*time.Minute, func() error {
+			code, body, raw := a.do("GET", "/api/stacks/"+stack+"/services", nil)
+			if code != 200 {
+				return fmt.Errorf("HTTP %d: %s", code, raw)
+			}
+			if u, _ = body["update"].(map[string]any); u["outcome"] == nil {
+				return fmt.Errorf("%v", u)
+			}
+			return nil
+		})
+		return u
+	}
+	check := func(stack, image string) {
+		t.Helper()
+		if got, tag := container(stack, "{{.Image}}"), localImage(b.name); got != image || tag != image {
+			t.Errorf("%s runs %s and the tag points to %s, want %s", stack, got, tag, image)
+		}
+		if got := container(stack, "{{.Name}} {{.State.Running}}"); got != "/"+stack+"-app-1 true" {
+			t.Errorf("the container of %s: %s", stack, got)
+		}
+		docker(t, "exec", container(stack, "{{.Id}}"), "test", "-e", "/data/kept")
+	}
+
+	deploy(stack, "1s")
+	asked(stack, "watching")
+	b.newer = localImage(b.name)
+	app := container(stack, "{{.Id}}")
+	docker(t, "restart", "marineris")
+	if u := concluded(stack); u["outcome"] != "updated" {
+		t.Errorf("restarted while the service is watched: %v", u)
+	}
+	check(stack, b.newer)
+	if container(stack, "{{.Id}}") != app {
+		t.Error("the service was replaced again")
+	}
+
+	// sleep does not end when asked to: Docker is still waiting for it.
+	deploy(killed, "8s")
+	asked(killed, "starting")
+	time.Sleep(time.Second)
+	docker(t, "kill", "marineris")
+	docker(t, "start", "marineris")
+	if u := concluded(killed); u["outcome"] != "returned" || !strings.Contains(fmt.Sprint(u["failure"]), "restarted") {
+		t.Errorf("killed while the container is replaced: %v", u)
+	}
+	check(killed, b.older)
 }
