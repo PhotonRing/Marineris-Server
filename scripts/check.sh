@@ -78,7 +78,7 @@ shell_checks() {
 
 web_checks() {
   cd web
-  npm ci --no-audit --no-fund --silent
+  node ../scripts/npm-ci-if-needed.mjs
   # Not into internal/webui/dist: the Go build embeds it at the same time.
   npm run build -- --outDir "$tmp/web-dist"
   npm run check

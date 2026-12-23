@@ -8,7 +8,11 @@ const port = process.env.E2E_DEMO_PORT || '18190';
 
 export default defineConfig({
   testDir: './demo',
-  workers: 1,
+  // Its own folder: each run empties it, under another suite running meanwhile.
+  outputDir: './test-results-demo',
+  // Each test has its own browser, and the demo keeps its data in the page.
+  fullyParallel: true,
+  workers: process.env.CI ? 4 : 6,
   retries: 0,
   timeout: 60_000,
   reporter: [['list']],

@@ -6,6 +6,8 @@ import { PASSWORD, setupToken, totp, watchConsole } from './helpers.js';
 test.describe.configure({ mode: 'serial' });
 
 let secret = '';
+// The cookies of the last sign-in, for the next tests.
+let session = null;
 // The public listener (serve.sh).
 const edge = `http://127.0.0.1:${process.env.E2E_EDGE_PORT || 18180}`;
 
@@ -55,7 +57,7 @@ test('setup wizard', async ({ page }) => {
 
 test('every page renders without errors or CSP violations', async ({ page }) => {
   const problems = watchConsole(page);
-  await login(page, 1);
+  await login(page);
   for (const name of ['Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'CrowdSec', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
     await page.getByRole('link', { name, exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
@@ -90,7 +92,7 @@ test('passkey registration and passwordless login', async ({ page, context }) =>
   await cdp.send('WebAuthn.addVirtualAuthenticator', {
     options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
   });
-  await login(page, 1);
+  await login(page);
   await page.getByRole('link', { name: 'Account', exact: true }).click();
   await page.getByPlaceholder(/Name, e.g./).fill('Virtual key');
   await page.getByRole('button', { name: 'Add passkey' }).click();
@@ -99,11 +101,13 @@ test('passkey registration and passwordless login', async ({ page, context }) =>
   await page.getByRole('button', { name: 'Log out', exact: true }).click();
   await page.getByRole('button', { name: /Sign in with a passkey/ }).click();
   await expect(page.getByRole('link', { name: 'Hub', exact: true })).toBeVisible();
+  // Logging out ended the session of the tests before.
+  session = await context.cookies();
 });
 
-test('branding: name, accent colour and header icon from the settings', async ({ page }) => {
+test('branding: name, accent colour and header icon from the settings', async ({ page, browser }) => {
   const problems = watchConsole(page);
-  await login(page, 1);
+  await login(page);
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill('Olympus');
   await page.getByLabel('Accent colour (hex)').fill('#3b82f6');
@@ -116,10 +120,12 @@ test('branding: name, accent colour and header icon from the settings', async ({
   await page.locator('.brand-image').filter({ hasText: 'Header icon' }).locator('input[type=file]').setInputFiles({ name: 'icon.png', mimeType: 'image/png', buffer: png });
   await expect(page.locator('.sidebar .brand img')).toHaveAttribute('src', /^\/api\/branding\/logo\?v=/);
   // The login page uses it too.
-  await page.getByRole('button', { name: 'Log out', exact: true }).click();
-  await expect(page.locator('.auth-brand')).toContainText('Olympus');
+  const visitor = await browser.newContext();
+  const signIn = await visitor.newPage();
+  await signIn.goto('/');
+  await expect(signIn.locator('.auth-brand')).toContainText('Olympus');
+  await visitor.close();
   // Back to the defaults for the other tests.
-  await login(page, 2);
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await page.locator('.brand-image').filter({ hasText: 'Header icon' }).getByRole('button', { name: 'Use default' }).click();
   await page.getByLabel('Name', { exact: true }).fill('');
@@ -153,7 +159,7 @@ test('a stack named like the project of Marineris can only be read and deleted',
     }
     return r.fulfill({ json: { name: 'marineris', compose, env: '', reserved: true, deployed_at: at } });
   });
-  await login(page, 1);
+  await login(page);
   await page.getByRole('link', { name: 'Stacks', exact: true }).click();
   const row = page.getByRole('row', { name: /marineris/ });
   await expect(row.getByText('reserved name')).toBeVisible();
@@ -197,7 +203,7 @@ test('the Owner accepts what the server shows, and sees it again when it changed
     Object.assign(stack, { policy: 'accepted', findings: stack.findings.map((f) => ({ ...f, accepted: true })) });
     return r.fulfill({ json: stack });
   });
-  await login(page, 1);
+  await login(page);
   await page.goto('/stacks/home');
   await page.getByRole('button', { name: 'Review and accept' }).click();
   const dialog = page.getByRole('dialog', { includeHidden: false });
@@ -234,7 +240,7 @@ test('a stack the Owner accepted while someone else edits it becomes read-only',
     return r.fulfill({ status: 403, json: { code: 'stack_locked', error: 'only the Owner can edit it' } });
   });
   await page.route(/\/api\/stacks\/home$/, (r) => r.fulfill({ json: stack }));
-  await login(page, 1);
+  await login(page);
   await page.goto('/stacks/home');
   await page.getByLabel('Image', { exact: true }).fill('nginx:2');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -254,7 +260,7 @@ test('accepting access to Docker has its own warning', async ({ page }) => {
     r.fulfill({ json: { main: 'manager', icon: '', state: 'not_deployed', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
   );
   await page.route(/\/api\/stacks\/manager$/, (r) => r.fulfill({ json: stack }));
-  await login(page, 1);
+  await login(page);
   await page.goto('/stacks/manager');
   const dialog = page.getByRole('dialog', { includeHidden: false });
   const warning = dialog.getByRole('alert');
@@ -272,7 +278,7 @@ test('accepting access to Docker has its own warning', async ({ page }) => {
 
 test('the CrowdSec page: off, not answering, a lift that fails, and for Administrators only', async ({ page }) => {
   const problems = watchConsole(page);
-  await login(page, 1);
+  await login(page);
   // Nothing answers here: serve.sh starts no CrowdSec.
   await page.goto('/crowdsec');
   await expect(page.getByRole('status').filter({ hasText: 'CrowdSec does not answer.' })).toContainText('Your routes still work');
@@ -345,7 +351,7 @@ test('the CrowdSec page: off, not answering, a lift that fails, and for Administ
 
 test('Trusted addresses while CrowdSec does not answer: nothing is guessed, and they are saved', async ({ page }) => {
   const problems = watchConsole(page);
-  await login(page, 1);
+  await login(page);
   await page.goto('/crowdsec');
   await page.getByRole('tab', { name: 'Trusted addresses' }).click();
   await expect(page.getByText('No address is trusted')).toBeVisible();
@@ -378,14 +384,14 @@ test('Trusted addresses while CrowdSec does not answer: nothing is guessed, and 
 
 test('the Dashboard and the CrowdSec page say why CrowdSec cannot be asked, or that compose.yml is old', async ({ page }) => {
   const problems = watchConsole(page);
-  await login(page, 1);
+  await login(page);
   await failuresOnThePage(page);
   await oldComposeOnThePage(page);
   expect(problems).toEqual([]);
 });
 
 test('session cookie is hardened', async ({ page, context }) => {
-  await login(page, 1);
+  await login(page);
   const cookie = (await context.cookies()).find((c) => c.name === '__Host-marineris_session');
   expect(cookie).toBeTruthy();
   expect(cookie.httpOnly).toBe(true);
@@ -393,27 +399,23 @@ test('session cookie is hardened', async ({ page, context }) => {
   expect(cookie.sameSite).toBe('Strict');
 });
 
-async function login(page, offset) {
+// login signs in once, then gives that session to the next tests: a code from
+// the authenticator works once, so each sign-in would wait up to 30 seconds.
+async function login(page) {
+  const hub = page.getByRole('link', { name: 'Hub', exact: true });
+  if (session) {
+    await page.context().addCookies(session);
+    await page.goto('/');
+    await expect(hub).toBeVisible();
+    return;
+  }
   await page.goto('/');
-  if (await page.getByRole('link', { name: 'Hub', exact: true }).isVisible().catch(() => false)) return;
   await page.getByLabel('Username').fill('admin');
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Continue' }).click();
-  // Each code works once: use the next window, then wait for a new one.
-  await page.getByLabel('Authenticator code').fill(totp(secret, offset));
+  // The setup used the code of the current window: take the next one.
+  await page.getByLabel('Authenticator code').fill(totp(secret, 1));
   await page.getByRole('button', { name: 'Sign in' }).click();
-  const ok = await page.getByRole('link', { name: 'Hub', exact: true }).waitFor({ timeout: 3000 }).then(() => true, () => false);
-  if (!ok) {
-    // The code of this window was already used: wait for the next one.
-    await page.waitForTimeout(31_000 - (Date.now() % 30_000));
-    await page.getByLabel('Password').isVisible().then(async (v) => {
-      if (v) {
-        await page.getByLabel('Password').fill(PASSWORD);
-        await page.getByRole('button', { name: 'Continue' }).click();
-      }
-    });
-    await page.getByLabel('Authenticator code').fill(totp(secret, 1));
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.getByRole('link', { name: 'Hub', exact: true })).toBeVisible();
-  }
+  await expect(hub).toBeVisible();
+  session = await page.context().cookies();
 }
