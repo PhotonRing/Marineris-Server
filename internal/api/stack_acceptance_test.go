@@ -369,7 +369,7 @@ func TestStackChangesDoNotCross(t *testing.T) {
 		t.Errorf("written over an edit: %v", err)
 	}
 	next.Name = "house"
-	if err := e.store.RenameStack(t.Context(), read, &next); !errors.Is(err, store.ErrStackChanged) {
+	if _, err := e.store.RenameStack(t.Context(), read, &next, nil); !errors.Is(err, store.ErrStackChanged) {
 		t.Errorf("renamed over an edit: %v", err)
 	}
 }

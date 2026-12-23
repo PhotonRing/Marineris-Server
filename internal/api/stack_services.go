@@ -353,6 +353,7 @@ func (s *Server) recreate(r *http.Request, rc *reqCtx, st *store.Stack, env stri
 		}
 	}
 	s.fetchServiceIcons(st)
+	s.attachRouted(ctx, st.Name)
 	return nil
 }
 
@@ -608,7 +609,7 @@ func (s *Server) fetchServiceIcons(st *store.Stack) {
 // handleStackRename renames a stack. A deployed stack is taken down and
 // deployed again under its new name; its volumes keep their data (their
 // current names are written into the file) and routes to its containers
-// follow the new container names.
+// follow the new container names, stopped or not.
 func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	if err := s.requireStacks(); err != nil {
 		return err
@@ -683,11 +684,16 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 	if next.Acceptances, err = s.sealAcceptances(newName, accepted); err != nil {
 		return err
 	}
+	follow, err := s.renamedContainers(ctx, st, &next, env, cs)
+	if err != nil {
+		return err
+	}
 	// Without a container too: a stopped stack still has volumes to take along.
 	if err := s.Stacks.Move(ctx, oldName, newName); err != nil {
 		return dockerErr(err)
 	}
-	if err := s.Store.RenameStack(ctx, st, &next); err != nil {
+	rerouted, err := s.Store.RenameStack(ctx, st, &next, follow)
+	if err != nil {
 		// It keeps its name: so does what its next deployment needs.
 		if berr := s.Stacks.Move(ctx, newName, oldName); berr != nil {
 			s.Log.Error("giving a stack its volumes back failed", "stack", oldName, "err", berr)
@@ -708,57 +714,37 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 			}
 		}
 	}
-	if !deployed {
-		return ok(w, map[string]string{"name": newName})
+	// Whatever comes of the deployment, which goes on without it.
+	var unapplied error
+	if rerouted {
+		unapplied = s.commit(ctx, rc, "stack "+oldName+" renamed to "+newName, affectsCaddy, nil)
 	}
-
-	downloaded := s.downloading(ctx, &next)
-	err = s.Stacks.Deploy(ctx, newName, compose, []byte(env), accepted)
-	downloaded(ctx)
-	if err != nil {
-		s.audit(r, rc, "stack.deploy", newName, false, err.Error())
-		return dockerErr(err)
-	}
-	if err := s.Store.MarkStackDeployed(ctx, newName); err != nil {
-		return err
-	}
-	s.fetchServiceIcons(&next)
-	// Containers without a fixed container_name are called <stack>-<service>-<n>.
-	renamed := map[string]string{}
-	for _, c := range own {
-		if rest, ok := strings.CutPrefix(c.Name, oldName+"-"); ok {
-			renamed[c.Name] = newName + "-" + rest
+	if deployed {
+		downloaded := s.downloading(ctx, &next)
+		err := s.Stacks.Deploy(ctx, newName, compose, []byte(env), accepted)
+		downloaded(ctx)
+		if err != nil {
+			s.audit(r, rc, "stack.deploy", newName, false, err.Error())
+			return dockerErr(err)
 		}
-	}
-	routes, err := s.Store.ListRoutes(ctx)
-	if err != nil {
-		return err
-	}
-	changed := false
-	for _, rt := range routes {
-		to, ok := renamed[rt.Target.Container]
-		if rt.Kind != store.RouteContainer || !ok {
-			continue
-		}
-		rt.Target.Container = to
-		if err := s.Store.UpdateRoute(ctx, rt); err != nil {
+		if err := s.Store.MarkStackDeployed(ctx, newName); err != nil {
 			return err
 		}
-		changed = true
-	}
-	for _, c := range own {
-		if to, ok := renamed[c.Name]; ok && c.Routable && s.Docker != nil {
-			if err := s.Docker.ConnectToApps(ctx, to); err != nil {
-				// Logged by its previous name (from Docker); the new one is
-				// derived from the request.
-				s.Log.Warn("reattaching a renamed container to the apps network failed", "previous_name", c.Name, "err", err)
+		s.fetchServiceIcons(&next)
+		// Those that were on the apps network stay there, with a route or not.
+		for _, c := range own {
+			if c.Routable {
+				if err := s.Docker.ConnectToApps(ctx, follow(c.Name)); err != nil {
+					// Logged by its previous name (from Docker); the new one is
+					// derived from the request.
+					s.Log.Warn("reattaching a renamed container to the apps network failed", "previous_name", c.Name, "err", err)
+				}
 			}
 		}
+		s.attachRouted(ctx, newName)
 	}
-	if changed {
-		if err := s.commit(ctx, rc, "stack "+oldName+" renamed to "+newName, affectsCaddy, nil); err != nil {
-			return err
-		}
+	if unapplied != nil {
+		return unapplied
 	}
 	return ok(w, map[string]string{"name": newName})
 }

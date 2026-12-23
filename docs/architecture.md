@@ -192,6 +192,13 @@ answer to (`marineris`, `authelia`, `crowdsec`, `marineris-*`). It also refuses
 them Marineris's volumes, its data folder and the folder it is started from.
 Marineris knows its own containers by their label together with their name.
 
+A container that is on `marineris-apps` only because the Routes page attached it
+loses that network when it is replaced: Compose knows the networks of the file
+only. After "Deploy", "Recreate" and a rename, Marineris attaches the containers of
+the stack that a route which is on leads to, unless Caddy already shares a network
+with them. Routes follow a renamed stack at once, stopped or not: the names its
+file gives its containers tell which ones lead to it.
+
 CrowdSec's API only reads its allowlists, and the socket proxy offers no `exec`.
 Trusted addresses therefore go through that file ([ADR
 0006](adr/0006-trusted-addresses-go-through-a-file.md)): a loop in the start

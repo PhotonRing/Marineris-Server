@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -113,6 +114,10 @@ type engineContainer struct {
 	number                             int // of the containers of its service, from 1
 	// state, when set, is "created" or "exited": it does not run.
 	state string
+	// name is the one its file gives it, if any, and routable that it was
+	// attached to the apps network.
+	name     string
+	routable bool
 }
 
 func newFakeEngine() *fakeEngine {
@@ -197,8 +202,23 @@ func (f *fakeEngine) at(c *engineContainer) moment {
 
 func (f *fakeEngine) summary(c *engineContainer) docker.Container {
 	m := f.at(c)
-	return docker.Container{ID: c.id, Name: fmt.Sprintf("%s-%s-%d", c.stack, c.service, c.number), Image: c.image, ImageID: c.imageID,
-		Stack: c.stack, Service: c.service, State: m.state, Health: m.health, Ports: []int{}, Networks: []string{}}
+	out := docker.Container{ID: c.id, Name: cmp.Or(c.name, fmt.Sprintf("%s-%s-%d", c.stack, c.service, c.number)), Image: c.image, ImageID: c.imageID,
+		Stack: c.stack, Service: c.service, State: m.state, Health: m.health, Ports: []int{}, Networks: []string{c.stack + "_default"}, Routable: c.routable}
+	if c.routable {
+		out.Networks = append(out.Networks, "marineris-apps")
+	}
+	return out
+}
+
+// attach puts a container on the apps network.
+func (f *fakeEngine) attach(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.containers {
+		if f.summary(c).Name == name {
+			c.routable = true
+		}
+	}
 }
 
 func (f *fakeEngine) list() []docker.Container {
@@ -330,7 +350,7 @@ func (f *fakeEngine) replace(stack string, images []stacks.ServiceImage, force b
 		f.containers = slices.DeleteFunc(f.containers, own)
 		for n := range max(1, f.replicas[i.Service]) {
 			f.made++
-			f.containers = append(f.containers, &engineContainer{id: "engine-" + strconv.Itoa(f.made), stack: stack, service: i.Service, number: n + 1, image: i.Image, imageID: id, started: f.clock.Now()})
+			f.containers = append(f.containers, &engineContainer{id: "engine-" + strconv.Itoa(f.made), stack: stack, service: i.Service, name: i.ContainerName, number: n + 1, image: i.Image, imageID: id, started: f.clock.Now()})
 		}
 	}
 	return nil

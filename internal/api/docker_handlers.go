@@ -519,6 +519,7 @@ func (s *Server) handleStackDeploy(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	s.fetchServiceIcons(st)
+	s.attachRouted(ctx, st.Name)
 	return ok(w, map[string]bool{"ok": true})
 }
 
