@@ -688,12 +688,30 @@ func sessionSurvivesRestarts(t *testing.T, a *api, secret string) {
 // caddyNames are the names of Caddy on the apps network.
 func caddyNames(t *testing.T) []string {
 	t.Helper()
-	var names []string
-	out := docker(t, "inspect", "-f", `{{json (index .NetworkSettings.Networks "marineris-apps").Aliases}}`, "marineris-caddy")
-	if err := json.Unmarshal([]byte(out), &names); err != nil {
-		t.Fatalf("%v: %s", err, out)
+	names, err := readCaddyNames()
+	if err != nil {
+		t.Fatal(err)
 	}
 	return names
+}
+
+// readCaddyNames fails while Caddy is off the apps network: Docker cannot
+// change the names of a container there, so Marineris takes it off the network
+// and puts it back with the new ones.
+func readCaddyNames() ([]string, error) {
+	out, err := exec.Command("docker", "inspect", "-f", "{{json .NetworkSettings.Networks}}", "marineris-caddy").CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("docker inspect marineris-caddy: %w\n%s", err, out)
+	}
+	var networks map[string]struct{ Aliases []string }
+	if err := json.Unmarshal(out, &networks); err != nil {
+		return nil, fmt.Errorf("%w: %s", err, out)
+	}
+	at, joined := networks["marineris-apps"]
+	if !joined {
+		return nil, fmt.Errorf("Caddy is not on the apps network")
+	}
+	return at.Aliases, nil
 }
 
 // portalStaysReachable creates an OIDC client and calls the portal from a
@@ -759,7 +777,11 @@ func portalStaysReachable(t *testing.T, a *api, secret string) {
 	}
 	// Housekeeping looks every minute; nobody does anything.
 	waitFor(t, "Caddy's names after its container is recreated", 3*time.Minute, func() error {
-		if now := caddyNames(t); !contains(now, portal) {
+		now, err := readCaddyNames()
+		if err != nil {
+			return err
+		}
+		if !contains(now, portal) {
 			return fmt.Errorf("names: %v, before: %v", now, names)
 		}
 		return reachesPortal()
