@@ -684,7 +684,7 @@ const routes = [
     return ok({ user: db.user, csrf_token: 'demo', method: 'totp' });
   }],
   ['POST', '/api/auth/passkey/begin', () => notInDemo('Signing in with a passkey')],
-  ['GET', '/api/auth/session', () => (db.session ? ok({ ...db.session, ...override.suspended() }) : unauthenticated())],
+  ['GET', '/api/auth/session', () => (db.session ? ok({ ...db.session, ...override.suspended(), new_version: db.settings.update_check_enabled ? db.newVersion : null }) : unauthenticated())],
   ['POST', '/api/auth/logout', () => { db.session = null; return ok({ ok: true }); }],
   ['POST', '/api/auth/reauth', () => { confirmedAt = Date.now(); return ok({ ok: true }); }],
 
@@ -1077,6 +1077,14 @@ const routes = [
 
   ['GET', '/api/updates/check', () => ok({ ...db.lastCheck })],
   ['POST', '/api/updates/check', () => { checkForUpdates(); return { ok: true, status: 202, data: { ...db.lastCheck } }; }],
+
+  ['POST', '/api/new-version/hide', (p, b) => {
+    if (b.version === db.newVersion?.version) {
+      db.newVersion = null;
+      audit('new_version.hide', b.version);
+    }
+    return ok({ ok: true });
+  }],
 
   ['GET', '/api/volumes', () => ok(db.volumes)],
   ['DELETE', '/api/volumes/{name}', (p) => {

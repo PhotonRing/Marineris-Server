@@ -104,6 +104,7 @@ POST   /api/dns/profiles/{id}/test                authed  admin  both
 POST   /api/domains                               authed  admin  both
 POST   /api/groups                                authed  admin  both
 POST   /api/invites                               stepup  admin  both
+POST   /api/new-version/hide                      authed  admin  both
 POST   /api/oidc-clients                          stepup  admin  both
 POST   /api/oidc-clients/{id}/disable             authed  admin  both
 POST   /api/oidc-clients/{id}/enable              authed  admin  both

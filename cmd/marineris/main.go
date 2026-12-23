@@ -34,6 +34,7 @@ import (
 	"github.com/photonring/marineris-server/internal/icons"
 	"github.com/photonring/marineris-server/internal/netguard"
 	"github.com/photonring/marineris-server/internal/registry"
+	"github.com/photonring/marineris-server/internal/release"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/setup"
 	"github.com/photonring/marineris-server/internal/stacks"
@@ -276,6 +277,7 @@ func serve() error {
 		Stacks:           stk,
 		CrowdSec:         crowdsecAPI,
 		Registry:         registry.New(),
+		Releases:         release.New(),
 		Certs:            certs.NewChecker(a.cfg.CaddyTLSAddr),
 		Icons:            icons.NewFetcher(),
 		Stats:            sampler,

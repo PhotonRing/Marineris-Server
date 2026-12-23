@@ -419,6 +419,12 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request, rc *reqCt
 		"expires_at":      rc.session.ExpiresAt,
 		"step_up_ok":      s.Sessions.RecentlyAuthenticated(rc.session, StepUpWindow),
 	}
+	if rc.user.IsAdministrator() {
+		// For the Dashboard, and the dot next to it in the menu of every page.
+		if out["new_version"], err = s.newVersion(r.Context(), rc.settings); err != nil {
+			return err
+		}
+	}
 	seesOverrides, err := s.seesOverrides(r.Context(), rc)
 	if err != nil {
 		return err

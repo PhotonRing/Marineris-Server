@@ -136,6 +136,12 @@ missed one, made ten minutes after the start. A check that fails (Docker does no
 answer) is tried again ten minutes later. The time zones are in the binary: the image
 needs no zone files.
 
+The latest version of Marineris is read then too (`internal/release`): GitHub is asked
+for the latest release, without being told which version runs. The database keeps the
+version, and the one an Administrator hid; whether to announce it is worked out when an
+Administrator's session is read, from the version installed. The links are built from
+the version, never taken from the answer.
+
 ## Listeners
 
 | Listener | Reachable from | Serves |

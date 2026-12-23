@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
 )
 
@@ -90,18 +89,12 @@ func (s *Store) DailyCheck(ctx context.Context) (*time.Time, error) {
 }
 
 func saveTime(ctx context.Context, db execer, key string, at time.Time) error {
-	_, err := db.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-		key, at.Format(time.RFC3339Nano))
-	return err
+	return saveText(ctx, db, key, at.Format(time.RFC3339Nano))
 }
 
 func (s *Store) savedTime(ctx context.Context, key string) (*time.Time, error) {
-	var at string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&at)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
+	at, err := s.savedText(ctx, key)
+	if err != nil || at == "" {
 		return nil, err
 	}
 	t, err := time.Parse(time.RFC3339Nano, at)

@@ -293,6 +293,9 @@ func (s *Server) table() []Route {
 		{G, "/api/updates/check", Authed, Administrator, false, s.handleUpdateCheck},
 		{P, "/api/updates/check", Authed, Administrator, false, s.handleUpdateCheckStart},
 
+		// The notice of a new version of Marineris (read with the session)
+		{P, "/api/new-version/hide", Authed, Administrator, false, s.handleNewVersionHide},
+
 		// Volumes and networks
 		{G, "/api/volumes", Authed, Administrator, false, s.handleVolumeList},
 		{D, "/api/volumes/{name}", StepUp, Administrator, false, s.handleVolumeDelete},
