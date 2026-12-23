@@ -36,10 +36,11 @@ func TestTheManagerRefusesToActOnMarinerisProject(t *testing.T) {
 	m := NewManager(t.TempDir(), "tcp://127.0.0.1:1", nil, nil, installation(t, "homelab", "marineris-apps"), "marineris-apps")
 	compose := []byte("services: {app: {image: x}}\n")
 	for _, name := range []string{"marineris", "homelab"} {
+		_, down := m.Down(t.Context(), name, true)
 		for action, err := range map[string]error{
 			"deploy":   m.Deploy(t.Context(), name, compose, nil, nil),
-			"recreate": m.Recreate(t.Context(), name, compose, nil, nil, nil, true),
-			"down":     m.Down(t.Context(), name, true),
+			"recreate": m.Recreate(t.Context(), name, compose, nil, nil, nil),
+			"down":     down,
 		} {
 			if !errors.Is(err, ErrOwnProject) {
 				t.Errorf("%s %s: %v", action, name, err)

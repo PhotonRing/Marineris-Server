@@ -27,7 +27,7 @@ type stackLoader func(context.Context, *http.Request) (*store.Stack, error)
 // Owner. Every handler that edits, renames or deletes a stack starts here, and
 // calls the function returned to end the change.
 func (s *Server) stackToChange(ctx context.Context, r *http.Request, rc *reqCtx, load stackLoader) (st *store.Stack, end func(), err error) {
-	if end, err = s.changingStack(r.Context(), r); err != nil {
+	if end, err = s.changingStack(r.Context(), r.PathValue("name")); err != nil {
 		return nil, nil, err
 	}
 	if st, err = load(ctx, r); err == nil {
@@ -67,8 +67,14 @@ func (s *Server) ownerOnly(r *http.Request, rc *reqCtx, target, why string) erro
 	if owner, err := s.allowed(r.Context(), rc.user, Owner); err != nil || owner {
 		return err
 	}
-	s.audit(r, rc, codeStackLocked, target, false, r.Method+" "+r.URL.Path)
-	return &Error{Status: http.StatusForbidden, Code: codeStackLocked, Message: why}
+	return s.refuseToNonOwner(r, rc, codeStackLocked, target, why)
+}
+
+// refuseToNonOwner is the refusal, in the audit log too, of what only the Owner
+// does with a stack.
+func (s *Server) refuseToNonOwner(r *http.Request, rc *reqCtx, code, target, why string) error {
+	s.audit(r, rc, code, target, false, r.Method+" "+r.URL.Path)
+	return &Error{Status: http.StatusForbidden, Code: code, Message: why}
 }
 
 // lockedStacks gives package stacks the locked stacks, whose volumes are the
@@ -99,13 +105,51 @@ func (s *Server) lockedStacks(ctx context.Context) ([]stacks.LockedStack, error)
 	return out, nil
 }
 
-// changingStack waits for its turn to change the stack of a request. Saving,
-// accepting, renaming and deleting a stack each take it before they read the
-// stack and keep it until what they decided is done, so that none decides on a
-// stack another one is changing. Call the function returned to end the change;
-// more than once is fine.
-func (s *Server) changingStack(ctx context.Context, r *http.Request) (end func(), err error) {
-	return s.stackChanges.begin(ctx, r.PathValue("name"))
+// storedStacks gives package stacks all the stacks.
+func (s *Server) storedStacks(ctx context.Context) ([]stacks.StoredStack, error) {
+	list, err := s.Store.ListStacks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]stacks.StoredStack, 0, len(list))
+	for _, st := range list {
+		out = append(out, s.asStored(st))
+	}
+	return out, nil
+}
+
+// asStored is a stack for package stacks, without its file when its .env cannot
+// be unsealed: read without it, the file could say something else.
+func (s *Server) asStored(st *store.Stack) stacks.StoredStack {
+	out := stacks.StoredStack{Name: st.Name, FormerVolumes: st.FormerVolumes}
+	if env, err := s.stackEnv(st); err == nil {
+		out.Compose, out.Env = []byte(st.Compose), []byte(env)
+	}
+	return out
+}
+
+// changingStack waits for its turn to change a stack or its containers, then
+// refuses while an Update of the stack waits or runs. Every action that changes
+// one starts here, before it reads the stack, and keeps its turn until what it
+// decided is done: none decides on a stack another one is changing. An Update
+// takes the turn to start only: once recorded, it refuses the others by itself.
+// A deployment can keep the turn for minutes, while it downloads images. Call
+// the function returned to end the change; more than once is fine.
+func (s *Server) changingStack(ctx context.Context, stack string) (end func(), err error) {
+	if end, err = s.stackChanges.begin(ctx, stack); err != nil {
+		return nil, err
+	}
+	if s.updates != nil {
+		var running bool
+		if running, err = s.updates.Running(ctx, stack); err == nil && running {
+			err = errUpdateRunning
+		}
+	}
+	if err != nil {
+		end()
+		return nil, err
+	}
+	return end, nil
 }
 
 // turns lets one caller at a time in, per name.

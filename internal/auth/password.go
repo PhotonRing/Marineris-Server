@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"testing"
 	"unicode/utf8"
 
 	"github.com/trustelem/zxcvbn"
@@ -22,8 +23,9 @@ import (
 // Argon2id parameters. They match Authelia's defaults so the same hash
 // format can be written to Authelia's users file.
 const (
-	argonTime    = 3
-	argonMemory  = 64 * 1024 // KiB
+	defaultArgonTime   = 3
+	defaultArgonMemory = 64 * 1024 // KiB
+
 	argonThreads = 4
 	argonKeyLen  = 32
 	argonSaltLen = 16
@@ -34,6 +36,24 @@ const (
 	maxArgonTime   = 16
 	maxArgonPar    = 64
 )
+
+// The cost of a new hash. Only CheapHashesForTests changes it.
+var (
+	argonTime   uint32 = defaultArgonTime
+	argonMemory uint32 = defaultArgonMemory
+)
+
+// CheapHashesForTests makes password hashes cost almost nothing: under the
+// race detector they took most of the time of the API's tests. Call it from an
+// init function of a test file, before anything hashes. It panics outside a
+// test binary. This package's own tests keep the real cost.
+func CheapHashesForTests() {
+	if !testing.Testing() {
+		panic("auth: cheap password hashes outside a test")
+	}
+	argonTime, argonMemory = 1, 64
+	dummyHash = strings.Replace(dummyHash, "m=65536,t=3", "m=64,t=1", 1)
+}
 
 // MaxPasswordLen is the longest password accepted, in characters.
 const MaxPasswordLen = 256

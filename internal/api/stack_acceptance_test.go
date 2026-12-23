@@ -91,7 +91,7 @@ func TestOnlyTheOwnerAcceptsAnUnsafeStack(t *testing.T) {
 	}
 
 	// Until then nobody deploys it, by any way.
-	for _, path := range []string{"/deploy", "/pull", "/services/app/recreate", "/services/app/update"} {
+	for _, path := range []string{"/deploy", "/update", "/services/app/recreate", "/services/app/update"} {
 		r := owner.do("POST", "/api/stacks/home"+path, nil)
 		if r.Status != 422 || r.code() != "waits_for_owner" || !strings.Contains(string(r.Raw), `"setting":"privileged"`) {
 			t.Errorf("%s before: %d %s", path, r.Status, r.Raw)
@@ -105,7 +105,7 @@ func TestOnlyTheOwnerAcceptsAnUnsafeStack(t *testing.T) {
 	}
 
 	mustAccept(t, owner, "home")
-	for _, path := range []string{"/deploy", "/pull", "/services/app/recreate"} {
+	for _, path := range []string{"/deploy", "/services/app/recreate"} {
 		if r := bob.do("POST", "/api/stacks/home"+path, nil); r.Status != 200 {
 			t.Errorf("%s after: %d %s", path, r.Status, r.Raw)
 		}
@@ -359,17 +359,17 @@ func TestStackChangesDoNotCross(t *testing.T) {
 	mustAccept(t, owner, "home")
 	next := *read
 	next.Compose = namedCompose
-	if err := e.store.UpdateStack(t.Context(), read, &next); !errors.Is(err, store.ErrStackChanged) {
+	if _, err := e.store.UpdateStack(t.Context(), read, &next, nil, store.SafetyUnknown); !errors.Is(err, store.ErrStackChanged) {
 		t.Errorf("written over an acceptance: %v", err)
 	}
 	read, _ = e.store.GetStack(t.Context(), "home")
 	mustSaveStack(t, owner, usbCompose, "DEVICE=/dev/sda")
 	next = *read
-	if err := e.store.UpdateStack(t.Context(), read, &next); !errors.Is(err, store.ErrStackChanged) {
+	if _, err := e.store.UpdateStack(t.Context(), read, &next, nil, store.SafetyUnknown); !errors.Is(err, store.ErrStackChanged) {
 		t.Errorf("written over an edit: %v", err)
 	}
 	next.Name = "house"
-	if err := e.store.RenameStack(t.Context(), read, &next); !errors.Is(err, store.ErrStackChanged) {
+	if _, err := e.store.RenameStack(t.Context(), read, &next, nil); !errors.Is(err, store.ErrStackChanged) {
 		t.Errorf("renamed over an edit: %v", err)
 	}
 }

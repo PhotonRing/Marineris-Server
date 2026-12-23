@@ -28,6 +28,9 @@ var ErrConflict = errors.New("store: already exists")
 // ErrStackChanged is returned when a stack is no longer what the caller read.
 var ErrStackChanged = errors.New("store: the stack changed meanwhile")
 
+// ErrUpdateRunning is returned when a stack already has an Update.
+var ErrUpdateRunning = errors.New("store: an update of this stack is running")
+
 // Store wraps the SQLite database.
 type Store struct {
 	db *sql.DB
@@ -370,6 +373,43 @@ ALTER TABLE routes ADD COLUMN hub_visibility TEXT NOT NULL DEFAULT 'users';
 UPDATE routes SET hub_visibility = 'hidden' WHERE hub_visible = 0;
 ALTER TABLE routes DROP COLUMN hub_visible;
 `,
+	// 19 (0.2.8): the volumes a stack made under its former names. Updates: the operation of a stack that runs, or its last
+	// result, what is remembered of each service, and those chosen for Automatic
+	// updates. All follow a renamed stack and go with a deleted one.
+	`
+CREATE TABLE stack_updates (
+	stack   TEXT PRIMARY KEY REFERENCES stacks(name) ON UPDATE CASCADE ON DELETE CASCADE,
+	running INTEGER NOT NULL,
+	record  TEXT NOT NULL,
+	failure TEXT NOT NULL DEFAULT '' -- the record of the last Automatic update that failed, until it is closed
+);
+CREATE TABLE stack_service_images (
+	stack          TEXT NOT NULL REFERENCES stacks(name) ON UPDATE CASCADE ON DELETE CASCADE,
+	service        TEXT NOT NULL,
+	previous_name  TEXT NOT NULL DEFAULT '',
+	previous_image TEXT NOT NULL DEFAULT '',
+	previous_at    TIMESTAMP,
+	left_name      TEXT NOT NULL DEFAULT '',
+	left_digests   TEXT NOT NULL DEFAULT '',
+	left_why       TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (stack, service)
+);
+CREATE TABLE stack_automatic_services (
+	stack     TEXT NOT NULL REFERENCES stacks(name) ON UPDATE CASCADE ON DELETE CASCADE,
+	service   TEXT NOT NULL,
+	knowingly INTEGER NOT NULL,
+	PRIMARY KEY (stack, service)
+);
+-- What the registries last answered, by full image name: stacks share it.
+CREATE TABLE image_checks (
+	image       TEXT PRIMARY KEY,
+	digest      TEXT NOT NULL DEFAULT '',
+	reason      TEXT NOT NULL DEFAULT '',
+	failure     TEXT NOT NULL DEFAULT '',
+	answered_at TIMESTAMP
+);
+ALTER TABLE stacks ADD COLUMN former_volumes TEXT NOT NULL DEFAULT '{}';
+`,
 }
 
 // migrationSteps are the parts of migrations, by number, that SQL cannot
@@ -417,6 +457,11 @@ func (s *Store) migrate(ctx context.Context) error {
 // querier is the database, or a transaction on it.
 type querier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+// execer is too, to write.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
 func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error {

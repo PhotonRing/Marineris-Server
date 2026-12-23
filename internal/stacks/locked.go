@@ -90,12 +90,14 @@ func (m *Manager) lockedVolumes(ctx context.Context, existing []docker.Volume) (
 func volumeNameSetting(key string) string { return "volumes." + key + ".name" }
 
 // checkLockedVolume reports the use of a volume of another stack that is locked.
-func (c *checker) checkLockedVolume(setting, name string) {
+// The Owner can accept it.
+func (c *checker) checkLockedVolume(setting, name string) (found bool) {
 	i := slices.IndexFunc(c.pol.LockedVolumes, func(v LockedVolume) bool { return v.Name == name })
 	if i < 0 || c.pol.LockedVolumes[i].Stack == c.project.Name {
-		return
+		return false
 	}
 	owner := c.pol.LockedVolumes[i].Stack
-	c.add(setting, name, verdict{level: Unsafe, lockedBy: owner,
+	c.add(setting, name, verdict{level: Unsafe, volumeOf: owner,
 		why: fmt.Sprintf("the volume %q belongs to the stack %q, whose unsafe settings the Owner accepted", name, owner)})
+	return true
 }

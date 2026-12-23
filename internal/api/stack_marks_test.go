@@ -177,7 +177,7 @@ func TestARefusedStackIsKeptRunningEditedAndDeleted(t *testing.T) {
 	storeStacks(t, e, map[string]string{"old": refusedCompose})
 	e.docker.system = []docker.Container{{ID: "5", Name: "old-app-1", Stack: "old", Service: "app", State: "exited"}}
 
-	for _, path := range []string{"/deploy", "/pull", "/services/app/recreate", "/services/app/update"} {
+	for _, path := range []string{"/deploy", "/update", "/services/app/recreate", "/services/app/update"} {
 		if r := owner.do("POST", "/api/stacks/old"+path, nil); r.Status != 422 || r.code() != "policy" {
 			t.Errorf("%s: %d %s", path, r.Status, r.Raw)
 		}
@@ -187,7 +187,7 @@ func TestARefusedStackIsKeptRunningEditedAndDeleted(t *testing.T) {
 			t.Errorf("%s: %d %s", path, r.Status, r.Raw)
 		}
 	}
-	want := []string{"down:old", "start:old-app-1", "restart:old-app-1", "start:old-app-1", "restart:old-app-1", "stop:old-app-1"}
+	want := []string{"stop stack:old", "start:old-app-1", "restart:old-app-1", "start:old-app-1", "restart:old-app-1", "stop:old-app-1"}
 	if got := reached(e); !slices.Equal(got, want) {
 		t.Errorf("Docker did %v, want %v", got, want)
 	}

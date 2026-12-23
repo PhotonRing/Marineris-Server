@@ -277,22 +277,37 @@ type Stack struct {
 	Env     string `json:"-"` // sealed .env contents
 	// Acceptances are the unsafe settings the Owner accepted, sealed; "" when
 	// there are none.
-	Acceptances string     `json:"-"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-	DeployedAt  *time.Time `json:"deployed_at"`
+	Acceptances string `json:"-"`
+	// FormerVolumes are the volumes it made under its former names, with the
+	// name Docker files each one under. Only a rename changes them.
+	FormerVolumes map[string]string `json:"-"`
+	CreatedAt     time.Time         `json:"created_at"`
+	UpdatedAt     time.Time         `json:"updated_at"`
+	DeployedAt    *time.Time        `json:"deployed_at"`
 }
 
-const stackCols = `name, compose, env, acceptances, created_at, updated_at, deployed_at`
+// PendingChanges tells whether the stack has containers that its file may not
+// describe, or was changed after its last deployment. hasContainers: when no
+// deployment ever succeeded, its containers come from one that failed or from
+// elsewhere, and the file is still to be applied.
+func (st *Stack) PendingChanges(hasContainers bool) bool {
+	if st.DeployedAt == nil {
+		return hasContainers
+	}
+	return st.UpdatedAt.After(*st.DeployedAt)
+}
+
+const stackCols = `name, compose, env, acceptances, former_volumes, created_at, updated_at, deployed_at`
 
 func scanStack(row interface{ Scan(...any) error }) (*Stack, error) {
 	var st Stack
 	var dep sql.NullTime
-	if err := row.Scan(&st.Name, &st.Compose, &st.Env, &st.Acceptances, &st.CreatedAt, &st.UpdatedAt, &dep); err != nil {
+	var former string
+	if err := row.Scan(&st.Name, &st.Compose, &st.Env, &st.Acceptances, &former, &st.CreatedAt, &st.UpdatedAt, &dep); err != nil {
 		return nil, notFound(err)
 	}
 	st.DeployedAt = nullTime(dep)
-	return &st, nil
+	return &st, json.Unmarshal([]byte(former), &st.FormerVolumes)
 }
 
 // CreateStack inserts a stack.
@@ -336,13 +351,20 @@ func updateAsRead(ctx context.Context, tx *sql.Tx, read *Stack, set string, args
 }
 
 // UpdateStack replaces the compose file, env and acceptances of a stack, unless
-// it is no longer read (ErrStackChanged).
-func (s *Store) UpdateStack(ctx context.Context, read, st *Stack) error {
+// it is no longer read (ErrStackChanged). services and safety are those of the
+// new file: the choices of Automatic updates that no longer hold end with it
+// (SettleAutomatic).
+func (s *Store) UpdateStack(ctx context.Context, read, st *Stack, services []string, safety Safety) (off AutomaticOff, err error) {
 	st.UpdatedAt = s.now()
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		return updateAsRead(ctx, tx, read, `compose = ?, env = ?, acceptances = ?, updated_at = ?`,
-			st.Compose, st.Env, st.Acceptances, st.UpdatedAt)
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		if err := updateAsRead(ctx, tx, read, `compose = ?, env = ?, acceptances = ?, updated_at = ?`,
+			st.Compose, st.Env, st.Acceptances, st.UpdatedAt); err != nil {
+			return err
+		}
+		off, err = settleAutomatic(ctx, tx, st.Name, services, safety)
+		return err
 	})
+	return off, err
 }
 
 // AcceptStack replaces the acceptances of a stack, unless it is no longer read
@@ -381,21 +403,61 @@ func (s *Store) ListStacks(ctx context.Context) ([]*Stack, error) {
 	return out, rows.Err()
 }
 
-// RenameStack renames a stack, with its new compose file, .env and acceptances
-// (sealed for the new name), and moves its service icons. It fails with
-// ErrStackChanged when the stack is no longer read.
-func (s *Store) RenameStack(ctx context.Context, read, st *Stack) error {
+// RenameStack renames a stack, with its new compose file, .env, acceptances
+// (sealed for the new name) and former volumes, and moves its service icons. It fails with
+// ErrStackChanged when the stack is no longer read. Routes follow its containers:
+// follow gives the new name of each, and any other name as it is; rerouted tells
+// whether a route changed.
+func (s *Store) RenameStack(ctx context.Context, read, st *Stack, follow func(container string) string) (rerouted bool, err error) {
 	oldName := read.Name
 	st.UpdatedAt = s.now()
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		if err := updateAsRead(ctx, tx, read, `name = ?, compose = ?, env = ?, acceptances = ?, updated_at = ?`,
-			st.Name, st.Compose, st.Env, st.Acceptances, st.UpdatedAt); err != nil {
+	former, err := json.Marshal(st.FormerVolumes)
+	if err != nil {
+		return false, err
+	}
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		if err := updateAsRead(ctx, tx, read, `name = ?, compose = ?, env = ?, acceptances = ?, former_volumes = ?, updated_at = ?`,
+			st.Name, st.Compose, st.Env, st.Acceptances, string(former), st.UpdatedAt); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE images SET key = ? || substr(key, ?) WHERE kind = ? AND substr(key, 1, ?) = ?`,
-			st.Name+"/", len(oldName)+2, ImageService, len(oldName)+1, oldName+"/")
+		if _, err := tx.ExecContext(ctx, `UPDATE images SET key = ? || substr(key, ?) WHERE kind = ? AND substr(key, 1, ?) = ?`,
+			st.Name+"/", len(oldName)+2, ImageService, len(oldName)+1, oldName+"/"); err != nil {
+			return err
+		}
+		rerouted, err = s.reroute(ctx, tx, follow)
 		return err
 	})
+	return rerouted && err == nil, err
+}
+
+// reroute changes the container of the routes that lead to one, and nothing
+// else of them.
+func (s *Store) reroute(ctx context.Context, tx *sql.Tx, follow func(string) string) (changed bool, err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, COALESCE(json_extract(target, '$.container'), '') FROM routes WHERE kind = ?`, RouteContainer)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	to := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var container string
+		if err := rows.Scan(&id, &container); err != nil {
+			return false, err
+		}
+		if now := follow(container); now != container {
+			to[id] = now
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	for id, container := range to {
+		if _, err := tx.ExecContext(ctx, `UPDATE routes SET target = json_set(target, '$.container', ?), updated_at = ? WHERE id = ?`, container, s.now(), id); err != nil {
+			return false, err
+		}
+	}
+	return len(to) > 0, nil
 }
 
 // DeleteStack deletes a stack record.

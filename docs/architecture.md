@@ -89,6 +89,121 @@ database. After each Authelia apply, and every minute, Marineris compares them
 with who is admitted now and deletes those of whoever lost access (`internal/configmgr/lostaccess.go`).
 A failure is logged and left to the next pass; it never undoes the change.
 
+## Updates
+
+`internal/updates` makes the Updates of stacks. The API starts one, which goes on in
+the background, and reads where it is. The operation is recorded before anything
+changes: the images the containers run, and where their names point.
+
+1. **Download** the images. If that fails, the names point back to where they did.
+2. **Start** new containers for the services whose image changed: not for their
+   dependencies, and without any other download, whatever `pull_policy` says. A
+   service that was stopped gets its new container, which is not started.
+3. **Watch** them (`watch.go`). With a healthcheck, it has to pass in the time it
+   needs: start period + retries × (interval + timeout), 5 minutes at most. Without
+   one, the container stays up for 30 seconds without a restart. A one-shot task
+   (another service waits for it with `service_completed_successfully`) ends with
+   code 0 within 30 minutes. Every container of a service has to. A service that was
+   already failing never makes the Update fail: the result says that it still is.
+4. **Return**, if one fails: the name points to the Previous image again, so that a
+   later "Recreate" keeps it, and the service is recreated and watched once more
+   ([ADR 0008](adr/0008-a-failed-update-moves-the-tag-back.md)). Every service of the
+   operation returns, whichever failed. One that cannot, because its older image is
+   gone, stays on the newer one; the others return all the same. The policy does not
+   judge a return again: it recreates what ran a moment ago, from the same file.
+
+[Updates of your apps](updates.md) says what this means for an Administrator.
+
+Services that share the network, IPC or PID namespace of another, directly or not, are
+its **Followers** (`stacks.WithFollowers`): Docker cuts them off when its container is
+replaced, or starts again. An Update and a return recreate them too. So does "Recreate",
+which Compose limits to the service (`internal/updates/followers.go`), and "Apply changes"
+for one that names the container it follows, which Compose does not see. They keep the
+image they run, and one that was stopped is not started. When the service is started or
+restarted, those that run are restarted. The services answer lists them (`followers`).
+
+An Administrator can also return one service to its Previous image later (`return.go`).
+It is the fourth step alone, recorded and refused like an Update; when that image does
+not start either, nothing else is tried. The service then has no Previous image.
+
+Two things are remembered of each service: its Previous image, and the newer image it
+**left**, by a failed Update or by hand, with the digests its registry knows it by. As
+long as the registry gives that same image, "Update available" says which of the two
+happened, and deployments do not download it again although `pull_policy` asks for it
+(`Manager.SetImagesLeft`). Every image left under the same name is remembered, not only
+the last. An Update that succeeds forgets them. All of this is forgotten when another
+image name is applied, and follows its stack.
+
+Replaced images are **deleted** (`clean.go`): the former Previous image once an Update
+has succeeded, the image left once a return has, and a Previous image that is forgotten
+with its image name, its service or its stack. A failed Update leaves the Previous image,
+and a failed return leaves both. A service that stayed on the newer image can then return
+to the one it ran before, if it is still there, and its older Previous image goes. Only
+images that Marineris replaced are considered, by full ID and never forced, and one stays
+when it has a name, a container (even stopped), or is the Previous image of any service or
+part of an operation that is not over. Docker
+deletes an image that has a single name along with it, so Marineris checks the names
+itself. This takes its turn among the Updates; a refusal is logged, and changes no result.
+
+From the moment it is recorded until it is over, everything else that would change the
+stack or its containers is refused (`update_running`). An Update is itself refused
+(`internal/updates/refusal.go`) for a stack that is not deployed, may not be deployed as
+it is, or has a saved file that was not applied: an Update never applies one. Changes and
+the start of an Update take turns, per stack.
+
+Which services are updated **automatically** is a choice per service
+(`internal/api/stack_automatic.go`, `internal/store/automatic.go`), off without one. It
+follows a renamed stack and goes with the service or the stack. The server decides who
+changes it: any Administrator, only the Owner once the stack has an unsafe setting,
+accepted or waiting, or could not be checked. Each choice records whether the stack was
+unsafe when it was made. One made before does not hold on a stack that is unsafe now,
+whatever made it so: a save, an acceptance, or another stack that was locked. Saves and
+acceptances delete these, say so in their answer and in the audit log. A stack that has
+no unsafe setting left starts over.
+
+A restart of Marineris in the middle leaves the operation recorded, so the stack still
+refuses changes. At start, before anything is served, `internal/updates/resume.go` puts
+what is recorded back in the queue, ahead of new Updates, and waits for Docker to answer.
+One that waited is made. When every service to replace has its new containers, they are
+watched from that moment. Otherwise the operation returns: only the names point back if
+nothing was replaced yet. A return goes to its end, and what it had already brought back
+is watched, not replaced again.
+
+A `compose.yml` older than 0.2.8 has a socket proxy that refuses to tag and delete
+images: the Previous image could not come back, so no Update starts (`old_compose`).
+Marineris finds out by asking for both with an image ID that cannot exist: `403` comes
+from the proxy, `404` from Docker. Each Update asks again. The pages ask until the
+answer is yes, so a new file is noticed without a restart of Marineris.
+
+`internal/updatecheck` tells which services have an Update available. A check asks the
+registries (`internal/registry`) for the digest each image name leads to now, each
+name once, and keeps the answers by name. The state of a service is computed when it
+is read, from that answer and the image its **container** runs: it changes with the
+container, without another check. What Docker downloads in between counts as the
+registry's last answer.
+
+Once a day, `internal/updatecheck/daily.go` makes that check by itself, then what follows
+it (`Daily.Follow`); "Check now" makes only the check. It looks every minute whether the
+last time of the settings has passed since the last daily check, which the database
+keeps: that is what makes one check a day across the changes of clocks, and shows a
+missed one, made ten minutes after the start. A check that fails (Docker does not
+answer) is tried again ten minutes later. The time zones are in the binary: the image
+needs no zone files.
+
+The **Automatic updates** come last (`internal/api/automatic_updates.go`): one stack at a
+time, one operation per stack. Nobody looks, so everything that forbids one is read again
+when the turn of the stack comes, and an image that a service left is not installed again.
+When Marineris stops, the update that runs is concluded at the next start, and the stacks
+whose turn had not come wait for the next daily check. Why a stack is skipped is worked
+out when its page is read, and never stored; a failure is kept with the stack
+(`stack_updates.failure`) until it is closed or an update succeeds.
+
+The latest version of Marineris is read then too (`internal/release`): GitHub is asked
+for the latest release, without being told which version runs. The database keeps the
+version, and the one an Administrator hid; whether to announce it is worked out when an
+Administrator's session is read, from the version installed. The links are built from
+the version, never taken from the answer.
+
 ## Listeners
 
 | Listener | Reachable from | Serves |
@@ -140,18 +255,36 @@ of the icons all end with the same name (`/image`): CrowdSec takes many differen
 names without a file extension, asked for within seconds, for a crawl. After a stack
 is deployed, Marineris looks up an icon for each service that has none on the
 dashboard-icons CDN (cdn.jsdelivr.net), by its `io.marineris.icon` label or
-its image name: the only request it makes without being asked to.
+its image name. The only other requests it makes to the internet by itself are those of the
+daily check ([Updates](#updates)).
 
 ## Networks
 
 All networks except `edge` (Caddy's internet side), `crowdsec` (hub updates)
-and `outbound` (Marineris → DNS provider APIs and test e-mails; Authelia → the
-SMTP server of the Server e-mail) are `internal: true`. Your
-applications join `marineris-apps`, shared only with Caddy; the stack policy refuses
-your stacks the other networks of Marineris, and the names its containers
+and `outbound` are `internal: true`. Through `outbound`, Authelia reaches the SMTP
+server of the Server e-mail, and Marineris:
+
+- the APIs of the DNS providers, and the SMTP server for test e-mails;
+- the servers of remote icons and the dashboard-icons CDN;
+- the registries of the images your stacks use, and the servers they name to give an
+  anonymous token (`internal/registry`);
+- GitHub, for the latest version of Marineris (`internal/release`).
+
+Icons, registries and GitHub are asked through `internal/publichttp`, which connects to
+public addresses only.
+
+Your applications join `marineris-apps`, shared only with Caddy; the stack policy
+refuses your stacks the other networks of Marineris, and the names its containers
 answer to (`marineris`, `authelia`, `crowdsec`, `marineris-*`). It also refuses
 them Marineris's volumes, its data folder and the folder it is started from.
 Marineris knows its own containers by their label together with their name.
+
+A container that is on `marineris-apps` only because the Routes page attached it
+loses that network when it is replaced: Compose knows the networks of the file
+only. After "Deploy", "Recreate" and a rename, Marineris attaches the containers of
+the stack that a route which is on leads to, unless Caddy already shares a network
+with them. Routes follow a renamed stack at once, stopped or not: the names its
+file gives its containers tell which ones lead to it.
 
 CrowdSec's API only reads its allowlists, and the socket proxy offers no `exec`.
 Trusted addresses therefore go through that file ([ADR
@@ -208,3 +341,13 @@ tries again at once, then every minute, also after its own restart; the
 Status dashboard shows Administrators the failure until it is fixed. Without an enabled
 client, Caddy's network is left alone, unless Marineris itself could not bring
 Caddy back.
+
+## Volumes of stacks
+
+Docker files a volume under the name its stack had when it was created, for good, so
+that name does not tell whose the volume is. A stack deleted with its volumes leaves
+those that another stack names in its file (saved or last deployed) or took along when
+it was renamed, and those that any other container has, running or not; when the file of
+another stack cannot be read, all of them stay. The answer and the page say which ones,
+and why. For the same reason a new stack is refused a volume of another one that Compose
+would give it only because of its name: its file has to declare it `external` to share it.

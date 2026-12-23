@@ -41,6 +41,8 @@ import (
 	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/sysinfo"
+	"github.com/photonring/marineris-server/internal/updatecheck"
+	"github.com/photonring/marineris-server/internal/updates"
 )
 
 // Listener names.
@@ -68,6 +70,17 @@ type DockerAPI interface {
 	Networks(ctx context.Context) ([]docker.Network, error)
 	Volumes(ctx context.Context) ([]docker.Volume, error)
 	RemoveVolume(ctx context.Context, name string) error
+	// ImageID is the image a name points to on the server; TagImage moves it.
+	ImageID(ctx context.Context, name string) (string, error)
+	TagImage(ctx context.Context, id, name string) error
+	ImageDigests(ctx context.Context, ref string) (docker.ImageDigests, error)
+	// ImageNames and ImagesInUse tell what still needs an image; DeleteImage
+	// deletes one by its full ID.
+	ImageNames(ctx context.Context, id string) ([]string, error)
+	ImagesInUse(ctx context.Context) (map[string]bool, error)
+	DeleteImage(ctx context.Context, id string) error
+	// MayChangeImages tells whether the socket proxy lets images be changed.
+	MayChangeImages(ctx context.Context) (bool, error)
 }
 
 // StacksAPI is the subset of the stack manager used by the API.
@@ -78,8 +91,24 @@ type StacksAPI interface {
 	// WrittenInFile lists the unsafe settings whose value is not from .env.
 	WrittenInFile(ctx context.Context, name string, composeYAML []byte) []stacks.Setting
 	Deploy(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance) error
-	Recreate(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance, services []string, pull bool) error
-	Down(ctx context.Context, name string, removeVolumes bool) error
+	Recreate(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance, services []string) error
+	// DownloadImages and ReplaceContainers are the two halves of an Update.
+	DownloadImages(ctx context.Context, d stacks.Definition, services []string) error
+	ReplaceContainers(ctx context.Context, d stacks.Definition, services []string) error
+	// ReplaceStoppedContainers does not start the new ones.
+	ReplaceStoppedContainers(ctx context.Context, d stacks.Definition, services []string) error
+	// Down returns the volumes that stay although removeVolumes is set.
+	Down(ctx context.Context, name string, removeVolumes bool) ([]stacks.KeptVolume, error)
+	// Stop takes a stack down until its next deployment; Down, for good.
+	Stop(ctx context.Context, name string) error
+	// PinVolumes names, in the file of a stack about to be renamed, the volumes
+	// it already has.
+	PinVolumes(ctx context.Context, name string, composeYAML []byte, deployed bool) ([]byte, error)
+	// FormerVolumes are those a stack about to be renamed takes along.
+	FormerVolumes(ctx context.Context, st stacks.StoredStack, deployed bool) (map[string]string, error)
+	// Move takes a stack down so that it can be deployed under another name. It
+	// can be stopped already.
+	Move(ctx context.Context, from, to string) error
 	Remove(name string) error
 	BindRoots() []string
 	// Survey asks Docker once to check any number of stacks.
@@ -90,6 +119,10 @@ type StacksAPI interface {
 	// LockedVolumes lists their volumes.
 	SetLocked(source func(context.Context) ([]stacks.LockedStack, error))
 	LockedVolumes(ctx context.Context) ([]stacks.LockedVolume, error)
+	// SetImagesLeft gives the source of the images no deployment downloads again.
+	SetImagesLeft(source func(ctx context.Context, stack string) (map[string]bool, error))
+	// SetStored gives the source of all the stacks.
+	SetStored(source func(context.Context) ([]stacks.StoredStack, error))
 	// SetPortalHosts gives the source of the hosts no stack answers to.
 	SetPortalHosts(source func(context.Context) (map[string]bool, error))
 }
@@ -144,9 +177,15 @@ type Deps struct {
 	Certs    *certs.Checker
 	Icons    *icons.Fetcher
 	Stats    StatsSource
-	Log      *slog.Logger
-	Version  string
-	UI       http.Handler
+	// Registry is asked whether the images of the stacks have changed.
+	Registry updatecheck.Registry
+	// Releases is asked for the latest version of Marineris.
+	Releases Releases
+	// UpdateClock is what the Updates wait by: the system's clock when nil.
+	UpdateClock updates.Clock
+	Log         *slog.Logger
+	Version     string
+	UI          http.Handler
 }
 
 // Server is the API server.
@@ -177,6 +216,16 @@ type Server struct {
 	// stackChanges orders the changes of each stack (changingStack).
 	stackChanges turns
 
+	// updates makes the Updates of stacks; nil without Docker.
+	updates *updates.Manager
+
+	// checks tells which services have an Update available; nil without Docker.
+	checks *updatecheck.Checker
+
+	// daily makes the check that runs by itself, then what follows it; nil
+	// without Docker.
+	daily *updatecheck.Daily
+
 	// detections holds what CrowdSec noticed lately (detections.go).
 	detections *detectionCache
 
@@ -194,8 +243,36 @@ type Server struct {
 	bg sync.WaitGroup
 }
 
-// Wait blocks until background work (configuration applies) has finished.
-func (s *Server) Wait() { s.bg.Wait() }
+// Wait blocks until background work (configuration applies, Updates, the check
+// for them) has finished.
+func (s *Server) Wait() {
+	s.bg.Wait()
+	if s.updates != nil {
+		s.updates.Wait()
+	}
+	if s.checks != nil {
+		s.checks.Wait()
+	}
+}
+
+// Stop interrupts the Updates and the check for them, before Marineris exits.
+func (s *Server) Stop() {
+	if s.updates != nil {
+		s.updates.Stop()
+	}
+	if s.checks != nil {
+		s.checks.Stop()
+	}
+}
+
+// ResumeUpdates takes up the Updates that a restart of Marineris cut short. Call
+// it before anything is served: they go before any new one.
+func (s *Server) ResumeUpdates(ctx context.Context) error {
+	if s.updates == nil {
+		return nil
+	}
+	return s.updates.Resume(ctx)
+}
 
 // New creates the API server.
 func New(d Deps) *Server {
@@ -207,7 +284,15 @@ func New(d Deps) *Server {
 	s.detections = newDetectionCache()
 	if d.Stacks != nil {
 		d.Stacks.SetLocked(s.lockedStacks)
+		d.Stacks.SetStored(s.storedStacks)
+		d.Stacks.SetImagesLeft(s.imagesLeft)
 		d.Stacks.SetPortalHosts(s.currentPortalHosts)
+		if d.Docker != nil {
+			s.checks = updatecheck.New(updatecheck.Deps{Store: d.Store, Docker: d.Docker, Registry: d.Registry, Images: s.storedImages, Log: d.Log})
+			s.daily = &updatecheck.Daily{Checker: s.checks, Started: time.Now()}
+			s.daily.Follow = append(s.daily.Follow, s.askLatestRelease, s.updateAutomatically) // the longest one last
+			s.updates = updates.New(updates.Deps{Store: d.Store, Docker: d.Docker, Stacks: d.Stacks, Definition: s.stackDefinition, Checks: s.checks, Attach: s.attachAgain, Clock: d.UpdateClock, Log: d.Log})
+		}
 	}
 	s.routes = s.table()
 	mustValidRoutes(s.routes)

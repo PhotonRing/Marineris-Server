@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { newestVersion } from '../../../web/scripts/changelog-version.js';
-import { call, watch } from './helpers.js';
+import { progress, update, call, handOver, watch } from './helpers.js';
 
 test('every page of the demo renders, signed in, with sample data', async ({ page }) => {
   const problems = watch(page);
@@ -962,16 +962,6 @@ test('access to Docker that the server does not allow says who can', async ({ pa
   await expect(page.getByRole('list', { name: 'Policy findings' })).toContainText(/MARINERIS_ALLOWED_BIND_ROOTS=.*\(the Owner can accept it once the server allows it\)/);
 });
 
-// Once ownership is handed over, admin is any other Administrator.
-async function handOver(page) {
-  await page.goto('./#/users/2');
-  page.on('dialog', (d) => d.accept());
-  await page.getByRole('checkbox', { name: 'Administrator (admins)' }).check();
-  await page.getByRole('button', { name: 'Save Groups' }).click();
-  await page.getByRole('button', { name: 'Make Owner…' }).click();
-  await expect(page.locator('.toast', { hasText: 'lea is now the Owner' })).toBeVisible();
-}
-
 test('other Administrators run an accepted stack, and only the Owner changes it', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/stacks/home');
@@ -997,13 +987,48 @@ test('other Administrators run an accepted stack, and only the Owner changes it'
   await expect(page.getByLabel('compose.yaml', { exact: true })).not.toBeEditable();
   await expect(page.getByLabel(/^\.env/)).not.toBeEditable();
   await expect(page.getByRole('button', { name: /^Save/ })).toHaveCount(0);
-  for (const [name, done] of [['Apply changes', 'home: changes applied'], ['Restart', 'home restarted'], ['Update images', 'home updated']]) {
-    await page.getByRole('button', { name }).click();
+  for (const [name, done] of [['Apply changes', 'home: changes applied'], ['Restart', 'home restarted']]) {
+    await page.getByRole('button', { name, exact: true }).click();
     await expect(page.getByText(done)).toBeVisible();
   }
+  await update(page);
+  await expect(progress(page)).toContainText('Update running');
   // A stack nobody accepted anything of is still everyone's.
   await page.goto('./#/stacks/monitoring');
   await expect(page.getByRole('button', { name: 'Rename' })).toBeEnabled();
+  expect(problems).toEqual([]);
+});
+
+test('the lists of stacks and containers refuse to change a stack during its update', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks/media');
+  for (const [link, button] of [['Stacks', 'Stop'], ['Containers', 'Restart']]) {
+    await page.goto('./#/stacks/media');
+    await update(page, 'Update jellyfin');
+    await expect(progress(page)).toContainText('Update running');
+    await page.goto(`./#/${link.toLowerCase()}`);
+    const row = page.getByRole('row', { name: /jellyfin|^media/ }).filter({ hasText: 'Update running' }).first();
+    await expect(row.getByRole('button', { name: button })).toBeDisabled();
+    // The buttons come back by themselves.
+    await expect(page.getByText('Update running', { exact: true })).toHaveCount(0, { timeout: 20_000 });
+    await expect(page.getByRole('row', { name: /media/ }).getByRole('button', { name: button }).first()).toBeEnabled();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('an update never applies a file that was only saved', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks/media');
+  await page.getByLabel('Restart policy').selectOption('always');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('changes not applied')).toBeVisible();
+  await expect(page.getByText('Apply them before an update')).toBeVisible();
+  for (const name of ['Update', 'Update jellyfin']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+  await expect(call(page, 'POST', '/api/stacks/media/update')).rejects.toThrow(/apply the changes first, an update never does it/);
+  await page.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(page.getByText('changes not applied')).toHaveCount(0);
+  await update(page, 'Update jellyfin');
+  await expect(progress(page)).toContainText('Update running');
   expect(problems).toEqual([]);
 });
 

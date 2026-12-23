@@ -2,10 +2,13 @@ package api
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/store"
 )
 
@@ -97,9 +100,7 @@ func TestStackServices(t *testing.T) {
 	// Actions apply to the service's containers only.
 	must("POST", "/api/stacks/media/services/jellyfin/restart", nil)
 	must("POST", "/api/stacks/media/services/jellyfin/recreate", nil)
-	must("POST", "/api/stacks/media/services/jellyfin/update", nil)
 	must("POST", "/api/stacks/media/restart", nil)
-	must("POST", "/api/stacks/media/pull", nil)
 	e.srv.Wait()
 	e.docker.mu.Lock()
 	var stackActions []string
@@ -109,7 +110,7 @@ func TestStackServices(t *testing.T) {
 		}
 	}
 	e.docker.mu.Unlock()
-	if got := strings.Join(stackActions, ","); got != "restart:media-jellyfin-1,restart:media-jellyfin-1,restart:media-helper-1" {
+	if got := strings.Join(stackActions, ","); got != "restart:media-jellyfin-1,restart:media-helper-1,restart:media-jellyfin-1" {
 		t.Fatalf("docker actions: %s", got)
 	}
 
@@ -143,6 +144,7 @@ func TestStackRenameAndRouteIcons(t *testing.T) {
 		}
 		return r
 	}
+	e.stacks.server = volumesDocker{volumes: []docker.Volume{{Name: "media_library", Driver: "local", Stack: "media"}}}
 	must("POST", "/api/domains", map[string]any{"name": "example.com"})
 	must("POST", "/api/stacks", map[string]any{"name": "media", "compose": testCompose + "volumes:\n  library: {}\n", "env": "TZ=UTC\n"})
 	must("PUT", "/api/stacks/media/icons/jellyfin", map[string]string{"data": pngPixel})
@@ -253,6 +255,9 @@ func TestStackRenameAndRouteIcons(t *testing.T) {
 		}
 	}
 	must("POST", "/api/stacks/media/rename", map[string]string{"name": "films"})
+	if got := e.stacks.calls; !slices.Equal(got, []string{"move:media:films", "remove:media", "deploy:films"}) {
+		t.Errorf("rename: %v", got)
+	}
 	if r := admin.do("GET", "/api/stacks/media", nil); r.Status != http.StatusNotFound {
 		t.Fatal("the old name still exists")
 	}
@@ -273,6 +278,90 @@ func TestStackRenameAndRouteIcons(t *testing.T) {
 		t.Fatalf("route target not renamed: %s", routes.Raw)
 	}
 	must("POST", "/api/stacks/films/start", nil)
+}
+
+// A stopped stack has no container, and still has volumes to take along. It is
+// not deployed under its new name.
+func TestAStoppedStackIsRenamedWithItsVolumes(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	admin, _ := e.completeSetup()
+	if err := e.store.CreateStack(t.Context(), &store.Stack{Name: "idle", Compose: testCompose}); err != nil {
+		t.Fatal(err)
+	}
+	if r := admin.do("POST", "/api/stacks/idle/rename", map[string]string{"name": "films"}); r.Status != http.StatusOK {
+		t.Fatalf("rename: %d %s", r.Status, r.Raw)
+	}
+	if got := e.stacks.calls; !slices.Equal(got, []string{"move:idle:films", "remove:idle"}) {
+		t.Errorf("rename: %v", got)
+	}
+}
+
+// The stack is stopped: only DeployedAt and the volumes tell that it has data.
+func TestARenameNamesTheVolumesTheStackHas(t *testing.T) {
+	t.Parallel()
+	const before = "services: {app: {image: x, volumes: ['data:/data', 'new:/new']}}\nvolumes:\n  data: {}\n  new: {}\n"
+	for name, c := range map[string]struct {
+		deployed, pinned bool
+	}{"stopped": {true, true}, "never deployed": {false, false}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			admin, _ := e.completeSetup()
+			// books_data is there either way: a deleted stack can have left it.
+			e.stacks.server = volumesDocker{volumes: []docker.Volume{{Name: "books_data", Driver: "local", Stack: "books"}}}
+			if err := e.store.CreateStack(t.Context(), &store.Stack{Name: "books", Compose: before}); err != nil {
+				t.Fatal(err)
+			}
+			if c.deployed {
+				if err := e.store.MarkStackDeployed(t.Context(), "books"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if r := admin.do("POST", "/api/stacks/books/rename", map[string]string{"name": "films"}); r.Status != http.StatusOK {
+				t.Fatalf("rename: %d %s", r.Status, r.Raw)
+			}
+			st, err := e.store.GetStack(t.Context(), "films")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(st.Compose, "name: books_data"); got != c.pinned || strings.Contains(st.Compose, "books_new") || !c.pinned && st.Compose != before {
+				t.Errorf("renamed stack:\n%s", st.Compose)
+			}
+			// What a later deletion with its volumes goes by.
+			var former map[string]string
+			if c.pinned {
+				former = map[string]string{"books_data": "books"}
+			}
+			list, err := e.stacks.stored(t.Context())
+			if err != nil || len(list) != 1 || list[0].Name != "films" || string(list[0].Compose) != st.Compose || !maps.Equal(list[0].FormerVolumes, former) {
+				t.Errorf("stored: %+v, %v, want the former volumes %v", list, err, former)
+			}
+		})
+	}
+}
+
+// A rename that is not stored gives the stack its volumes back.
+func TestARenameThatIsNotStoredIsUndone(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	admin, _ := e.completeSetup()
+	if r := admin.do("POST", "/api/stacks", map[string]any{"name": "media", "compose": testCompose}); r.Status != http.StatusOK {
+		t.Fatalf("create: %d %s", r.Status, r.Raw)
+	}
+	e.stacks.onCall = func(call string) {
+		if call == "move:media:films" {
+			if err := e.store.CreateStack(t.Context(), &store.Stack{Name: "films", Compose: testCompose}); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	if r := admin.do("POST", "/api/stacks/media/rename", map[string]string{"name": "films"}); r.Status == http.StatusOK {
+		t.Fatalf("rename: %d %s", r.Status, r.Raw)
+	}
+	if got := e.stacks.calls; !slices.Equal(got, []string{"move:media:films", "move:films:media"}) {
+		t.Errorf("rename: %v", got)
+	}
 }
 
 // A stack deployed on one of Marineris's networks by an earlier version is

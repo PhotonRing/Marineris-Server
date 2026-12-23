@@ -33,6 +33,8 @@ import (
 	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/icons"
 	"github.com/photonring/marineris-server/internal/netguard"
+	"github.com/photonring/marineris-server/internal/registry"
+	"github.com/photonring/marineris-server/internal/release"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/setup"
 	"github.com/photonring/marineris-server/internal/stacks"
@@ -274,6 +276,8 @@ func serve() error {
 		Docker:           dk,
 		Stacks:           stk,
 		CrowdSec:         crowdsecAPI,
+		Registry:         registry.New(),
+		Releases:         release.New(),
 		Certs:            certs.NewChecker(a.cfg.CaddyTLSAddr),
 		Icons:            icons.NewFetcher(),
 		Stats:            sampler,
@@ -281,6 +285,10 @@ func serve() error {
 		Version:          version,
 		UI:               webui.Handler(a.cfg.BrandingDir),
 	})
+
+	if err := srv.ResumeUpdates(ctx); err != nil {
+		return fmt.Errorf("resuming the updates of stacks: %w", err)
+	}
 
 	guard := netguard.New(a.cfg.CrowdSecSide, log)
 	guard.Start()
@@ -306,6 +314,7 @@ func serve() error {
 	go a.applyOnStartup(ctx)
 	go a.housekeeping(ctx)
 	go srv.KeepTrustedAddresses(ctx)
+	go srv.KeepImagesChecked(ctx)
 	go func() {
 		// One-time data migrations that need Docker: retried until Docker
 		// (the socket proxy) answers, for a while after startup.
@@ -336,6 +345,7 @@ func serve() error {
 	for _, s := range servers {
 		_ = s.Shutdown(shutdown)
 	}
+	srv.Stop()
 	log.Info("stopped")
 	return nil
 }

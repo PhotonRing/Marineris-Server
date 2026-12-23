@@ -104,6 +104,13 @@ type fakeDocker struct {
 	crowdsec docker.Detail
 	// actionErr fails the actions on containers.
 	actionErr error
+	// imagesFixed: the socket proxy of an older compose.yml, which lets no image
+	// be changed. imagesErr is given instead of its answer.
+	imagesFixed bool
+	imagesErr   error
+	imagesAsked int
+	// engine has the images, and the containers made from them.
+	engine *fakeEngine
 }
 
 func (f *fakeDocker) AppsEndpoint(_ context.Context, ref string) (docker.AppsEndpoint, error) {
@@ -181,6 +188,7 @@ func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string,
 // newFakeDocker is a server started from this version's compose.yml.
 func newFakeDocker() *fakeDocker {
 	return &fakeDocker{
+		engine:          newFakeEngine(),
 		caddyAt:         docker.AppsEndpoint{Joined: true, Aliases: []string{"marineris-caddy", "caddy"}},
 		autheliaCommand: []string{"/bin/sh", "-c", "X_AUTHELIA_CONFIG=/config/configuration.yml,/secrets/oidc.yml"},
 		crowdsec: docker.Detail{Container: docker.Container{ID: "cs", Name: "marineris-crowdsec", State: "running"},
@@ -204,7 +212,7 @@ func (f *fakeDocker) Action(_ context.Context, ref, action string) error {
 	if ref == f.crowdsec.Name && action != "stop" {
 		f.crowdsec.State, f.crowdsec.StartedAt = "running", time.Now().UTC().Format(time.RFC3339Nano)
 	}
-	return nil
+	return f.engine.acts(ref, action)
 }
 func (f *fakeDocker) Ping(context.Context) error { return nil }
 func (f *fakeDocker) List(ctx context.Context) ([]docker.Container, error) {
@@ -216,16 +224,19 @@ func (f *fakeDocker) List(ctx context.Context) ([]docker.Container, error) {
 	if f.listErr != nil {
 		return nil, f.listErr
 	}
-	return append([]docker.Container{
+	return append(append([]docker.Container{
 		{ID: "abc", Name: "web", State: "running", Ports: []int{80}, Networks: []string{}},
 		{ID: "def", Name: "media-jellyfin-1", Stack: "media", Service: "jellyfin", State: "running", Health: "healthy", Ports: []int{8096}, Networks: []string{}},
 		{ID: "ghi", Name: "media-helper-1", Stack: "media", Service: "helper", State: "exited", Ports: []int{}, Networks: []string{}},
 		{ID: "jkl", Name: "tools-app-1", Stack: "tools", Service: "app", State: "running", Ports: []int{80}, Networks: []string{}},
-	}, f.system...), nil
+	}, f.system...), f.engine.list()...), nil
 }
 func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, error) {
 	if f.inspectErr != nil {
 		return nil, f.inspectErr
+	}
+	if d, own, err := f.engine.inspect(ref); own {
+		return d, err
 	}
 	for _, c := range f.system {
 		if ref == c.Name || strings.HasPrefix(c.ID, ref) {
@@ -248,7 +259,10 @@ func (f *fakeDocker) Remove(context.Context, string) error { return nil }
 func (f *fakeDocker) Logs(_ context.Context, ref string, _ int) (string, error) {
 	return "log line of " + ref, nil
 }
-func (f *fakeDocker) ConnectToApps(context.Context, string) error { return nil }
+func (f *fakeDocker) ConnectToApps(_ context.Context, ref string) error {
+	f.engine.attach(ref)
+	return nil
+}
 func (f *fakeDocker) Networks(context.Context) ([]docker.Network, error) {
 	return []docker.Network{}, nil
 }
@@ -260,15 +274,28 @@ func (f *fakeDocker) RemoveVolume(context.Context, string) error       { return 
 type fakeStacks struct {
 	mu    sync.Mutex
 	calls []string
+	// onCall, when set, is called at the start of every one of them.
+	onCall func(call string)
+	// kept are the volumes that stay when a stack is deleted with them.
+	kept []stacks.KeptVolume
 	// server is the Docker the names and policy are checked with.
 	server stacks.Docker
 	// locked is the source of the locked stacks the server gave.
 	locked func(context.Context) ([]stacks.LockedStack, error)
+	// stored is the source of all the stacks the server gave.
+	stored func(context.Context) ([]stacks.StoredStack, error)
 	// portalHosts is the source of the portal hosts the server gave.
 	portalHosts func(context.Context) (map[string]bool, error)
+	// imagesLeft is the source of the images not to download again.
+	imagesLeft func(context.Context, string) (map[string]bool, error)
+	// engine runs the stacks made of its images.
+	engine *fakeEngine
 }
 
 func (f *fakeStacks) record(call string) {
+	if f.onCall != nil {
+		f.onCall(call)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, call)
@@ -277,6 +304,7 @@ func (f *fakeStacks) record(call string) {
 func (f *fakeStacks) manager() *stacks.Manager {
 	m := stacks.NewManager("/srv/marineris-test/stacks", "", []string{"/srv"}, []string{"marineris"}, f.server, "marineris-apps")
 	m.SetLocked(f.locked)
+	m.SetStored(f.stored)
 	m.SetPortalHosts(f.portalHosts)
 	return m
 }
@@ -285,6 +313,27 @@ func (f *fakeStacks) SetPortalHosts(source func(context.Context) (map[string]boo
 }
 func (f *fakeStacks) SetLocked(source func(context.Context) ([]stacks.LockedStack, error)) {
 	f.locked = source
+}
+func (f *fakeStacks) SetStored(source func(context.Context) ([]stacks.StoredStack, error)) {
+	f.stored = source
+}
+func (f *fakeStacks) SetImagesLeft(source func(context.Context, string) (map[string]bool, error)) {
+	f.imagesLeft = source
+}
+
+// toRun are the images of services of a stack, all of them without services, once
+// what Compose downloads before it makes containers is there.
+func (f *fakeStacks) toRun(ctx context.Context, name string, c, e []byte, services []string) ([]stacks.ServiceImage, error) {
+	left, err := f.imagesLeft(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	images := sharedFirst(of(f.Images(ctx, name, c, e), services))
+	f.engine.pull(images, left)
+	return images, nil
+}
+func (f *fakeStacks) FormerVolumes(ctx context.Context, st stacks.StoredStack, deployed bool) (map[string]string, error) {
+	return f.manager().FormerVolumes(ctx, st, deployed)
 }
 func (f *fakeStacks) LockedVolumes(ctx context.Context) ([]stacks.LockedVolume, error) {
 	return f.manager().LockedVolumes(ctx)
@@ -325,17 +374,39 @@ func (f *fakeStacks) Deploy(ctx context.Context, name string, c, e []byte, accep
 		return err
 	}
 	f.record("deploy:" + name)
-	return nil
+	images, err := f.toRun(ctx, name, c, e, nil)
+	if err != nil {
+		return err
+	}
+	return f.engine.replace(name, images, false)
 }
-func (f *fakeStacks) Recreate(ctx context.Context, name string, c, e []byte, accepted []stacks.Acceptance, _ []string, _ bool) error {
+func (f *fakeStacks) Recreate(ctx context.Context, name string, c, e []byte, accepted []stacks.Acceptance, services []string) error {
 	if _, err := f.manager().Deployable(ctx, name, c, e, accepted); err != nil {
 		return err
 	}
 	f.record("recreate:" + name)
+	images, err := f.toRun(ctx, name, c, e, services)
+	if err != nil {
+		return err
+	}
+	return f.engine.replace(name, images, true)
+}
+func (f *fakeStacks) Down(_ context.Context, name string, volumes bool) ([]stacks.KeptVolume, error) {
+	f.record("down:" + name)
+	if !volumes {
+		return nil, nil
+	}
+	return f.kept, nil
+}
+func (f *fakeStacks) Stop(_ context.Context, name string) error {
+	f.record("stop stack:" + name)
 	return nil
 }
-func (f *fakeStacks) Down(_ context.Context, name string, _ bool) error {
-	f.record("down:" + name)
+func (f *fakeStacks) PinVolumes(ctx context.Context, name string, c []byte, deployed bool) ([]byte, error) {
+	return f.manager().PinVolumes(ctx, name, c, deployed)
+}
+func (f *fakeStacks) Move(_ context.Context, from, to string) error {
+	f.record("move:" + from + ":" + to)
 	return nil
 }
 func (f *fakeStacks) Remove(name string) error {
@@ -369,6 +440,9 @@ type env struct {
 	store    *store.Store
 	caddy    *fakeCaddy
 	docker   *fakeDocker
+	engine   *fakeEngine // of docker and stacks
+	registry *fakeRegistry
+	github   *fakeGitHub
 	stacks   *fakeStacks
 	crowdsec *fakeCrowdSec
 	// crowdsecClient is the server's real client of the fake CrowdSec.
@@ -380,6 +454,28 @@ type env struct {
 	configs        *configmgr.Manager
 	log            *serverLog
 }
+
+func init() { auth.CheapHashesForTests() }
+
+// emptyDatabase is a database file as store.Open leaves a new one. Each test
+// server starts from a copy instead of running every migration again.
+var emptyDatabase = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "marineris-empty-db-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "marineris.db")
+	st, err := store.Open(context.Background(), path)
+	if err != nil {
+		return nil, err
+	}
+	// Closing it writes everything into the one file.
+	if err := st.Close(); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
@@ -409,6 +505,14 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	}
 	if seed != nil {
 		seed(cfg.DBPath())
+	} else {
+		empty, err := emptyDatabase()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cfg.DBPath(), empty, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	st, err := store.Open(ctx, cfg.DBPath())
 	if err != nil {
@@ -419,7 +523,9 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	out := &serverLog{}
 	log := slog.New(slog.NewTextHandler(out, nil))
 	fc, fd, fap := &fakeCaddy{}, newFakeDocker(), &fakeAutheliaPasskeys{}
-	fs := &fakeStacks{server: marinerisDocker{}}
+	fs := &fakeStacks{server: marinerisDocker{}, engine: fd.engine}
+	freg := newFakeRegistry(t, fd.engine)
+	fgh := newFakeGitHub(t)
 	fcs := newFakeCrowdSec(t)
 	csc := crowdsec.New(fcs.URL, func() (string, error) { return "machine-password", nil })
 	csc.BouncerKey = func() (string, error) { return "bouncer-key", nil }
@@ -437,10 +543,13 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		Throttle:         auth.NewThrottle(),
 		Email:            &email.Sender{},
 		Configs:          cm, Docker: fd, Stacks: fs, CrowdSec: csc,
-		Log: log, Version: "test",
+		Registry:    freg.client(),
+		Releases:    fgh.client(),
+		UpdateClock: fd.engine.clock,
+		Log:         log, Version: "test",
 		UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>ui</html>")) }),
 	})
-	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out}
+	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)
 	e.edge = httptest.NewServer(srv.Handler(Edge))

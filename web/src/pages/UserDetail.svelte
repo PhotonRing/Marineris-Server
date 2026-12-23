@@ -250,7 +250,7 @@
         </p>
       {/if}
       {#if groupNames.length}
-        <MultiSelect label="Groups" placeholder="Add a Group…" options={groupNames.map((g) => ({ value: g, label: g }))} bind:value={chosen} disabled={!mayAct} />
+        <MultiSelect label="Groups" placeholder="Add a Group…" options={groupNames.map((g) => ({ value: g, label: g }))} bind:value={chosen} disabled={!mayAct || busy === 'groups'} />
       {:else}
         <p class="small muted">No custom Groups yet.</p>
       {/if}

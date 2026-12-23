@@ -50,6 +50,23 @@ func TestVolumesAndBindMountsAreRead(t *testing.T) {
 	}
 }
 
+// What keeps the volumes of a stopped stack is no container of it.
+func TestHoldersAreNotListed(t *testing.T) {
+	of := func(name, state, hash string) string {
+		return `{"Id": "` + name + `", "Names": ["/` + name + `"], "State": "` + state + `", "Labels": {"com.docker.compose.project": "media", "com.docker.compose.config-hash": "` + hash + `"}}`
+	}
+	c := daemon(t, map[string]string{"/containers/json": "[" + of("media-app-1-volumes", "created", HolderHash) + "," +
+		of("created", "created", "5f3a") + "," + of("ran", "exited", HolderHash) + "," + of("runs", "running", HolderHash) + "]"})
+	cs, err := c.List(context.Background())
+	var names []string
+	for _, c := range cs {
+		names = append(names, c.Name)
+	}
+	if want := []string{"created", "ran", "runs"}; err != nil || !reflect.DeepEqual(names, want) {
+		t.Errorf("listed %v %v, want %v", names, err, want)
+	}
+}
+
 // An image can carry any label, and gives it to its containers. A container is
 // Marineris's by its label together with a name no stack takes, or with the
 // Compose project of such a container.

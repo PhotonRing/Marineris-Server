@@ -2,19 +2,29 @@
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import { onMount } from 'svelte';
   import { get, describe } from '../lib/api.js';
+  import { isOldCompose } from '../lib/oldcompose.js';
   import { link } from '../lib/router.js';
+  import AutomaticFailure from '../components/AutomaticFailure.svelte';
+  import NewVersionNotice from '../components/NewVersionNotice.svelte';
+  import OldComposeNotice from '../components/OldComposeNotice.svelte';
 
   let data = $state(null);
   let error = $state('');
 
-  onMount(async () => {
+  async function load() {
     try {
       data = await get('/api/overview');
     } catch (err) {
       error = describe(err);
     }
-  });
+  }
+  onMount(load);
 </script>
+
+{#snippet said(a)}
+  {a.message}
+  {#if a.link}<a href={a.link} use:link class="row tight inline">open<ArrowRight size={14} aria-hidden="true" /></a>{/if}
+{/snippet}
 
 {#if error}
   <div class="alert error">{error}</div>
@@ -22,13 +32,20 @@
   <p class="muted">Loading…</p>
 {:else}
   <div class="stack">
+    <NewVersionNotice />
+    {#each data.automatic_failures as f (f.stack)}
+      <AutomaticFailure stack={f.stack} update={f.update} onclosed={load} linked />
+    {/each}
     {#if data.alerts.length}
       <div class="stack">
         {#each data.alerts as a}
-          <div class="alert {a.level === 'error' ? 'error' : a.level === 'warning' ? 'warning' : ''}">
-            {a.message}
-            {#if a.link}<a href={a.link} use:link class="row tight inline">open<ArrowRight size={14} aria-hidden="true" /></a>{/if}
-          </div>
+          {#if isOldCompose(a.code)}
+            <OldComposeNotice>{@render said(a)}</OldComposeNotice>
+          {:else}
+            <div class="alert {a.level === 'error' ? 'error' : a.level === 'warning' ? 'warning' : ''}">
+              {@render said(a)}
+            </div>
+          {/if}
         {/each}
       </div>
     {/if}

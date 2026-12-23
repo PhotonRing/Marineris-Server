@@ -102,7 +102,7 @@
     }
   });
 
-  // The banner follows changes made meanwhile, by others too.
+  // The banner and the dot in the menu follow changes made meanwhile, by others too.
   $effect(() => {
     if ($path) untrack(refreshSession);
   });
@@ -209,7 +209,9 @@
           {#if p.section}
             <div class="section">{p.section}</div>
           {:else}
-            <a href={p.path} use:link class:active={(current.nav || current.path) === p.path}><p.icon size={18} aria-hidden="true" />{p.label}</a>
+            {@const news = p.path === '/dashboard' && app.session.new_version ? 'A new version of Marineris is available' : ''}
+            <a href={p.path} use:link class:active={(current.nav || current.path) === p.path} aria-describedby={news ? 'menu-news' : undefined} title={news || undefined}><p.icon size={18} aria-hidden="true" />{p.label}{#if news}<span class="dot news" aria-hidden="true"></span>{/if}</a>
+            {#if news}<span id="menu-news" hidden>{news}</span>{/if}
           {/if}
         {/each}
       </nav>

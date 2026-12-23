@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +22,7 @@ import (
 	"github.com/docker/cli/cli/flags"
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/docker/compose/v5/pkg/compose"
+	"github.com/moby/moby/client"
 
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/secrets"
@@ -75,11 +78,17 @@ type Manager struct {
 
 	mu      sync.Mutex
 	service api.Compose
+	// engine is the Docker client Compose was given.
+	engine client.APIClient
 	// ownProjects are the Compose projects of Marineris last seen.
 	ownProjects map[string]bool
 
 	// locked is the source of the locked stacks (SetLocked).
 	locked func(context.Context) ([]LockedStack, error)
+	// stored is the source of all the stacks (SetStored).
+	stored func(context.Context) ([]StoredStack, error)
+	// imagesLeft is the source of the images a stack left (SetImagesLeft).
+	imagesLeft func(context.Context, string) (map[string]bool, error)
 	// portalHosts is the source of the portal hosts (SetPortalHosts).
 	portalHosts func(context.Context) (map[string]bool, error)
 }
@@ -157,6 +166,9 @@ func (m *Manager) existingAround(ctx context.Context, cs []docker.Container) (Se
 	slices.Sort(s.OwnPaths)
 	s.OwnPaths = slices.Compact(s.OwnPaths) // its containers share most of them
 	if s.LockedVolumes, err = m.lockedVolumes(ctx, vols); err != nil {
+		return s, err
+	}
+	if s.VolumeOwners, err = m.volumeOwners(ctx, vols); err != nil {
 		return s, err
 	}
 	s.PortalHosts, err = m.currentPortalHosts(ctx)
@@ -287,6 +299,24 @@ func (m *Manager) Write(name string, composeYAML, env []byte) error {
 	return secrets.WriteFileAtomic(filepath.Join(dir, ".env"), env, 0o600, false)
 }
 
+// lastDeployed returns the files of a stack that Write stored last. The error is
+// fs.ErrNotExist when there is no compose.yaml. A .env that is there but cannot be
+// read is an error too: without its variables, the file could name other volumes
+// than those the stack uses, and what is deleted is decided from them.
+func (m *Manager) lastDeployed(name string) (composeYAML, env []byte, err error) {
+	if composeYAML, err = os.ReadFile(filepath.Join(m.Dir(name), "compose.yaml")); err != nil {
+		return nil, nil, err
+	}
+	env, err = os.ReadFile(filepath.Join(m.Dir(name), ".env"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return composeYAML, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return composeYAML, env, nil
+}
+
 func (m *Manager) compose() (api.Compose, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -307,11 +337,11 @@ func (m *Manager) compose() (api.Compose, error) {
 	if err := dockerCli.Initialize(&flags.ClientOptions{Hosts: []string{m.dockerHost}}); err != nil {
 		return nil, err
 	}
-	svc, err := compose.NewComposeService(dockerCli)
+	svc, err := compose.NewComposeService(keepingCli{dockerCli})
 	if err != nil {
 		return nil, err
 	}
-	m.service = svc
+	m.service, m.engine = svc, dockerCli.Client()
 	return svc, nil
 }
 
@@ -345,21 +375,19 @@ func (m *Manager) Deploy(ctx context.Context, name string, composeYAML, env []by
 	if err != nil {
 		return err
 	}
-	return svc.Up(ctx, project, api.UpOptions{
-		Create: api.CreateOptions{
-			RemoveOrphans:        true,
-			Recreate:             api.RecreateDiverged,
-			RecreateDependencies: api.RecreateDiverged,
-			QuietPull:            true,
-		},
-		Start: api.StartOptions{Project: project},
+	if err := m.keepImagesLeft(ctx, project); err != nil {
+		return err
+	}
+	return m.up(ctx, svc, project, api.CreateOptions{
+		RemoveOrphans:        true,
+		Recreate:             api.RecreateDiverged,
+		RecreateDependencies: api.RecreateDiverged,
 	})
 }
 
 // Recreate recreates services of a deployed stack (every service when none
-// is given) from its current definition, pulling their images first when
-// pull is set ("update"). Other services are left as they are.
-func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []byte, accepted []Acceptance, services []string, pull bool) error {
+// is given) from its current definition. Other services are left as they are.
+func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []byte, accepted []Acceptance, services []string) error {
 	project, err := m.Deployable(ctx, name, composeYAML, env, accepted)
 	if err != nil {
 		return err
@@ -383,42 +411,43 @@ func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []
 			return err
 		}
 	}
-	if pull {
-		targets := project
-		if len(services) > 0 {
-			if targets, err = project.WithSelectedServices(services, types.IgnoreDependencies); err != nil {
-				return err
-			}
-		}
-		if err := svc.Pull(ctx, targets, api.PullOptions{Quiet: true}); err != nil {
-			return err
-		}
+	if err := m.keepImagesLeft(ctx, project); err != nil {
+		return err
 	}
-	return svc.Up(ctx, project, api.UpOptions{
-		Create: api.CreateOptions{
-			Services:             services,
-			Recreate:             api.RecreateForce,
-			RecreateDependencies: api.RecreateDiverged,
-			QuietPull:            true,
-		},
-		Start: api.StartOptions{Project: project},
+	return m.up(ctx, svc, project, api.CreateOptions{
+		Services:             services,
+		Recreate:             api.RecreateForce,
+		RecreateDependencies: api.RecreateDiverged,
 	})
 }
 
 // Down stops and removes a stack's containers and networks. Volumes are kept
-// unless removeVolumes is set.
-func (m *Manager) Down(ctx context.Context, name string, removeVolumes bool) error {
+// unless removeVolumes is set, those without a name and those of its former
+// names included; it then returns those that stay all the same, because
+// something else uses them. Compose is not asked to remove any: it only knows
+// under which name Docker files a volume, not who uses it.
+func (m *Manager) Down(ctx context.Context, name string, removeVolumes bool) ([]KeptVolume, error) {
 	if err := validate.StackName(name); err != nil {
-		return err
+		return nil, err
 	}
 	if err := m.CheckName(ctx, name); err != nil {
-		return err
+		return nil, err
 	}
 	svc, err := m.compose()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return svc.Down(ctx, name, api.DownOptions{RemoveOrphans: true, Volumes: removeVolumes})
+	var remove []string
+	var kept []KeptVolume
+	if removeVolumes {
+		if remove, kept, err = m.volumesToRemove(ctx, name); err != nil {
+			return nil, err
+		}
+	}
+	if err := svc.Down(ctx, name, api.DownOptions{RemoveOrphans: true}); err != nil {
+		return nil, err
+	}
+	return kept, m.removeVolumes(ctx, remove)
 }
 
 // Remove deletes the stack directory from disk.
@@ -471,6 +500,19 @@ func parseEnv(env []byte) (map[string]string, error) {
 type ServiceImage struct {
 	Service string `json:"service"`
 	Image   string `json:"image"`
+	// PullPolicy is what the file says of downloading it, "" when nothing.
+	PullPolicy string `json:"-"`
+	// Task: another service waits for it to end (service_completed_successfully).
+	Task bool `json:"-"`
+	// ContainerName is the name the file gives its container, if any.
+	ContainerName string `json:"-"`
+	// Shares are the services whose network, IPC or PID namespace it uses: its
+	// containers are cut off when theirs are replaced. Needs are those it starts
+	// after, Shares included.
+	Shares, Needs []string `json:"-"`
+	// SharesByName: it names the container of one of Shares, which Compose then
+	// does not know it follows.
+	SharesByName bool `json:"-"`
 }
 
 // Images returns the image of each service, after interpolation: none when the
@@ -481,10 +523,44 @@ func (m *Manager) Images(ctx context.Context, name string, composeYAML, env []by
 	if err != nil || project == nil {
 		return out
 	}
+	tasks := map[string]bool{}
+	for _, s := range project.Services {
+		for service, d := range s.DependsOn {
+			if d.Condition == types.ServiceConditionCompletedSuccessfully {
+				tasks[service] = true
+			}
+		}
+	}
 	for _, service := range slices.Sorted(maps.Keys(project.Services)) {
-		out = append(out, ServiceImage{Service: service, Image: project.Services[service].Image})
+		s := project.Services[service]
+		i := ServiceImage{Service: service, Image: s.Image, PullPolicy: s.PullPolicy, Task: tasks[service],
+			ContainerName: s.ContainerName}
+		i.Shares, i.SharesByName = sharedBy(project, s)
+		i.Needs = slices.Concat(i.Shares, slices.Collect(maps.Keys(s.DependsOn)))
+		slices.Sort(i.Needs)
+		i.Needs = slices.Compact(i.Needs)
+		out = append(out, i)
 	}
 	return out
+}
+
+// sharedBy returns the services of the project whose namespaces s uses, named as
+// services or, when byName is set, some by their containers.
+func sharedBy(project *types.Project, s types.ServiceConfig) (out []string, byName bool) {
+	for _, mode := range []string{s.NetworkMode, s.Ipc, s.Pid} {
+		if name, ok := strings.CutPrefix(mode, types.ServicePrefix); ok {
+			out = append(out, name)
+		} else if container, ok := strings.CutPrefix(mode, types.ContainerPrefix); ok {
+			for name, other := range project.Services {
+				number, byDefault := strings.CutPrefix(container, project.Name+"-"+name+"-")
+				if _, err := strconv.Atoi(number); container == other.ContainerName || other.ContainerName == "" && byDefault && err == nil {
+					out, byName = append(out, name), byName || name != s.Name
+				}
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.DeleteFunc(slices.Compact(out), func(name string) bool { return name == s.Name }), byName
 }
 
 // Check loads a stack and returns its policy findings without deploying.

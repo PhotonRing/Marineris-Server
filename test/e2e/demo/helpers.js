@@ -1,3 +1,5 @@
+import { expect } from '@playwright/test';
+
 // A picture of the page, named after its width, when E2E_SHOTS names a folder.
 export async function shot(page, name) {
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}-${page.viewportSize().width}.png`, fullPage: true });
@@ -20,6 +22,16 @@ export function watch(page) {
   return problems;
 }
 
+// Presses an "Update" button of a stack's page, or the one that returns a
+// service, and confirms.
+export async function update(page, name = 'Update') {
+  await page.getByRole('button', { name, exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^(Update|Return)$/ }).click();
+}
+
+// What a stack's page says of its last update.
+export const progress = (page) => page.getByRole('group', { name: 'Last update' });
+
 // The demo takes any password and code for a step-up.
 export async function confirmIdentity(page) {
   const dialog = page.getByRole('dialog').filter({ hasText: "Confirm it's you" });
@@ -33,10 +45,20 @@ export async function confirmIdentity(page) {
 export const call = (page, ...args) => page.evaluate(async (args) => {
   const file = performance.getEntriesByType('resource').find((r) => /\/assets\/backend-[^/]+\.js$/.test(r.name)).name;
   const { status, data } = await (await import(file)).handle(...args);
-  if (status !== 200) throw new Error(`${args.slice(0, 2).join(' ')}: ${status} ${data.error}`);
+  if (status !== 200 && status !== 202) throw new Error(`${args.slice(0, 2).join(' ')}: ${status} ${data.error}`);
   return data;
 }, args);
 
 export async function changeSettings(page, change) {
   await call(page, 'PUT', '/api/settings', { ...await call(page, 'GET', '/api/settings'), ...change });
+}
+
+// Once ownership is handed over, admin is any other Administrator.
+export async function handOver(page) {
+  await page.goto('./#/users/2');
+  page.on('dialog', (d) => d.accept());
+  await page.getByRole('checkbox', { name: 'Administrator (admins)' }).check();
+  await page.getByRole('button', { name: 'Save Groups' }).click();
+  await page.getByRole('button', { name: 'Make Owner…' }).click();
+  await expect(page.locator('.toast', { hasText: 'lea is now the Owner' })).toBeVisible();
 }

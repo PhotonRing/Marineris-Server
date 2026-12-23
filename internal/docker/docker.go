@@ -36,6 +36,7 @@ const (
 	projectDirLabel   = "com.docker.compose.project.working_dir"
 	projectFilesLabel = "com.docker.compose.project.config_files"
 	projectEnvLabel   = "com.docker.compose.project.environment_file"
+	configHashLabel   = "com.docker.compose.config-hash"
 )
 
 // ErrProtected is returned for forbidden actions on system containers.
@@ -69,9 +70,11 @@ func (c *Client) Ping(ctx context.Context) error {
 
 // Container is a summary of a container for the UI.
 type Container struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Image    string   `json:"image"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Image string `json:"image"`
+	// ImageID is the image it runs, wherever the name points to by now.
+	ImageID  string   `json:"-"`
 	State    string   `json:"state"`
 	Status   string   `json:"status"`
 	Health   string   `json:"health,omitempty"`
@@ -154,7 +157,20 @@ func projectFiles(labels map[string]string) []string {
 	return strings.FieldsFunc(labels[projectFilesLabel]+","+labels[projectEnvLabel], func(r rune) bool { return r == ',' })
 }
 
-// List returns every container, running or not.
+// HolderHash takes the place of the hash of its definition on a holder: a
+// container that never runs, and only keeps the volumes without a name of a stack
+// until its next deployment (package stacks).
+const HolderHash = "holder"
+
+// IsHolder tells the holders. Compose writes the hash of the containers it makes
+// itself, whatever their file or image says, and what has run is never one: no
+// stack hides a container this way.
+func IsHolder(c container.Summary) bool {
+	return c.Labels[configHashLabel] == HolderHash && c.State == container.StateCreated
+}
+
+// List returns every container, running or not, without the holders: a stack
+// that only has these is stopped, and they are not apps to start.
 func (c *Client) List(ctx context.Context) ([]Container, error) {
 	res, err := c.api.ContainerList(ctx, client.ContainerListOptions{All: true})
 	if err != nil {
@@ -163,11 +179,15 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 	projects := c.ownProjects(res.Items)
 	out := make([]Container, 0, len(res.Items))
 	for _, s := range res.Items {
+		if IsHolder(s) {
+			continue
+		}
 		name := nameOf(s.Names)
 		ct := Container{
 			ID:           s.ID,
 			Name:         name,
 			Image:        s.Image,
+			ImageID:      s.ImageID,
 			State:        string(s.State),
 			Status:       s.Status,
 			Created:      s.Created,
@@ -229,6 +249,17 @@ type Detail struct {
 	ExposedPorts  []int             `json:"exposed_ports"`
 	StartedAt     string            `json:"started_at"`
 	ExitCode      int               `json:"exit_code"`
+	// RestartCount counts the restarts of its restart policy.
+	RestartCount int `json:"-"`
+	// Healthcheck is nil when it has none.
+	Healthcheck *Healthcheck `json:"-"`
+}
+
+// Healthcheck is how often Docker checks a container, from its image and its
+// compose file. A zero is Docker's default.
+type Healthcheck struct {
+	StartPeriod, Interval, Timeout time.Duration
+	Retries                        int
 }
 
 func checkRef(ref string) error {
@@ -251,6 +282,7 @@ func (c *Client) Inspect(ctx context.Context, ref string) (*Detail, error) {
 	d := &Detail{
 		Container: Container{
 			ID:       in.ID,
+			ImageID:  in.Image,
 			Name:     strings.TrimPrefix(in.Name, "/"),
 			Networks: []string{},
 			Ports:    []int{},
@@ -259,6 +291,7 @@ func (c *Client) Inspect(ctx context.Context, ref string) (*Detail, error) {
 		Env:          []string{},
 		Mounts:       []string{},
 		ExposedPorts: []int{},
+		RestartCount: in.RestartCount,
 	}
 	if in.Config != nil {
 		d.Image = in.Config.Image
@@ -269,6 +302,9 @@ func (c *Client) Inspect(ctx context.Context, ref string) (*Detail, error) {
 			return nil, err
 		}
 		d.Helper = in.Config.Labels[HelperLabel] == "true"
+		if h := in.Config.Healthcheck; h != nil && len(h.Test) > 0 && h.Test[0] != "NONE" {
+			d.Healthcheck = &Healthcheck{StartPeriod: h.StartPeriod, Interval: h.Interval, Timeout: h.Timeout, Retries: h.Retries}
+		}
 		d.Command = append(append(d.Command, in.Config.Entrypoint...), in.Config.Cmd...)
 		for _, e := range in.Config.Env {
 			k, _, _ := strings.Cut(e, "=")

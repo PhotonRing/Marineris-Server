@@ -39,7 +39,7 @@ var stackChanges = []struct {
 	{"POST", "/down", nil},
 	{"POST", "/start", nil},
 	{"POST", "/restart", nil},
-	{"POST", "/pull", nil},
+	{"POST", "/update", nil},
 	{"PUT", "/services/app", map[string]any{"image": "y"}},
 	{"PUT", "/services/app", map[string]any{"image": "y", "deploy": true}},
 	{"POST", "/services/app/start", nil},

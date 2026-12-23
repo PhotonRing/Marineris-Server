@@ -7,13 +7,14 @@ below runs in GitHub Actions (see [When the CI runs](#when-the-ci-runs)).
 |---|---|---|---|
 | Unit | Crypto, store, auth (RFC 6238 vectors), validators, config builders, policy, apply/rollback engine | `internal/**/*_test.go` | `make test` |
 | API security | Golden route table; every route × anonymous / missing CSRF / foreign origin / no Origin / cross-site / stale step-up; login, MFA, replay, throttling, fixation, enumeration; secrets never returned; failed apply reverts the DB; with the Hub open to Visitors, every endpoint and page tried against the paths Authelia lets through | `internal/api/*_test.go` | `make test` |
-| Fuzzing | Hostnames, paths, folders, upstream URLs, sealed values, password hashes, compose pre-scan, Caddy JSON injection, the values and texts of Overrides, the names of the Server e-mail, the titles shown to Users, the client IDs, Callback addresses and secret hashes of OIDC clients, the addresses and ranges of Bans | `Fuzz*` | `make fuzz` (CI: seed corpus with the unit tests, 4 min each weekly, in 4 parallel jobs). A test fails when a validator of `internal/validate` has no fuzz test |
+| Updates of stacks | With a stand-in for Docker whose containers follow a script, the real registry client against a stand-in registry over HTTPS, and a clock the tests move: each way an Update succeeds, fails and returns, what is deleted and what is not, a restart of Marineris at each step, the daily check, Automatic updates and what skips a stack, the news of a version. The daily check and Automatic updates are only tested here: the real stack covers the Updates they start | `internal/api/stack_updates*_test.go`, `automatic_updates_test.go`, `update_checks_test.go`, `daily_check_test.go`, `new_version_test.go`, `internal/registry` | `make test` |
+| Fuzzing | Hostnames, paths, folders, upstream URLs, sealed values, password hashes, compose pre-scan, Caddy JSON injection, the values and texts of Overrides, the names of the Server e-mail, the titles shown to Users, the client IDs, Callback addresses and secret hashes of OIDC clients, the addresses and ranges of Bans, the names of images | `Fuzz*` | `make fuzz` (CI: seed corpus with the unit tests, 4 min each weekly, in 4 parallel jobs). A test fails when a validator of `internal/validate` has no fuzz test |
 | Real binaries | Generated Caddy config through `caddy validate` (every module and field exists), then run in the real Caddy with a stand-in for CrowdSec: the page of a banned visitor on every site, those of an Override included, and every other error unchanged; generated Authelia config through `authelia validate-config` | `TestCaddyValidate`, `TestCaddyServesTheBannedPage`, `TestAutheliaValidateConfig` | CI job *real-tools* |
 | Browser e2e | Setup wizard, login, wrong credentials, every page without CSP violations, **passkey registration and login** with a virtual authenticator, cookie flags, the Visitors' Hub without Authelia in front (an Invite, Sign in, log out) | `test/e2e` | `make e2e` |
 | Browser e2e, whole stack | Against `deploy/demo/demo.sh up` (Caddy, Authelia, Valkey): [the list](#in-the-browser-on-the-whole-stack) | `test/e2e/stack` | `npx playwright test -c playwright.stack.config.js` in `test/e2e`, on a fresh demo (CI job *e2e-stack*) |
 | Integration | The real compose stack with a test ACME CA (Pebble + DNS): [the list](#in-the-integration-suite) | `test/integration` | `make integration` |
 | Presets with the real apps | Grafana, Paperless-ngx, Forgejo, Gitea and Vaultwarden, set up only with what the OIDC clients page shows, then signed in to with a browser: a User admitted, one off the Allow-list, one without an e-mail, one who already has an account in the app | `test/presets` | `test/presets/run.sh`, by hand before a release that changes a preset (not in the CI) |
-| Upgrade | The stack of a published version, with its own compose file, upgraded to this checkout: routes, settings and an open session kept, an app still served | `test/upgrade` | `test/upgrade/run.sh`, by hand before a release (not in the CI) |
+| Upgrade | The stack of a published version, with its own compose file, upgraded to this checkout: first the images alone, with the old compose file, then the new file. Routes, settings and an open session kept, an app still served, the daily check on, nothing automatic, Updates refused while the compose file is older than 0.2.8, then made | `test/upgrade` | `test/upgrade/run.sh`, by hand before a release (not in the CI) |
 | Static analysis | golangci-lint (gosec, errorlint, staticcheck…), svelte-check, shellcheck, hadolint, actionlint-clean workflows | `.golangci.yml` | `make lint` |
 | Supply chain & secrets | gitleaks (full history), govulncheck, npm audit, Trivy (images and IaC), CodeQL (Go, JS) | `ci.yml` | CI |
 | Dynamic scan | OWASP ZAP baseline on both listeners, failing on missing security headers, cookie flags, information leaks | `ci.yml`, `.zap/rules.tsv` | CI |
@@ -28,9 +29,35 @@ The browser tests on the whole stack take `test` from `test/e2e/stack/helpers.js
 its `goto` and `reload` try again when Chromium drops the page because a container
 restarted. A click that opens a page does not.
 
-`test/integration/run.sh <part>...` prepares the stack, then runs only these parts of
-`TestStack` (an unknown name lists them). A new behaviour is a part of its own, or goes
-in the part of its subject.
+`test/integration/run.sh <part>...` prepares the stack, then runs only these parts
+(`--list` prints them): those of `TestStack`, and the other tests of the folder. A new
+behaviour is a part of its own, or goes in the part of its subject.
+
+### A stack that stays
+
+While working on a change, `test/integration/run.sh --keep <part>...` starts the stack
+once and leaves it up; `test/integration/run.sh --down` removes it. The next `--keep`:
+
+- builds the images again, and replaces only the containers whose image or
+  configuration changed;
+- always gives the tests a new Marineris container with empty data, so parts run
+  several times, in any order, also after a version with a newer database;
+- also replaces Caddy and CrowdSec (with empty volumes) after a run that failed or was
+  killed;
+- starts a new stack when the certificates of the test CA are five days old, or when the
+  line of a part in `stack_test.go` ends with `// needs a new stack` (none does today).
+
+It works from any worktree: what the containers mount is copied to `~/.marineris-it`.
+One run at a time: the others wait, and say who holds the stack
+(`~/.cache/marineris-it.lock`, freed by the system when the run ends or dies). A stack
+this script did not make is never touched. The certificates are kept, so only a new
+stack proves that they are issued: the CI and the run before a release use one
+(`run.sh` without options, which removes everything at the end).
+
+Docker's network changes cut the connections of a browser on the same computer. With
+`--keep`, Caddy and most containers stay, but some changes remain: Marineris's container
+is replaced, Authelia restarts (also on every change to its configuration), and the
+tests deploy their own stacks.
 
 ## What the real stack is tested for
 
@@ -44,6 +71,16 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - Authelia restarted with a Server e-mail and without it.
 - A stack deployed through the socket proxy.
 - An Unsafe stack that waits for the Owner, is accepted, then deploys.
+- A file written in a volume without a name, still there after "Recreate", after
+  "Apply changes", after a rename, and after "Stop" then "Deploy"; the same for a named volume,
+  also when the stack is renamed while stopped.
+- Routes that answer again after a rename of their stack, running or stopped, and
+  after "Stop" then "Deploy", for containers the Routes page attached to the apps
+  network.
+- A renamed stack deleted with its volumes: the ones with and without a name are gone.
+- A new stack under the former name of a renamed one: refused its volume, then, sharing
+  it on purpose, deleted with its volumes while the renamed one runs or is stopped. The
+  volume and its file stay, and go with their own stack.
 - CrowdSec's container refused by both listeners, also once Docker has given
   Marineris a new address.
 - A Ban listed, found by the search through its range too, enforced at the edge
@@ -69,7 +106,24 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - With CrowdSec on, a Hub of fifty tiles with icons reloaded twenty times from a
   public address, by a Visitor then by a signed-in User: every request
   answered, nothing detected.
-- The socket proxy's deny list.
+- An Update of one service, and one that fails: the image it ran before comes back
+  and stays after "Recreate" and "Apply changes".
+- A service returned by hand to the image it ran before its Update: its route answers,
+  and "Apply changes" and "Recreate" keep that image although `pull_policy: always` asks
+  for the one the registry still gives.
+- After two Updates of a service, the image it ran first is deleted; its Previous image
+  and an unrelated image without a name are still there. After a return, the image it
+  left is deleted.
+- Services that share the network or the processes of another, when that one alone is
+  recreated, changed by "Apply changes", restarted, or stopped then started: they reach
+  it again, keep their image and their volume without a name, and one that was stopped
+  stays so.
+- An Update concluded after Marineris restarts while the service is watched: the
+  container stays. One returned after Marineris is killed while Docker replaces the
+  container: its name, its volume without a name and the older image are there.
+- With the socket proxy of 0.2.7's `compose.yml`, an Update is refused before any
+  download; with this version's, it is accepted without a restart of Marineris.
+- The socket proxy's deny list, and images tagged or deleted by their full ID only.
 - Runtime hardening of every container.
 
 ### In the browser, on the whole stack
@@ -129,9 +183,15 @@ To keep the answer on a pull request quick:
   web UI change does not start the integration suite, a Playwright update
   only runs the browser tests, and so on. Changes to workflows or scripts run
   everything.
-- The images are built **once** per run, for amd64 and with layer caching (an
-  unchanged Caddy is not compiled again), then shared with the integration
+- The images are built **once** per run, side by side, for amd64 (an unchanged
+  Caddy is not compiled again), then shared with the integration
   suite, the Caddy configuration check and Trivy.
+- The two long suites, the integration one and the browser one on the whole stack, are
+  spread over parallel jobs, each with a stack of its own. `scripts/ci-split.sh` finds
+  the parts and the files by itself, and balances the jobs with the durations measured
+  in `scripts/ci-durations.txt`: update that file when a job lasts much longer than the
+  others. A part `run.sh` cannot find fails the suite. A browser file runs whole in one
+  job: split one that gets longer than the others.
 - Multi-arch images are only built by the release. Both images cross-compile
   instead of compiling under arm64 emulation, which took over 30 minutes.
 - Merges to `main` start nothing but the housekeeping (and the release when

@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { failuresOnThePage, oldComposeOnThePage } from './crowdsec-health.js';
+import { updatesNeedTheNewCompose } from './updates-old-compose.js';
+import { updateResults, updateThroughSilence } from './updates-states.js';
 import { searchesOnThePage } from './crowdsec-search.js';
-import { PASSWORD, setupToken, totp, watchConsole } from './helpers.js';
+import { PASSWORD, noUpdates, setupToken, totp, watchConsole } from './helpers.js';
 import { portalInFront, visitorsWithoutAuthelia } from './visitors.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -174,7 +176,7 @@ test('a stack named like the project of Marineris can only be read and deleted',
     r.fulfill({ json: stored ? [{ name: 'marineris', reserved: true, state: 'running', running: 1, containers: 1, services: 1, icon: '', main: 'app', pending_changes: true, deployed_at: at }] : [] }),
   );
   await page.route('**/api/stacks/marineris/services', (r) =>
-    r.fulfill({ json: { main: 'app', icon: '', state: 'running', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
+    r.fulfill({ json: { main: 'app', icon: '', state: 'running', services: [service], volumes: [], bind_roots: [], pending_changes: false, ...noUpdates } }),
   );
   await page.route(/\/api\/stacks\/marineris(\?.*)?$/, (r) => {
     if (r.request().method() === 'DELETE') {
@@ -211,12 +213,12 @@ test('a stack named like the project of Marineris can only be read and deleted',
 // The answers are made up: without Docker, no stack can be accepted.
 test('the Owner accepts what the server shows, and sees it again when it changed', async ({ page }) => {
   const problems = watchConsole(page);
-  const service = { name: 'app', image: 'nginx', restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'not_deployed', containers: [] };
+  const service = { name: 'app', image: 'nginx', restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'not_deployed', containers: [], update_check: null, previous_image: null };
   const finding = (value) => ({ service: 'app', setting: 'devices', value, message: 'direct access to host devices', level: 'unsafe' });
   const stack = { name: 'home', compose: 'services: {}', env: '', reserved: false, deployed_at: null, version: 'v1', policy: 'waiting', images: [{ service: 'app', image: 'nginx:1' }], findings: [finding('/dev/a:/dev/a:rwm')] };
   const accepted = [];
   await page.route('**/api/stacks/home/services', (r) =>
-    r.fulfill({ json: { main: 'app', icon: '', state: 'not_deployed', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
+    r.fulfill({ json: { main: 'app', icon: '', state: 'not_deployed', services: [service], volumes: [], bind_roots: [], pending_changes: false, ...noUpdates } }),
   );
   await page.route(/\/api\/stacks\/home$/, (r) => r.fulfill({ json: stack }));
   await page.route('**/api/stacks/home/accept', (r) => {
@@ -258,7 +260,7 @@ test('a stack the Owner accepted while someone else edits it becomes read-only',
     await r.fulfill({ response, json });
   });
   await page.route('**/api/stacks/home/services', (r) =>
-    r.fulfill({ json: { main: 'app', icon: '', state: 'running', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
+    r.fulfill({ json: { main: 'app', icon: '', state: 'running', services: [service], volumes: [], bind_roots: [], pending_changes: false, ...noUpdates } }),
   );
   await page.route('**/api/stacks/home/services/app', (r) => {
     Object.assign(stack, { locked: true, policy: 'accepted' });
@@ -277,12 +279,12 @@ test('a stack the Owner accepted while someone else edits it becomes read-only',
 
 test('accepting access to Docker has its own warning', async ({ page }) => {
   const problems = watchConsole(page);
-  const service = { name: 'manager', image: 'x', restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'not_deployed', containers: [] };
+  const service = { name: 'manager', image: 'x', restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'not_deployed', containers: [], update_check: null, previous_image: null };
   const socket = { service: 'manager', setting: 'use_api_socket', value: 'true', message: 'gives access to Docker: the container will control the whole server, Marineris included', level: 'unsafe', docker_access: true };
   const device = { service: 'manager', setting: 'devices', value: '/dev/a:/dev/a:rwm', message: 'direct access to host devices', level: 'unsafe' };
   const stack = { name: 'manager', compose: 'services: {}', env: '', reserved: false, deployed_at: null, version: 'v1', policy: 'waiting', findings: [device] };
   await page.route('**/api/stacks/manager/services', (r) =>
-    r.fulfill({ json: { main: 'manager', icon: '', state: 'not_deployed', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
+    r.fulfill({ json: { main: 'manager', icon: '', state: 'not_deployed', services: [service], volumes: [], bind_roots: [], pending_changes: false, ...noUpdates } }),
   );
   await page.route(/\/api\/stacks\/manager$/, (r) => r.fulfill({ json: stack }));
   await login(page);
@@ -413,6 +415,25 @@ test('the Dashboard and the CrowdSec page say why CrowdSec cannot be asked, or t
   await failuresOnThePage(page);
   await oldComposeOnThePage(page);
   expect(problems).toEqual([]);
+});
+
+test('with an old compose.yml, the Dashboard and the Stacks pages say what Updates need', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page);
+  await updatesNeedTheNewCompose(page);
+  expect(problems).toEqual([]);
+});
+
+test('a stack says how its last update ended, and which previous image is gone', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page);
+  await updateResults(page);
+  expect(problems).toEqual([]);
+});
+
+test('an update goes on while Marineris does not answer for a moment', async ({ page }) => {
+  await login(page);
+  await updateThroughSilence(page);
 });
 
 test("without Authelia in front, the Visitors' Hub leads to Marineris's own sign-in, and logging out back to it", async ({ page, browser }) => {

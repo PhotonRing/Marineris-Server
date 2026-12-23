@@ -81,7 +81,7 @@ func TestOnlyTheOwnerChangesAnAcceptedStack(t *testing.T) {
 
 func TestEveryAdministratorRunsAnAcceptedStack(t *testing.T) {
 	t.Parallel()
-	_, owner, bob, dave := lockedEnv(t)
+	e, owner, bob, dave := lockedEnv(t)
 	for who, c := range map[string]*client{"owner": owner, "bob": bob, "dave": dave} {
 		for _, a := range []struct {
 			method, path string
@@ -92,7 +92,7 @@ func TestEveryAdministratorRunsAnAcceptedStack(t *testing.T) {
 			{"POST", "/deploy", nil},
 			{"POST", "/start", nil},
 			{"POST", "/restart", nil},
-			{"POST", "/pull", nil},
+			{"POST", "/update", nil},
 			{"POST", "/services/app/start", nil},
 			{"POST", "/services/app/stop", nil},
 			{"POST", "/services/app/restart", nil},
@@ -102,9 +102,10 @@ func TestEveryAdministratorRunsAnAcceptedStack(t *testing.T) {
 			{"DELETE", "/icons/app", nil},
 			{"POST", "/down", nil},
 		} {
-			if r := c.do(a.method, "/api/stacks/home"+a.path, a.body); r.Status != http.StatusOK {
+			if r := c.do(a.method, "/api/stacks/home"+a.path, a.body); r.Status != http.StatusOK && r.Status != http.StatusAccepted {
 				t.Errorf("%s, %s %s: %d %s", who, a.method, a.path, r.Status, r.Raw)
 			}
+			e.srv.Wait() // for the Update: a stack has one at a time
 		}
 	}
 	if r := bob.do("GET", "/api/stacks/home", nil); r.Body["locked"] != true {
@@ -284,6 +285,7 @@ func TestTheVolumesOfAnAcceptedStackAreTheOwners(t *testing.T) {
 		}
 	}
 	// It follows a rename, which does not wait for the volume of the former name.
+	e.stacks.server = volumesDocker{volumes: []docker.Volume{{Name: "home_data", Driver: "local", Stack: "home"}}}
 	if r := owner.do("POST", "/api/stacks/home/rename", map[string]any{"name": "house"}); r.Status != http.StatusOK {
 		t.Fatalf("rename: %d %s", r.Status, r.Raw)
 	}
@@ -294,7 +296,6 @@ func TestTheVolumesOfAnAcceptedStackAreTheOwners(t *testing.T) {
 		t.Errorf("delete the volume of the renamed stack: %d %s", r.Status, r.Raw)
 	}
 	// Docker still files the volume under "home", a name that is free again.
-	e.stacks.server = volumesDocker{volumes: []docker.Volume{{Name: "home_data", Driver: "local", Stack: "home"}}}
 	if r := bob.do("POST", "/api/stacks", stackBody(namedCompose, "")); r.Status != http.StatusOK || r.Body["policy"] != "clear" {
 		t.Fatalf("a new stack under the former name: %d %s", r.Status, r.Raw)
 	}

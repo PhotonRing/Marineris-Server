@@ -18,6 +18,7 @@ import (
 	"net/http/cookiejar"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -100,6 +101,21 @@ func docker(t *testing.T, args ...string) string {
 		t.Fatalf("docker %v: %v\n%s", args, err, out)
 	}
 	return string(out)
+}
+
+// stackCompose runs docker compose on the stack, with the files it was started
+// with (run.sh).
+func stackCompose(t *testing.T, args ...string) {
+	t.Helper()
+	stackComposeWith(t, filepath.Join(os.Getenv("IT_COMPOSE_DIR"), "compose.yml"), args...)
+}
+
+// stackComposeWith does it with another file in place of compose.yml.
+func stackComposeWith(t *testing.T, file string, args ...string) {
+	t.Helper()
+	dir := os.Getenv("IT_COMPOSE_DIR")
+	docker(t, append([]string{"compose", "-p", "marineris", "--project-directory", dir, "--env-file", os.Getenv("IT_ENV_FILE"),
+		"-f", file, "-f", filepath.Join(dir, "compose.it.yml")}, args...)...)
 }
 
 func waitFor(t *testing.T, what string, timeout time.Duration, fn func() error) {
@@ -405,8 +421,13 @@ networks:
 	// --- The parts --------------------------------------------------------
 	// Each needs only what is above, so that run.sh can run one alone. A part
 	// that fails may leave the stack broken: the next ones do not run.
+	// One line each, as the others: run.sh and the CI read their names here.
+	known := strings.Fields(os.Getenv("IT_PARTS"))
 	part := func(name string, fn func(t *testing.T)) {
 		t.Helper()
+		if len(known) > 0 && !contains(known, name) {
+			t.Fatalf("run.sh does not find the part %q: declare it as the others", name)
+		}
 		if !t.Run(name, func(t *testing.T) {
 			parent := a.t
 			a.t = t
@@ -457,7 +478,9 @@ networks:
 			t.Fatalf("the new volume or label is missing: %v %v", after["mounts"], after["labels"])
 		}
 		a.must("POST", "/api/stacks/it-demo/services/web/restart", nil)
-		a.must("POST", "/api/stacks/it-demo/services/web/update", nil)
+		if u := updateService(t, a, "it-demo", "web"); u["outcome"] != "up_to_date" && u["outcome"] != "updated" {
+			t.Fatalf("update: %v", u)
+		}
 		waitFor(t, "the recreated service behind its route", time.Minute, func() error {
 			if status, _, _ := edgeGet(t, "https://web."+zone+"/", nil); status != 200 {
 				return fmt.Errorf("status %d", status)
@@ -478,6 +501,21 @@ networks:
 			return nil
 		})
 	})
+
+	// --- An Update, and one whose Previous image comes back ----------------
+	part("stack-update", func(t *testing.T) { imagesAreUpdatedAndReturned(t, a) })
+
+	// --- Updates wait for the compose.yml of this version ------------------
+	part("stack-update-whole", func(t *testing.T) { onlyWhatChangedIsUpdated(t, a) })
+	part("stack-update-cut-short", func(t *testing.T) { anUpdateCutShortIsConcluded(t, a) })
+	part("stack-update-cleaning", func(t *testing.T) { replacedImagesAreDeleted(t, a) })
+	part("old-compose-file", func(t *testing.T) { anOlderComposeFileIsNoticed(t, a) })
+
+	// --- Volumes without a name keep their data ----------------------------
+	part("unnamed-volumes", func(t *testing.T) { unnamedVolumesAreKept(t, a) })
+
+	// --- Routes lead to the containers of a renamed stack ------------------
+	part("routes-follow-rename", func(t *testing.T) { routesFollowARename(t, a) })
 
 	// --- CrowdSec: Bans enforced at the edge, seen and lifted --------------
 	crowdsecPart("crowdsec-command-line-bans", func(t *testing.T) {
@@ -553,6 +591,12 @@ networks:
 	crowdsecPart("large-hub", func(t *testing.T) { aLargeHubIsReloaded(t, a, secret) })
 }
 
+// nextCode waits until the authenticator shows another code.
+func nextCode() {
+	const step = 30 * time.Second
+	time.Sleep(time.Until(time.Now().Truncate(step).Add(step)))
+}
+
 // freshStepUp proves the Owner's identity again.
 func freshStepUp(t *testing.T, a *api, secret string) {
 	t.Helper()
@@ -560,7 +604,7 @@ func freshStepUp(t *testing.T, a *api, secret string) {
 		// A code is accepted once, so another one may be needed.
 		code, _ := auth.TOTPCode(secret, auth.TOTPStep(time.Now()))
 		if c, _, raw := a.do("POST", "/api/auth/reauth", map[string]string{"password": password, "code": code}); c != 200 {
-			time.Sleep(30 * time.Second)
+			nextCode()
 			return fmt.Errorf("HTTP %d: %s", c, raw)
 		}
 		return nil
@@ -599,7 +643,7 @@ func signInAtPortal(t *testing.T, c *http.Client, secret, target string, signedI
 		}
 		res.Body.Close()
 		if res.StatusCode != 200 {
-			time.Sleep(30 * time.Second)
+			nextCode()
 			return fmt.Errorf("second factor: %d", res.StatusCode)
 		}
 		return signedIn()
@@ -646,12 +690,30 @@ func sessionSurvivesRestarts(t *testing.T, a *api, secret string) {
 // caddyNames are the names of Caddy on the apps network.
 func caddyNames(t *testing.T) []string {
 	t.Helper()
-	var names []string
-	out := docker(t, "inspect", "-f", `{{json (index .NetworkSettings.Networks "marineris-apps").Aliases}}`, "marineris-caddy")
-	if err := json.Unmarshal([]byte(out), &names); err != nil {
-		t.Fatalf("%v: %s", err, out)
+	names, err := readCaddyNames()
+	if err != nil {
+		t.Fatal(err)
 	}
 	return names
+}
+
+// readCaddyNames fails while Caddy is off the apps network: Docker cannot
+// change the names of a container there, so Marineris takes it off the network
+// and puts it back with the new ones.
+func readCaddyNames() ([]string, error) {
+	out, err := exec.Command("docker", "inspect", "-f", "{{json .NetworkSettings.Networks}}", "marineris-caddy").CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("docker inspect marineris-caddy: %w\n%s", err, out)
+	}
+	var networks map[string]struct{ Aliases []string }
+	if err := json.Unmarshal(out, &networks); err != nil {
+		return nil, fmt.Errorf("%w: %s", err, out)
+	}
+	at, joined := networks["marineris-apps"]
+	if !joined {
+		return nil, fmt.Errorf("Caddy is not on the apps network")
+	}
+	return at.Aliases, nil
 }
 
 // portalStaysReachable creates an OIDC client and calls the portal from a
@@ -711,14 +773,17 @@ func portalStaysReachable(t *testing.T, a *api, secret string) {
 
 	id := func() string { return strings.TrimSpace(docker(t, "inspect", "-f", "{{.Id}}", "marineris-caddy")) }
 	old := id()
-	docker(t, "compose", "-p", "marineris", "--env-file", os.Getenv("IT_ENV_FILE"), "-f", "../../deploy/compose.yml", "-f", "compose.it.yml",
-		"up", "-d", "--no-deps", "--force-recreate", "caddy")
+	stackCompose(t, "up", "-d", "--no-deps", "--force-recreate", "caddy")
 	if id() == old {
 		t.Fatal("Caddy's container was not recreated; the test proves nothing")
 	}
 	// Housekeeping looks every minute; nobody does anything.
 	waitFor(t, "Caddy's names after its container is recreated", 3*time.Minute, func() error {
-		if now := caddyNames(t); !contains(now, portal) {
+		now, err := readCaddyNames()
+		if err != nil {
+			return err
+		}
+		if !contains(now, portal) {
 			return fmt.Errorf("names: %v, before: %v", now, names)
 		}
 		return reachesPortal()
@@ -786,6 +851,34 @@ func TestSocketProxyAllowList(t *testing.T) {
 	for _, d := range denied {
 		if got := probe(ns, d.method, d.path, d.body); got != "403" {
 			t.Errorf("%s %s: got %s, want 403", d.method, d.path, got)
+		}
+	}
+	// An image is tagged and deleted by its full ID only. The one asked for does
+	// not exist: 404 is Docker's answer, so the request went through.
+	del := func(path string) string {
+		// nc ends its side with its input, and the proxy then gives the request up.
+		out, _ := exec.Command("docker", "run", "--rm", "--network", ns, "--entrypoint", "sh", "marineris-caddy:"+env("IT_TAG", "dev"),
+			"-c", `(printf 'DELETE %s HTTP/1.0\r\n\r\n' "$0"; sleep 2) | nc -w 10 socket-proxy 2375`, path).CombinedOutput()
+		if m := regexp.MustCompile(`HTTP/1\.\d (\d+)`).FindStringSubmatch(string(out)); m != nil {
+			return m[1]
+		}
+		return "error: " + strings.TrimSpace(string(out))
+	}
+	id := strings.Repeat("0", 64)
+	for ref, want := range map[string]string{
+		"sha256:" + id:             "404",
+		"it-none:1":                "403",
+		"it-none":                  "403",
+		"it-none@sha256:" + id:     "403",
+		id:                         "403",
+		"sha256:" + id[:12]:        "403",
+		"sha256:" + id + "/../x:1": "403",
+	} {
+		if got := probe(ns, "POST", "/v1.44/images/"+ref+"/tag?repo=it-none&tag=2", ""); got != want {
+			t.Errorf("tagging %s: got %s, want %s", ref, got, want)
+		}
+		if got := del("/v1.44/images/" + ref); got != want {
+			t.Errorf("deleting %s: got %s, want %s", ref, got, want)
 		}
 	}
 	// Any other container on the docker-api network is refused entirely.

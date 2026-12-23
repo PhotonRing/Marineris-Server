@@ -45,8 +45,8 @@ type Violation struct {
 	Level   Level  `json:"level"`
 	// Accepted: the Owner accepted this unsafe setting (NewReview).
 	Accepted bool `json:"accepted,omitempty"`
-	// LockedBy is the locked stack whose volume this finding is about.
-	LockedBy string `json:"-"`
+	// VolumeOf is the other stack whose volume this finding is about.
+	VolumeOf string `json:"-"`
 	// Partial: the check could not go to its end, so that other findings may
 	// be missing.
 	Partial bool `json:"-"`
@@ -81,6 +81,8 @@ type Server struct {
 	OwnPaths []string
 	// LockedVolumes are those of the locked stacks (locked.go).
 	LockedVolumes []LockedVolume
+	// VolumeOwners tells whose each volume is (shared_volumes.go).
+	VolumeOwners VolumeOwners
 	// OwnProjects are the Compose projects of Marineris (names.go).
 	OwnProjects map[string]bool
 	// PortalHosts are the hosts of the sign-in portal, as DNS compares them
@@ -292,7 +294,7 @@ type verdict struct {
 	level        Level
 	why          string
 	dockerAccess bool
-	lockedBy     string
+	volumeOf     string
 }
 
 func (v verdict) allows() bool { return v == verdict{} }

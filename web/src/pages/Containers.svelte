@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { get, post, del, describe } from '../lib/api.js';
   import { toast } from '../lib/state.svelte.js';
+  import { updatingTitle } from '../lib/stackupdate.js';
   import Modal from '../components/Modal.svelte';
 
   let list = $state([]);
@@ -27,6 +28,14 @@
     }
   }
   onMount(load);
+
+  // The buttons come back once the Updates are over.
+  let updating = $derived(list.some((c) => c.update_running));
+  $effect(() => {
+    if (!updating) return;
+    const timer = setInterval(() => !document.hidden && load(), 5000);
+    return () => clearInterval(timer);
+  });
 
   async function act(c, action) {
     busy = c.id + action;
@@ -99,15 +108,15 @@
             <td><span class="badge {stateBadge(c.state)}">{c.state}</span>{#if c.health}<span class="badge">{c.health}</span>{/if}</td>
             <td class="mono small">{c.image}</td>
             <td class="mono small">{c.ports.join(', ')}</td>
-            <td>{c.stack || ''}</td>
+            <td>{c.stack || ''}{#if c.update_running}{' '}<span class="badge" title={updatingTitle}>Update running</span>{/if}</td>
             <td class="right">
               <div class="row end">
                 {#if c.state === 'running'}
-                  <button class="small" disabled={!!busy} onclick={() => act(c, 'restart')}>Restart</button>
-                  {#if !c.system}<button class="small" disabled={!!busy} onclick={() => act(c, 'stop')}>Stop</button>{/if}
+                  <button class="small" disabled={!!busy || c.update_running} onclick={() => act(c, 'restart')}>Restart</button>
+                  {#if !c.system}<button class="small" disabled={!!busy || c.update_running} onclick={() => act(c, 'stop')}>Stop</button>{/if}
                 {:else}
-                  <button class="small" disabled={!!busy} onclick={() => act(c, 'start')}>Start</button>
-                  {#if !c.system}<button class="small danger" onclick={() => remove(c)}>Remove</button>{/if}
+                  <button class="small" disabled={!!busy || c.update_running} onclick={() => act(c, 'start')}>Start</button>
+                  {#if !c.system}<button class="small danger" disabled={c.update_running} onclick={() => remove(c)}>Remove</button>{/if}
                 {/if}
                 {#if !c.logs_hidden}<button class="small" onclick={() => showLogs(c)}>Logs</button>{/if}
               </div>

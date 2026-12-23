@@ -39,10 +39,16 @@ func (s *Server) handleContainerList(w http.ResponseWriter, r *http.Request, rc 
 		docker.Container
 		// LogsHidden: this User may not read its log.
 		LogsHidden bool `json:"logs_hidden,omitempty"`
+		// UpdateRunning: its stack is being updated, and cannot be changed.
+		UpdateRunning bool `json:"update_running,omitempty"`
+	}
+	updating, err := s.Store.RunningUpdates(r.Context())
+	if err != nil {
+		return err
 	}
 	out := make([]view, len(list))
 	for i, c := range list {
-		out[i] = view{c, !seesAll && s.logMayQuoteOverride(c)}
+		out[i] = view{c, !seesAll && s.logMayQuoteOverride(c), updating[c.Stack]}
 	}
 	return ok(w, out)
 }
@@ -101,6 +107,19 @@ func (s *Server) handleContainerLogs(w http.ResponseWriter, r *http.Request, rc 
 	return ok(w, map[string]string{"logs": logs})
 }
 
+// changingContainer is changingStack for the stack a container belongs to, if
+// any. It returns the container as it was before its turn.
+func (s *Server) changingContainer(ctx context.Context, ref string) (c *docker.Detail, end func(), err error) {
+	if c, err = s.Docker.Inspect(ctx, ref); err != nil {
+		return nil, nil, dockerErr(err)
+	}
+	if c.Stack == "" {
+		return c, func() {}, nil
+	}
+	end, err = s.changingStack(ctx, c.Stack)
+	return c, end, err
+}
+
 func (s *Server) handleContainerAction(action string) func(http.ResponseWriter, *http.Request, *reqCtx) error {
 	return func(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 		if err := s.requireDocker(); err != nil {
@@ -110,10 +129,32 @@ func (s *Server) handleContainerAction(action string) func(http.ResponseWriter, 
 		if err != nil {
 			return err
 		}
-		err = s.Docker.Action(r.Context(), ref, action)
+		c, end, err := s.changingContainer(r.Context(), ref)
+		if err != nil {
+			return err
+		}
+		defer end()
+		ctx := context.WithoutCancel(r.Context())
+		// Without a stack of Marineris, nothing says what follows it.
+		st, err := s.Store.GetStack(ctx, c.Stack)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		var before []docker.Container
+		if st != nil && action != "stop" {
+			if before, err = s.Docker.List(ctx); err != nil {
+				return dockerErr(err)
+			}
+		}
+		err = s.Docker.Action(ctx, ref, action)
 		s.audit(r, rc, "container."+action, ref, err == nil, "")
 		if err != nil {
 			return dockerErr(err)
+		}
+		if startsAgain(before, action, func(o docker.Container) bool { return o.ID == c.ID }) {
+			if err := s.restartFollowers(ctx, r, rc, st, before, []string{c.Service}); err != nil {
+				return err
+			}
 		}
 		return ok(w, map[string]bool{"ok": true})
 	}
@@ -127,6 +168,11 @@ func (s *Server) handleContainerRemove(w http.ResponseWriter, r *http.Request, r
 	if err != nil {
 		return err
 	}
+	_, end, err := s.changingContainer(r.Context(), ref)
+	if err != nil {
+		return err
+	}
+	defer end()
 	err = s.Docker.Remove(r.Context(), ref)
 	s.audit(r, rc, "container.remove", ref, err == nil, "")
 	if err != nil {
@@ -169,6 +215,9 @@ type stackView struct {
 	Locked bool `json:"locked"`
 	// Images are shown with the settings to accept.
 	Images []stacks.ServiceImage `json:"images"`
+	// AutomaticOff, in the answer of a change: the services that are no longer
+	// updated automatically, because the stack has an unsafe setting.
+	AutomaticOff []string `json:"automatic_off,omitempty"`
 	stacks.Review
 }
 
@@ -251,11 +300,28 @@ func (s *Server) handleStackList(w http.ResponseWriter, r *http.Request, rc *req
 			}
 		}
 	}
+	checks, err := s.checkStates(dctx, list, cs)
+	if err != nil {
+		return err
+	}
+	updating, err := s.Store.RunningUpdates(r.Context())
+	if err != nil {
+		return err
+	}
+	problem := ""
+	if len(list) > 0 {
+		problem = s.updateProblem(dctx)
+	}
 	for _, st := range list {
 		item := map[string]any{
 			"name": st.Name, "created_at": st.CreatedAt, "updated_at": st.UpdatedAt, "deployed_at": st.DeployedAt,
 			"containers": total[st.Name], "running": running[st.Name],
 			"reserved": survey != nil && survey.OwnProject(st.Name), "locked": locked(st),
+			"update_available": anyAvailable(checks[st.Name]),
+			"update_running":   updating[st.Name],
+		}
+		if problem != "" {
+			item["update_problem"] = problem
 		}
 		if policy, known := s.listedPolicy(r.Context(), survey, st); known {
 			item["policy"] = policy
@@ -433,39 +499,33 @@ func (s *Server) handleStackUpdate(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return err
 	}
-	if st, err = s.saveStack(ctx, st, req.Compose, env, review); err != nil {
+	st, automaticOff, err := s.saveStack(ctx, st, req.Compose, env, review)
+	if err != nil {
 		return err
 	}
 	s.audit(r, rc, "stack.update", st.Name, true, "")
-	return ok(w, s.stackView(ctx, st, req.Env, review))
+	view := s.stackView(ctx, st, req.Env, review)
+	view.AutomaticOff = automaticOff
+	return ok(w, view)
 }
 
 func (s *Server) handleStackDeploy(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	if err := s.requireStacks(); err != nil {
 		return err
 	}
+	end, err := s.changingStack(r.Context(), r.PathValue("name"))
+	if err != nil {
+		return err
+	}
+	defer end()
 	ctx := context.WithoutCancel(r.Context())
 	st, err := s.actionableStack(ctx, r)
 	if err != nil {
 		return err
 	}
-	env, err := s.stackEnv(st)
-	if err != nil {
+	if err := s.deploy(r, rc, deployment{st: st}); err != nil {
 		return err
 	}
-	accepted, err := s.acceptances(st)
-	if err != nil {
-		return err
-	}
-	err = s.Stacks.Deploy(ctx, st.Name, []byte(st.Compose), []byte(env), accepted)
-	s.audit(r, rc, "stack.deploy", st.Name, err == nil, errString(err))
-	if err != nil {
-		return dockerErr(err)
-	}
-	if err := s.Store.MarkStackDeployed(ctx, st.Name); err != nil {
-		return err
-	}
-	s.fetchServiceIcons(st)
 	return ok(w, map[string]bool{"ok": true})
 }
 
@@ -474,12 +534,17 @@ func (s *Server) handleStackDown(w http.ResponseWriter, r *http.Request, rc *req
 		return err
 	}
 	ctx := context.WithoutCancel(r.Context())
+	end, err := s.changingStack(r.Context(), r.PathValue("name"))
+	if err != nil {
+		return err
+	}
+	defer end()
 	st, err := s.actionableStack(ctx, r)
 	if err != nil {
 		return err
 	}
 	name := st.Name
-	err = s.Stacks.Down(ctx, name, false)
+	err = s.Stacks.Stop(ctx, name)
 	s.audit(r, rc, "stack.down", name, err == nil, errString(err))
 	if err != nil {
 		return dockerErr(err)
@@ -499,6 +564,7 @@ func (s *Server) handleStackDelete(w http.ResponseWriter, r *http.Request, rc *r
 	}
 	defer end()
 	removeVolumes := r.URL.Query().Get("volumes") == "true"
+	kept := []stacks.KeptVolume{}
 	detail := "volumes removed: " + strconv.FormatBool(removeVolumes)
 	switch err := s.Stacks.CheckName(ctx, name); {
 	case errors.Is(err, stacks.ErrOwnProject):
@@ -515,21 +581,35 @@ func (s *Server) handleStackDelete(w http.ResponseWriter, r *http.Request, rc *r
 				return err
 			}
 		}
-		if err := s.Stacks.Down(ctx, name, removeVolumes); err != nil {
+		stay, err := s.Stacks.Down(ctx, name, removeVolumes)
+		if err != nil {
 			return dockerErr(err)
+		}
+		for _, v := range stay {
+			kept = append(kept, v)
+			detail += ", " + v.Name + " kept"
 		}
 	}
 	if err := s.Stacks.Remove(name); err != nil {
 		return err
 	}
+	previous, err := s.Store.PreviousImages(ctx, name)
+	if err != nil {
+		return err
+	}
 	if err := s.Store.DeleteStack(ctx, name); err != nil {
 		return err
 	}
+	var forgotten []string
+	for _, p := range previous {
+		forgotten = append(forgotten, p.ID)
+	}
+	s.cleanImages(forgotten)
 	if err := s.Store.DeleteImagesWithPrefix(ctx, store.ImageService, name+"/"); err != nil {
 		return err
 	}
 	s.audit(r, rc, "stack.delete", name, true, detail)
-	return ok(w, map[string]bool{"ok": true})
+	return ok(w, map[string]any{"ok": true, "kept_volumes": kept})
 }
 
 // --- Volumes & networks ----------------------------------------------------

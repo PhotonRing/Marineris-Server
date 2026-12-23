@@ -65,6 +65,7 @@ GET    /api/stacks/{name}                         authed  admin  both
 GET    /api/stacks/{name}/icons/{service}/image   authed  admin  both
 GET    /api/stacks/{name}/services                authed  admin  both
 GET    /api/system/stats                          authed  admin  both
+GET    /api/updates/check                         authed  admin  both
 GET    /api/users                                 authed  admin  both
 GET    /api/users/{id}                            authed  admin  both
 GET    /api/visitors/brand/{asset}                visitors anyone edge
@@ -103,6 +104,7 @@ POST   /api/dns/profiles/{id}/test                authed  admin  both
 POST   /api/domains                               authed  admin  both
 POST   /api/groups                                authed  admin  both
 POST   /api/invites                               stepup  admin  both
+POST   /api/new-version/hide                      authed  admin  both
 POST   /api/oidc-clients                          stepup  admin  both
 POST   /api/oidc-clients/{id}/disable             authed  admin  both
 POST   /api/oidc-clients/{id}/enable              authed  admin  both
@@ -114,17 +116,20 @@ POST   /api/setup/finish                          setup   anyone local
 POST   /api/stacks                                authed  admin  both
 POST   /api/stacks/check                          authed  admin  both
 POST   /api/stacks/{name}/accept                  stepup  owner  both
+POST   /api/stacks/{name}/automatic-failure/close authed  admin  both
 POST   /api/stacks/{name}/deploy                  authed  admin  both
 POST   /api/stacks/{name}/down                    authed  admin  both
-POST   /api/stacks/{name}/pull                    authed  admin  both
 POST   /api/stacks/{name}/rename                  authed  admin  both
 POST   /api/stacks/{name}/restart                 authed  admin  both
 POST   /api/stacks/{name}/services/{service}/recreate authed  admin  both
 POST   /api/stacks/{name}/services/{service}/restart authed  admin  both
+POST   /api/stacks/{name}/services/{service}/return authed  admin  both
 POST   /api/stacks/{name}/services/{service}/start authed  admin  both
 POST   /api/stacks/{name}/services/{service}/stop authed  admin  both
 POST   /api/stacks/{name}/services/{service}/update authed  admin  both
 POST   /api/stacks/{name}/start                   authed  admin  both
+POST   /api/stacks/{name}/update                  authed  admin  both
+POST   /api/updates/check                         authed  admin  both
 POST   /api/users/{id}/disable                    authed  admin  both
 POST   /api/users/{id}/enable                     authed  admin  both
 POST   /api/users/{id}/reset                      stepup  admin  both
@@ -155,5 +160,6 @@ PUT    /api/settings                              stepup  admin  both
 PUT    /api/stacks/{name}                         authed  admin  both
 PUT    /api/stacks/{name}/icons/{service}         authed  admin  both
 PUT    /api/stacks/{name}/services/{service}      authed  admin  both
+PUT    /api/stacks/{name}/services/{service}/automatic authed  admin  both
 PUT    /api/users/{id}                            authed  admin  both
 PUT    /api/users/{id}/groups                     authed  admin  both

@@ -18,6 +18,110 @@ the list of commits and the image digests — then deletes merged branches.
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-23
+
+Updates of your apps: Marineris tells you when an app of a stack has a newer image,
+installs it with one button, and brings the previous one back by itself if the new one
+does not start. You can also let it update the apps you choose at night. Read
+[Updates of your apps](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/updates.md)
+first.
+
+**⚠ This version needs its new `compose.yml`. Changing the image tags in `.env` is not
+enough.** Upgrading from 0.2.7:
+
+1. Get the new `compose.yml`: check out `v0.2.8` in the source folder
+   (`cd /opt/marineris/src && sudo git fetch --tags && sudo git checkout v0.2.8`). If you
+   keep that file elsewhere, copy the new one over it.
+2. In `deploy/.env`, set `MARINERIS_IMAGE` and `MARINERIS_CADDY_IMAGE` to the `0.2.8`
+   tags.
+3. In `deploy`, run `sudo docker compose pull && sudo docker compose up -d` (details in the
+   [upgrade runbook](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/runbooks/upgrade.md)).
+
+- **What changes in `compose.yml`:** the filter between Marineris and Docker lets it do two
+  more things, needed to bring a previous image back and to delete those that were
+  replaced: name an image, and delete one, by its exact identifier only.
+- **If you keep the old file:** your stacks run as before and you see which have an
+  update, but **every update is refused, also those you ask for by hand**. The Dashboard
+  and the Stacks page say what to replace. Installing the file later is enough.
+
+On start:
+
+- The database moves to its new schema by itself. Marineris, Caddy and the filter in front
+  of Docker are created again: your sites are unreachable for a moment. Nobody is signed
+  out, and your stacks are not touched.
+- **Nothing is updated automatically** until you choose it, service by service.
+- About ten minutes later, Marineris makes its first check, then one every day at 04:00
+  **UTC**. Choose your own time and time zone in Settings → Updates.
+
+**Your server now contacts the registries of your images** (Docker Hub, GitHub...) and
+GitHub once a day, without downloading anything. They see its address and which images it
+asks about. To stop it, untick "Check for updates every day" in the Settings: Automatic
+updates and the news of Marineris's versions then stop too.
+
+**Good to know before your first update:**
+
+- **Only the image comes back, never the data.** If a new version converted its database,
+  the previous one may refuse to start: make a backup first if it matters.
+- Without a healthcheck, only a crash at start is noticed. With one, an app that needs more
+  than 5 minutes to become healthy is returned to its previous image.
+- "Up to date" is about the tag you chose: with `app:2.3.1`, you are not told that `2.4.0`
+  exists.
+- Private images, and those of a registry on your own network, cannot be checked.
+
+**If you use Marineris's API** in scripts of your own:
+
+- `POST /api/stacks/{name}/pull` is now `/api/stacks/{name}/update`. This one and
+  `/api/stacks/{name}/services/{service}/update` answer `202` at once: read `update` in
+  `GET /api/stacks/{name}/services` until it has an `outcome`.
+- While an update runs, what would change its stack or its containers answers `409`
+  (`update_running`).
+
+### Added
+
+- **Update available**, on the list of stacks, on the page of a stack and on each service,
+  with the tag it follows and the date of the last check. An image that cannot be checked
+  says why. **Check now** does not wait for the next day.
+- **An update that watches what it does**: it goes on when you leave the page, says where it
+  is, and waits until each service has started properly. If one has not, every service
+  updated with it gets its previous image back, and the page says which one failed and why.
+- **Return to previous image**, on each service, when a problem shows later.
+- **Automatic updates**, off by default, for the services you choose, right after the daily
+  check. One that fails is undone, stays on the Dashboard until someone closes it, and is not
+  tried again with the same image. On a stack with unsafe settings, only the Owner chooses.
+- **New versions of Marineris** are announced on the Dashboard, with a dot in the menu, and
+  never installed by themselves. The notice can be hidden until the next version.
+- The images that updates replaced are deleted, except the previous one of each service.
+- The [online demo](https://photonring.github.io/Marineris-Server/) plays an update, one that
+  fails, a return and the Automatic updates.
+
+### Changed
+
+- **"Update images" is now "Update", and recreates only the services that have a newer
+  image.** Before, it recreated all of them, your database included.
+- **It no longer applies a `compose.yaml` that you saved but did not apply**: it is refused
+  until you press "Apply changes".
+- A new stack is refused a volume that belongs to another stack and that it would only get
+  because of its name. To share one on purpose, declare it `external`. Stacks already
+  deployed with such a volume are not concerned.
+- Deleting a stack with its volumes keeps those that another stack or container uses, and
+  says which. It now also removes the volumes without a name, and those that followed the
+  stack when it was renamed. The named volumes of a stack renamed before 0.2.8 stay: delete
+  them by hand.
+- Recreating one service no longer marks the changes of the whole stack as applied.
+
+### Fixed
+
+- **Data in volumes without a name is no longer left behind.** "Recreate", "Apply changes", an
+  update, a rename, or "Stop" then "Deploy" gave the service a new, empty volume when
+  `compose.yaml` did not name it.
+- Renaming a stopped stack keeps its data. A rename is refused while Docker does not answer.
+- Routes follow a stack that is renamed, and still reach their app after "Recreate", or
+  "Stop" then "Deploy".
+- A service that uses the network of another, such as an app behind a VPN container, no
+  longer loses it when that one is recreated or restarted: it is recreated or restarted with
+  it.
+- The dot in the state of a container or a stack is centred.
+
 ## [0.2.7] - 2026-12-23
 
 A Hub for people who are not signed in: family and friends without an account can

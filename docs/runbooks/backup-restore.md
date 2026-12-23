@@ -7,7 +7,7 @@ Automated restic backups arrive in Phase 3. Until then, back up these items:
 | Marineris data | `/opt/marineris/data` (`MARINERIS_DATA`) | database, **master key**, secrets, stacks, Authelia files, Trusted addresses, the choice about sharing detected attacks |
 | Caddy data | volume `marineris_caddy-data` | certificates and ACME account (re-issued automatically if lost) |
 | CrowdSec | volumes `marineris_crowdsec-db`, `marineris_crowdsec-config` | optional: Bans, Detections, allowlists made with `cscli`, your own changes to CrowdSec's configuration |
-| Your apps | their volumes / bind mounts | |
+| Your apps | their volumes / bind mounts | also before [an update of an app](../updates.md#what-comes-back-and-what-does-not) that matters: its previous image can come back, its data cannot |
 
 The master key and the database belong together: one without the other cannot
 decrypt the stored credentials. Store backups encrypted.

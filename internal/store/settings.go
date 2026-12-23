@@ -59,6 +59,12 @@ type Settings struct {
 	DefaultRateLimit RateLimit `json:"default_rate_limit"`
 	LoginRateLimit   RateLimit `json:"login_rate_limit"`
 
+	// The daily check for Updates: whether it runs, and when, as "15:04" in a
+	// time zone of the IANA database. No zone, until someone saves one, is UTC.
+	UpdateCheckEnabled bool   `json:"update_check_enabled"`
+	UpdateCheckTime    string `json:"update_check_time"`
+	UpdateCheckZone    string `json:"update_check_zone"`
+
 	// Sign-in, edited on the Proxy & SSO page
 	Authelia AutheliaSettings `json:"authelia"`
 	// Email is the Server e-mail (nil: none, nothing goes out by e-mail).
@@ -142,6 +148,8 @@ func DefaultSettings() Settings {
 		HomePage:              "hub",
 		HubTitle:              "Marineris",
 		HubWidgets:            []string{"clock", "cpu", "memory", "disk", "network", "uptime"},
+		UpdateCheckEnabled:    true,
+		UpdateCheckTime:       "04:00",
 		Authelia:              DefaultAutheliaSettings(),
 	}
 }

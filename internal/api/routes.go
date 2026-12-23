@@ -276,18 +276,28 @@ func (s *Server) table() []Route {
 		{P, "/api/stacks/{name}/restart", Authed, Administrator, false, s.handleStackRestart},
 		{P, "/api/stacks/{name}/start", Authed, Administrator, false, s.handleStackStart},
 		{P, "/api/stacks/{name}/rename", Authed, Administrator, false, s.handleStackRename},
-		{P, "/api/stacks/{name}/pull", Authed, Administrator, false, s.handleStackPull},
+		{P, "/api/stacks/{name}/update", Authed, Administrator, false, s.handleImageUpdate},
+		{P, "/api/stacks/{name}/automatic-failure/close", Authed, Administrator, false, s.handleAutomaticFailureClose},
 		{G, "/api/stacks/{name}/services", Authed, Administrator, false, s.handleStackServices},
 		{U, "/api/stacks/{name}/services/{service}", Authed, Administrator, false, s.handleServiceUpdate},
 		{P, "/api/stacks/{name}/services/{service}/start", Authed, Administrator, false, s.handleServiceAction("start")},
 		{P, "/api/stacks/{name}/services/{service}/stop", Authed, Administrator, false, s.handleServiceAction("stop")},
 		{P, "/api/stacks/{name}/services/{service}/restart", Authed, Administrator, false, s.handleServiceAction("restart")},
 		{P, "/api/stacks/{name}/services/{service}/recreate", Authed, Administrator, false, s.handleServiceAction("recreate")},
-		{P, "/api/stacks/{name}/services/{service}/update", Authed, Administrator, false, s.handleServiceAction("update")},
+		{P, "/api/stacks/{name}/services/{service}/update", Authed, Administrator, false, s.handleImageUpdate},
+		{P, "/api/stacks/{name}/services/{service}/return", Authed, Administrator, false, s.handleImageReturn},
+		{U, "/api/stacks/{name}/services/{service}/automatic", Authed, Administrator, false, s.handleServiceAutomatic},
 		{G, "/api/stacks/{name}/icons/{service}/image", Authed, Administrator, false, s.handleServiceIcon},
 		{U, "/api/stacks/{name}/icons/{service}", Authed, Administrator, false, s.handleServiceIconSet},
 		{D, "/api/stacks/{name}/icons/{service}", Authed, Administrator, false, s.handleServiceIconDelete},
 		{D, "/api/stacks/{name}", StepUp, Administrator, false, s.handleStackDelete},
+
+		// The check for Updates
+		{G, "/api/updates/check", Authed, Administrator, false, s.handleUpdateCheck},
+		{P, "/api/updates/check", Authed, Administrator, false, s.handleUpdateCheckStart},
+
+		// The notice of a new version of Marineris (read with the session)
+		{P, "/api/new-version/hide", Authed, Administrator, false, s.handleNewVersionHide},
 
 		// Volumes and networks
 		{G, "/api/volumes", Authed, Administrator, false, s.handleVolumeList},

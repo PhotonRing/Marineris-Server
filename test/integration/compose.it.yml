@@ -1,6 +1,7 @@
 # Overlay for integration tests: adds a test ACME CA (Pebble) whose DNS
 # (challtestsrv) points every name at Caddy, and a demo upstream.
 #   docker compose -f deploy/compose.yml -f test/integration/compose.it.yml up -d
+# (run.sh does it from a copy of these files.)
 services:
   caddy:
     # The tests only come from this machine. GitHub's runners may hold port 443
@@ -43,3 +44,15 @@ networks:
     ipam:
       config:
         - subnet: 172.30.0.0/24
+
+# Tells run.sh that the volumes are its own, not those of an installation. It
+# refuses to touch a volume of deploy/compose.yml that is missing here.
+volumes:
+  caddy-data: &test
+    labels:
+      io.marineris.test: integration
+  caddy-config: *test
+  caddy-admin: *test
+  caddy-logs: *test
+  crowdsec-db: *test
+  crowdsec-config: *test

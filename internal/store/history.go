@@ -120,6 +120,10 @@ type AuditEntry struct {
 	Details string    `json:"details"`
 }
 
+// ActorMarineris is the Actor of what Marineris does by itself to stacks. No
+// User has this name: a Username has no capital letter.
+const ActorMarineris = "Marineris"
+
 // Audit appends an entry to the audit log.
 func (s *Store) Audit(ctx context.Context, e AuditEntry) error {
 	if e.At.IsZero() {

@@ -172,6 +172,9 @@ pre {
   background: color-mix(in srgb, var(--accent) 13%, transparent);
   color: var(--text);
 }
+.nav .news {
+  background: var(--accent);
+}
 .nav .section {
   font-size: 0.7rem;
   text-transform: uppercase;
@@ -470,6 +473,10 @@ tr:hover td {
   color: var(--warn);
   border-color: color-mix(in srgb, var(--warn) 50%, transparent);
 }
+.badge.info {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+}
 .badge.error {
   color: var(--error);
   border-color: color-mix(in srgb, var(--error) 50%, transparent);
@@ -597,6 +604,7 @@ dialog::backdrop {
 .toast.error {
   border-left-color: var(--error);
 }
+.toast.warn,
 .toast.busy {
   border-left-color: var(--warn);
 }
@@ -974,6 +982,10 @@ dialog::backdrop {
   background: var(--muted);
   flex: none;
 }
+.badge .dot {
+  /* Level with the small letters: on their baseline, it is too high. */
+  vertical-align: middle;
+}
 .dot.ok {
   background: var(--ok);
 }
@@ -1021,6 +1033,22 @@ dialog::backdrop {
 .service-image {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.service-head {
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.service-head .badge {
+  overflow-wrap: normal;
+}
+.update-check,
+.last-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+  margin-top: 0.35rem;
 }
 .service-panel h4 {
   margin: 1.2rem 0 0.5rem;

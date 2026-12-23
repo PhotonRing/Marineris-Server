@@ -10,8 +10,9 @@ name: CI
 # Jobs only run when the files they test changed (scripts/changed-areas.sh).
 # "CI result" sums them up: it is the check the main branch ruleset requires
 # (with the PR title check), so auto-merge waits for it.
-# The images are built once, in the "images" job, and shared with the jobs
-# that test them. Multi-arch images are built by the release workflow only.
+# The images are built once, in the "images" jobs, and shared with the jobs
+# that test them. The two long suites, on the real stack, are spread over
+# several jobs (scripts/ci-split.sh). Multi-arch images are built by the release workflow only.
 
 # Runners: GitHub's (ubuntu-24.04), a fresh machine for every job.
 
@@ -51,6 +52,9 @@ jobs:
       deploy: ${{ steps.areas.outputs.deploy }}
       # e2e too: the real-stack browser tests (e2e-stack) run on the images.
       images: ${{ steps.areas.outputs.go == 'true' || steps.areas.outputs.web == 'true' || steps.areas.outputs.caddy == 'true' || steps.areas.outputs.deploy == 'true' || steps.areas.outputs.e2e == 'true' }}
+      # What each job of the two long suites runs.
+      integration: ${{ steps.split.outputs.integration }}
+      e2e-stack: ${{ steps.split.outputs.e2e-stack }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,6 +67,12 @@ jobs:
         run: |
           if [ -n "$BASE" ]; then scripts/changed-areas.sh "$BASE" "$HEAD"; else scripts/changed-areas.sh; fi
           cat "$GITHUB_OUTPUT"
+      - id: split
+        name: Spread the long suites over parallel jobs
+        run: |
+          integration=$(scripts/ci-split.sh integration 3)
+          stack=$(scripts/ci-split.sh e2e-stack 4)
+          { echo "integration=$integration"; echo "e2e-stack=$stack"; } >> "$GITHUB_OUTPUT"
 
   # ---------------------------------------------------------------- source
 
@@ -93,6 +103,8 @@ jobs:
         run: scripts/lint-shell.sh
       - name: The coverage gate fails when it must
         run: scripts/coverage-gate-test.sh
+      - name: The split of the long suites misses no test
+        run: scripts/ci-split-test.sh
       - name: hadolint (Marineris)
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
@@ -326,11 +338,26 @@ jobs:
   # ----------------------------------------------------------------- images
 
   images:
-    name: Build images
+    name: Build images (${{ matrix.image }})
     needs: changes
     if: needs.changes.outputs.images == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # No layer cache: its sources change with every push, and saving the
+          # layers took longer (31 s) than making them again.
+          - image: marineris
+            context: .
+          - image: marineris-caddy
+            context: deploy/caddy
+            cache: caddy
+          # The test ACME CA.
+          - image: marineris-it-pebble
+            context: test/integration/pebble
+            cache: pebble
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -338,46 +365,36 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Layer caching: unchanged parts (e.g. the Caddy build) are not rebuilt.
       # A failed cache upload must not fail the build.
-      - name: Marineris image
+      - name: Build the image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: .
-          tags: marineris:dev
-          outputs: type=docker,dest=${{ runner.temp }}/images/marineris.tar
-          cache-from: type=gha,scope=marineris
-          cache-to: type=gha,mode=max,scope=marineris,ignore-error=true
-      - name: Caddy image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: deploy/caddy
-          tags: marineris-caddy:dev
-          outputs: type=docker,dest=${{ runner.temp }}/images/marineris-caddy.tar
-          # Always run the final stage: a cached "apk upgrade" misses security fixes.
+          context: ${{ matrix.context }}
+          tags: ${{ matrix.image }}:dev
+          outputs: type=docker,dest=${{ runner.temp }}/images/${{ matrix.image }}.tar
+          # Always run Caddy's final stage: a cached "apk upgrade" misses
+          # security fixes. The other images have no stage of that name.
           no-cache-filters: runtime
-          cache-from: type=gha,scope=caddy
-          cache-to: type=gha,mode=max,scope=caddy,ignore-error=true
-      - name: Test ACME CA image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: test/integration/pebble
-          tags: marineris-it-pebble:dev
-          outputs: type=docker,dest=${{ runner.temp }}/images/marineris-it-pebble.tar
-          cache-from: type=gha,scope=pebble
-          cache-to: type=gha,mode=max,scope=pebble,ignore-error=true
+          cache-from: ${{ matrix.cache && format('type=gha,scope={0}', matrix.cache) || '' }}
+          cache-to: ${{ matrix.cache && format('type=gha,mode=max,scope={0},ignore-error=true', matrix.cache) || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: images
+          name: images-${{ matrix.image }}
           path: ${{ runner.temp }}/images
           retention-days: 1
 
   integration:
-    name: Integration (real stack, Pebble ACME, CrowdSec)
+    name: Integration (real stack, Pebble ACME, CrowdSec) ${{ strategy.job-index }}
     needs: [changes, images]
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.caddy == 'true' || needs.changes.outputs.deploy == 'true'
     # Always on GitHub's runners: the stack takes the names, ports 80/443 and
     # volumes of a real installation, and is deleted afterwards.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Each job has a stack of its own, and runs some of the parts on it.
+    strategy:
+      fail-fast: false
+      matrix:
+        parts: ${{ fromJSON(needs.changes.outputs.integration) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -387,29 +404,38 @@ jobs:
           go-version-file: go.mod
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: images
+          pattern: images-*
+          merge-multiple: true
           path: ${{ runner.temp }}/images
       - name: Load images
         run: for f in "$RUNNER_TEMP"/images/*.tar; do docker load -i "$f"; done
-      - name: Run the integration suite
+      - name: Run these parts of the integration suite
         env:
+          PARTS: ${{ matrix.parts }}
           IT_CROWDSEC: "1"
           SKIP_BUILD: "1"
-        run: test/integration/run.sh
+        run: |
+          # shellcheck disable=SC2086 # one word per part
+          test/integration/run.sh $PARTS
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: integration-logs
+          name: integration-logs-${{ strategy.job-index }}
           path: test/integration/logs
 
   e2e-stack:
-    name: Browser end-to-end on the real stack (demo.sh)
+    name: Browser end-to-end on the real stack (demo.sh) ${{ strategy.job-index }}
     needs: [changes, images]
     if: needs.changes.outputs.images == 'true'
     # Always on GitHub's runners: the demo takes the names and ports 80/443
     # of a real installation, and is deleted afterwards.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Each job has a stack of its own, and runs some of the files on it.
+    strategy:
+      fail-fast: false
+      matrix:
+        files: ${{ fromJSON(needs.changes.outputs.e2e-stack) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -419,7 +445,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: images
+          pattern: images-*
+          merge-multiple: true
           path: ${{ runner.temp }}/images
       - name: Start the demo with this run's images
         run: |
@@ -429,10 +456,14 @@ jobs:
           SKIP_BUILD=1 deploy/demo/demo.sh up
       - name: Run Playwright against the stack
         working-directory: test/e2e
+        env:
+          FILES: ${{ matrix.files }}
+        # The runner has the libraries Chromium needs.
         run: |
           npm ci --no-audit --no-fund
-          npx playwright install --with-deps chromium
-          npx playwright test -c playwright.stack.config.js
+          npx playwright install --only-shell chromium
+          # shellcheck disable=SC2086 # one word per file
+          npx playwright test -c playwright.stack.config.js $FILES
       - if: failure()
         name: Container logs
         run: |
@@ -443,7 +474,7 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-stack-report
+          name: playwright-stack-report-${{ strategy.job-index }}
           path: |
             test/e2e/playwright-report
             test/e2e/test-results
@@ -467,7 +498,8 @@ jobs:
           go-version-file: go.mod
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: images
+          pattern: images-*
+          merge-multiple: true
           path: ${{ runner.temp }}/images
       - name: caddy validate and run + authelia validate-config on generated configs
         run: |
@@ -489,7 +521,8 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: images
+          pattern: images-*
+          merge-multiple: true
           path: ${{ runner.temp }}/images
       # The official release binary, checked against its pinned SHA-256
       # (from the release's checksums file).
