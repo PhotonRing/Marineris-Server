@@ -18,6 +18,7 @@ import (
 	"net/http/cookiejar"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -100,6 +101,21 @@ func docker(t *testing.T, args ...string) string {
 		t.Fatalf("docker %v: %v\n%s", args, err, out)
 	}
 	return string(out)
+}
+
+// stackCompose runs docker compose on the stack, with the files it was started
+// with (run.sh).
+func stackCompose(t *testing.T, args ...string) {
+	t.Helper()
+	stackComposeWith(t, filepath.Join(os.Getenv("IT_COMPOSE_DIR"), "compose.yml"), args...)
+}
+
+// stackComposeWith does it with another file in place of compose.yml.
+func stackComposeWith(t *testing.T, file string, args ...string) {
+	t.Helper()
+	dir := os.Getenv("IT_COMPOSE_DIR")
+	docker(t, append([]string{"compose", "-p", "marineris", "--project-directory", dir, "--env-file", os.Getenv("IT_ENV_FILE"),
+		"-f", file, "-f", filepath.Join(dir, "compose.it.yml")}, args...)...)
 }
 
 func waitFor(t *testing.T, what string, timeout time.Duration, fn func() error) {
@@ -405,8 +421,13 @@ networks:
 	// --- The parts --------------------------------------------------------
 	// Each needs only what is above, so that run.sh can run one alone. A part
 	// that fails may leave the stack broken: the next ones do not run.
+	// One line each, as the others: run.sh and the CI read their names here.
+	known := strings.Fields(os.Getenv("IT_PARTS"))
 	part := func(name string, fn func(t *testing.T)) {
 		t.Helper()
+		if len(known) > 0 && !contains(known, name) {
+			t.Fatalf("run.sh does not find the part %q: declare it as the others", name)
+		}
 		if !t.Run(name, func(t *testing.T) {
 			parent := a.t
 			a.t = t
@@ -568,6 +589,12 @@ networks:
 	crowdsecPart("large-hub", func(t *testing.T) { aLargeHubIsReloaded(t, a, secret) })
 }
 
+// nextCode waits until the authenticator shows another code.
+func nextCode() {
+	const step = 30 * time.Second
+	time.Sleep(time.Until(time.Now().Truncate(step).Add(step)))
+}
+
 // freshStepUp proves the Owner's identity again.
 func freshStepUp(t *testing.T, a *api, secret string) {
 	t.Helper()
@@ -575,7 +602,7 @@ func freshStepUp(t *testing.T, a *api, secret string) {
 		// A code is accepted once, so another one may be needed.
 		code, _ := auth.TOTPCode(secret, auth.TOTPStep(time.Now()))
 		if c, _, raw := a.do("POST", "/api/auth/reauth", map[string]string{"password": password, "code": code}); c != 200 {
-			time.Sleep(30 * time.Second)
+			nextCode()
 			return fmt.Errorf("HTTP %d: %s", c, raw)
 		}
 		return nil
@@ -614,7 +641,7 @@ func signInAtPortal(t *testing.T, c *http.Client, secret, target string, signedI
 		}
 		res.Body.Close()
 		if res.StatusCode != 200 {
-			time.Sleep(30 * time.Second)
+			nextCode()
 			return fmt.Errorf("second factor: %d", res.StatusCode)
 		}
 		return signedIn()
@@ -726,8 +753,7 @@ func portalStaysReachable(t *testing.T, a *api, secret string) {
 
 	id := func() string { return strings.TrimSpace(docker(t, "inspect", "-f", "{{.Id}}", "marineris-caddy")) }
 	old := id()
-	docker(t, "compose", "-p", "marineris", "--env-file", os.Getenv("IT_ENV_FILE"), "-f", "../../deploy/compose.yml", "-f", "compose.it.yml",
-		"up", "-d", "--no-deps", "--force-recreate", "caddy")
+	stackCompose(t, "up", "-d", "--no-deps", "--force-recreate", "caddy")
 	if id() == old {
 		t.Fatal("Caddy's container was not recreated; the test proves nothing")
 	}

@@ -4,7 +4,6 @@ package integration
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -97,8 +96,7 @@ func trustedAddressesAreApplied(t *testing.T, a *api) {
 	expectTrusted(t, a, "crowdsec_not_answering", "2001:db8::/64 false", ip+" false")
 	id := func() string { return docker(t, "inspect", "-f", "{{.Id}}", "marineris-crowdsec") }
 	old := id()
-	docker(t, "compose", "-p", "marineris", "--env-file", os.Getenv("IT_ENV_FILE"), "-f", "../../deploy/compose.yml", "-f", "compose.it.yml",
-		"up", "-d", "--no-deps", "--force-recreate", "crowdsec")
+	stackCompose(t, "up", "-d", "--no-deps", "--force-recreate", "crowdsec")
 	if id() == old {
 		t.Fatal("CrowdSec's container was not recreated; the test proves nothing")
 	}

@@ -1,0 +1,33 @@
+# Seconds each part of the integration suite and each file of the browser suite
+# on the real stack took in the CI (2026-12-23), for scripts/ci-split.sh. What is
+# missing here runs all the same, counted as 60 seconds: measure it when the
+# jobs are no longer balanced.
+sessions 3
+unknown-host 1
+stack-services 5
+stack-update 53
+stack-update-whole 60
+old-compose-file 39
+unnamed-volumes 7
+routes-follow-rename 9
+crowdsec-command-line-bans 128
+crowdsec-api-bans 61
+crowdsec-trusted 90
+crowdsec-stopped 18
+crowdsec-sharing 49
+crowdsec-banned-page 34
+crowdsec-detections 3
+crowdsec-switch 28
+rejected-configuration 1
+server-email 3
+portal-from-apps 11
+visitors-hub 45
+overview-audit 1
+large-hub 16
+TestCrowdSecCannotReachTheListeners 10
+TestSocketProxyAllowList 20
+TestHardening 1
+stack/oidc.spec.js 214
+stack/oidc-public.spec.js 180
+stack/users.spec.js 94
+stack/visitors.spec.js 236

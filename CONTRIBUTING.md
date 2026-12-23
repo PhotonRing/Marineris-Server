@@ -13,7 +13,10 @@ make lint                          # golangci-lint (incl. gosec)
 scripts/check.sh                   # the checks to run before a push, side by side
 make e2e                           # Playwright end-to-end tests
 make integration                   # full stack with a test ACME CA
+test/integration/run.sh --keep <part>  # some parts, on a stack that stays (--down removes it)
 ```
+
+`docs/testing.md` explains the stack that stays.
 
 Run the UI with live reload against a local server:
 
@@ -41,6 +44,9 @@ cd web && npm run dev
 - **Picking several existing items** (Users, Groups, routes…) uses the
   searchable `web/src/components/MultiSelect.svelte`; a short, fixed list of
   options stays a set of checkboxes.
+- **A test on the real stack** needs no list to run in the CI: a part of
+  `TestStack` on its own line, or a file in `test/e2e/stack/`. Add its duration
+  to `scripts/ci-durations.txt` to keep the jobs balanced.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/)
   (`feat:`, `fix:`, `test:`, `docs:`, …). Pull requests are squash-merged, so
   the PR title is the commit that lands on main: the PR title workflow checks

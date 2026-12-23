@@ -28,9 +28,35 @@ The browser tests on the whole stack take `test` from `test/e2e/stack/helpers.js
 its `goto` and `reload` try again when Chromium drops the page because a container
 restarted. A click that opens a page does not.
 
-`test/integration/run.sh <part>...` prepares the stack, then runs only these parts of
-`TestStack` (an unknown name lists them). A new behaviour is a part of its own, or goes
-in the part of its subject.
+`test/integration/run.sh <part>...` prepares the stack, then runs only these parts
+(`--list` prints them): those of `TestStack`, and the other tests of the folder. A new
+behaviour is a part of its own, or goes in the part of its subject.
+
+### A stack that stays
+
+While working on a change, `test/integration/run.sh --keep <part>...` starts the stack
+once and leaves it up; `test/integration/run.sh --down` removes it. The next `--keep`:
+
+- builds the images again, and replaces only the containers whose image or
+  configuration changed;
+- always gives the tests a new Marineris container with empty data, so parts run
+  several times, in any order, also after a version with a newer database;
+- also replaces Caddy and CrowdSec (with empty volumes) after a run that failed or was
+  killed;
+- starts a new stack when the certificates of the test CA are four days old, or when the
+  line of a part in `stack_test.go` ends with `// needs a new stack` (none does today).
+
+It works from any worktree: what the containers mount is copied to `~/.marineris-it`.
+One run at a time: the others wait, and say who holds the stack
+(`~/.cache/marineris-it.lock`, freed by the system when the run ends or dies). A stack
+this script did not make is never touched. The certificates are kept, so only a new
+stack proves that they are issued: the CI and the run before a release use one
+(`run.sh` without options, which removes everything at the end).
+
+Docker's network changes cut the connections of a browser on the same computer. With
+`--keep`, Caddy and most containers stay, but some changes remain: Marineris's container
+is replaced, Authelia restarts (also on every change to its configuration), and the
+tests deploy their own stacks.
 
 ## What the real stack is tested for
 
@@ -143,9 +169,15 @@ To keep the answer on a pull request quick:
   web UI change does not start the integration suite, a Playwright update
   only runs the browser tests, and so on. Changes to workflows or scripts run
   everything.
-- The images are built **once** per run, for amd64 and with layer caching (an
-  unchanged Caddy is not compiled again), then shared with the integration
+- The images are built **once** per run, side by side, for amd64 (an unchanged
+  Caddy is not compiled again), then shared with the integration
   suite, the Caddy configuration check and Trivy.
+- The two long suites, the integration one and the browser one on the whole stack, are
+  spread over parallel jobs, each with a stack of its own. `scripts/ci-split.sh` finds
+  the parts and the files by itself, and balances the jobs with the durations measured
+  in `scripts/ci-durations.txt`: update that file when a job lasts much longer than the
+  others. A part `run.sh` cannot find fails the suite. A browser file runs whole in one
+  job: split one that gets longer than the others.
 - Multi-arch images are only built by the release. Both images cross-compile
   instead of compiling under arm64 emulation, which took over 30 minutes.
 - Merges to `main` start nothing but the housekeeping (and the release when

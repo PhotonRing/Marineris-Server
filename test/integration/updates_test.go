@@ -88,7 +88,8 @@ func anImageBehind(t *testing.T, a *api, stacks ...string) *behind {
 // anOlderComposeFileIsNoticed gives the socket proxy the rules of the
 // compose.yml of 0.2.7, then those of this version, and leaves Marineris alone.
 func anOlderComposeFileIsNoticed(t *testing.T, a *api) {
-	const stack, deployed = "it-old-compose", "../../deploy/compose.yml"
+	const stack = "it-old-compose"
+	deployed := filepath.Join(os.Getenv("IT_COMPOSE_DIR"), "compose.yml")
 	file, err := os.ReadFile(deployed)
 	if err != nil {
 		t.Fatal(err)
@@ -109,8 +110,7 @@ func anOlderComposeFileIsNoticed(t *testing.T, a *api) {
 	}
 	proxyFrom := func(t *testing.T, file string) {
 		t.Helper()
-		docker(t, "compose", "-p", "marineris", "--project-directory", "../../deploy", "--env-file", os.Getenv("IT_ENV_FILE"), "-f", file, "-f", "compose.it.yml",
-			"up", "-d", "--no-deps", "socket-proxy")
+		stackComposeWith(t, file, "up", "-d", "--no-deps", "socket-proxy")
 	}
 	said := func(problem string) error {
 		if now := a.must("GET", "/api/stacks/"+stack+"/services", nil)["update_problem"]; fmt.Sprint(now) != problem {

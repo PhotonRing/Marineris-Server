@@ -4,7 +4,6 @@ package integration
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -57,14 +56,10 @@ func sharingIsChosen(t *testing.T, a *api, secret string) {
 	// New volumes, and only the database left to know the choice, as after a
 	// restore: marineris-init writes the file before CrowdSec starts.
 	folder := strings.TrimSpace(docker(t, "inspect", "-f", `{{range .Mounts}}{{if eq .Destination "/run/marineris"}}{{.Source}}{{end}}{{end}}`, "marineris-crowdsec"))
-	compose := func(args ...string) {
-		t.Helper()
-		docker(t, append([]string{"compose", "-p", "marineris", "--env-file", os.Getenv("IT_ENV_FILE"), "-f", "../../deploy/compose.yml", "-f", "compose.it.yml"}, args...)...)
-	}
-	compose("rm", "-s", "-f", "crowdsec")
+	stackCompose(t, "rm", "-s", "-f", "crowdsec")
 	docker(t, "volume", "rm", "marineris_crowdsec-db", "marineris_crowdsec-config")
 	docker(t, "run", "--rm", "--user", "65532:65532", "--entrypoint", "rm", "-v", folder+":/shared", "marineris-caddy:"+env("IT_TAG", "dev"), "/shared/sharing")
-	compose("up", "-d", "crowdsec")
+	stackCompose(t, "up", "-d", "crowdsec")
 	expectSharing(t, a, "disabled")
 	// The first line is the choice; the account CrowdSec sends with comes later.
 	logs := docker(t, "logs", "marineris-crowdsec")
