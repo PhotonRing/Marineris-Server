@@ -21,6 +21,9 @@
     A Ban blocks an address, not a User: too many wrong passwords lead to a Login ban, set on the
     <a href="/proxy" use:link>Proxy &amp; SSO</a> page.
   </p>
+  <p class="small">
+    <a href="https://github.com/PhotonRing/Marineris-Server/blob/main/docs/crowdsec.md" target="_blank" rel="noopener noreferrer">Read the full guide</a>
+  </p>
 </details>
 
 <style>

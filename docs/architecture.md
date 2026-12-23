@@ -135,7 +135,8 @@ CrowdSec runs, so new, empty volumes change nothing; CrowdSec does not start if
 that fails. Without the file, CrowdSec keeps the setting it has. A change
 restarts the container through the socket proxy. CrowdSec's API does not tell this
 setting, so Marineris calls a choice applied when the container runs, mounts the
-folder and has started since the file was written. Turned off, CrowdSec still
+folder and has started since the file was written. Until someone chooses, it shows
+sharing as on, whatever an administrator wrote in `config.yaml.local`. Turned off, CrowdSec still
 sends its Central API usage figures, without any attack.
 
 Marineris is on the `crowdsec` network to call CrowdSec's API, and its listeners
