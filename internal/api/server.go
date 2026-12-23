@@ -89,7 +89,10 @@ type StacksAPI interface {
 	// ReplaceStoppedContainers does not start the new ones.
 	ReplaceStoppedContainers(ctx context.Context, d stacks.Definition, services []string) error
 	Down(ctx context.Context, name string, removeVolumes bool) error
-	// Move takes a stack down so that it can be deployed under another name.
+	// Stop takes a stack down until its next deployment; Down, for good.
+	Stop(ctx context.Context, name string) error
+	// Move takes a stack down so that it can be deployed under another name. It
+	// can be stopped already.
 	Move(ctx context.Context, from, to string) error
 	Remove(name string) error
 	BindRoots() []string

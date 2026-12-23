@@ -351,6 +351,10 @@ func (f *fakeStacks) Down(_ context.Context, name string, _ bool) error {
 	f.record("down:" + name)
 	return nil
 }
+func (f *fakeStacks) Stop(_ context.Context, name string) error {
+	f.record("stop stack:" + name)
+	return nil
+}
 func (f *fakeStacks) Move(_ context.Context, from, to string) error {
 	f.record("move:" + from + ":" + to)
 	return nil

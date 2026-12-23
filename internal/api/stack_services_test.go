@@ -278,6 +278,23 @@ func TestStackRenameAndRouteIcons(t *testing.T) {
 	must("POST", "/api/stacks/films/start", nil)
 }
 
+// A stopped stack has no container, and still has volumes to take along. It is
+// not deployed under its new name.
+func TestAStoppedStackIsRenamedWithItsVolumes(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	admin, _ := e.completeSetup()
+	if err := e.store.CreateStack(t.Context(), &store.Stack{Name: "idle", Compose: testCompose}); err != nil {
+		t.Fatal(err)
+	}
+	if r := admin.do("POST", "/api/stacks/idle/rename", map[string]string{"name": "films"}); r.Status != http.StatusOK {
+		t.Fatalf("rename: %d %s", r.Status, r.Raw)
+	}
+	if got := e.stacks.calls; !slices.Equal(got, []string{"move:idle:films", "remove:idle"}) {
+		t.Errorf("rename: %v", got)
+	}
+}
+
 // A rename that is not stored gives the stack its volumes back.
 func TestARenameThatIsNotStoredIsUndone(t *testing.T) {
 	t.Parallel()

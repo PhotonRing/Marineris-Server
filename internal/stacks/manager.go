@@ -348,7 +348,7 @@ func (m *Manager) Deploy(ctx context.Context, name string, composeYAML, env []by
 	if err != nil {
 		return err
 	}
-	return up(ctx, svc, project, api.CreateOptions{
+	return m.up(ctx, svc, project, api.CreateOptions{
 		RemoveOrphans:        true,
 		Recreate:             api.RecreateDiverged,
 		RecreateDependencies: api.RecreateDiverged,
@@ -393,7 +393,7 @@ func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []
 			return err
 		}
 	}
-	return up(ctx, svc, project, api.CreateOptions{
+	return m.up(ctx, svc, project, api.CreateOptions{
 		Services:             services,
 		Recreate:             api.RecreateForce,
 		RecreateDependencies: api.RecreateDiverged,

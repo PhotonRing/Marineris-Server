@@ -38,13 +38,13 @@ func (m *Manager) DownloadImages(ctx context.Context, d Definition, services []s
 // Their dependencies are neither recreated nor started, and their volumes are
 // kept, those without a name included.
 func (m *Manager) ReplaceContainers(ctx context.Context, d Definition, services []string) error {
-	return m.replace(ctx, d, services, up)
+	return m.replace(ctx, d, services, m.up)
 }
 
 // ReplaceStoppedContainers is ReplaceContainers for services that are stopped:
 // the new containers are not started.
 func (m *Manager) ReplaceStoppedContainers(ctx context.Context, d Definition, services []string) error {
-	return m.replace(ctx, d, services, createOnly)
+	return m.replace(ctx, d, services, m.createOnly)
 }
 
 func (m *Manager) replace(ctx context.Context, d Definition, services []string,

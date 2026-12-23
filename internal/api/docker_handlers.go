@@ -523,7 +523,7 @@ func (s *Server) handleStackDown(w http.ResponseWriter, r *http.Request, rc *req
 		return err
 	}
 	name := st.Name
-	err = s.Stacks.Down(ctx, name, false)
+	err = s.Stacks.Stop(ctx, name)
 	s.audit(r, rc, "stack.down", name, err == nil, errString(err))
 	if err != nil {
 		return dockerErr(err)
