@@ -128,7 +128,7 @@ func TestWalkthrough(t *testing.T) {
 		t.Fatalf("domain with routes deleted: %d %s", r.Status, r.Raw)
 	}
 	// Hub: tiles, custom title/subtitle, hidden routes, icons, widgets.
-	route["hub"] = map[string]any{"visible": true, "title": "Jellyfin", "subtitle": "Films & séries"}
+	route["hub"] = map[string]any{"visibility": "users", "title": "Jellyfin", "subtitle": "Films & séries"}
 	must("PUT", "/api/routes/1", route)
 	hub := must("GET", "/api/hub", nil)
 	tiles := hub.Body["tiles"].([]any)
@@ -171,7 +171,7 @@ func TestWalkthrough(t *testing.T) {
 	if got, _ := e.store.GetRoute(context.Background(), 1); got.Hub.Title != "Jellyfin" {
 		t.Fatal("hub fields lost on update")
 	}
-	route["hub"] = map[string]any{"visible": false}
+	route["hub"] = map[string]any{"visibility": "hidden"}
 	must("PUT", "/api/routes/1", route)
 	if r := must("GET", "/api/hub", nil); len(r.Body["tiles"].([]any)) != 1 {
 		t.Fatal("hidden route shown on the hub")

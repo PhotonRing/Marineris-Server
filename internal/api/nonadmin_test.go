@@ -128,7 +128,7 @@ func TestHubIconOfAnAppTheUserMayNotOpenIsNotFound(t *testing.T) {
 		if id == "4" {
 			// A hidden route for signed-in Users.
 			r := owner.do("POST", "/api/routes", map[string]any{"name": "hidden", "host": "hidden.example.com", "kind": "spa",
-				"target": map[string]any{"folder": "hidden"}, "auth": store.AuthAuthelia, "enabled": true, "hub": map[string]any{"visible": false}})
+				"target": map[string]any{"folder": "hidden"}, "auth": store.AuthAuthelia, "enabled": true, "hub": map[string]any{"visibility": "hidden"}})
 			if r.Status != 200 && r.Status != 201 {
 				t.Fatalf("hidden route: %d %s", r.Status, r.Raw)
 			}

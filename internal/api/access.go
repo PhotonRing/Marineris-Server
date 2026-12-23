@@ -89,6 +89,17 @@ func accessText(a store.Access) string {
 	return "Restricted to " + cmp.Or(strings.Join(names, ", "), "no one")
 }
 
+// visibilityText describes the Hub visibility of a route in the audit log.
+func visibilityText(v string) string {
+	switch v {
+	case store.HubEveryone:
+		return "everyone"
+	case store.HubUsers:
+		return "Users"
+	}
+	return "no one"
+}
+
 // clientAccessText is accessText for an OIDC client.
 func clientAccessText(a store.Access) string {
 	if a.Auth == store.AuthAuthelia {

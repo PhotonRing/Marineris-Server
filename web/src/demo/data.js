@@ -68,10 +68,10 @@ export function seed() {
     created_at: ago(minutes), updated_at: ago(minutes), hub: { has_icon: false, icon_link: '', ...hub },
   });
   const routes = [
-    route(1, 'jellyfin', 'media.mars.example', 'container', { container: 'jellyfin', port: 8096 }, 'restricted', { visible: true, title: 'Jellyfin', subtitle: 'Films and series' }, 2900, allow('admins', 'family')),
-    route(2, 'status', 'status.mars.example', 'container', { container: 'uptime-kuma', port: 3001 }, 'authelia', { visible: true, title: 'Uptime Kuma', subtitle: 'Service monitoring' }, 2800),
-    route(3, 'nas', 'nas.mars.example', 'external', { url: 'http://192.168.1.20:5000' }, 'restricted', { visible: true, title: 'NAS', subtitle: 'Synology DSM on the LAN' }, 2000, { ...allow('admins'), users: [lea] }),
-    route(4, 'docs', 'docs.valles.example', 'static', { folder: 'docs' }, 'none', { visible: true, title: 'Documentation', subtitle: 'Static site' }, 1500),
+    route(1, 'jellyfin', 'media.mars.example', 'container', { container: 'jellyfin', port: 8096 }, 'restricted', { visibility: 'users', title: 'Jellyfin', subtitle: 'Films and series' }, 2900, allow('admins', 'family')),
+    route(2, 'status', 'status.mars.example', 'container', { container: 'uptime-kuma', port: 3001 }, 'authelia', { visibility: 'users', title: 'Uptime Kuma', subtitle: 'Service monitoring' }, 2800),
+    route(3, 'nas', 'nas.mars.example', 'external', { url: 'http://192.168.1.20:5000' }, 'restricted', { visibility: 'users', title: 'NAS', subtitle: 'Synology DSM on the LAN' }, 2000, { ...allow('admins'), users: [lea] }),
+    route(4, 'docs', 'docs.valles.example', 'static', { folder: 'docs' }, 'none', { visibility: 'everyone', title: 'Documentation', subtitle: 'Static site' }, 1500),
   ];
   return {
     meta: { listener: 'edge', name: 'Marineris', setup_complete: true, ui_host: 'mars.example', version: `${VERSION} (demo)` },

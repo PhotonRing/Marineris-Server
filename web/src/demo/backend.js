@@ -116,9 +116,16 @@ function accessText(r) {
   return `Restricted to ${names.join(', ') || 'no one'}`;
 }
 
-// The Hub texts as the server stores them, or why it refuses them.
-function hubTexts(b) {
-  if (!b.hub) return { hub: {} };
+// Like visibilityText in internal/api/access.go.
+const visibilityText = (r) => ({ everyone: 'everyone', users: 'Users' })[r.hub.visibility] || 'no one';
+
+// The Hub entry as the server stores it, or why it refuses it. prev is the
+// route's: kept without one in the request, but not shown to everyone once the
+// route is no longer Public.
+function hubEntry(b, prev) {
+  if (!b.hub) return { hub: prev?.visibility === 'everyone' && b.auth !== 'none' ? { visibility: 'users' } : {} };
+  if (!['hidden', 'users', 'everyone'].includes(b.hub.visibility)) return { err: fail(400, 'invalid', 'visibility: must be hidden, users or everyone', { field: 'visibility' }) };
+  if (b.hub.visibility === 'everyone' && b.auth !== 'none') return { err: fail(400, 'invalid', 'visibility: only a Public route can be shown to everyone on the Hub', { field: 'visibility' }) };
   const hub = { ...b.hub, title: sharedText(b.hub.title), subtitle: sharedText(b.hub.subtitle) };
   let why = '';
   if ([...hub.title].length > 64 || [...hub.subtitle].length > 120) why = 'title is limited to 64 characters and subtitle to 120';
@@ -237,10 +244,10 @@ function routeStack(r) {
   return c && db.stacks.some((s) => s.name === c.stack) ? c.stack : '';
 }
 
-// The OIDC client linked to a route, and whether the route is a tile for u:
-// like onHub in internal/api/hub.go.
+// The OIDC client linked to a route.
 const clientOf = (r) => db.oidcClients.find((c) => c.route_id === r.id);
-const onHub = (r, u) => r.enabled && r.hub.visible && admits(r, u) && (!clientOf(r)?.enabled || admits(clientOf(r), u));
+// Whether a route is a tile on u's Hub: like store.Route.OnUsersHub.
+const onUsersHub = (r, u) => r.enabled && r.hub.visibility !== 'hidden' && admits(r, u);
 
 // Like internal/api/hub.go: the User's tiles, and the widgets only for
 // Administrators.
@@ -250,7 +257,7 @@ function hub() {
   return {
     title: db.settings.hub_title, widgets: admin ? db.settings.hub_widgets : [], background: db.settings.hub_background,
     tiles: db.routes
-      .filter((r) => me && onHub(r, me))
+      .filter((r) => me && onUsersHub(r, me))
       .map((r) => ({ id: r.id, title: r.hub.title || r.name, subtitle: r.hub.subtitle, url: `https://${r.host}${r.path_prefix || ''}/`, auth: r.auth, ...(routeIcon(r) ? { icon: routeIcon(r) } : {}) }))
       .sort((a, b) => a.title.localeCompare(b.title)),
   };
@@ -730,15 +737,16 @@ const routes = [
   ['POST', '/api/routes', (p, b) => {
     const { err: accessErr, allow } = routeAccess(b);
     if (accessErr) return accessErr;
-    const { err: hubErr, hub } = hubTexts(b);
+    const { err: hubErr, hub } = hubEntry(b);
     if (hubErr) return hubErr;
     const err = validateRoute(b, 0);
     if (err) return err;
-    const r = { id: nextId++, name: b.name, host: b.host, path_prefix: b.path_prefix || '', kind: b.kind, target: b.target, auth: b.auth, allow_list: allow, rate_limit: b.rate_limit ?? null, enabled: b.enabled !== false, created_at: iso(), updated_at: iso(), hub: { visible: true, title: '', subtitle: '', ...hub, has_icon: false, icon_link: '' } };
+    const r = { id: nextId++, name: b.name, host: b.host, path_prefix: b.path_prefix || '', kind: b.kind, target: b.target, auth: b.auth, allow_list: allow, rate_limit: b.rate_limit ?? null, enabled: b.enabled !== false, created_at: iso(), updated_at: iso(), hub: { visibility: 'users', title: '', subtitle: '', ...hub, has_icon: false, icon_link: '' } };
     db.routes.push(r);
     applied(`route ${r.name} added`, r.auth !== 'none' ? ['caddy', 'authelia'] : ['caddy']);
     audit('route.create', r.name, r.host);
     audit('route.access', r.name, accessText(r));
+    audit('route.hub_visibility', r.name, visibilityText(r));
     return ok(r);
   }],
   ['PUT', '/api/routes/{id}', (p, b) => {
@@ -746,20 +754,22 @@ const routes = [
     if (!r) return notFound();
     const { err: accessErr, allow } = routeAccess(b);
     if (accessErr) return accessErr;
-    const { err: hubErr, hub } = hubTexts(b);
+    const { err: hubErr, hub } = hubEntry(b, r.hub);
     if (hubErr) return hubErr;
     const err = validateRoute(b, r.id);
     if (err) return err;
     const before = accessText(r);
+    const shownTo = visibilityText(r);
     const prev = { kind: r.kind, container: r.target?.container };
     Object.assign(r, { name: b.name, host: b.host, path_prefix: b.path_prefix || '', kind: b.kind, target: b.target, auth: b.auth, allow_list: allow, rate_limit: b.rate_limit ?? null, enabled: b.enabled !== false, updated_at: iso() });
-    if (b.hub) r.hub = { ...r.hub, ...hub, has_icon: r.hub.has_icon, icon_link: r.hub.icon_link };
+    r.hub = { ...r.hub, ...hub, has_icon: r.hub.has_icon, icon_link: r.hub.icon_link };
     // A new target in another stack (or none) drops a link to the old one.
     const moved = prev.kind !== r.kind || prev.container !== r.target?.container;
     if (moved && r.hub.icon_link && r.hub.icon_link.split('/')[0] !== routeStack(r)) r.hub.icon_link = '';
     applied(`route ${r.name} updated`, ['caddy', 'authelia']);
     audit('route.update', r.name, r.host);
     if (accessText(r) !== before) audit('route.access', r.name, `from ${before} to ${accessText(r)}`);
+    if (visibilityText(r) !== shownTo) audit('route.hub_visibility', r.name, `from ${shownTo} to ${visibilityText(r)}`);
     return ok(r);
   }],
   ['DELETE', '/api/routes/{id}', (p) => {

@@ -112,8 +112,6 @@ A client can be linked to the route of its app:
 
 - A new client starts with the route's access. After that, each keeps its own:
   changing one does not change the other.
-- While the client is on, the Hub shows the app only to the Users whom both
-  admit.
 - Deleting the route keeps the client, without a route.
 
 **If the route is not Public**, people sign in at the portal before they reach

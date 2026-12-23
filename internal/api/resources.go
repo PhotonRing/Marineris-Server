@@ -736,17 +736,31 @@ func (req *routeRequest) route() *store.Route {
 		Name: strings.TrimSpace(req.Name), Host: strings.ToLower(strings.TrimSpace(req.Host)),
 		PathPrefix: strings.TrimSpace(req.PathPrefix), Kind: req.Kind, Target: req.Target,
 		Auth: req.Auth, RateLimit: req.RateLimit, Enabled: req.Enabled,
-		Hub: store.HubEntry{Visible: true},
+		Hub: store.HubEntry{Visibility: store.HubUsers},
 	}
 }
 
-// applyHub copies the hub fields of the request (or keeps prev's).
+// applyHub copies the hub fields of the request (or keeps prev's). The access of
+// rt is already the new one: a route kept from prev that is no longer Public
+// stops being shown to everyone, for good.
 func (req *routeRequest) applyHub(rt *store.Route, prev *store.Route) error {
 	switch {
 	case req.Hub != nil:
-		rt.Hub = store.HubEntry{Visible: req.Hub.Visible, Title: sharedText(req.Hub.Title), Subtitle: sharedText(req.Hub.Subtitle)}
+		rt.Hub = store.HubEntry{Visibility: req.Hub.Visibility, Title: sharedText(req.Hub.Title), Subtitle: sharedText(req.Hub.Subtitle)}
 	case prev != nil:
 		rt.Hub = prev.Hub
+		if rt.Hub.Visibility == store.HubEveryone && rt.Auth != store.AuthNone {
+			rt.Hub.Visibility = store.HubUsers
+		}
+	}
+	switch rt.Hub.Visibility {
+	case store.HubHidden, store.HubUsers:
+	case store.HubEveryone:
+		if rt.Auth != store.AuthNone {
+			return fieldError("visibility", "only a Public route can be shown to everyone on the Hub")
+		}
+	default:
+		return fieldError("visibility", "must be hidden, users or everyone")
 	}
 	if utf8.RuneCountInString(rt.Hub.Title) > 64 || utf8.RuneCountInString(rt.Hub.Subtitle) > 120 {
 		return fieldError("hub", "title is limited to 64 characters and subtitle to 120")
@@ -830,11 +844,11 @@ func (s *Server) handleRouteCreate(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	rt := req.route()
-	if err := req.applyHub(rt, nil); err != nil {
-		return err
-	}
 	ctx := r.Context()
 	if err := s.applyAccess(ctx, &req, rt); err != nil {
+		return err
+	}
+	if err := req.applyHub(rt, nil); err != nil {
 		return err
 	}
 	if err := s.prepareRoute(ctx, &req, rt, 0); err != nil {
@@ -845,6 +859,7 @@ func (s *Server) handleRouteCreate(w http.ResponseWriter, r *http.Request, rc *r
 	}
 	s.audit(r, rc, "route.create", rt.Name, true, rt.Host+rt.PathPrefix)
 	s.audit(r, rc, "route.access", rt.Name, true, accessText(rt.Access()))
+	s.audit(r, rc, "route.hub_visibility", rt.Name, true, visibilityText(rt.Hub.Visibility))
 	a := affectsCaddy
 	if store.UsesAuthelia(rt.Auth) {
 		a = affectsBoth
@@ -873,10 +888,10 @@ func (s *Server) handleRouteUpdate(w http.ResponseWriter, r *http.Request, rc *r
 	}
 	rt := req.route()
 	rt.ID = id
-	if err := req.applyHub(rt, prev); err != nil {
+	if err := s.applyAccess(ctx, &req, rt); err != nil {
 		return err
 	}
-	if err := s.applyAccess(ctx, &req, rt); err != nil {
+	if err := req.applyHub(rt, prev); err != nil {
 		return err
 	}
 	if err := s.prepareRoute(ctx, &req, rt, id); err != nil {
@@ -903,6 +918,9 @@ func (s *Server) handleRouteUpdate(w http.ResponseWriter, r *http.Request, rc *r
 	s.audit(r, rc, "route.update", rt.Name, true, rt.Host+rt.PathPrefix)
 	if accessChanged {
 		s.audit(r, rc, "route.access", rt.Name, true, "from "+accessText(prev.Access())+" to "+accessText(rt.Access()))
+	}
+	if rt.Hub.Visibility != prev.Hub.Visibility {
+		s.audit(r, rc, "route.hub_visibility", rt.Name, true, "from "+visibilityText(prev.Hub.Visibility)+" to "+visibilityText(rt.Hub.Visibility))
 	}
 	return ok(w, rt)
 }

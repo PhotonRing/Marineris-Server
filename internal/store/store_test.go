@@ -377,6 +377,22 @@ func TestRoutesRoundTrip(t *testing.T) {
 	}
 }
 
+// What is stored is not trusted: a Visitor is only shown a route that is on,
+// shown to everyone, and still Public.
+func TestWhatVisitorsSeeOnTheHub(t *testing.T) {
+	for _, auth := range []string{AuthNone, AuthAuthelia, AuthRestricted, ""} {
+		for _, visibility := range []string{HubHidden, HubUsers, HubEveryone, ""} {
+			for _, enabled := range []bool{true, false} {
+				r := &Route{Auth: auth, Enabled: enabled, Hub: HubEntry{Visibility: visibility}}
+				want := auth == "none" && visibility == "everyone" && enabled
+				if got := r.OnVisitorsHub(); got != want {
+					t.Errorf("access %q, visibility %q, on %v: %v", auth, visibility, enabled, got)
+				}
+			}
+		}
+	}
+}
+
 func TestConfigHistoryPrune(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()

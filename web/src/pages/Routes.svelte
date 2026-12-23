@@ -42,6 +42,7 @@
       rate_events: 100,
       rate_window: '1m',
       hub_visible: true,
+      hub_everyone: false, // set through the API: kept while the route is Public
       hub_title: '',
       hub_subtitle: '',
       has_icon: false,
@@ -169,7 +170,8 @@
       custom_rate: !!r.rate_limit,
       rate_events: r.rate_limit?.events ?? 100,
       rate_window: r.rate_limit?.window ?? '1m',
-      hub_visible: r.hub.visible,
+      hub_visible: r.hub.visibility !== 'hidden',
+      hub_everyone: r.hub.visibility === 'everyone',
       hub_title: r.hub.title,
       hub_subtitle: r.hub.subtitle,
       has_icon: r.hub.has_icon,
@@ -195,6 +197,8 @@
     } else {
       target.folder = form.folder.trim();
     }
+    let visibility = 'hidden';
+    if (form.hub_visible) visibility = form.hub_everyone && form.auth === 'none' ? 'everyone' : 'users';
     return {
       name: form.name.trim(),
       host,
@@ -205,7 +209,7 @@
       enabled: form.enabled,
       connect_network: form.kind === 'container' && form.connect_network,
       rate_limit: form.custom_rate ? { events: Number(form.rate_events), window: form.rate_window } : null,
-      hub: { visible: form.hub_visible, title: form.hub_title.trim(), subtitle: form.hub_subtitle.trim() },
+      hub: { visibility, title: form.hub_title.trim(), subtitle: form.hub_subtitle.trim() },
     };
   }
 

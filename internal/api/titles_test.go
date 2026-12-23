@@ -58,7 +58,7 @@ func TestRouteTitlesHoldNoHiddenCharacters(t *testing.T) {
 	save := func(title, subtitle string) resp {
 		return owner.do("POST", "/api/routes", map[string]any{"name": "docs", "host": "docs.example.com", "kind": "spa",
 			"target": map[string]any{"folder": "docs"}, "auth": "none", "enabled": true,
-			"hub": map[string]any{"visible": true, "title": title, "subtitle": subtitle}})
+			"hub": map[string]any{"visibility": "users", "title": title, "subtitle": subtitle}})
 	}
 	for _, tc := range [][3]string{
 		{"Do\u200bcs", "", "title must not contain control or invisible characters (U+200B)"},
@@ -129,7 +129,7 @@ func TestUpgradeCleansStoredTitles(t *testing.T) {
 			}
 			// Another field of the old route can be changed.
 			if r := bob.do("PUT", "/api/routes/1", map[string]any{"name": "manual", "host": "docs.example.com", "kind": "spa",
-				"target": map[string]any{"folder": "docs"}, "auth": "none", "enabled": true, "hub": map[string]any{"visible": true, "title": hub["title"], "subtitle": hub["subtitle"]}}); r.Status != 200 {
+				"target": map[string]any{"folder": "docs"}, "auth": "none", "enabled": true, "hub": map[string]any{"visibility": "users", "title": hub["title"], "subtitle": hub["subtitle"]}}); r.Status != 200 {
 				t.Errorf("edit of an old route: %d %s", r.Status, r.Raw)
 			}
 			e.srv.Wait()

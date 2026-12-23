@@ -122,7 +122,7 @@ func TestAnExistingCrossStackLinkStillResolves(t *testing.T) {
 	}
 	// Saving the route without moving it keeps the link.
 	must("PUT", fmt.Sprintf("/api/routes/%d", films), map[string]any{"name": "films", "host": "films.example.com", "kind": "container",
-		"target": map[string]any{"container": "media-jellyfin-1", "port": 8096}, "auth": "none", "enabled": true, "hub": map[string]any{"visible": true, "title": "Films"}})
+		"target": map[string]any{"container": "media-jellyfin-1", "port": 8096}, "auth": "none", "enabled": true, "hub": map[string]any{"visibility": "users", "title": "Films"}})
 	if link := iconLink(t, must, films); link != "tools/app" {
 		t.Fatalf("an unrelated save drops the existing link: %v", link)
 	}

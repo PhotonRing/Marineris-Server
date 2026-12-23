@@ -83,6 +83,49 @@ test('a route can be published and shows on the hub', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test('the route form hides an app from the Hub, and keeps one shown to everyone', async ({ page }) => {
+  const problems = watch(page);
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Edit route' });
+  const shown = dialog.getByLabel('Show this app on the hub');
+  const change = async (edit) => {
+    await page.goto('./#/routes');
+    await page.getByRole('row', { name: /docs\.valles\.example/ }).getByRole('button', { name: 'Edit' }).click();
+    await edit();
+    await dialog.getByRole('button', { name: 'Save & apply' }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  // What the audit log says of the route's Hub visibility, newest first.
+  const audited = async (...want) => {
+    await page.goto('./#/audit');
+    await expect(page.getByRole('row', { name: /route\.update/ }).first()).toBeVisible();
+    const rows = page.getByRole('row', { name: /route\.hub_visibility/ });
+    await expect(rows).toHaveCount(want.length);
+    for (const [i, text] of want.entries()) await expect(rows.nth(i)).toContainText(text);
+  };
+  // Shown to everyone in the sample data: another change leaves it so.
+  await change(() => dialog.getByLabel('Subtitle').fill('Everything about it'));
+  await audited();
+  await change(async () => {
+    await expect(shown).toBeChecked();
+    await dialog.getByLabel('Access', { exact: true }).selectOption('authelia');
+  });
+  await audited('from everyone to Users');
+  // Public again: not announced again by itself.
+  await change(() => dialog.getByLabel('Access', { exact: true }).selectOption('none'));
+  await audited('from everyone to Users');
+  await change(() => shown.uncheck());
+  await audited('from Users to no one', 'from everyone to Users');
+  await page.goto('./#/hub');
+  await expect(page.getByRole('link', { name: /^Jellyfin/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Documentation/ })).toHaveCount(0);
+  await change(async () => {
+    await expect(shown).not.toBeChecked();
+    await shown.check();
+  });
+  await audited('from no one to Users', 'from Users to no one', 'from everyone to Users');
+  expect(problems).toEqual([]);
+});
+
 test('the Proxy & SSO page lists the anchors, and a new route gets its own', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/routes');
@@ -1742,10 +1785,10 @@ test('single sign-on is added from the route of the app, and follows what become
     questions.push(d.message());
     d.accept();
   });
-  const tile = async (shown) => {
+  const tile = async () => {
     await page.goto('./#/hub');
     await expect(page.getByRole('link', { name: /^Jellyfin/ })).toBeVisible();
-    await expect(page.getByRole('link', { name: /^pictures/ })).toHaveCount(shown ? 1 : 0);
+    await expect(page.getByRole('link', { name: /^pictures/ })).toBeVisible();
   };
   await page.goto('./#/routes');
   await page.getByRole('button', { name: 'New route' }).click();
@@ -1793,7 +1836,7 @@ test('single sign-on is added from the route of the app, and follows what become
   const row = page.getByRole('row', { name: /pictures/ });
   await expect(row).toContainText('Route: pictures');
   await expect(row).not.toContainText('address mismatch');
-  await tile(true);
+  await tile();
 
   // The route has its client: no other one can take it.
   await page.goto('./#/oidc-clients');
@@ -1801,7 +1844,8 @@ test('single sign-on is added from the route of the app, and follows what become
   await expect(route.locator('option', { hasText: 'pictures' })).toHaveCount(0);
   await form.getByRole('button', { name: 'Cancel' }).click();
 
-  // The Hub follows the client's access while it is on. The route's stays.
+  // The client's access changes neither the route's nor the Hub: admin is no
+  // longer admitted by the client, and keeps the tile.
   await row.getByRole('button', { name: 'Edit' }).click();
   const edit = page.getByRole('dialog').filter({ hasText: 'Edit pictures' });
   await pick('friends', 'Group friends');
@@ -1809,11 +1853,7 @@ test('single sign-on is added from the route of the app, and follows what become
   await expect(routeAccess).toContainText('Restricted admins');
   await edit.getByRole('button', { name: 'Save' }).click();
   await expect(row).toContainText('Restricted friends');
-  await tile(false);
-  await page.goto('./#/oidc-clients');
-  await row.getByRole('button', { name: 'Turn off' }).click();
-  await expect(row.getByText('Off', { exact: true })).toBeVisible();
-  await tile(true);
+  await tile();
 
   // The route moves: the client is flagged, and says which address is wrong.
   await page.goto('./#/routes');
