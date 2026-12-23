@@ -27,7 +27,7 @@ type stackLoader func(context.Context, *http.Request) (*store.Stack, error)
 // Owner. Every handler that edits, renames or deletes a stack starts here, and
 // calls the function returned to end the change.
 func (s *Server) stackToChange(ctx context.Context, r *http.Request, rc *reqCtx, load stackLoader) (st *store.Stack, end func(), err error) {
-	if end, err = s.changingStack(r.Context(), r); err != nil {
+	if end, err = s.changingStack(r.Context(), r.PathValue("name")); err != nil {
 		return nil, nil, err
 	}
 	if st, err = load(ctx, r); err == nil {
@@ -99,14 +99,28 @@ func (s *Server) lockedStacks(ctx context.Context) ([]stacks.LockedStack, error)
 	return out, nil
 }
 
-// changingStack waits for its turn to change the stack of a request. Saving,
-// accepting, renaming, deleting, deploying and recreating a stack each take it
-// before they read the stack and keep it until what they decided is done, so
-// that none decides on a stack another one is changing. A deployment can keep
-// it for minutes, while it downloads images. Call the function returned to end
-// the change; more than once is fine.
-func (s *Server) changingStack(ctx context.Context, r *http.Request) (end func(), err error) {
-	return s.stackChanges.begin(ctx, r.PathValue("name"))
+// changingStack waits for its turn to change a stack or its containers, then
+// refuses while an Update of the stack waits or runs. Every action that changes
+// one starts here, before it reads the stack, and keeps its turn until what it
+// decided is done: none decides on a stack another one is changing. An Update
+// takes the turn to start only: once recorded, it refuses the others by itself.
+// A deployment can keep the turn for minutes, while it downloads images. Call
+// the function returned to end the change; more than once is fine.
+func (s *Server) changingStack(ctx context.Context, stack string) (end func(), err error) {
+	if end, err = s.stackChanges.begin(ctx, stack); err != nil {
+		return nil, err
+	}
+	if s.updates != nil {
+		var running bool
+		if running, err = s.updates.Running(ctx, stack); err == nil && running {
+			err = errUpdateRunning
+		}
+	}
+	if err != nil {
+		end()
+		return nil, err
+	}
+	return end, nil
 }
 
 // turns lets one caller at a time in, per name.

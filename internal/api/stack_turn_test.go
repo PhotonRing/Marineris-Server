@@ -18,7 +18,7 @@ var deployments = map[string]struct {
 	"edit and recreate":  {"PUT", "/services/app", map[string]any{"image": "y", "deploy": true}},
 }
 
-// queued sends a request for the stack "home" while another one has its turn,
+// queued sends a request about the stack "home" while another one has its turn,
 // and returns once it waits. What it does not wait for is an error.
 func queued(t *testing.T, e *env, send func() resp) <-chan resp {
 	t.Helper()

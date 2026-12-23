@@ -98,7 +98,7 @@ func (s *Server) handleStackAccept(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	ctx := r.Context()
-	end, err := s.changingStack(r.Context(), r)
+	end, err := s.changingStack(r.Context(), r.PathValue("name"))
 	if err != nil {
 		return err
 	}

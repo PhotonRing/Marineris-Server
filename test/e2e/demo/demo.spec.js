@@ -1013,9 +1013,47 @@ test('the update of a service starts, and goes on after the answer', async ({ pa
   const update = page.getByRole('button', { name: 'Update image', exact: true });
   await update.click();
   await expect(page.getByText('jellyfin: the update has started')).toBeVisible();
-  await update.click();
-  await expect(page.getByText('an update of this stack is running')).toBeVisible();
+  // Until it is over, the page says why nothing else can be done.
+  await expect(page.getByText(/^An update of this stack is running/)).toBeVisible();
+  for (const name of ['Apply changes', 'Update images', 'Rename', 'Delete', 'Recreate', 'Update image']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+  await page.getByRole('tab', { name: 'Icon' }).click();
+  await expect(page.getByRole('button', { name: 'Set icon' })).toBeEnabled();
   await expect.poll(async () => (await call(page, 'GET', '/api/stacks/media/services')).update.outcome).toBe('updated');
+  await expect(update).toBeEnabled({ timeout: 10_000 });
+  await expect(page.getByText(/^An update of this stack is running/)).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test('the lists of stacks and containers refuse to change a stack during its update', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks/media');
+  for (const [link, button] of [['Stacks', 'Stop'], ['Containers', 'Restart']]) {
+    await page.goto('./#/stacks/media');
+    await expect(page.getByRole('button', { name: 'Update image', exact: true })).toBeEnabled({ timeout: 10_000 });
+    await page.getByRole('button', { name: 'Update image', exact: true }).click();
+    await expect(page.getByText('jellyfin: the update has started')).toBeVisible();
+    await page.goto(`./#/${link.toLowerCase()}`);
+    const row = page.getByRole('row', { name: /jellyfin|^media/ }).filter({ hasText: 'updating' }).first();
+    await expect(row.getByRole('button', { name: button })).toBeDisabled();
+    // The buttons come back by themselves.
+    await expect(page.getByText('updating', { exact: true })).toHaveCount(0, { timeout: 10_000 });
+    await expect(page.getByRole('row', { name: /media/ }).getByRole('button', { name: button }).first()).toBeEnabled();
+  }
+  expect(problems).toEqual([]);
+});
+
+test('an update never applies a file that was only saved', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks/media');
+  await page.getByLabel('Restart policy').selectOption('always');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('changes not applied')).toBeVisible();
+  await page.getByRole('button', { name: 'Update image', exact: true }).click();
+  await expect(page.getByText(/apply the changes first, an update never does it/)).toBeVisible();
+  await page.getByRole('button', { name: 'Apply changes' }).click();
+  await expect(page.getByText('changes not applied')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Update image', exact: true }).click();
+  await expect(page.getByText('jellyfin: the update has started')).toBeVisible();
   expect(problems).toEqual([]);
 });
 

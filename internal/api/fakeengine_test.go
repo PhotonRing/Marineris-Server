@@ -165,13 +165,13 @@ func (f *fakeEngine) list() []docker.Container {
 	return out
 }
 
-// inspect returns a container by ID; own is false for an ID the engine never
-// gave.
+// inspect returns a container by ID or name; own is false for an ID the engine
+// never gave.
 func (f *fakeEngine) inspect(id string) (d *docker.Detail, own bool, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, c := range f.containers {
-		if c.id == id {
+		if s := f.summary(c); s.ID == id || s.Name == id {
 			m := f.at(c)
 			d := &docker.Detail{Container: f.summary(c), StartedAt: c.started.Format(time.RFC3339Nano), RestartCount: m.restarts, ExitCode: m.exitCode}
 			if h, ok := f.healthchecks[c.imageID]; ok {
@@ -203,6 +203,13 @@ func (f *fakeEngine) containerOf(stack, service string) string {
 		}
 	}
 	return ""
+}
+
+// removes takes the containers of a stack away.
+func (f *fakeEngine) removes(stack string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.containers = slices.DeleteFunc(f.containers, func(c *engineContainer) bool { return c.stack == stack })
 }
 
 func (f *fakeEngine) tagged(name string) string {
