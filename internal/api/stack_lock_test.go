@@ -81,7 +81,7 @@ func TestOnlyTheOwnerChangesAnAcceptedStack(t *testing.T) {
 
 func TestEveryAdministratorRunsAnAcceptedStack(t *testing.T) {
 	t.Parallel()
-	_, owner, bob, dave := lockedEnv(t)
+	e, owner, bob, dave := lockedEnv(t)
 	for who, c := range map[string]*client{"owner": owner, "bob": bob, "dave": dave} {
 		for _, a := range []struct {
 			method, path string
@@ -102,9 +102,10 @@ func TestEveryAdministratorRunsAnAcceptedStack(t *testing.T) {
 			{"DELETE", "/icons/app", nil},
 			{"POST", "/down", nil},
 		} {
-			if r := c.do(a.method, "/api/stacks/home"+a.path, a.body); r.Status != http.StatusOK {
+			if r := c.do(a.method, "/api/stacks/home"+a.path, a.body); r.Status != http.StatusOK && r.Status != http.StatusAccepted {
 				t.Errorf("%s, %s %s: %d %s", who, a.method, a.path, r.Status, r.Raw)
 			}
+			e.srv.Wait() // for the Update: a stack has one at a time
 		}
 	}
 	if r := bob.do("GET", "/api/stacks/home", nil); r.Body["locked"] != true {

@@ -69,7 +69,9 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - With CrowdSec on, a Hub of fifty tiles with icons reloaded twenty times from a
   public address, by a Visitor then by a signed-in User: every request
   answered, nothing detected.
-- The socket proxy's deny list.
+- An Update of one service, and one that fails: the image it ran before comes back
+  and stays after "Recreate" and "Apply changes".
+- The socket proxy's deny list, and images tagged or deleted by their full ID only.
 - Runtime hardening of every container.
 
 ### In the browser, on the whole stack

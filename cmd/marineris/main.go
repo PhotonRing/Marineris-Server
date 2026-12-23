@@ -336,6 +336,7 @@ func serve() error {
 	for _, s := range servers {
 		_ = s.Shutdown(shutdown)
 	}
+	srv.Stop()
 	log.Info("stopped")
 	return nil
 }

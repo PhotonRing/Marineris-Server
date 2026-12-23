@@ -28,6 +28,9 @@ var ErrConflict = errors.New("store: already exists")
 // ErrStackChanged is returned when a stack is no longer what the caller read.
 var ErrStackChanged = errors.New("store: the stack changed meanwhile")
 
+// ErrUpdateRunning is returned when a stack already has an Update.
+var ErrUpdateRunning = errors.New("store: an update of this stack is running")
+
 // Store wraps the SQLite database.
 type Store struct {
 	db *sql.DB
@@ -369,6 +372,24 @@ CREATE TABLE trusted_addresses (
 ALTER TABLE routes ADD COLUMN hub_visibility TEXT NOT NULL DEFAULT 'users';
 UPDATE routes SET hub_visibility = 'hidden' WHERE hub_visible = 0;
 ALTER TABLE routes DROP COLUMN hub_visible;
+`,
+	// 19: Updates (0.2.8): the operation of a stack that runs, or its last
+	// result, and what is remembered of each service. Both follow a renamed
+	// stack and go with a deleted one.
+	`
+CREATE TABLE stack_updates (
+	stack   TEXT PRIMARY KEY REFERENCES stacks(name) ON UPDATE CASCADE ON DELETE CASCADE,
+	running INTEGER NOT NULL,
+	record  TEXT NOT NULL
+);
+CREATE TABLE stack_service_images (
+	stack          TEXT NOT NULL REFERENCES stacks(name) ON UPDATE CASCADE ON DELETE CASCADE,
+	service        TEXT NOT NULL,
+	previous_name  TEXT NOT NULL DEFAULT '',
+	previous_image TEXT NOT NULL DEFAULT '',
+	previous_at    TIMESTAMP,
+	PRIMARY KEY (stack, service)
+);
 `,
 }
 

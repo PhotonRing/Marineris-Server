@@ -457,7 +457,9 @@ networks:
 			t.Fatalf("the new volume or label is missing: %v %v", after["mounts"], after["labels"])
 		}
 		a.must("POST", "/api/stacks/it-demo/services/web/restart", nil)
-		a.must("POST", "/api/stacks/it-demo/services/web/update", nil)
+		if u := updateService(t, a, "it-demo", "web"); u["outcome"] != "up_to_date" && u["outcome"] != "updated" {
+			t.Fatalf("update: %v", u)
+		}
 		waitFor(t, "the recreated service behind its route", time.Minute, func() error {
 			if status, _, _ := edgeGet(t, "https://web."+zone+"/", nil); status != 200 {
 				return fmt.Errorf("status %d", status)
@@ -478,6 +480,9 @@ networks:
 			return nil
 		})
 	})
+
+	// --- An Update, and one whose Previous image comes back ----------------
+	part("stack-update", func(t *testing.T) { imagesAreUpdatedAndReturned(t, a) })
 
 	// --- CrowdSec: Bans enforced at the edge, seen and lifted --------------
 	crowdsecPart("crowdsec-command-line-bans", func(t *testing.T) {
@@ -786,6 +791,33 @@ func TestSocketProxyAllowList(t *testing.T) {
 	for _, d := range denied {
 		if got := probe(ns, d.method, d.path, d.body); got != "403" {
 			t.Errorf("%s %s: got %s, want 403", d.method, d.path, got)
+		}
+	}
+	// An image is tagged and deleted by its full ID only. The one asked for does
+	// not exist: 404 is Docker's answer, so the request went through.
+	del := func(path string) string {
+		out, _ := exec.Command("docker", "run", "--rm", "--network", ns, "--entrypoint", "sh", "marineris-caddy:"+env("IT_TAG", "dev"),
+			"-c", `printf 'DELETE %s HTTP/1.0\r\n\r\n' "$0" | nc -w 10 socket-proxy 2375`, path).CombinedOutput()
+		if m := regexp.MustCompile(`HTTP/1\.\d (\d+)`).FindStringSubmatch(string(out)); m != nil {
+			return m[1]
+		}
+		return "error: " + strings.TrimSpace(string(out))
+	}
+	id := strings.Repeat("0", 64)
+	for ref, want := range map[string]string{
+		"sha256:" + id:             "404",
+		"it-none:1":                "403",
+		"it-none":                  "403",
+		"it-none@sha256:" + id:     "403",
+		id:                         "403",
+		"sha256:" + id[:12]:        "403",
+		"sha256:" + id + "/../x:1": "403",
+	} {
+		if got := probe(ns, "POST", "/v1.44/images/"+ref+"/tag?repo=it-none&tag=2", ""); got != want {
+			t.Errorf("tagging %s: got %s, want %s", ref, got, want)
+		}
+		if got := del("/v1.44/images/" + ref); got != want {
+			t.Errorf("deleting %s: got %s, want %s", ref, got, want)
 		}
 	}
 	// Any other container on the docker-api network is refused entirely.

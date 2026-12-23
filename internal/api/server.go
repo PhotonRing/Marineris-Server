@@ -41,6 +41,7 @@ import (
 	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/sysinfo"
+	"github.com/photonring/marineris-server/internal/updates"
 )
 
 // Listener names.
@@ -68,6 +69,9 @@ type DockerAPI interface {
 	Networks(ctx context.Context) ([]docker.Network, error)
 	Volumes(ctx context.Context) ([]docker.Volume, error)
 	RemoveVolume(ctx context.Context, name string) error
+	// ImageID is the image a name points to on the server; TagImage moves it.
+	ImageID(ctx context.Context, name string) (string, error)
+	TagImage(ctx context.Context, id, name string) error
 }
 
 // StacksAPI is the subset of the stack manager used by the API.
@@ -79,6 +83,9 @@ type StacksAPI interface {
 	WrittenInFile(ctx context.Context, name string, composeYAML []byte) []stacks.Setting
 	Deploy(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance) error
 	Recreate(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance, services []string, pull bool) error
+	// DownloadImages and ReplaceContainers are the two halves of an Update.
+	DownloadImages(ctx context.Context, d stacks.Definition, services []string) error
+	ReplaceContainers(ctx context.Context, d stacks.Definition, services []string) error
 	Down(ctx context.Context, name string, removeVolumes bool) error
 	Remove(name string) error
 	BindRoots() []string
@@ -144,9 +151,11 @@ type Deps struct {
 	Certs    *certs.Checker
 	Icons    *icons.Fetcher
 	Stats    StatsSource
-	Log      *slog.Logger
-	Version  string
-	UI       http.Handler
+	// UpdateClock is what the Updates wait by: the system's clock when nil.
+	UpdateClock updates.Clock
+	Log         *slog.Logger
+	Version     string
+	UI          http.Handler
 }
 
 // Server is the API server.
@@ -177,6 +186,9 @@ type Server struct {
 	// stackChanges orders the changes of each stack (changingStack).
 	stackChanges turns
 
+	// updates makes the Updates of stacks; nil without Docker.
+	updates *updates.Manager
+
 	// detections holds what CrowdSec noticed lately (detections.go).
 	detections *detectionCache
 
@@ -194,8 +206,21 @@ type Server struct {
 	bg sync.WaitGroup
 }
 
-// Wait blocks until background work (configuration applies) has finished.
-func (s *Server) Wait() { s.bg.Wait() }
+// Wait blocks until background work (configuration applies, Updates) has
+// finished.
+func (s *Server) Wait() {
+	s.bg.Wait()
+	if s.updates != nil {
+		s.updates.Wait()
+	}
+}
+
+// Stop interrupts the Updates, before Marineris exits.
+func (s *Server) Stop() {
+	if s.updates != nil {
+		s.updates.Stop()
+	}
+}
 
 // New creates the API server.
 func New(d Deps) *Server {
@@ -208,6 +233,9 @@ func New(d Deps) *Server {
 	if d.Stacks != nil {
 		d.Stacks.SetLocked(s.lockedStacks)
 		d.Stacks.SetPortalHosts(s.currentPortalHosts)
+		if d.Docker != nil {
+			s.updates = updates.New(updates.Deps{Store: d.Store, Docker: d.Docker, Stacks: d.Stacks, Definition: s.stackDefinition, Clock: d.UpdateClock, Log: d.Log})
+		}
 	}
 	s.routes = s.table()
 	mustValidRoutes(s.routes)

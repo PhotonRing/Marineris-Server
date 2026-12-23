@@ -501,7 +501,7 @@ function stackServices(s) {
   let state = containersState(services.flatMap((v) => v.containers));
   if ((state === 'running' || state === 'starting') && services.some((v) => !v.containers.length)) state = 'partial';
   const pending = !!s.deployed_at && s.updated_at > s.deployed_at;
-  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pending };
+  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pending, update: s.update || null };
 }
 
 // The name of Marineris's own Compose project: same rule and message as
@@ -518,6 +518,18 @@ function stackView(s) {
     state: sum.state, main: sum.main, icon: sum.icon, services: sum.services.length, pending_changes: sum.pending_changes,
     reserved: s.name === OWN_PROJECT, policy: stackReview(s).policy, locked: !!s.acceptances.length,
   };
+}
+
+// Plays the Update of a service, which goes on once the answer is given.
+function startUpdate(s, service) {
+  s.update = { step: 'downloading', services: [service], actor: 'admin', started_at: iso() };
+  const then = (ms, update) => setTimeout(() => { s.update = { ...s.update, ...update }; }, ms);
+  then(1000, { step: 'starting' });
+  then(1500, { step: 'watching' });
+  setTimeout(() => {
+    converge(s, [service]);
+    s.update = { ...s.update, step: undefined, outcome: 'updated', ended_at: iso() };
+  }, 3000);
 }
 
 // Creates or refreshes the containers of a stack's services (deploy).
@@ -965,14 +977,21 @@ const routes = [
     const own = db.containers.filter((c) => c.stack === s.name && c.service === p.service);
     const blocked = p.action === 'recreate' || p.action === 'update' ? stackBlocked(stackReview(s).findings) : undefined;
     if (blocked) return blocked;
-    if (p.action === 'recreate' || p.action === 'update') converge(s, [p.service]);
+    if (p.action === 'update') {
+      if (!own.length) return fail(409, 'not_deployed', 'the service has no container: deploy the stack first');
+      if (s.update?.step) return fail(409, 'update_running', 'an update of this stack is running');
+      startUpdate(s, p.service);
+      audit('stack.update', `${s.name}/${p.service}`);
+      return { ok: true, status: 202, data: { update: s.update } };
+    }
+    if (p.action === 'recreate') converge(s, [p.service]);
     else if (!['start', 'stop', 'restart'].includes(p.action)) return notFound();
     else if (!own.length) return fail(409, 'not_deployed', 'the service has no container: deploy the stack first');
     for (const c of own) {
       if (p.action === 'stop') Object.assign(c, { state: 'exited', status: 'Exited (0) less than a second ago' });
       if (p.action === 'start' || p.action === 'restart') Object.assign(c, { state: 'running', status: 'Up less than a second' });
     }
-    audit(p.action === 'recreate' || p.action === 'update' ? `stack.${p.action}` : `container.${p.action}`, `${s.name}/${p.service}`);
+    audit(p.action === 'recreate' ? 'stack.recreate' : `container.${p.action}`, `${s.name}/${p.service}`);
     return ok({ ok: true });
   }],
   ['PUT', '/api/stacks/{name}/icons/{service}', (p, b) => {

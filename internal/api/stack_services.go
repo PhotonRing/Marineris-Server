@@ -75,6 +75,8 @@ type stackSummary struct {
 	BindRoots []string `json:"bind_roots"`
 	// PendingChanges: the file was saved after the last deployment.
 	PendingChanges bool `json:"pending_changes"`
+	// Update is the Update that runs, or the last one; null when there was none.
+	Update *updateView `json:"update"`
 }
 
 // stackServices describes the services of a stack: definition, containers,
@@ -183,6 +185,9 @@ func (s *Server) handleStackServices(w http.ResponseWriter, r *http.Request, rc 
 	}
 	sum, err := s.stackServices(ctx, st, s.listContainers(ctx))
 	if err != nil {
+		return err
+	}
+	if sum.Update, err = s.stackUpdate(ctx, st.Name); err != nil {
 		return err
 	}
 	return ok(w, sum)
@@ -306,7 +311,7 @@ func (s *Server) recreate(r *http.Request, rc *reqCtx, st *store.Stack, env stri
 }
 
 // handleServiceAction starts, stops or restarts the containers of a service,
-// or recreates it ("recreate", "update" = pull the image first).
+// or recreates it.
 func (s *Server) handleServiceAction(action string) func(http.ResponseWriter, *http.Request, *reqCtx) error {
 	return func(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 		if err := s.requireStacks(); err != nil {
@@ -320,12 +325,12 @@ func (s *Server) handleServiceAction(action string) func(http.ResponseWriter, *h
 		if err != nil {
 			return err
 		}
-		if action == "recreate" || action == "update" {
+		if action == "recreate" {
 			env, err := s.stackEnv(st)
 			if err != nil {
 				return err
 			}
-			if err := s.recreate(r, rc, st, env, []string{svc}, action == "update"); err != nil {
+			if err := s.recreate(r, rc, st, env, []string{svc}, false); err != nil {
 				return err
 			}
 			return ok(w, map[string]bool{"ok": true})

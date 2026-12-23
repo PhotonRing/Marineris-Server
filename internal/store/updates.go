@@ -1,0 +1,142 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"time"
+)
+
+// Update is the Update of services of a stack, while it runs (Step) then once
+// it is over (Outcome). A stack has one: the next one replaces it.
+type Update struct {
+	Stack string `json:"-"`
+	// Actor is who asked for it.
+	Actor string `json:"actor"`
+	// Step is where it is, "" once it is over; Outcome is how it ended, ""
+	// until then. Package updates names them.
+	Step     string          `json:"step,omitempty"`
+	Outcome  string          `json:"outcome,omitempty"`
+	Services []UpdateService `json:"services"`
+	// Failure is why it did not succeed; ReturnFailure, why the Previous images
+	// did not start either.
+	Failure       *UpdateFailure `json:"failure,omitempty"`
+	ReturnFailure *UpdateFailure `json:"return_failure,omitempty"`
+	StartedAt     time.Time      `json:"started_at"`
+	EndedAt       *time.Time     `json:"ended_at,omitempty"`
+}
+
+// UpdateService is a service of an Update as it was before it.
+type UpdateService struct {
+	Name string `json:"name"`
+	// Image is the name of its image, in the compose file.
+	Image string `json:"image"`
+	// Ran is the ID of the image its container ran: the one to return to.
+	Ran string `json:"ran"`
+	// Tagged is the ID of the image the name pointed to on this server, ""
+	// without one. Another stack may have moved it away from Ran.
+	Tagged string `json:"tagged"`
+	// State is that of its containers (package updates).
+	State string `json:"state"`
+	// Replaced: its container has been, or is being, replaced.
+	Replaced bool `json:"replaced"`
+}
+
+// UpdateFailure is why an Update, or its return, failed. Service is "" when it
+// is not about one of them.
+type UpdateFailure struct {
+	Service string `json:"service,omitempty"`
+	Reason  string `json:"reason"`
+}
+
+// PreviousImage is the image a service ran before its last Update.
+type PreviousImage struct {
+	// Name is the name the image was used under; ID identifies it.
+	Name, ID string
+	At       time.Time
+}
+
+// BeginUpdate records an Update before it changes anything. It fails with
+// ErrUpdateRunning when the stack has one that is not over.
+func (s *Store) BeginUpdate(ctx context.Context, u *Update) error {
+	u.StartedAt = s.now()
+	record, err := json.Marshal(u)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `INSERT INTO stack_updates(stack, running, record) VALUES (?, 1, ?)
+		ON CONFLICT (stack) DO UPDATE SET running = 1, record = excluded.record WHERE running = 0`, u.Stack, string(record))
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	return ErrUpdateRunning
+}
+
+// SaveUpdate records where a running Update is.
+func (s *Store) SaveUpdate(ctx context.Context, u *Update) error {
+	record, err := json.Marshal(u)
+	if err != nil {
+		return err
+	}
+	return s.execOne(ctx, `UPDATE stack_updates SET record = ? WHERE stack = ? AND running = 1`, string(record), u.Stack)
+}
+
+// EndUpdate records the result of an Update and, by service, the Previous
+// images it leaves.
+func (s *Store) EndUpdate(ctx context.Context, u *Update, previous map[string]PreviousImage) error {
+	now := s.now()
+	u.EndedAt = &now
+	record, err := json.Marshal(u)
+	if err != nil {
+		return err
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE stack_updates SET running = 0, record = ? WHERE stack = ?`, string(record), u.Stack); err != nil {
+			return err
+		}
+		for service, p := range previous {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO stack_service_images(stack, service, previous_name, previous_image, previous_at) VALUES (?, ?, ?, ?, ?)
+				ON CONFLICT (stack, service) DO UPDATE SET previous_name = excluded.previous_name, previous_image = excluded.previous_image, previous_at = excluded.previous_at`,
+				u.Stack, service, p.Name, p.ID, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// GetUpdate returns the Update of a stack that runs, or the last one
+// (ErrNotFound when it never had one).
+func (s *Store) GetUpdate(ctx context.Context, stack string) (*Update, error) {
+	var record string
+	if err := s.db.QueryRowContext(ctx, `SELECT record FROM stack_updates WHERE stack = ?`, stack).Scan(&record); err != nil {
+		return nil, notFound(err)
+	}
+	u := &Update{Stack: stack}
+	return u, json.Unmarshal([]byte(record), u)
+}
+
+// PreviousImages returns the Previous image of the services of a stack that
+// have one.
+func (s *Store) PreviousImages(ctx context.Context, stack string) (map[string]PreviousImage, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT service, previous_name, previous_image, previous_at FROM stack_service_images WHERE stack = ? AND previous_image <> ''`, stack)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]PreviousImage{}
+	for rows.Next() {
+		var service string
+		var p PreviousImage
+		var at sql.NullTime
+		if err := rows.Scan(&service, &p.Name, &p.ID, &at); err != nil {
+			return nil, err
+		}
+		p.At = at.Time.UTC()
+		out[service] = p
+	}
+	return out, rows.Err()
+}

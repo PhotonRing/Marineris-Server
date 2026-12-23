@@ -89,6 +89,21 @@ database. After each Authelia apply, and every minute, Marineris compares them
 with who is admitted now and deletes those of whoever lost access (`internal/configmgr/lostaccess.go`).
 A failure is logged and left to the next pass; it never undoes the change.
 
+## Updates
+
+`internal/updates` makes the Updates of stacks. The API starts one, which goes on in
+the background, and reads where it is. The operation is recorded before anything
+changes: the images the containers run, and where their names point.
+
+1. **Download** the images. If that fails, the names point back to where they did.
+2. **Start** new containers for the services whose image changed: not for their
+   dependencies, and without any other download, whatever `pull_policy` says.
+3. **Watch** them: until the healthcheck passes or, without one, for 30 seconds
+   without a stop or a restart.
+4. **Return**, if one fails: the name points to the Previous image again, so that a
+   later "Recreate" keeps it, and the service is recreated and watched once more
+   ([ADR 0008](adr/0008-a-failed-update-moves-the-tag-back.md)).
+
 ## Listeners
 
 | Listener | Reachable from | Serves |

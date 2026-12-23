@@ -104,6 +104,8 @@ type fakeDocker struct {
 	crowdsec docker.Detail
 	// actionErr fails the actions on containers.
 	actionErr error
+	// engine has the images, and the containers made from them.
+	engine *fakeEngine
 }
 
 func (f *fakeDocker) AppsEndpoint(_ context.Context, ref string) (docker.AppsEndpoint, error) {
@@ -181,6 +183,7 @@ func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string,
 // newFakeDocker is a server started from this version's compose.yml.
 func newFakeDocker() *fakeDocker {
 	return &fakeDocker{
+		engine:          newFakeEngine(),
 		caddyAt:         docker.AppsEndpoint{Joined: true, Aliases: []string{"marineris-caddy", "caddy"}},
 		autheliaCommand: []string{"/bin/sh", "-c", "X_AUTHELIA_CONFIG=/config/configuration.yml,/secrets/oidc.yml"},
 		crowdsec: docker.Detail{Container: docker.Container{ID: "cs", Name: "marineris-crowdsec", State: "running"},
@@ -216,16 +219,19 @@ func (f *fakeDocker) List(ctx context.Context) ([]docker.Container, error) {
 	if f.listErr != nil {
 		return nil, f.listErr
 	}
-	return append([]docker.Container{
+	return append(append([]docker.Container{
 		{ID: "abc", Name: "web", State: "running", Ports: []int{80}, Networks: []string{}},
 		{ID: "def", Name: "media-jellyfin-1", Stack: "media", Service: "jellyfin", State: "running", Health: "healthy", Ports: []int{8096}, Networks: []string{}},
 		{ID: "ghi", Name: "media-helper-1", Stack: "media", Service: "helper", State: "exited", Ports: []int{}, Networks: []string{}},
 		{ID: "jkl", Name: "tools-app-1", Stack: "tools", Service: "app", State: "running", Ports: []int{80}, Networks: []string{}},
-	}, f.system...), nil
+	}, f.system...), f.engine.list()...), nil
 }
 func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, error) {
 	if f.inspectErr != nil {
 		return nil, f.inspectErr
+	}
+	if d, own, err := f.engine.inspect(ref); own {
+		return d, err
 	}
 	for _, c := range f.system {
 		if ref == c.Name || strings.HasPrefix(c.ID, ref) {
@@ -266,6 +272,8 @@ type fakeStacks struct {
 	locked func(context.Context) ([]stacks.LockedStack, error)
 	// portalHosts is the source of the portal hosts the server gave.
 	portalHosts func(context.Context) (map[string]bool, error)
+	// engine runs the stacks made of its images.
+	engine *fakeEngine
 }
 
 func (f *fakeStacks) record(call string) {
@@ -325,14 +333,14 @@ func (f *fakeStacks) Deploy(ctx context.Context, name string, c, e []byte, accep
 		return err
 	}
 	f.record("deploy:" + name)
-	return nil
+	return f.engine.replace(name, f.Images(ctx, name, c, e), false)
 }
-func (f *fakeStacks) Recreate(ctx context.Context, name string, c, e []byte, accepted []stacks.Acceptance, _ []string, _ bool) error {
+func (f *fakeStacks) Recreate(ctx context.Context, name string, c, e []byte, accepted []stacks.Acceptance, services []string, _ bool) error {
 	if _, err := f.manager().Deployable(ctx, name, c, e, accepted); err != nil {
 		return err
 	}
 	f.record("recreate:" + name)
-	return nil
+	return f.engine.replace(name, of(f.Images(ctx, name, c, e), services), true)
 }
 func (f *fakeStacks) Down(_ context.Context, name string, _ bool) error {
 	f.record("down:" + name)
@@ -369,6 +377,7 @@ type env struct {
 	store    *store.Store
 	caddy    *fakeCaddy
 	docker   *fakeDocker
+	engine   *fakeEngine // of docker and stacks
 	stacks   *fakeStacks
 	crowdsec *fakeCrowdSec
 	// crowdsecClient is the server's real client of the fake CrowdSec.
@@ -419,7 +428,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	out := &serverLog{}
 	log := slog.New(slog.NewTextHandler(out, nil))
 	fc, fd, fap := &fakeCaddy{}, newFakeDocker(), &fakeAutheliaPasskeys{}
-	fs := &fakeStacks{server: marinerisDocker{}}
+	fs := &fakeStacks{server: marinerisDocker{}, engine: fd.engine}
 	fcs := newFakeCrowdSec(t)
 	csc := crowdsec.New(fcs.URL, func() (string, error) { return "machine-password", nil })
 	csc.BouncerKey = func() (string, error) { return "bouncer-key", nil }
@@ -437,10 +446,11 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		Throttle:         auth.NewThrottle(),
 		Email:            &email.Sender{},
 		Configs:          cm, Docker: fd, Stacks: fs, CrowdSec: csc,
-		Log: log, Version: "test",
+		UpdateClock: fd.engine.clock,
+		Log:         log, Version: "test",
 		UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>ui</html>")) }),
 	})
-	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out}
+	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)
 	e.edge = httptest.NewServer(srv.Handler(Edge))

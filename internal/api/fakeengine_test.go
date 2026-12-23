@@ -1,0 +1,289 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	cerrdefs "github.com/containerd/errdefs"
+
+	"github.com/photonring/marineris-server/internal/docker"
+	"github.com/photonring/marineris-server/internal/stacks"
+)
+
+// fakeClock is the time the Updates wait by. Sleeping moves it on at once: no
+// test waits.
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+	// onSleep, when set, is called before each sleep, by the Update itself.
+	onSleep func()
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) Sleep(ctx context.Context, d time.Duration) error {
+	c.mu.Lock()
+	hook := c.onSleep
+	c.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+	return ctx.Err()
+}
+
+// moment is what a container says of itself from some time after its start,
+// until its next moment.
+type moment struct {
+	after         time.Duration
+	state, health string
+	restarts      int
+	exitCode      int
+}
+
+// Lives of containers, for the images of the tests.
+var (
+	staysUp        = []moment{{state: "running"}}
+	becomesHealthy = []moment{{state: "running", health: "starting"}, {after: 20 * time.Second, state: "running", health: "healthy"}}
+)
+
+// fakeEngine is what fakeDocker and fakeStacks share: the images of the server
+// and of the registries, and the containers that Compose makes from them. A
+// container lives as its image says. Stacks whose images it does not know are
+// none of its business: Compose's calls are then only recorded.
+type fakeEngine struct {
+	clock *fakeClock
+
+	mu sync.Mutex
+	// lives is what the containers of an image do, by image ID; an image that is
+	// not there is not on the server.
+	lives map[string][]moment
+	// tags is the image each name points to on the server, and registry what a
+	// download of the name brings.
+	tags     map[string]string
+	registry map[string]published
+	// containers, the oldest first.
+	containers []*engineContainer
+	made       int
+
+	// downloadErr fails the downloads, once their images are there when
+	// downloadsAnyway is set; replaceErr fails the replacement of containers by
+	// those of an image, by ID.
+	downloadErr     error
+	downloadsAnyway bool
+	replaceErr      map[string]error
+	// onDownload and onReplace, when set, are called first, by the Update itself.
+	onDownload, onReplace func()
+}
+
+type published struct {
+	id   string
+	life []moment
+}
+
+type engineContainer struct {
+	id, stack, service, image, imageID string
+	started                            time.Time
+}
+
+func newFakeEngine() *fakeEngine {
+	return &fakeEngine{clock: &fakeClock{now: time.Date(2026, 12, 23, 4, 0, 0, 0, time.UTC)},
+		lives: map[string][]moment{}, tags: map[string]string{}, registry: map[string]published{}, replaceErr: map[string]error{}}
+}
+
+// imageNo is the ID of an image of the tests.
+func imageNo(n int) string { return fmt.Sprintf("sha256:%064x", n) }
+
+// has puts an image on the server, under a name.
+func (f *fakeEngine) has(name, id string, life []moment) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lives[id], f.tags[name] = life, id
+}
+
+// publishes makes an image the one the registry gives for a name.
+func (f *fakeEngine) publishes(name, id string, life []moment) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.registry[name] = published{id, life}
+}
+
+// at is what a container says of itself now.
+func (f *fakeEngine) at(c *engineContainer) moment {
+	var out moment
+	for _, m := range f.lives[c.imageID] {
+		if f.clock.Now().Sub(c.started) >= m.after {
+			out = m
+		}
+	}
+	return out
+}
+
+func (f *fakeEngine) summary(c *engineContainer) docker.Container {
+	m := f.at(c)
+	return docker.Container{ID: c.id, Name: c.stack + "-" + c.service + "-1", Image: c.image, ImageID: c.imageID,
+		Stack: c.stack, Service: c.service, State: m.state, Health: m.health, Ports: []int{}, Networks: []string{}}
+}
+
+func (f *fakeEngine) list() []docker.Container {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []docker.Container
+	for _, c := range f.containers {
+		out = append(out, f.summary(c))
+	}
+	return out
+}
+
+// inspect returns a container by ID; own is false for an ID the engine never
+// gave.
+func (f *fakeEngine) inspect(id string) (d *docker.Detail, own bool, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.containers {
+		if c.id == id {
+			m := f.at(c)
+			return &docker.Detail{Container: f.summary(c), StartedAt: c.started.Format(time.RFC3339Nano), RestartCount: m.restarts, ExitCode: m.exitCode}, true, nil
+		}
+	}
+	return nil, strings.HasPrefix(id, "engine-"), cerrdefs.ErrNotFound
+}
+
+// running is the ID of the image a service runs, "" without a container.
+func (f *fakeEngine) running(stack, service string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.containers {
+		if c.stack == stack && c.service == service {
+			return c.imageID
+		}
+	}
+	return ""
+}
+
+// containerOf is the ID of the container of a service.
+func (f *fakeEngine) containerOf(stack, service string) string {
+	for _, c := range f.list() {
+		if c.Stack == stack && c.Service == service {
+			return c.ID
+		}
+	}
+	return ""
+}
+
+func (f *fakeEngine) tagged(name string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.tags[name]
+}
+
+func (f *fakeEngine) tag(id, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.lives[id]; !ok {
+		return docker.ErrNoImage
+	}
+	f.tags[name] = id
+	return nil
+}
+
+func (f *fakeEngine) download(ctx context.Context, images []stacks.ServiceImage) error {
+	f.mu.Lock()
+	hook := f.onDownload
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if f.downloadErr != nil && !f.downloadsAnyway {
+		return f.downloadErr
+	}
+	for _, i := range images {
+		p, ok := f.registry[i.Image]
+		if !ok {
+			return errors.New("manifest unknown: " + i.Image)
+		}
+		f.lives[p.id], f.tags[i.Image] = p.life, p.id
+	}
+	return f.downloadErr
+}
+
+// replace gives services new containers, from the images on the server. Without
+// force, those that already run them are left.
+func (f *fakeEngine) replace(stack string, images []stacks.ServiceImage, force bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, i := range images {
+		id, ok := f.tags[i.Image]
+		if !ok {
+			continue // not one of the engine's
+		}
+		if err := f.replaceErr[id]; err != nil {
+			return err
+		}
+		own := func(c *engineContainer) bool { return c.stack == stack && c.service == i.Service }
+		if n := slices.IndexFunc(f.containers, own); n >= 0 && !force && f.containers[n].imageID == id {
+			continue
+		}
+		f.containers = slices.DeleteFunc(f.containers, own)
+		f.made++
+		f.containers = append(f.containers, &engineContainer{id: "engine-" + strconv.Itoa(f.made), stack: stack, service: i.Service, image: i.Image, imageID: id, started: f.clock.Now()})
+	}
+	return nil
+}
+
+// --- What the server sees of it ------------------------------------------------
+
+func (f *fakeDocker) ImageID(_ context.Context, name string) (string, error) {
+	if id := f.engine.tagged(name); id != "" {
+		return id, nil
+	}
+	return "", docker.ErrNoImage
+}
+
+func (f *fakeDocker) TagImage(_ context.Context, id, name string) error {
+	return f.engine.tag(id, name)
+}
+
+// of keeps the images of services, all of them when there is none.
+func of(images []stacks.ServiceImage, services []string) []stacks.ServiceImage {
+	return slices.DeleteFunc(images, func(i stacks.ServiceImage) bool { return len(services) > 0 && !slices.Contains(services, i.Service) })
+}
+
+func (f *fakeStacks) DownloadImages(ctx context.Context, d stacks.Definition, services []string) error {
+	if _, err := f.manager().Deployable(ctx, d.Name, d.Compose, d.Env, d.Accepted); err != nil {
+		return err
+	}
+	f.record(fmt.Sprintf("download:%s %v", d.Name, services))
+	return f.engine.download(ctx, of(f.Images(ctx, d.Name, d.Compose, d.Env), services))
+}
+
+func (f *fakeStacks) ReplaceContainers(ctx context.Context, d stacks.Definition, services []string) error {
+	if _, err := f.manager().Deployable(ctx, d.Name, d.Compose, d.Env, d.Accepted); err != nil {
+		return err
+	}
+	f.record(fmt.Sprintf("replace:%s %v", d.Name, services))
+	f.engine.mu.Lock()
+	hook := f.engine.onReplace
+	f.engine.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return f.engine.replace(d.Name, of(f.Images(ctx, d.Name, d.Compose, d.Env), services), true)
+}

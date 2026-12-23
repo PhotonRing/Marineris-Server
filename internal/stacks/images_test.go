@@ -1,0 +1,133 @@
+package stacks
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// appAndDatabase is a Docker engine that runs the stack "s": its service "app"
+// and the database it depends on. It records what Compose changes.
+type appAndDatabase struct {
+	mu      sync.Mutex
+	changes []string
+	created []string // the bodies
+}
+
+func (e *appAndDatabase) container(id, service string) map[string]any {
+	return map[string]any{
+		"Id": id, "Names": []string{"/s-" + service + "-1"}, "Image": service + ":1", "ImageID": "sha256:old", "State": "running",
+		"Labels": map[string]string{
+			"com.docker.compose.project": "s", "com.docker.compose.service": service, "com.docker.compose.container-number": "1",
+			"com.docker.compose.oneoff": "False",
+			// Neither was made from the file given: Compose would recreate both.
+			"com.docker.compose.config-hash": "another",
+		},
+		"Mounts": []map[string]string{{"Type": "volume", "Name": "unnamed-" + service, "Destination": "/data", "Driver": "local"}},
+	}
+}
+
+func (e *appAndDatabase) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	_, path, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	if !strings.HasPrefix(r.URL.Path, "/v1.") {
+		path = strings.TrimPrefix(r.URL.Path, "/")
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		change := r.Method + " " + path
+		if path == "images/create" {
+			change += " " + r.URL.Query().Get("fromImage")
+		}
+		e.changes = append(e.changes, change)
+	}
+	w.Header().Set("Api-Version", "1.51")
+	w.Header().Set("Content-Type", "application/json")
+	answer := func(status int, v any) {
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	switch {
+	case path == "containers/json":
+		answer(http.StatusOK, []any{e.container("aaaaaaaaaaaaaaaa", "app"), e.container("dddddddddddddddd", "db")})
+	case path == "containers/create":
+		e.created = append(e.created, string(body))
+		answer(http.StatusCreated, map[string]any{"Id": "bbbbbbbbbbbbbbbb"})
+	case strings.HasPrefix(path, "containers/") && strings.HasSuffix(path, "/json"):
+		c := e.container(strings.Split(path, "/")[1], "app")
+		answer(http.StatusOK, map[string]any{"Id": c["Id"], "Name": "/s-app-1", "State": map[string]any{"Status": "running", "Running": true},
+			"Config": map[string]any{"Labels": c["Labels"]}, "HostConfig": map[string]any{}, "Mounts": c["Mounts"], "NetworkSettings": map[string]any{}})
+	case strings.HasPrefix(path, "containers/"):
+		w.WriteHeader(http.StatusNoContent)
+	case path == "images/create":
+		answer(http.StatusOK, map[string]string{"status": "Downloaded"})
+	case strings.HasPrefix(path, "images/"):
+		answer(http.StatusOK, map[string]any{"Id": "sha256:new", "Os": "linux", "Architecture": "amd64", "Config": map[string]any{}})
+	case path == "networks":
+		answer(http.StatusOK, []any{map[string]any{"Id": "n", "Name": "s_default", "Labels": map[string]string{"com.docker.compose.project": "s", "com.docker.compose.network": "default"}}})
+	case path == "volumes":
+		answer(http.StatusOK, map[string]any{"Volumes": []any{}})
+	default:
+		answer(http.StatusOK, map[string]any{"Id": "n", "Name": "s_default", "ApiVersion": "1.51", "MinAPIVersion": "1.24", "OSType": "linux", "Os": "linux"})
+	}
+}
+
+func startAppAndDatabase(t *testing.T) (*appAndDatabase, *Manager) {
+	t.Helper()
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	e := &appAndDatabase{}
+	srv := httptest.NewServer(e)
+	t.Cleanup(srv.Close)
+	return e, NewManager(filepath.Join(t.TempDir(), "stacks"), "tcp://"+strings.TrimPrefix(srv.URL, "http://"), nil, nil,
+		installation(t, "marineris", "marineris-apps"), "marineris-apps")
+}
+
+func appWith(pullPolicy string) Definition {
+	return Definition{Name: "s", Compose: []byte("services:\n  app: {image: 'app:1', volumes: [/data], depends_on: [db], pull_policy: " + pullPolicy + "}\n" +
+		"  db: {image: 'db:1', volumes: [/data], pull_policy: " + pullPolicy + "}\n")}
+}
+
+var pullPolicies = []string{"always", "missing", "never", "daily", "every_1h"}
+
+func TestReplacingAContainerDownloadsNothingAndLeavesTheOthers(t *testing.T) {
+	for _, policy := range pullPolicies {
+		e, m := startAppAndDatabase(t)
+		if err := m.ReplaceContainers(context.Background(), appWith(policy), []string{"app"}); err != nil {
+			t.Fatalf("%s: %v", policy, err)
+		}
+		if len(e.created) != 1 || !strings.Contains(e.created[0], `"app:1"`) {
+			t.Fatalf("%s: %d containers created: %q", policy, len(e.created), e.changes)
+		}
+		if !strings.Contains(e.created[0], "unnamed-app") {
+			t.Errorf("%s: the volume without a name is not kept", policy)
+		}
+		if !slices.Contains(e.changes, "DELETE containers/aaaaaaaaaaaaaaaa") {
+			t.Errorf("%s: the former container is still there: %q", policy, e.changes)
+		}
+		for _, c := range e.changes {
+			if strings.Contains(c, "images/") || strings.Contains(c, "dddddddddddddddd") {
+				t.Errorf("%s: %s", policy, c)
+			}
+		}
+	}
+}
+
+func TestDownloadingAnImageIgnoresThePullPolicyAndTheDependencies(t *testing.T) {
+	for _, policy := range pullPolicies {
+		e, m := startAppAndDatabase(t)
+		if err := m.DownloadImages(context.Background(), appWith(policy), []string{"app"}); err != nil {
+			t.Fatalf("%s: %v", policy, err)
+		}
+		if got := strings.Join(e.changes, ", "); got != "POST images/create docker.io/library/app" {
+			t.Errorf("%s: %s", policy, got)
+		}
+	}
+}

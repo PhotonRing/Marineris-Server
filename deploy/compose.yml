@@ -53,10 +53,11 @@ services:
       - -allowbindmountfrom=${MARINERIS_DATA}/stacks,${MARINERIS_DATA}/authelia,${MARINERIS_DATA}/authelia-data,${MARINERIS_DATA}/secrets/authelia,${MARINERIS_ALLOWED_BIND_ROOTS:-/srv,/mnt,/media}
       # Allow-list of Docker API endpoints. Notably absent: exec, build,
       # commit, archive/export, attach, swarm, plugins, secrets, configs.
+      # An image is tagged or deleted by its full ID only, never by a name.
       - '-allowHEAD=(/v1\.[0-9]+)?/_ping'
       - '-allowGET=(/v1\.[0-9]+)?/(_ping|version|info|events|system/df|containers/json|containers/[a-zA-Z0-9_.-]+/(json|logs|stats|top)|images/json|images/.+/json|networks|networks/[a-zA-Z0-9_.-]+|volumes|volumes/[a-zA-Z0-9_.-]+|distribution/.+/json)'
-      - '-allowPOST=(/v1\.[0-9]+)?/(containers/create|containers/[a-zA-Z0-9_.-]+/(start|stop|restart|kill|wait|rename|pause|unpause)|networks/create|networks/[a-zA-Z0-9_.-]+/(connect|disconnect)|volumes/create|images/create)'
-      - '-allowDELETE=(/v1\.[0-9]+)?/(containers|networks|volumes)/[a-zA-Z0-9_.-]+'
+      - '-allowPOST=(/v1\.[0-9]+)?/(containers/create|containers/[a-zA-Z0-9_.-]+/(start|stop|restart|kill|wait|rename|pause|unpause)|networks/create|networks/[a-zA-Z0-9_.-]+/(connect|disconnect)|volumes/create|images/create|images/sha256:[a-f0-9]{64}/tag)'
+      - '-allowDELETE=(/v1\.[0-9]+)?/((containers|networks|volumes)/[a-zA-Z0-9_.-]+|images/sha256:[a-f0-9]{64})'
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:

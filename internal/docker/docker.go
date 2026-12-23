@@ -69,9 +69,11 @@ func (c *Client) Ping(ctx context.Context) error {
 
 // Container is a summary of a container for the UI.
 type Container struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Image    string   `json:"image"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Image string `json:"image"`
+	// ImageID is the image it runs, wherever the name points to by now.
+	ImageID  string   `json:"-"`
 	State    string   `json:"state"`
 	Status   string   `json:"status"`
 	Health   string   `json:"health,omitempty"`
@@ -168,6 +170,7 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 			ID:           s.ID,
 			Name:         name,
 			Image:        s.Image,
+			ImageID:      s.ImageID,
 			State:        string(s.State),
 			Status:       s.Status,
 			Created:      s.Created,
@@ -229,6 +232,8 @@ type Detail struct {
 	ExposedPorts  []int             `json:"exposed_ports"`
 	StartedAt     string            `json:"started_at"`
 	ExitCode      int               `json:"exit_code"`
+	// RestartCount counts the restarts of its restart policy.
+	RestartCount int `json:"-"`
 }
 
 func checkRef(ref string) error {
@@ -251,6 +256,7 @@ func (c *Client) Inspect(ctx context.Context, ref string) (*Detail, error) {
 	d := &Detail{
 		Container: Container{
 			ID:       in.ID,
+			ImageID:  in.Image,
 			Name:     strings.TrimPrefix(in.Name, "/"),
 			Networks: []string{},
 			Ports:    []int{},
@@ -259,6 +265,7 @@ func (c *Client) Inspect(ctx context.Context, ref string) (*Detail, error) {
 		Env:          []string{},
 		Mounts:       []string{},
 		ExposedPorts: []int{},
+		RestartCount: in.RestartCount,
 	}
 	if in.Config != nil {
 		d.Image = in.Config.Image

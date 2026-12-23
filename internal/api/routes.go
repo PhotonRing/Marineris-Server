@@ -283,7 +283,7 @@ func (s *Server) table() []Route {
 		{P, "/api/stacks/{name}/services/{service}/stop", Authed, Administrator, false, s.handleServiceAction("stop")},
 		{P, "/api/stacks/{name}/services/{service}/restart", Authed, Administrator, false, s.handleServiceAction("restart")},
 		{P, "/api/stacks/{name}/services/{service}/recreate", Authed, Administrator, false, s.handleServiceAction("recreate")},
-		{P, "/api/stacks/{name}/services/{service}/update", Authed, Administrator, false, s.handleServiceAction("update")},
+		{P, "/api/stacks/{name}/services/{service}/update", Authed, Administrator, false, s.handleServiceImageUpdate},
 		{G, "/api/stacks/{name}/icons/{service}/image", Authed, Administrator, false, s.handleServiceIcon},
 		{U, "/api/stacks/{name}/icons/{service}", Authed, Administrator, false, s.handleServiceIconSet},
 		{D, "/api/stacks/{name}/icons/{service}", Authed, Administrator, false, s.handleServiceIconDelete},

@@ -1,0 +1,99 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/photonring/marineris-server/internal/stacks"
+	"github.com/photonring/marineris-server/internal/store"
+	"github.com/photonring/marineris-server/internal/updates"
+)
+
+// updateView is an Update for the UI: where it is (step) or how it ended
+// (outcome), one of the two.
+type updateView struct {
+	Step          string               `json:"step,omitempty"`
+	Outcome       string               `json:"outcome,omitempty"`
+	Services      []string             `json:"services"`
+	Failure       *store.UpdateFailure `json:"failure,omitempty"`
+	ReturnFailure *store.UpdateFailure `json:"return_failure,omitempty"`
+	Actor         string               `json:"actor"`
+	StartedAt     time.Time            `json:"started_at"`
+	EndedAt       *time.Time           `json:"ended_at,omitempty"`
+}
+
+func viewUpdate(u *store.Update) *updateView {
+	if u == nil {
+		return nil
+	}
+	v := &updateView{Step: u.Step, Outcome: u.Outcome, Services: []string{}, Failure: u.Failure, ReturnFailure: u.ReturnFailure,
+		Actor: u.Actor, StartedAt: u.StartedAt, EndedAt: u.EndedAt}
+	for _, s := range u.Services {
+		v.Services = append(v.Services, s.Name)
+	}
+	return v
+}
+
+func (s *Server) stackUpdate(ctx context.Context, stack string) (*updateView, error) {
+	if s.updates == nil {
+		return nil, nil
+	}
+	u, err := s.updates.State(ctx, stack)
+	return viewUpdate(u), err
+}
+
+// stackDefinition gives package updates a stack as it is stored.
+func (s *Server) stackDefinition(ctx context.Context, name string) (stacks.Definition, error) {
+	st, err := s.Store.GetStack(ctx, name)
+	if err != nil {
+		return stacks.Definition{}, err
+	}
+	env, err := s.stackEnv(st)
+	if err != nil {
+		return stacks.Definition{}, err
+	}
+	accepted, err := s.acceptances(st)
+	return stacks.Definition{Name: st.Name, Compose: []byte(st.Compose), Env: []byte(env), Accepted: accepted}, err
+}
+
+// handleServiceImageUpdate starts the Update of one service. It goes on in the
+// background: the services of the stack say where it is.
+func (s *Server) handleServiceImageUpdate(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	if err := s.requireStacks(); err != nil {
+		return err
+	}
+	if err := s.requireDocker(); err != nil {
+		return err
+	}
+	ctx := context.WithoutCancel(r.Context())
+	// Its turn: an Update does not start in the middle of a change.
+	end, err := s.changingStack(r.Context(), r)
+	if err != nil {
+		return err
+	}
+	defer end()
+	st, svc, err := s.lookupService(ctx, r, s.actionableStack)
+	if err != nil {
+		return err
+	}
+	u, err := s.updates.Start(ctx, updates.Request{Stack: st.Name, Services: []string{svc}, Actor: rc.actor()})
+	s.audit(r, rc, "stack.update", st.Name+"/"+svc, err == nil, errString(err))
+	if err != nil {
+		return updateErr(err)
+	}
+	writeJSON(w, http.StatusAccepted, map[string]*updateView{"update": viewUpdate(u)})
+	return nil
+}
+
+// updateErr is why an Update did not start.
+func updateErr(err error) error {
+	switch {
+	case errors.Is(err, store.ErrUpdateRunning):
+		return &Error{Status: http.StatusConflict, Code: "update_running", Message: "an update of this stack is running"}
+	case errors.Is(err, updates.ErrNotDeployed):
+		return &Error{Status: http.StatusConflict, Code: "not_deployed", Message: "the service has no container: deploy the stack first"}
+	}
+	return dockerErr(err)
+}

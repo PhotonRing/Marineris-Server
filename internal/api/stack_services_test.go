@@ -97,7 +97,6 @@ func TestStackServices(t *testing.T) {
 	// Actions apply to the service's containers only.
 	must("POST", "/api/stacks/media/services/jellyfin/restart", nil)
 	must("POST", "/api/stacks/media/services/jellyfin/recreate", nil)
-	must("POST", "/api/stacks/media/services/jellyfin/update", nil)
 	must("POST", "/api/stacks/media/restart", nil)
 	must("POST", "/api/stacks/media/pull", nil)
 	e.srv.Wait()

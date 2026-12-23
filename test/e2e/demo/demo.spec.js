@@ -1007,6 +1007,18 @@ test('other Administrators run an accepted stack, and only the Owner changes it'
   expect(problems).toEqual([]);
 });
 
+test('the update of a service starts, and goes on after the answer', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/stacks/media');
+  const update = page.getByRole('button', { name: 'Update image', exact: true });
+  await update.click();
+  await expect(page.getByText('jellyfin: the update has started')).toBeVisible();
+  await update.click();
+  await expect(page.getByText('an update of this stack is running')).toBeVisible();
+  await expect.poll(async () => (await call(page, 'GET', '/api/stacks/media/services')).update.outcome).toBe('updated');
+  expect(problems).toEqual([]);
+});
+
 test('a stack both accepted and refused says who can correct it', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/stacks/home');

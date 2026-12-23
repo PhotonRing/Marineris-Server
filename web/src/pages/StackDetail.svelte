@@ -511,7 +511,7 @@
               {/if}
               <button class="small" disabled={!!busy || !running(svc)} onclick={() => serviceAction('restart', `${selected} restarted`)} title="Restart the container, without applying any change"><RotateCw size={14} aria-hidden="true" />Restart</button>
               <button class="small" disabled={!!busy} onclick={() => serviceAction('recreate', `${selected} recreated`)} title="Replace the container with a new one built from the saved definition (applies saved changes; volumes keep their data)"><RefreshCcw size={14} aria-hidden="true" />{busy === 'recreate' ? 'Recreating…' : 'Recreate'}</button>
-              <button class="small" disabled={!!busy} onclick={() => serviceAction('update', `${selected} updated`)} title="Download a newer version of the image, then recreate the container"><Download size={14} aria-hidden="true" />{busy === 'update' ? 'Updating…' : 'Update image'}</button>
+              <button class="small" disabled={!!busy || !svc.containers.length} onclick={() => serviceAction('update', `${selected}: the update has started`)} title={svc.containers.length ? 'Download a newer version of the image, then recreate the container. If it does not start properly, the previous image comes back' : 'No container yet: deploy the stack first'}><Download size={14} aria-hidden="true" />{busy === 'update' ? 'Starting…' : 'Update image'}</button>
             </div>
           </div>
 
