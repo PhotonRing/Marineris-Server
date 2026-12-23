@@ -48,17 +48,25 @@ test('someone who is not signed in sees the apps shown to everyone, then signs i
   const asked = [];
   page.on('request', (r) => asked.push(new URL(r.url()).pathname));
 
-  await page.goto(UI);
-  await expect(page.locator('a.tile')).toHaveText(['welcome']);
+  // Authelia has just restarted: Chromium may still drop what it is loading
+  // (ERR_NETWORK_CHANGED, see openSignIn), and the page is then opened again.
+  const visit = (open) => expect(async () => {
+    problems.length = asked.length = 0;
+    await open();
+    await expect(page.locator('a.tile')).toHaveText(['welcome'], { timeout: 3000 });
+    await page.waitForLoadState('networkidle');
+    expect(problems.filter((p) => p.includes('ERR_NETWORK_CHANGED'))).toEqual([]);
+  }).toPass({ timeout: 20_000 });
+  await visit(() => page.goto(UI));
   await expect(page.locator('a.tile')).toHaveAttribute('href', `https://welcome.${DOMAIN}/`);
-  await page.waitForLoadState('networkidle');
   expect(asked.filter((p) => p.startsWith('/api/'))).toEqual(['/api/meta', '/api/visitors/hub']);
   expect(problems).toEqual([]);
   // Reloading often shows the same page: nothing it asks for has the rate limit
   // of the sign-ins (20 a minute).
-  for (let i = 0; i < 25; i++) await page.reload();
-  await expect(page.locator('a.tile')).toHaveText(['welcome']);
-  expect(problems).toEqual([]);
+  for (let i = 0; i < 25; i++) {
+    await visit(() => page.reload());
+    expect(problems).toEqual([]);
+  }
 
   // Sign in: the portal, two factors, then the full Hub.
   await page.getByRole('link', { name: 'Sign in' }).click();
