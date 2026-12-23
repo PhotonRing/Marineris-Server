@@ -56,15 +56,16 @@ test('an upgrade keeps the routes, the settings and the open sessions', async ({
   for (const [name, auth] of [['hello', 'authelia'], ['open', 'none']]) {
     await call('POST', '/api/routes', { name, host: `${name}.${DOMAIN}`, kind: 'container', target: { container: 'demo-hello', port: 80 }, auth, enabled: true });
   }
+  const page = await (await browser.newContext()).newPage();
+  await openSignIn(page, UI);
+  await autheliaSignIn(page, 'admin', PASSWORD, owner.secret);
+  await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
+  // After the sign-in: a new container makes Chromium drop what it sends.
   await call('POST', '/api/stacks', { name: STACK, compose });
   await call('POST', `/api/stacks/${STACK}/deploy`);
   const older = runs();
   const before = { image: image(), routes: await routes(call), settings: await call('GET', '/api/settings') };
   await ctx.dispose();
-  const page = await (await browser.newContext()).newPage();
-  await openSignIn(page, UI);
-  await autheliaSignIn(page, 'admin', PASSWORD, owner.secret);
-  await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
 
   // The new images alone.
   build('marineris:demo', checkout);
