@@ -463,6 +463,8 @@ func parseEnv(env []byte) (map[string]string, error) {
 type ServiceImage struct {
 	Service string `json:"service"`
 	Image   string `json:"image"`
+	// PullPolicy is what the file says of downloading it, "" when nothing.
+	PullPolicy string `json:"-"`
 }
 
 // Images returns the image of each service, after interpolation: none when the
@@ -474,7 +476,7 @@ func (m *Manager) Images(ctx context.Context, name string, composeYAML, env []by
 		return out
 	}
 	for _, service := range slices.Sorted(maps.Keys(project.Services)) {
-		out = append(out, ServiceImage{Service: service, Image: project.Services[service].Image})
+		out = append(out, ServiceImage{Service: service, Image: project.Services[service].Image, PullPolicy: project.Services[service].PullPolicy})
 	}
 	return out
 }

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -19,6 +20,13 @@ func TestTheImageAContainerRunsIsRead(t *testing.T) {
 	}
 	if d, err := c.Inspect(t.Context(), "a"); err != nil || d.ImageID != "sha256:ran" || d.RestartCount != 2 {
 		t.Errorf("inspected: %+v %v", d, err)
+	}
+}
+
+func TestTheDigestsOfAnImageAreRead(t *testing.T) {
+	c := daemon(t, map[string]string{"/images/app:1/json": `{"Id": "sha256:one", "RepoDigests": ["app@sha256:two"]}`})
+	if d, err := c.ImageDigests(t.Context(), "app:1"); err != nil || d.ID != "sha256:one" || !slices.Equal(d.Registry, []string{"app@sha256:two"}) {
+		t.Errorf("%+v %v", d, err)
 	}
 }
 

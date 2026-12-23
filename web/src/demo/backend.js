@@ -12,6 +12,7 @@ import { overrides } from './override.js';
 import { parseServices, editService, topVolumes } from './compose.js';
 import { checkStack, imagesOf, isReadable, lockedVolumes } from './policy.js';
 import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from './acceptance.js';
+import { askRegistry, checkState, imageToRun } from './updatecheck.js';
 import { sharedText, titleError, visibleTextError } from '../lib/titles.js';
 
 const BIND_ROOTS = ['/srv', '/mnt', '/media'];
@@ -494,14 +495,15 @@ function stackServices(s) {
     const icon = db.serviceIcons.get(`${s.name}/${d.name}`) || '';
     const route = db.routes.find((r) => r.kind === 'container' && containers.some((c) => c.name === r.target.container));
     if (route && !routed) routed = d.name;
-    return { ...d, icon, icon_source: icon ? 'custom' : '', state: containersState(containers), containers };
+    return { ...d, icon, icon_source: icon ? 'custom' : '', state: containersState(containers), containers, update_check: checkState(db.images, d.image, containers) };
   });
   const main = defs.find((d) => d.labels.some((l) => l.key === 'io.marineris.main' && l.value === 'true'))?.name || routed || defs[0]?.name || '';
   for (const v of services) v.main = v.name === main;
   let state = containersState(services.flatMap((v) => v.containers));
   if ((state === 'running' || state === 'starting') && services.some((v) => !v.containers.length)) state = 'partial';
+  const available = services.some((v) => v.update_check?.state === 'update_available');
   const pending = !!s.deployed_at && s.updated_at > s.deployed_at;
-  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pending, update: s.update || null };
+  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pending, update: s.update || null, update_available: available, last_check: { ...db.lastCheck } };
 }
 
 // The name of Marineris's own Compose project: same rule and message as
@@ -515,7 +517,7 @@ function stackView(s) {
   const sum = stackServices(s);
   return {
     name: s.name, containers: own.length, running: own.filter((c) => c.state === 'running').length, created_at: s.created_at, updated_at: s.updated_at, deployed_at: s.deployed_at,
-    state: sum.state, main: sum.main, icon: sum.icon, services: sum.services.length, pending_changes: sum.pending_changes,
+    state: sum.state, main: sum.main, icon: sum.icon, services: sum.services.length, pending_changes: sum.pending_changes, update_available: sum.update_available,
     reserved: s.name === OWN_PROJECT, policy: stackReview(s).policy, locked: !!s.acceptances.length,
   };
 }
@@ -527,13 +529,14 @@ function startUpdate(s, service) {
   then(1000, { step: 'starting' });
   then(1500, { step: 'watching' });
   setTimeout(() => {
-    converge(s, [service]);
+    converge(s, [service], true);
     s.update = { ...s.update, step: undefined, outcome: 'updated', ended_at: iso() };
   }, 3000);
 }
 
-// Creates or refreshes the containers of a stack's services (deploy).
-function converge(s, only) {
+// Creates or refreshes the containers of a stack's services (deploy), from newly
+// downloaded images with pull.
+function converge(s, only, pull = false) {
   const defs = parseServices(s.compose);
   db.containers = db.containers.filter((c) => c.stack !== s.name || defs.some((d) => d.name === c.service));
   for (const d of defs) {
@@ -544,12 +547,24 @@ function converge(s, only) {
       db.containers.push(c);
     }
     Object.assign(c, {
-      image: d.image, state: 'running', status: 'Up less than a second', created: Math.floor(Date.now() / 1000),
+      image: d.image, runs: imageToRun(db.images, d.image, pull), state: 'running', status: 'Up less than a second', created: Math.floor(Date.now() / 1000),
       networks: d.networks.length ? d.networks.map((n) => (n === 'default' ? `${s.name}_default` : n === 'apps' ? 'marineris-apps' : n)) : [`${s.name}_default`],
     });
     c.routable = c.networks.includes('marineris-apps');
   }
   s.deployed_at = iso();
+}
+
+// Asks the registries about every deployed stack; one check at a time.
+function checkForUpdates() {
+  if (db.lastCheck.running) return;
+  db.lastCheck.running = true;
+  setTimeout(() => {
+    for (const s of db.stacks) {
+      for (const d of parseServices(s.compose)) if (db.containers.some((c) => c.stack === s.name && c.service === d.name)) askRegistry(db.images, d.image);
+    }
+    db.lastCheck = { running: false, finished_at: iso() };
+  }, 1500);
 }
 
 function containerDetail(c) {
@@ -934,7 +949,7 @@ const routes = [
     }
     if (p.action === 'down') db.containers = db.containers.filter((c) => c.stack !== s.name);
     else if (p.action === 'restart' || p.action === 'start') for (const c of db.containers.filter((x) => x.stack === s.name)) Object.assign(c, { state: 'running', status: 'Up less than a second' });
-    else converge(s);
+    else converge(s, null, p.action === 'pull');
     audit(`stack.${p.action === 'pull' ? 'update' : p.action}`, s.name);
     return ok({ ok: true });
   }],
@@ -1021,6 +1036,9 @@ const routes = [
     audit('stack.delete', p.name);
     return ok({ ok: true });
   }],
+
+  ['GET', '/api/updates/check', () => ok({ ...db.lastCheck })],
+  ['POST', '/api/updates/check', () => { checkForUpdates(); return { ok: true, status: 202, data: { ...db.lastCheck } }; }],
 
   ['GET', '/api/volumes', () => ok(db.volumes)],
   ['DELETE', '/api/volumes/{name}', (p) => {

@@ -104,6 +104,13 @@ changes: the images the containers run, and where their names point.
    later "Recreate" keeps it, and the service is recreated and watched once more
    ([ADR 0008](adr/0008-a-failed-update-moves-the-tag-back.md)).
 
+`internal/updatecheck` tells which services have an Update available. A check asks the
+registries (`internal/registry`) for the digest each image name leads to now, each
+name once, and keeps the answers by name. The state of a service is computed when it
+is read, from that answer and the image its **container** runs: it changes with the
+container, without another check. What Docker downloads in between counts as the
+registry's last answer.
+
 ## Listeners
 
 | Listener | Reachable from | Serves |

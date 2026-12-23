@@ -5,6 +5,7 @@ import providers from './providers.json';
 import configs from './configs.json';
 import oidcPresets from '../../../internal/api/oidc_presets.json';
 import { SAMPLE } from './override-caddy.js';
+import { images } from './updatecheck.js';
 
 // The newest released version (CHANGELOG.md), set by vite.config.js.
 const VERSION = __MARINERIS_DEMO_VERSION__;
@@ -37,6 +38,7 @@ function container(n, name, image, extra = {}) {
     status: 'Up 3 days',
     health: 'none',
     created: unix(4400 + n * 7),
+    runs: `${image} today`, // the digest of its image (updatecheck.js)
     ports: [],
     stack: '',
     networks: [],
@@ -46,6 +48,8 @@ function container(n, name, image, extra = {}) {
   };
 }
 
+const PINNED_IMAGE = `postgres@sha256:${'3b7a9c51'.repeat(8)}`;
+
 export function seed() {
   const admin = { id: 1, username: 'admin', display_name: 'admin', email: 'admin@mars.example', disabled: false, groups: ['admins'], created_at: ago(43200), updated_at: ago(43200) };
   const containers = [
@@ -54,10 +58,13 @@ export function seed() {
     container(3, 'marineris-authelia', 'authelia/authelia:4.39.28', { health: 'healthy', status: 'Up 3 days (healthy)', ports: [9091], stack: 'marineris', service: 'authelia', networks: ['marineris_auth'], system: true }),
     container(4, 'marineris-crowdsec', 'crowdsecurity/crowdsec:v1.8.1', { ports: [6060, 8080], stack: 'marineris', service: 'crowdsec', networks: ['marineris_crowdsec'], system: true }),
     container(5, 'marineris-socket-proxy', 'wollomatic/socket-proxy:1', { ports: [2375], stack: 'marineris', service: 'socket-proxy', networks: ['marineris_docker-api'], system: true }),
-    container(6, 'jellyfin', 'jellyfin/jellyfin:10.11', { status: 'Up 2 days', ports: [8096, 8920], stack: 'media', service: 'jellyfin', networks: ['marineris-apps', 'media_default'], routable: true }),
+    container(6, 'jellyfin', 'jellyfin/jellyfin:10.11', { runs: 'jellyfin of last week', status: 'Up 2 days', ports: [8096, 8920], stack: 'media', service: 'jellyfin', networks: ['marineris-apps', 'media_default'], routable: true }),
     container(9, 'jellyseerr', 'fallenbagel/jellyseerr:2', { status: 'Up 2 days', ports: [5055], stack: 'media', service: 'jellyseerr', networks: ['media_default'] }),
     container(7, 'uptime-kuma', 'louislam/uptime-kuma:2', { health: 'healthy', status: 'Up 2 days (healthy)', ports: [3001], stack: 'monitoring', service: 'uptime-kuma', networks: ['marineris-apps', 'monitoring_default'], routable: true }),
     container(10, 'backup-restic-1', 'mazzolino/restic:1.8', { status: 'Up 2 days', stack: 'backup', service: 'restic', networks: ['backup_default'] }),
+    container(11, 'documents-paperless-1', 'ghcr.io/paperless-ngx/paperless-ngx:2.20', { health: 'healthy', status: 'Up 2 days (healthy)', ports: [8000], stack: 'documents', service: 'paperless', networks: ['documents_default'] }),
+    container(12, 'documents-database-1', PINNED_IMAGE, { status: 'Up 2 days', ports: [5432], stack: 'documents', service: 'database', networks: ['documents_default'] }),
+    container(13, 'documents-scanner-1', 'ghcr.io/mars-example/scanner:3', { status: 'Up 2 days', stack: 'documents', service: 'scanner', networks: ['documents_default'] }),
     container(8, 'whoami', 'traefik/whoami:v1.11', { state: 'exited', status: 'Exited (0) 5 hours ago', ports: [80], networks: ['marineris-apps'], routable: true }),
   ];
   // Group ids as the server gives them (admins and proxy-admins first).
@@ -160,11 +167,34 @@ export function seed() {
         compose: '# Saves the data of Jellyfin every night.\nservices:\n  restic:\n    image: mazzolino/restic:1.8\n    restart: unless-stopped\n    environment:\n      BACKUP_CRON: "0 30 3 * * *"\n    volumes:\n      - repository:/mnt/restic\n    volumes_from:\n      - container:jellyfin:ro\nvolumes:\n  repository: {}\n',
       },
       {
+        // An image pinned by digest, and a private one.
+        name: 'documents', acceptances: [], created_at: ago(2700), updated_at: ago(2700), deployed_at: ago(2690), env: '',
+        compose: `# Scanned papers, sorted and searchable.\nservices:\n  paperless:\n    image: ghcr.io/paperless-ngx/paperless-ngx:2.20\n    restart: unless-stopped\n    depends_on: [database]\n    volumes:\n      - papers:/usr/src/paperless/media\n  database:\n    image: ${PINNED_IMAGE}\n    restart: unless-stopped\n    volumes:\n      - database:/var/lib/postgresql\n  scanner:\n    image: ghcr.io/mars-example/scanner:3\n    restart: unless-stopped\nvolumes:\n  papers: {}\n  database: {}\n`,
+      },
+      {
         // Waits for the Owner: its USB stick comes from .env.
         name: 'home', acceptances: [], created_at: ago(90), updated_at: ago(90), deployed_at: null, env: 'ZIGBEE_STICK=/dev/ttyACM0\n',
         compose: '# Home automation, with a Zigbee USB stick.\nservices:\n  home-assistant:\n    image: ghcr.io/home-assistant/home-assistant:2026.12\n    restart: unless-stopped\n    devices:\n      - ${ZIGBEE_STICK}:/dev/ttyUSB0\n    cap_add: [NET_ADMIN]\n    volumes:\n      - config:/config\nvolumes:\n  config: {}\n',
       },
     ],
+    // What the check for Updates knows (updatecheck.js): one service of each kind.
+    images: images(
+      containers,
+      {
+        'jellyfin/jellyfin:10.11': { digest: 'jellyfin of yesterday' },
+        'mazzolino/restic:1.8': { failure: 'timeout' },
+        'ghcr.io/mars-example/scanner:3': { reason: 'sign_in_required' },
+      },
+      {
+        'jellyfin/jellyfin:10.11': { digest: 'jellyfin of yesterday', at: ago(300) },
+        'fallenbagel/jellyseerr:2': { digest: 'fallenbagel/jellyseerr:2 today', at: ago(300) },
+        'ghcr.io/paperless-ngx/paperless-ngx:2.20': { digest: 'ghcr.io/paperless-ngx/paperless-ngx:2.20 today', at: ago(300) },
+        'ghcr.io/mars-example/scanner:3': { reason: 'sign_in_required', at: ago(300) },
+        'mazzolino/restic:1.8': { digest: 'mazzolino/restic:1.8 today', failure: 'timeout', at: ago(3180) },
+        // Not checked yet: louislam/uptime-kuma:2.
+      },
+    ),
+    lastCheck: { running: false, finished_at: ago(300) },
     volumes: [
       ...['authelia-data', 'caddy-admin', 'caddy-config', 'caddy-data', 'caddy-logs', 'crowdsec-config', 'crowdsec-db'].map((v) => ({
         name: 'marineris_' + v, driver: 'local', mountpoint: `/var/lib/docker/volumes/marineris_${v}/_data`, created_at: ago(4400), stack: 'marineris', system: true,
@@ -173,6 +203,8 @@ export function seed() {
       { name: 'media_requests', driver: 'local', mountpoint: '/var/lib/docker/volumes/media_requests/_data', created_at: ago(2950), stack: 'media', system: false },
       { name: 'backup_repository', driver: 'local', mountpoint: '/var/lib/docker/volumes/backup_repository/_data', created_at: ago(2825), stack: 'backup', system: false },
       { name: 'monitoring_data', driver: 'local', mountpoint: '/var/lib/docker/volumes/monitoring_data/_data', created_at: ago(2840), stack: 'monitoring', system: false },
+      { name: 'documents_papers', driver: 'local', mountpoint: '/var/lib/docker/volumes/documents_papers/_data', created_at: ago(2690), stack: 'documents', system: false },
+      { name: 'documents_database', driver: 'local', mountpoint: '/var/lib/docker/volumes/documents_database/_data', created_at: ago(2690), stack: 'documents', system: false },
       { name: 'old_backup', driver: 'local', mountpoint: '/var/lib/docker/volumes/old_backup/_data', created_at: ago(9000), system: false },
     ],
     networks: [
@@ -183,6 +215,7 @@ export function seed() {
       ...['crowdsec', 'edge', 'outbound'].map((n, i) => ({ id: id(120 + i), name: 'marineris_' + n, driver: 'bridge', scope: 'local', internal: false, stack: 'marineris', system: true })),
       { id: id(130), name: 'media_default', driver: 'bridge', scope: 'local', internal: false, stack: 'media' },
       { id: id(132), name: 'backup_default', driver: 'bridge', scope: 'local', internal: false, stack: 'backup' },
+      { id: id(133), name: 'documents_default', driver: 'bridge', scope: 'local', internal: false, stack: 'documents' },
       { id: id(131), name: 'monitoring_default', driver: 'bridge', scope: 'local', internal: false, stack: 'monitoring' },
     ],
     configs: { caddy: configs.caddy, authelia: configs.authelia },
@@ -212,6 +245,7 @@ export function seed() {
       ['route.create', 'nas', 'nas.mars.example', 2000],
       ['config.rollback', 'caddy', 'automatic: health check failed', 2010],
       ['route.create', 'status', 'status.mars.example', 2800],
+      ['stack.deploy', 'documents', '', 2690],
       ['stack.deploy', 'backup', '', 2825],
       ['stack.deploy', 'monitoring', '', 2840],
       ['route.create', 'jellyfin', 'media.mars.example', 2900],

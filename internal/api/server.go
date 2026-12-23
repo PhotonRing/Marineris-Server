@@ -41,6 +41,7 @@ import (
 	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/sysinfo"
+	"github.com/photonring/marineris-server/internal/updatecheck"
 	"github.com/photonring/marineris-server/internal/updates"
 )
 
@@ -72,6 +73,7 @@ type DockerAPI interface {
 	// ImageID is the image a name points to on the server; TagImage moves it.
 	ImageID(ctx context.Context, name string) (string, error)
 	TagImage(ctx context.Context, id, name string) error
+	ImageDigests(ctx context.Context, ref string) (docker.ImageDigests, error)
 }
 
 // StacksAPI is the subset of the stack manager used by the API.
@@ -151,6 +153,8 @@ type Deps struct {
 	Certs    *certs.Checker
 	Icons    *icons.Fetcher
 	Stats    StatsSource
+	// Registry is asked whether the images of the stacks have changed.
+	Registry updatecheck.Registry
 	// UpdateClock is what the Updates wait by: the system's clock when nil.
 	UpdateClock updates.Clock
 	Log         *slog.Logger
@@ -189,6 +193,9 @@ type Server struct {
 	// updates makes the Updates of stacks; nil without Docker.
 	updates *updates.Manager
 
+	// checks tells which services have an Update available; nil without Docker.
+	checks *updatecheck.Checker
+
 	// detections holds what CrowdSec noticed lately (detections.go).
 	detections *detectionCache
 
@@ -206,19 +213,25 @@ type Server struct {
 	bg sync.WaitGroup
 }
 
-// Wait blocks until background work (configuration applies, Updates) has
-// finished.
+// Wait blocks until background work (configuration applies, Updates, the check
+// for them) has finished.
 func (s *Server) Wait() {
 	s.bg.Wait()
 	if s.updates != nil {
 		s.updates.Wait()
 	}
+	if s.checks != nil {
+		s.checks.Wait()
+	}
 }
 
-// Stop interrupts the Updates, before Marineris exits.
+// Stop interrupts the Updates and the check for them, before Marineris exits.
 func (s *Server) Stop() {
 	if s.updates != nil {
 		s.updates.Stop()
+	}
+	if s.checks != nil {
+		s.checks.Stop()
 	}
 }
 
@@ -234,7 +247,8 @@ func New(d Deps) *Server {
 		d.Stacks.SetLocked(s.lockedStacks)
 		d.Stacks.SetPortalHosts(s.currentPortalHosts)
 		if d.Docker != nil {
-			s.updates = updates.New(updates.Deps{Store: d.Store, Docker: d.Docker, Stacks: d.Stacks, Definition: s.stackDefinition, Clock: d.UpdateClock, Log: d.Log})
+			s.checks = updatecheck.New(updatecheck.Deps{Store: d.Store, Docker: d.Docker, Registry: d.Registry, Images: s.storedImages, Log: d.Log})
+			s.updates = updates.New(updates.Deps{Store: d.Store, Docker: d.Docker, Stacks: d.Stacks, Definition: s.stackDefinition, Downloads: s.checks.Downloads, Clock: d.UpdateClock, Log: d.Log})
 		}
 	}
 	s.routes = s.table()

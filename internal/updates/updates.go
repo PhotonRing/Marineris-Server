@@ -83,8 +83,11 @@ type Deps struct {
 	Stacks Stacks
 	// Definition reads a stack as it is stored.
 	Definition func(ctx context.Context, stack string) (stacks.Definition, error)
-	Clock      Clock // the system's when nil
-	Log        *slog.Logger
+	// Downloads is called with the names of images before their download, and
+	// what it returns after (updatecheck.Checker.Downloads).
+	Downloads func(ctx context.Context, images []string) (done func(context.Context))
+	Clock     Clock // the system's when nil
+	Log       *slog.Logger
 }
 
 // Manager makes the Updates.
@@ -293,7 +296,14 @@ func failure(services []string, reason string) *store.UpdateFailure {
 func (m *Manager) download(ctx context.Context, def stacks.Definition, u *store.Update) *store.UpdateFailure {
 	limited, cancel := context.WithTimeout(ctx, downloadLimit)
 	defer cancel()
-	if err := m.Stacks.DownloadImages(limited, def, names(u)); err != nil {
+	var images []string
+	for _, s := range u.Services {
+		images = append(images, s.Image)
+	}
+	downloaded := m.Downloads(limited, images)
+	err := m.Stacks.DownloadImages(limited, def, names(u))
+	downloaded(limited)
+	if err != nil {
 		return failure(names(u), err.Error())
 	}
 	containers, err := m.Docker.List(limited)

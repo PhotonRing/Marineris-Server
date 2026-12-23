@@ -251,11 +251,16 @@ func (s *Server) handleStackList(w http.ResponseWriter, r *http.Request, rc *req
 			}
 		}
 	}
+	checks, err := s.checkStates(dctx, list, cs)
+	if err != nil {
+		return err
+	}
 	for _, st := range list {
 		item := map[string]any{
 			"name": st.Name, "created_at": st.CreatedAt, "updated_at": st.UpdatedAt, "deployed_at": st.DeployedAt,
 			"containers": total[st.Name], "running": running[st.Name],
 			"reserved": survey != nil && survey.OwnProject(st.Name), "locked": locked(st),
+			"update_available": anyAvailable(checks[st.Name]),
 		}
 		if policy, known := s.listedPolicy(r.Context(), survey, st); known {
 			item["policy"] = policy
@@ -462,7 +467,9 @@ func (s *Server) handleStackDeploy(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return err
 	}
+	downloaded := s.downloading(ctx, st)
 	err = s.Stacks.Deploy(ctx, st.Name, []byte(st.Compose), []byte(env), accepted)
+	downloaded(ctx)
 	s.audit(r, rc, "stack.deploy", st.Name, err == nil, errString(err))
 	if err != nil {
 		return dockerErr(err)

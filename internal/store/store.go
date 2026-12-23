@@ -390,6 +390,14 @@ CREATE TABLE stack_service_images (
 	previous_at    TIMESTAMP,
 	PRIMARY KEY (stack, service)
 );
+-- What the registries last answered, by full image name: stacks share it.
+CREATE TABLE image_checks (
+	image       TEXT PRIMARY KEY,
+	digest      TEXT NOT NULL DEFAULT '',
+	reason      TEXT NOT NULL DEFAULT '',
+	failure     TEXT NOT NULL DEFAULT '',
+	answered_at TIMESTAMP
+);
 `,
 }
 
