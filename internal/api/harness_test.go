@@ -423,6 +423,28 @@ type env struct {
 	log            *serverLog
 }
 
+func init() { auth.CheapHashesForTests() }
+
+// emptyDatabase is a database file as store.Open leaves a new one. Each test
+// server starts from a copy instead of running every migration again.
+var emptyDatabase = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "marineris-empty-db-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "marineris.db")
+	st, err := store.Open(context.Background(), path)
+	if err != nil {
+		return nil, err
+	}
+	// Closing it writes everything into the one file.
+	if err := st.Close(); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
+
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	return newEnvWith(t, nil)
@@ -451,6 +473,14 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	}
 	if seed != nil {
 		seed(cfg.DBPath())
+	} else {
+		empty, err := emptyDatabase()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cfg.DBPath(), empty, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	st, err := store.Open(ctx, cfg.DBPath())
 	if err != nil {
