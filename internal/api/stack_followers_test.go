@@ -203,3 +203,17 @@ func TestAServiceTellsItsFollowers(t *testing.T) {
 		}
 	}
 }
+
+// A rename takes the whole stack down first: its new containers all join those of
+// the same deployment, and none is made twice.
+func TestARenamedStackHasNoFollowerToRecreate(t *testing.T) {
+	t.Parallel()
+	s := newServiceEnv(t, withFollowers...)
+	mustDo(t, s.admin, "POST", "/api/stacks/blog/rename", map[string]any{"name": "diary"})
+	wantList(t, "cut off", s.engine.cutOff("diary"))
+	wantList(t, "recreated", slices.DeleteFunc(slices.Clone(s.stacks.calls), func(c string) bool { return !strings.HasPrefix(c, "replace") }))
+	wantList(t, "renames in the audit log", s.audited("stack.rename", "%[3]s %[4]v %[5]s"), "blog true renamed to diary")
+	if got := s.audited("stack.deploy", "%[3]s"); slices.Contains(got, "diary") {
+		t.Errorf("deployments in the audit log: %q", got)
+	}
+}

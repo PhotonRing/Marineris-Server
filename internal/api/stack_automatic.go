@@ -42,29 +42,34 @@ func (s *Server) stackSafety(ctx context.Context, st *store.Stack) store.Safety 
 // judgeStack is what the policy makes of a stack as it is stored; the state is ""
 // when it could not be fully checked.
 func (s *Server) judgeStack(ctx context.Context, st *store.Stack) (store.Safety, stacks.State) {
-	unknown := func() (store.Safety, stacks.State) {
-		return safetyOf(st, stacks.Review{Findings: []stacks.Violation{{Partial: true}}}), ""
-	}
-	if s.Stacks == nil {
-		return unknown()
-	}
-	env, err := s.stackEnv(st)
-	if err != nil {
-		return unknown()
-	}
-	accepted, err := s.acceptances(st)
-	if err != nil {
-		return unknown()
-	}
-	review, err := s.reviewStack(ctx, st.Name, st.Compose, env, accepted)
-	if err != nil {
-		return unknown()
+	review, err := s.reviewStored(ctx, st)
+	switch {
+	case err != nil && locked(st):
+		return store.Unsafe, ""
+	case err != nil:
+		return store.SafetyUnknown, ""
 	}
 	policy := review.Policy
 	if slices.ContainsFunc(review.Findings, func(v stacks.Violation) bool { return v.Partial }) {
 		policy = ""
 	}
 	return safetyOf(st, review), policy
+}
+
+// reviewStored is reviewStack for a stack as it is stored.
+func (s *Server) reviewStored(ctx context.Context, st *store.Stack) (stacks.Review, error) {
+	if err := s.requireStacks(); err != nil {
+		return stacks.Review{}, err
+	}
+	env, err := s.stackEnv(st)
+	if err != nil {
+		return stacks.Review{}, err
+	}
+	accepted, err := s.acceptances(st)
+	if err != nil {
+		return stacks.Review{}, err
+	}
+	return s.reviewStack(ctx, st.Name, st.Compose, env, accepted)
 }
 
 // Why the Automatic updates skip a stack whose services were chosen, besides
@@ -212,7 +217,7 @@ func (s *Server) handleServiceAutomatic(w http.ResponseWriter, r *http.Request, 
 		return s.refuseToNonOwner(r, rc, codeStackUnsafe, st.Name+"/"+svc, why)
 	}
 	if on && slices.Contains(s.pinnedServices(ctx, st), svc) {
-		return &Error{Status: http.StatusConflict, Code: "pinned", Message: "the file asks for this exact image: it never has an update"}
+		return &Error{Status: http.StatusConflict, Code: "pinned", Message: "the file names this image by its digest, or says never to download it (pull_policy: never): it never has an update"}
 	}
 	if _, err := s.settleAutomatic(ctx, st, safety); err != nil {
 		return err

@@ -523,36 +523,8 @@ func (s *Server) handleStackDeploy(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return err
 	}
-	env, err := s.stackEnv(st)
-	if err != nil {
+	if err := s.deploy(r, rc, deployment{st: st}); err != nil {
 		return err
-	}
-	accepted, err := s.acceptances(st)
-	if err != nil {
-		return err
-	}
-	followers, err := s.followersBefore(ctx, st, env, accepted)
-	if err != nil {
-		return err
-	}
-	downloaded := s.downloading(ctx, st)
-	var followed []string
-	var left error // of the followers: the stack is deployed
-	if err = s.Stacks.Deploy(ctx, st.Name, []byte(st.Compose), []byte(env), accepted); err == nil {
-		followed, left = followers.Recreate(ctx)
-	}
-	downloaded(ctx)
-	s.audit(r, rc, "stack.deploy", st.Name, err == nil && left == nil, recreatedToo(followed, errors.Join(err, left)))
-	if err != nil {
-		return dockerErr(err)
-	}
-	if err := s.markApplied(ctx, st, nil, nil); err != nil {
-		return err
-	}
-	s.fetchServiceIcons(st)
-	s.attachRouted(ctx, st.Name)
-	if left != nil {
-		return leftBehind(left)
 	}
 	return ok(w, map[string]bool{"ok": true})
 }

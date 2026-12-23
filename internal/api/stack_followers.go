@@ -14,11 +14,11 @@ import (
 
 // followersBefore describes the services of a stack that are cut off when
 // another is recreated, before that (updates.Followers).
-func (s *Server) followersBefore(ctx context.Context, st *store.Stack, env string, accepted []stacks.Acceptance) (*updates.Followers, error) {
+func (s *Server) followersBefore(ctx context.Context, def stacks.Definition) (*updates.Followers, error) {
 	if s.updates == nil {
 		return nil, nil
 	}
-	f, err := s.updates.Followers(ctx, stacks.Definition{Name: st.Name, Compose: []byte(st.Compose), Env: []byte(env), Accepted: accepted})
+	f, err := s.updates.Followers(ctx, def)
 	if err != nil {
 		return nil, dockerErr(err)
 	}

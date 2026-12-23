@@ -90,6 +90,12 @@ func TestDeletingAStackLeavesTheVolumesOfOthers(t *testing.T) {
 			old(s)
 			s.stacks["series"] = StoredStack{Name: "series"}
 		}, unread},
+		"in a deployed file whose .env cannot be read": {func(s *testServer) {
+			old(s)
+			s.save("series", ownCompose)
+			s.deploy("series")
+			unreadableEnv(s.t, s.m, "series")
+		}, unread},
 		"a file cannot be read, another tells": {func(s *testServer) {
 			old(s)
 			s.save("a", "services: [")

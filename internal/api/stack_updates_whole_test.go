@@ -308,7 +308,7 @@ func TestAFailedDownloadOfAStackPutsEveryTagBack(t *testing.T) {
 			t.Errorf("the name of %s leads to %s", name, got)
 		}
 	}
-	wantList(t, "audit log", s.audited("stack.update.", "%s %s %s %v %s"), "admin stack.update.end blog false nothing was replaced; b: connection reset by peer")
+	wantList(t, "audit log", s.audited("stack.update.", "%s %s %s %v %s"), "admin stack.update.end blog false nothing was replaced; b: connection reset by peer", "admin stack.update.start blog true a, b")
 }
 
 func TestOneFailureReturnsEveryServiceOfTheUpdate(t *testing.T) {
@@ -379,7 +379,8 @@ func TestAReturnThatFailsReturnsTheOthersAllTheSame(t *testing.T) {
 	}
 	wantList(t, "audit log", s.audited("stack.update.", "%s %s %s %v %s"),
 		"admin stack.update.return blog false db: 212121212121 to 111111111111, app: 202020202020 to 101010101010; db: it stopped with exit code 4",
-		"admin stack.update.end blog false db: 111111111111 to 212121212121, app: 101010101010 to 202020202020; app: its healthcheck fails")
+		"admin stack.update.end blog false db: 111111111111 to 212121212121, app: 101010101010 to 202020202020; app: its healthcheck fails",
+		"admin stack.update.start blog true db, app")
 }
 
 func TestTheUpdatesOfTheServerWaitForEachOther(t *testing.T) {
@@ -516,15 +517,15 @@ func TestAnUpdateIsAuditedFromItsStartToItsEnd(t *testing.T) {
 	s := newServiceEnv(t, "browser , network_mode: 'service:vpn'", "vpn ")
 	s.update("")
 	wantList(t, "up to date", s.audited("stack.update", format),
-		"admin stack.update.end blog true already up to date", "admin stack.update blog true vpn, browser")
+		"admin stack.update.end blog true already up to date", "admin stack.update.start blog true vpn, browser")
 	s.newer("vpn", staysUp)
 	s.update("vpn")
 	wantList(t, "updated", s.audited("stack.update", format)[:2],
-		"admin stack.update.end blog true vpn: 111111111111 to 212121212121, browser: recreated with 101010101010", "admin stack.update blog/vpn true vpn")
+		"admin stack.update.end blog true vpn: 111111111111 to 212121212121, browser: recreated with 101010101010", "admin stack.update.start blog/vpn true vpn")
 	s.engine.publishes(s.image("vpn"), imageNo(0x31), unhealthy)
 	s.update("vpn")
 	wantList(t, "returned", s.audited("stack.update", format)[:3],
 		"admin stack.update.return blog true vpn: 313131313131 to 212121212121, browser: recreated with 101010101010",
 		"admin stack.update.end blog false vpn: 212121212121 to 313131313131, browser: recreated with 101010101010; vpn: its healthcheck fails",
-		"admin stack.update blog/vpn true vpn")
+		"admin stack.update.start blog/vpn true vpn")
 }
