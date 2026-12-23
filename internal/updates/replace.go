@@ -196,6 +196,9 @@ func (m *Manager) replaceAndWatch(ctx context.Context, op *operation, services [
 // only knows the name of the image: when it points elsewhere, because another
 // stack or service moved it, it points there again afterwards.
 func (m *Manager) replace(ctx context.Context, def stacks.Definition, s *store.UpdateService, image string) error {
+	// One at a time: the name leads elsewhere meanwhile.
+	m.replacing.Lock()
+	defer m.replacing.Unlock()
 	points, err := m.imageID(ctx, s.Image)
 	if err != nil {
 		return err

@@ -491,6 +491,9 @@ type ServiceImage struct {
 	// containers are cut off when theirs are replaced. Needs are those it starts
 	// after, Shares included.
 	Shares, Needs []string `json:"-"`
+	// SharesByName: it names the container of one of Shares, which Compose then
+	// does not know it follows.
+	SharesByName bool `json:"-"`
 }
 
 // Images returns the image of each service, after interpolation: none when the
@@ -512,7 +515,8 @@ func (m *Manager) Images(ctx context.Context, name string, composeYAML, env []by
 	for _, service := range slices.Sorted(maps.Keys(project.Services)) {
 		s := project.Services[service]
 		i := ServiceImage{Service: service, Image: s.Image, PullPolicy: s.PullPolicy, Task: tasks[service],
-			ContainerName: s.ContainerName, Shares: sharedBy(project, s)}
+			ContainerName: s.ContainerName}
+		i.Shares, i.SharesByName = sharedBy(project, s)
 		i.Needs = slices.Concat(i.Shares, slices.Collect(maps.Keys(s.DependsOn)))
 		slices.Sort(i.Needs)
 		i.Needs = slices.Compact(i.Needs)
@@ -522,9 +526,8 @@ func (m *Manager) Images(ctx context.Context, name string, composeYAML, env []by
 }
 
 // sharedBy returns the services of the project whose namespaces s uses, named as
-// services or by their containers.
-func sharedBy(project *types.Project, s types.ServiceConfig) []string {
-	var out []string
+// services or, when byName is set, some by their containers.
+func sharedBy(project *types.Project, s types.ServiceConfig) (out []string, byName bool) {
 	for _, mode := range []string{s.NetworkMode, s.Ipc, s.Pid} {
 		if name, ok := strings.CutPrefix(mode, types.ServicePrefix); ok {
 			out = append(out, name)
@@ -532,13 +535,13 @@ func sharedBy(project *types.Project, s types.ServiceConfig) []string {
 			for name, other := range project.Services {
 				number, byDefault := strings.CutPrefix(container, project.Name+"-"+name+"-")
 				if _, err := strconv.Atoi(number); container == other.ContainerName || other.ContainerName == "" && byDefault && err == nil {
-					out = append(out, name)
+					out, byName = append(out, name), byName || name != s.Name
 				}
 			}
 		}
 	}
 	slices.Sort(out)
-	return slices.DeleteFunc(slices.Compact(out), func(name string) bool { return name == s.Name })
+	return slices.DeleteFunc(slices.Compact(out), func(name string) bool { return name == s.Name }), byName
 }
 
 // Check loads a stack and returns its policy findings without deploying.

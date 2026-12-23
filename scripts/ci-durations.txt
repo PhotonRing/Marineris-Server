@@ -6,7 +6,7 @@ sessions 3
 unknown-host 1
 stack-services 5
 stack-update 53
-stack-update-whole 60
+stack-update-whole 90
 stack-update-cut-short 65
 stack-update-cleaning 27
 old-compose-file 39

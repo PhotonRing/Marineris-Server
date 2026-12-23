@@ -110,7 +110,7 @@ func TestStackServices(t *testing.T) {
 		}
 	}
 	e.docker.mu.Unlock()
-	if got := strings.Join(stackActions, ","); got != "restart:media-jellyfin-1,restart:media-jellyfin-1,restart:media-helper-1" {
+	if got := strings.Join(stackActions, ","); got != "restart:media-jellyfin-1,restart:media-helper-1,restart:media-jellyfin-1" {
 		t.Fatalf("docker actions: %s", got)
 	}
 

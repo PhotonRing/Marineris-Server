@@ -113,6 +113,10 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - After two Updates of a service, the image it ran first is deleted; its Previous image
   and an unrelated image without a name are still there. After a return, the image it
   left is deleted.
+- Services that share the network or the processes of another, when that one alone is
+  recreated, changed by "Apply changes", restarted, or stopped then started: they reach
+  it again, keep their image and their volume without a name, and one that was stopped
+  stays so.
 - An Update concluded after Marineris restarts while the service is watched: the
   container stays. One returned after Marineris is killed while Docker replaces the
   container: its name, its volume without a name and the older image are there.
