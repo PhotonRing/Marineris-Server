@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -128,12 +126,9 @@ func (m *Manager) PinVolumes(ctx context.Context, name string, composeYAML []byt
 // before its next deployment, and unnamedVolumes reads it. Without it they stay,
 // so a failure costs no data.
 func (m *Manager) moveFile(from, to string) {
-	compose, err := os.ReadFile(filepath.Join(m.Dir(from), "compose.yaml"))
-	if err != nil {
-		return
+	if compose, env, err := m.lastDeployed(from); err == nil {
+		_ = m.Write(to, compose, env)
 	}
-	env, _ := os.ReadFile(filepath.Join(m.Dir(from), ".env"))
-	_ = m.Write(to, compose, env)
 }
 
 // holdAll creates the holders of containers in a project: all of them or none.
@@ -335,11 +330,10 @@ func (m *Manager) unnamedVolumes(ctx context.Context, name string) ([]string, er
 		return nil, nil
 	}
 	// Without the file last deployed, what it names is unknown: all stay.
-	compose, err := os.ReadFile(filepath.Join(m.Dir(name), "compose.yaml"))
+	compose, env, err := m.lastDeployed(name)
 	if err != nil {
 		return nil, nil //nolint:nilerr // no reason to refuse to delete the stack
 	}
-	env, _ := os.ReadFile(filepath.Join(m.Dir(name), ".env"))
 	project, _, err := m.parse(ctx, name, compose, env)
 	if err != nil || project == nil {
 		return nil, nil //nolint:nilerr // as above

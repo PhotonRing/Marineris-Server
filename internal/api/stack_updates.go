@@ -65,6 +65,10 @@ func (s *Server) stackDefinition(ctx context.Context, name string) (stacks.Defin
 	if err != nil {
 		return stacks.Definition{}, err
 	}
+	return s.definitionOf(st)
+}
+
+func (s *Server) definitionOf(st *store.Stack) (stacks.Definition, error) {
 	env, err := s.stackEnv(st)
 	if err != nil {
 		return stacks.Definition{}, err
@@ -74,8 +78,9 @@ func (s *Server) stackDefinition(ctx context.Context, name string) (stacks.Defin
 }
 
 // handleImageUpdate starts the Update of a stack, or of the service of the path.
+// The audit log keeps "stack.update" for a file that is saved.
 func (s *Server) handleImageUpdate(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	return s.startUpdate(w, r, rc, "stack.update", func(ctx context.Context, stack, service string) (*store.Update, error) {
+	return s.startUpdate(w, r, rc, "stack.update.start", func(ctx context.Context, stack, service string) (*store.Update, error) {
 		ask := updates.Request{Stack: stack, Actor: rc.actor()}
 		if service != "" {
 			ask.Services = []string{service}

@@ -104,7 +104,7 @@ func TestAnUpdateReplacesTheContainerOfTheServiceOnly(t *testing.T) {
 	if err != nil || len(previous) != 1 || previous["app"].ID != older || previous["app"].Name != appImage {
 		t.Errorf("Previous images: %+v %v", previous, err)
 	}
-	if got := e.audited("stack.update", "%s %s %s %v%s"); !slices.Equal(got, []string{"admin stack.update.end blog trueapp: 010101010101 to 020202020202", "admin stack.update blog/app trueapp"}) {
+	if got := e.audited("stack.update", "%s %s %s %v%s"); !slices.Equal(got, []string{"admin stack.update.end blog trueapp: 010101010101 to 020202020202", "admin stack.update.start blog/app trueapp"}) {
 		t.Errorf("audit log: %q", got)
 	}
 

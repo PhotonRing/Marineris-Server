@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -69,16 +67,12 @@ func (m *Manager) volumesOf(ctx context.Context, st StoredStack) stackVolumes {
 		}
 	}
 	add(st.Compose, st.Env, false)
-	compose, err := os.ReadFile(filepath.Join(m.Dir(st.Name), "compose.yaml"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return out
-	}
-	env, eerr := os.ReadFile(filepath.Join(m.Dir(st.Name), ".env"))
-	if err != nil || eerr != nil && !errors.Is(eerr, fs.ErrNotExist) {
+	switch compose, env, err := m.lastDeployed(st.Name); {
+	case err == nil:
+		add(compose, env, true)
+	case !errors.Is(err, fs.ErrNotExist): // else it was never deployed
 		out.unread = true
-		return out
 	}
-	add(compose, env, true)
 	return out
 }
 

@@ -49,7 +49,7 @@ func TestUpdatesAreRefusedWithAnOlderComposeFile(t *testing.T) {
 	if len(e.stacks.calls) != 0 || updateShown(admin) != "none" {
 		t.Errorf("calls %q, update %s", e.stacks.calls, updateShown(admin))
 	}
-	if got, want := e.audited("stack.update", "%s %s %s %v%.0s"), []string{"admin stack.update blog false", "admin stack.update blog/app false"}; !slices.Equal(got, want) {
+	if got, want := e.audited("stack.update", "%s %s %s %v%.0s"), []string{"admin stack.update.start blog false", "admin stack.update.start blog/app false"}; !slices.Equal(got, want) {
 		t.Errorf("audit log: %q, want %q", got, want)
 	}
 	if got := oldComposeSaid(t, admin); got != updatesOld {
