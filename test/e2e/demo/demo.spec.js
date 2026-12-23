@@ -1030,8 +1030,6 @@ test('the update of a stack changes only what has a newer image, and says when n
   const summary = () => call(page, 'GET', '/api/stacks/media/services');
   const available = async () => (await summary()).services.filter((s) => s.update_check?.state === 'update_available').map((s) => s.name);
   const update = page.getByRole('button', { name: 'Update', exact: true });
-  await call(page, 'POST', '/api/updates/check');
-  await expect.poll(async () => (await summary()).last_check.running).toBe(false);
   const newer = await available();
   expect(newer.length).toBeGreaterThan(0);
   for (const [outcome, updated] of [['updated', newer], ['up_to_date', []]]) {
