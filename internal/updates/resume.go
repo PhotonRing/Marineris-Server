@@ -84,7 +84,7 @@ func (m *Manager) resume(ctx context.Context, op *operation, unread error) (outc
 		op.ReturnFailure = m.putTagsBack(ctx, op.Update)
 		return DownloadFailed
 	case unread != nil:
-		if op.Failure == nil {
+		if op.Step != StepReturning {
 			op.Failure = failure(nil, cutShort)
 		}
 		op.ReturnFailure = failure(nil, unread.Error())
@@ -98,7 +98,7 @@ func (m *Manager) resume(ctx context.Context, op *operation, unread error) (outc
 	op.checkMade(containers)
 	m.putFollowedTagsBack(ctx, op)
 	if op.Step == StepReturning {
-		return m.bringBackAll(ctx, op)
+		return m.update(ctx, op)
 	}
 	if op.allMade() {
 		op.StillFailing = nil // judged again

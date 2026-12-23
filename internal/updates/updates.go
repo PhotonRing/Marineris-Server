@@ -239,7 +239,12 @@ func (m *Manager) run(ctx context.Context, op *operation, how func(context.Conte
 	m.auditEnd(ctx, op.Update)
 }
 
+// update makes an Update from its step, which is waiting, downloading or, once
+// Marineris has restarted, returning.
 func (m *Manager) update(ctx context.Context, op *operation) (outcome string) {
+	if op.Step == StepReturning {
+		return m.bringBackAll(ctx, op)
+	}
 	if op.Step == StepWaiting {
 		// The Updates before this one may have moved its tags, and its containers
 		// lived on.
