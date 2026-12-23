@@ -96,6 +96,8 @@ type StacksAPI interface {
 	// PinVolumes names, in the file of a stack about to be renamed, the volumes
 	// it already has.
 	PinVolumes(ctx context.Context, name string, composeYAML []byte, deployed bool) ([]byte, error)
+	// FormerVolumes are those a stack about to be renamed takes along.
+	FormerVolumes(ctx context.Context, st stacks.StoredStack, deployed bool) (map[string]string, error)
 	// Move takes a stack down so that it can be deployed under another name. It
 	// can be stopped already.
 	Move(ctx context.Context, from, to string) error
@@ -109,6 +111,8 @@ type StacksAPI interface {
 	// LockedVolumes lists their volumes.
 	SetLocked(source func(context.Context) ([]stacks.LockedStack, error))
 	LockedVolumes(ctx context.Context) ([]stacks.LockedVolume, error)
+	// SetStored gives the source of all the stacks.
+	SetStored(source func(context.Context) ([]stacks.StoredStack, error))
 	// SetPortalHosts gives the source of the hosts no stack answers to.
 	SetPortalHosts(source func(context.Context) (map[string]bool, error))
 }
@@ -244,6 +248,7 @@ func New(d Deps) *Server {
 	s.detections = newDetectionCache()
 	if d.Stacks != nil {
 		d.Stacks.SetLocked(s.lockedStacks)
+		d.Stacks.SetStored(s.storedStacks)
 		d.Stacks.SetPortalHosts(s.currentPortalHosts)
 		if d.Docker != nil {
 			s.updates = updates.New(updates.Deps{Store: d.Store, Docker: d.Docker, Stacks: d.Stacks, Definition: s.stackDefinition, Clock: d.UpdateClock, Log: d.Log})

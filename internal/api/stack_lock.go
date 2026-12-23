@@ -99,6 +99,29 @@ func (s *Server) lockedStacks(ctx context.Context) ([]stacks.LockedStack, error)
 	return out, nil
 }
 
+// storedStacks gives package stacks all the stacks.
+func (s *Server) storedStacks(ctx context.Context) ([]stacks.StoredStack, error) {
+	list, err := s.Store.ListStacks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]stacks.StoredStack, 0, len(list))
+	for _, st := range list {
+		out = append(out, s.asStored(st))
+	}
+	return out, nil
+}
+
+// asStored is a stack for package stacks, without its file when its .env cannot
+// be unsealed: read without it, the file could say something else.
+func (s *Server) asStored(st *store.Stack) stacks.StoredStack {
+	out := stacks.StoredStack{Name: st.Name, FormerVolumes: st.FormerVolumes}
+	if env, err := s.stackEnv(st); err == nil {
+		out.Compose, out.Env = []byte(st.Compose), []byte(env)
+	}
+	return out
+}
+
 // changingStack waits for its turn to change a stack or its containers, then
 // refuses while an Update of the stack waits or runs. Every action that changes
 // one starts here, before it reads the stack, and keeps its turn until what it

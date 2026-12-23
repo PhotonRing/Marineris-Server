@@ -277,6 +277,8 @@ type fakeStacks struct {
 	server stacks.Docker
 	// locked is the source of the locked stacks the server gave.
 	locked func(context.Context) ([]stacks.LockedStack, error)
+	// stored is the source of all the stacks the server gave.
+	stored func(context.Context) ([]stacks.StoredStack, error)
 	// portalHosts is the source of the portal hosts the server gave.
 	portalHosts func(context.Context) (map[string]bool, error)
 	// engine runs the stacks made of its images.
@@ -295,6 +297,7 @@ func (f *fakeStacks) record(call string) {
 func (f *fakeStacks) manager() *stacks.Manager {
 	m := stacks.NewManager("/srv/marineris-test/stacks", "", []string{"/srv"}, []string{"marineris"}, f.server, "marineris-apps")
 	m.SetLocked(f.locked)
+	m.SetStored(f.stored)
 	m.SetPortalHosts(f.portalHosts)
 	return m
 }
@@ -303,6 +306,12 @@ func (f *fakeStacks) SetPortalHosts(source func(context.Context) (map[string]boo
 }
 func (f *fakeStacks) SetLocked(source func(context.Context) ([]stacks.LockedStack, error)) {
 	f.locked = source
+}
+func (f *fakeStacks) SetStored(source func(context.Context) ([]stacks.StoredStack, error)) {
+	f.stored = source
+}
+func (f *fakeStacks) FormerVolumes(ctx context.Context, st stacks.StoredStack, deployed bool) (map[string]string, error) {
+	return f.manager().FormerVolumes(ctx, st, deployed)
 }
 func (f *fakeStacks) LockedVolumes(ctx context.Context) ([]stacks.LockedVolume, error) {
 	return f.manager().LockedVolumes(ctx)

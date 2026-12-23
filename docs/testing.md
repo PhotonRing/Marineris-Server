@@ -47,6 +47,7 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - A file written in a volume without a name, still there after "Recreate", after
   "Apply changes", after a rename, and after "Stop" then "Deploy"; the same for a named volume,
   also when the stack is renamed while stopped.
+- A renamed stack deleted with its volumes: the ones with and without a name are gone.
 - CrowdSec's container refused by both listeners, also once Docker has given
   Marineris a new address.
 - A Ban listed, found by the search through its range too, enforced at the edge
