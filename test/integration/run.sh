@@ -107,12 +107,24 @@ remove_base() {
   as_root 'rm -rf /base/data /base/certs /base/compose /base/it.env /base/unfinished' && rmdir "$IT_BASE"
 }
 
+# The projects of the stacks the tests deployed, found by what is left of them: a
+# container, a network or a volume. Their name begins with "it-", and Marineris
+# started their containers: one started from another folder is someone else's.
+deployed() {
+  elsewhere=$(docker ps -a --format '{{.Label "com.docker.compose.project"}} {{.Label "com.docker.compose.project.working_dir"}}' |
+    awk -v ours=" $DATA/stacks/" 'index($0, ours) == 0 { print $1 }')
+  for kind in 'ps -a' 'network ls' 'volume ls'; do
+    # shellcheck disable=SC2086 # two words
+    docker $kind --format '{{.Label "com.docker.compose.project"}}'
+  done | grep '^it-' | sort -u | grep -vxF -- "$elsewhere" || true
+}
+
 # What the tests deploy or create beside the Marineris project. A label finds
 # the volumes and networks: a renamed stack keeps those of its first name.
 remove_deployed() {
-  docker rm -f -v it-web it-unsafe it-refusing it-oidc-app it-volumes >/dev/null 2>&1 || true
+  docker rm -f -v it-oidc-app >/dev/null 2>&1 || true
   docker ps -aq --filter 'name=^it-takes-address-' | xargs -r docker rm -f >/dev/null 2>&1 || true
-  for p in it-demo it-demo-renamed it-unsafe it-refusing it-update it-update-fails it-update-stack it-update-stack-fails it-update-cut it-update-killed it-old-compose it-volumes it-volumes-renamed it-films it-movies it-routes it-routes-second it-routes-third; do
+  for p in $(deployed); do
     docker ps -aq --filter "label=com.docker.compose.project=$p" | xargs -r docker rm -f -v >/dev/null 2>&1 || true
     docker network ls -q --filter "label=com.docker.compose.project=$p" | xargs -r docker network rm >/dev/null 2>&1 || true
     docker volume ls -q --filter "label=com.docker.compose.project=$p" | xargs -r docker volume rm >/dev/null 2>&1 || true
