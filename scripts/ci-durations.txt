@@ -8,6 +8,7 @@ stack-services 5
 stack-update 53
 stack-update-whole 60
 stack-update-cut-short 65
+stack-update-cleaning 27
 old-compose-file 39
 unnamed-volumes 7
 routes-follow-rename 9
