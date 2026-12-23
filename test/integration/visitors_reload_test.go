@@ -99,9 +99,10 @@ func aLargeHubIsReloaded(t *testing.T, a *api, secret string) {
 
 	files := regexp.MustCompile(`(?:src|href)="(/[^"]+)"`)
 	type image struct{ Icon string }
+	type brand struct{ Favicon, Logo, Background string }
 	// reload loads the page as c, twenty times. ask asks for what the page needs
 	// first, and gives the addresses of the brand's images and the tiles.
-	reload := func(who string, c *http.Client, ask func(want func(path string, status int) string) (map[string]string, []image)) {
+	reload := func(who string, c *http.Client, ask func(want func(path string, status int) string) (brand, []image)) {
 		t.Helper()
 		want := func(path string, status int) string {
 			t.Helper()
@@ -116,10 +117,8 @@ func aLargeHubIsReloaded(t *testing.T, a *api, secret string) {
 			for _, f := range files.FindAllStringSubmatch(want("/", 200), -1) {
 				paths = append(paths, f[1])
 			}
-			brand, shown := ask(want)
-			for _, name := range []string{"favicon", "logo", "background"} {
-				paths = append(paths, brand[name])
-			}
+			images, shown := ask(want)
+			paths = append(paths, images.Favicon, images.Logo, images.Background)
 			icons := 0
 			for _, tile := range shown {
 				if tile.Icon != "" {
@@ -147,10 +146,10 @@ func aLargeHubIsReloaded(t *testing.T, a *api, secret string) {
 			t.Fatalf("%v: %.200q", err, body)
 		}
 	}
-	reload("a Visitor", browser, func(want func(string, int) string) (map[string]string, []image) {
+	reload("a Visitor", browser, func(want func(string, int) string) (brand, []image) {
 		want("/api/meta", 302) // the page asks whether someone is signed in
 		var hub struct {
-			Brand map[string]string
+			Brand brand
 			Tiles []image
 		}
 		read(want("/api/visitors/hub", 200), &hub)
@@ -164,8 +163,8 @@ func aLargeHubIsReloaded(t *testing.T, a *api, secret string) {
 		}
 		return err
 	})
-	reload("a signed-in User", signedIn, func(want func(string, int) string) (map[string]string, []image) {
-		var meta struct{ Brand map[string]string }
+	reload("a signed-in User", signedIn, func(want func(string, int) string) (brand, []image) {
+		var meta struct{ Brand brand }
 		read(want("/api/meta", 200), &meta)
 		// Once a reload: twenty a minute is the rate limit of the sign-ins.
 		want("/api/auth/session", 200)
