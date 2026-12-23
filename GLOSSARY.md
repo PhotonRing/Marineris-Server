@@ -7,7 +7,7 @@ A person who can sign in, to the apps behind routes and to Marineris itself. The
 _Avoid_: account, Authelia user, Marineris account
 
 **Visitor**:
-A person who is not signed in, whether or not they are a User. A Visitor reaches the Public routes and, when it is open to them, the Hub.
+A person who is not signed in, whether or not they are a User. Someone who has given only their password is still one. A Visitor reaches the Public routes and, when it is open to them, the Hub.
 _Avoid_: guest, anonymous user
 
 **Administrator**:
@@ -46,11 +46,11 @@ The part of Marineris where a User manages their own password, second factor and
 _Avoid_: profile, settings
 
 **Marineris web interface**:
-The host serving the Hub and the Account to every User, and the settings to Administrators.
+The host serving the Hub and the Account to every User, and the settings to Administrators. Visitors get nothing from it but the Hub, once it is open to them.
 _Avoid_: Marineris UI, dashboard
 
 **Hub**:
-The home page listing the apps as tiles. Every User has access to it and sees only the apps they may open; Administrators also see the server widgets. When an Administrator has opened it to Visitors, they see it too, with only the apps shown to everyone.
+The home page listing the apps as tiles. Every User has access to it and sees only the apps they may open, except those hidden from it (see Hub visibility); Administrators also see the server widgets. When an Administrator has opened it to Visitors, they see it too, with only the apps shown to everyone.
 _Avoid_: dashboard (the status dashboard is a different page), home, public Hub (there is one Hub)
 
 ## Routes

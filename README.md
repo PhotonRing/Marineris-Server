@@ -14,9 +14,9 @@
 > certificates with DNS profiles, first-run setup, authentication and, since
 > 0.2.0, **users and groups** (invites and reset links without e-mail) and,
 > since 0.2.2, **per-route access** by user and group, since 0.2.3, **Proxy &
-> SSO editing**, since 0.2.5, **single sign-on for your apps** (OIDC clients)
-> and, since 0.2.6, **the CrowdSec page** (Bans, Detections, Trusted addresses)
-> are implemented. Stack updates, dashboard metrics, backups, web terminal,
+> SSO editing**, since 0.2.5, **single sign-on for your apps** (OIDC clients),
+> since 0.2.6, **the CrowdSec page** (Bans, Detections, Trusted addresses) and,
+> since 0.2.7, **the Hub for people who are not signed in** are implemented. Stack updates, dashboard metrics, backups, web terminal,
 > marketplace and disk manager come next (see [Roadmap](#roadmap)).
 
 <p align="center">
@@ -34,7 +34,9 @@
   and their Account.
 - **Hub.** A home page listing your apps as tiles (icon, name, subtitle — all
   customisable) with live widgets: server time, CPU, memory, disk, network and
-  uptime. The status dashboard can be the home page instead.
+  uptime. The status dashboard can be the home page instead. If you choose to,
+  people who are not signed in see it too, with only the public apps you decide
+  to show to everyone and a **Sign in** button.
 - **Your branding.** Name, accent colour, favicon, header icon and background,
   changed from Settings → Branding (the login page uses them too).
 - **One source of truth.** Marineris generates and applies the configuration of
@@ -68,8 +70,8 @@
 - **Routes.** Pick a container (its port is selected automatically), an external
   host (LAN appliance, other server) or a static folder / single-page app.
   Per-route access — **Public**, **Signed-in** (any User, Authelia 2FA) or
-  **Restricted** to the Users and Groups on the route's Allow-list (Authelia 2FA) — and
-  rate limits.
+  **Restricted** to the Users and Groups on the route's Allow-list (Authelia 2FA) —
+  who sees the app on the Hub, and rate limits.
 - **Single sign-on for your apps.** Apps that speak OpenID Connect, such as
   Nextcloud, Immich or Grafana, sign people in through Marineris: one password
   and one second factor. Presets fill in the settings and show what to paste into
@@ -178,7 +180,7 @@ Full guide: [docs/install.md](docs/install.md).
 | Phase | Scope |
 |---|---|
 | 1 ✅ | Repository, CI, compose stack, first-run setup, containers/stacks (stack page with per-service status, actions, editing of mounts, labels and more, icons), routes (public, 2FA or admins only), multi-domain certificates with DNS profiles, passkeys, branding from the UI, Proxy & SSO overview |
-| 2 | In this order: **users and groups** ✅ 0.2.0 (an Owner, administrators, invites and reset links that work without e-mail, users who only see the hub and their account); **per-route access** ✅ 0.2.2 by user and group (Restricted routes with an Allow-list of Users and Groups); **Proxy & SSO editing** ✅ 0.2.3 for the Owner and the administrators they delegate it to: Authelia settings from the UI (session lifetimes, login ban, password policy, optional e-mail notifier) and raw Caddy/Authelia edits kept across regenerations (validated overrides); **OIDC clients** ✅ 0.2.5 (apps sign their users in through Marineris, with presets, Restricted or open to any User); **CrowdSec UI** ✅ 0.2.6 (Bans, Detections, Trusted addresses, sharing); **stack updates** (an "update available" badge on each stack and service, checked by comparing the registry's image digest, and an Update button for one service or the whole stack: pull, recreate, roll back to the previous image if the health check fails; images pinned by digest are left alone); **status dashboard and alerts**, with per-service CPU, memory and network graphs on the stack page, collected by Marineris itself, and alerts in the UI, by e-mail or by webhook (ntfy, Gotify, Discord); **live log streaming**; mount options beyond read-only (tmpfs, bind propagation, volume sub-paths, NFS/CIFS volumes) |
+| 2 | In this order: **users and groups** ✅ 0.2.0 (an Owner, administrators, invites and reset links that work without e-mail, users who only see the hub and their account); **per-route access** ✅ 0.2.2 by user and group (Restricted routes with an Allow-list of Users and Groups); **Proxy & SSO editing** ✅ 0.2.3 for the Owner and the administrators they delegate it to: Authelia settings from the UI (session lifetimes, login ban, password policy, optional e-mail notifier) and raw Caddy/Authelia edits kept across regenerations (validated overrides); **OIDC clients** ✅ 0.2.5 (apps sign their users in through Marineris, with presets, Restricted or open to any User); **CrowdSec UI** ✅ 0.2.6 (Bans, Detections, Trusted addresses, sharing); **Hub for Visitors** ✅ 0.2.7 (people who are not signed in see the public apps you choose, off by default); **stack updates** in 0.2.8 (an "update available" badge on each stack and service, checked by comparing the registry's image digest, and an Update button for one service or the whole stack: pull, recreate, roll back to the previous image if the health check fails; images pinned by digest are left alone); **status dashboard and alerts**, with per-service CPU, memory and network graphs on the stack page, collected by Marineris itself, and alerts in the UI, by e-mail or by webhook (ntfy, Gotify, Discord); **live log streaming**; mount options beyond read-only (tmpfs, bind propagation, volume sub-paths, NFS/CIFS volumes) |
 | 3 | Backups (restic); **web terminal** inside containers (the stack page's Terminal tab: needs Docker `exec` through the socket proxy, with audit and step-up); stacks built from a Git repository or Dockerfile ("rebuild"); marketplace (Cosmos-compatible catalogs, compose templates, app icons); hub bookmarks to external sites |
 | 4 | Disk manager: SMART, mdadm RAID (incl. RAID10), privileged helper with a fixed command set |
 
