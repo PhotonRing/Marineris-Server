@@ -110,7 +110,7 @@ changes: the images the containers run, and where their names point.
    ([ADR 0008](adr/0008-a-failed-update-moves-the-tag-back.md)).
 
 Services that share the network, IPC or PID namespace of another, directly or not, are
-its **followers** (`stacks.WithFollowers`): Docker cuts them off when its container is
+its **Followers** (`stacks.WithFollowers`): Docker cuts them off when its container is
 replaced, or starts again. An Update and a return recreate them too. So does "Recreate",
 which Compose limits to the service (`internal/updates/followers.go`), and "Apply changes"
 for one that names the container it follows, which Compose does not see. They keep the
@@ -247,15 +247,26 @@ of the icons all end with the same name (`/image`): CrowdSec takes many differen
 names without a file extension, asked for within seconds, for a crawl. After a stack
 is deployed, Marineris looks up an icon for each service that has none on the
 dashboard-icons CDN (cdn.jsdelivr.net), by its `io.marineris.icon` label or
-its image name: the only request it makes without being asked to.
+its image name. The only other requests it makes to the internet by itself are those of the
+daily check ([Updates](#updates)).
 
 ## Networks
 
 All networks except `edge` (Caddy's internet side), `crowdsec` (hub updates)
-and `outbound` (Marineris → DNS provider APIs and test e-mails; Authelia → the
-SMTP server of the Server e-mail) are `internal: true`. Your
-applications join `marineris-apps`, shared only with Caddy; the stack policy refuses
-your stacks the other networks of Marineris, and the names its containers
+and `outbound` are `internal: true`. Through `outbound`, Authelia reaches the SMTP
+server of the Server e-mail, and Marineris:
+
+- the APIs of the DNS providers, and the SMTP server for test e-mails;
+- the servers of remote icons and the dashboard-icons CDN;
+- the registries of the images your stacks use, and the servers they name to give an
+  anonymous token (`internal/registry`);
+- GitHub, for the latest version of Marineris (`internal/release`).
+
+Icons, registries and GitHub are asked through `internal/publichttp`, which connects to
+public addresses only.
+
+Your applications join `marineris-apps`, shared only with Caddy; the stack policy
+refuses your stacks the other networks of Marineris, and the names its containers
 answer to (`marineris`, `authelia`, `crowdsec`, `marineris-*`). It also refuses
 them Marineris's volumes, its data folder and the folder it is started from.
 Marineris knows its own containers by their label together with their name.
@@ -266,16 +277,6 @@ only. After "Deploy", "Recreate" and a rename, Marineris attaches the containers
 the stack that a route which is on leads to, unless Caddy already shares a network
 with them. Routes follow a renamed stack at once, stopped or not: the names its
 file gives its containers tell which ones lead to it.
-
-## Volumes of stacks
-
-Docker files a volume under the name its stack had when it was created, for good, so
-that name does not tell whose the volume is. A stack deleted with its volumes leaves
-those that another stack names in its file (saved or last deployed) or took along when
-it was renamed, and those that any other container has, running or not; when the file of
-another stack cannot be read, all of them stay. The answer and the page say which ones,
-and why. For the same reason a new stack is refused a volume of another one that Compose
-would give it only because of its name: its file has to declare it `external` to share it.
 
 CrowdSec's API only reads its allowlists, and the socket proxy offers no `exec`.
 Trusted addresses therefore go through that file ([ADR
@@ -332,3 +333,13 @@ tries again at once, then every minute, also after its own restart; the
 Status dashboard shows Administrators the failure until it is fixed. Without an enabled
 client, Caddy's network is left alone, unless Marineris itself could not bring
 Caddy back.
+
+## Volumes of stacks
+
+Docker files a volume under the name its stack had when it was created, for good, so
+that name does not tell whose the volume is. A stack deleted with its volumes leaves
+those that another stack names in its file (saved or last deployed) or took along when
+it was renamed, and those that any other container has, running or not; when the file of
+another stack cannot be read, all of them stay. The answer and the page say which ones,
+and why. For the same reason a new stack is refused a volume of another one that Compose
+would give it only because of its name: its file has to declare it `external` to share it.

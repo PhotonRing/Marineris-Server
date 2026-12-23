@@ -43,7 +43,7 @@ once and leaves it up; `test/integration/run.sh --down` removes it. The next `--
   several times, in any order, also after a version with a newer database;
 - also replaces Caddy and CrowdSec (with empty volumes) after a run that failed or was
   killed;
-- starts a new stack when the certificates of the test CA are four days old, or when the
+- starts a new stack when the certificates of the test CA are five days old, or when the
   line of a part in `stack_test.go` ends with `// needs a new stack` (none does today).
 
 It works from any worktree: what the containers mount is copied to `~/.marineris-it`.

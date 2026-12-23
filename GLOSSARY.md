@@ -84,6 +84,14 @@ _Avoid_: upgrade (moving Marineris itself to a new version), pull, new version
 An Update Marineris makes by itself after its daily check, for the services an Administrator has chosen, one by one. In an Unsafe stack, only the Owner chooses them.
 _Avoid_: auto-pull, scheduled update
 
+**Pinned**:
+Said of an image that never has an Update, because the Compose file names it by its digest or says never to download it (`pull_policy: never`).
+_Avoid_: locked (a Stack is, see Unsafe stack), frozen
+
+**Follower**:
+A service that shares the network, IPC or PID namespace of another one, directly or through a third. It is recreated or restarted with the service it follows, because Docker would cut it off, and keeps the image it runs.
+_Avoid_: dependency (`depends_on` makes no Follower), child
+
 **Previous image**:
 The image a service ran before its last Update, kept so the service can return to it: by itself when the Update fails, or when an Administrator asks. Only the image returns, never the data.
 _Avoid_: backup, old version, rollback (of a configuration, see Proxy & SSO)
