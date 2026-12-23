@@ -495,6 +495,9 @@ networks:
 	// --- Apps reach the portal again once Caddy's container is recreated --
 	portalStaysReachable(t, a, secret)
 
+	// --- The Hub, opened to people who are not signed in -------------------
+	hubIsOpenedToVisitors(t, a, secret)
+
 	// --- Overview and audit ---------------------------------------------
 	ov := a.must("GET", "/api/overview", nil)
 	if ov["docker_ok"] != true {

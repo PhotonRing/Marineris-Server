@@ -1,6 +1,6 @@
 <script>
   import { onMount, untrack } from 'svelte';
-  import { app, loadMeta, loadSession, loadTheme, logout, applyTheme, refreshSession } from './lib/state.svelte.js';
+  import { app, loadMeta, loadHomeMeta, loadSession, loadTheme, loadVisitorsHub, logout, applyTheme, refreshSession } from './lib/state.svelte.js';
   import { onChanged, onSlow, onStepUp, onUnauthenticated } from './lib/api.js';
   import { path, link, navigate } from './lib/router.js';
   import SuspendedBanner from './components/SuspendedBanner.svelte';
@@ -10,6 +10,7 @@
   import Login from './pages/Login.svelte';
   import Dashboard from './pages/Dashboard.svelte';
   import Hub from './pages/Hub.svelte';
+  import VisitorsHub from './pages/VisitorsHub.svelte';
   import { get } from './lib/api.js';
   import Containers from './pages/Containers.svelte';
   import Stacks from './pages/Stacks.svelte';
@@ -112,7 +113,10 @@
     onSlow((n) => (app.slow = n));
     await loadTheme();
     try {
-      await loadMeta();
+      // Only the home page has something for people who are not signed in; any
+      // other asks for the sign-in.
+      if ($path === '/' && !(await loadHomeMeta()) && (await loadVisitorsHub())) return;
+      if (!app.meta) await loadMeta();
       if (app.meta.setup_complete) await loadSession();
     } finally {
       app.loading = false;
@@ -131,6 +135,8 @@
 
 {#if app.loading}
   <div class="center"><p class="muted">Loading…</p></div>
+{:else if app.visitorsHub}
+  <VisitorsHub hub={app.visitorsHub} />
 {:else if !app.meta}
   <div class="center"><div class="alert error">Cannot reach the Marineris API.</div></div>
 {:else if !app.meta.setup_complete && !app.session}

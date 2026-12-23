@@ -58,6 +58,9 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - The portal reached from a container that is only on the apps network, again
   after Caddy's container is recreated, and still without a way out to the
   internet.
+- The Hub opened to Visitors: the home page, its files and the Visitors' API
+  without a sign-in, the same and nothing more after the password alone, every
+  other page and endpoint sent to the portal, and all of it once closed.
 - The socket proxy's deny list.
 - Runtime hardening of every container.
 
@@ -73,6 +76,8 @@ One line per behaviour: a new test adds its own line, next to its subject.
   the next request, without signing in again.
 - A shorter session and an Authelia Override applied while the Owner stays
   signed in.
+- The Hub opened to Visitors: the apps shown to everyone, Sign in through
+  Authelia to the full Hub, `/settings` straight to the sign-in.
 - An OIDC sign-in to a small app that is only on the apps network and trusts
   only the stack's CA (`oidc-app/app.mjs`):
   - Consent remembered when the User asks for it, claims received, a wrong

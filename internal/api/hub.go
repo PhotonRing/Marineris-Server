@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -106,10 +106,32 @@ func (ir *iconResolver) url(rt *store.Route) string {
 	return "/api/hub/icons/" + strconv.FormatInt(rt.ID, 10) + "?v=" + strconv.FormatInt(version.UnixNano(), 36)
 }
 
+// hubRoutes are the routes shows admits, with the title and in the order of
+// their tiles.
+func (s *Server) hubRoutes(ctx context.Context, shows func(*store.Route) bool) ([]*store.Route, error) {
+	routes, err := s.Store.ListRoutes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	routes = slices.DeleteFunc(routes, func(rt *store.Route) bool { return !shows(rt) })
+	for _, rt := range routes {
+		if rt.Hub.Title == "" {
+			rt.Hub.Title = rt.Name
+		}
+	}
+	slices.SortStableFunc(routes, func(a, b *store.Route) int {
+		return strings.Compare(strings.ToLower(a.Hub.Title), strings.ToLower(b.Hub.Title))
+	})
+	return routes, nil
+}
+
+// tileURL is the address a tile opens.
+func tileURL(rt *store.Route) string { return "https://" + rt.Host + rt.PathPrefix + "/" }
+
 // handleHub returns the launcher tiles: every route on the User's Hub. The
 // system widgets are only for Administrators.
 func (s *Server) handleHub(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	routes, err := s.Store.ListRoutes(r.Context())
+	routes, err := s.hubRoutes(r.Context(), func(rt *store.Route) bool { return rt.OnUsersHub(rc.user) })
 	if err != nil {
 		return err
 	}
@@ -119,17 +141,8 @@ func (s *Server) handleHub(w http.ResponseWriter, r *http.Request, rc *reqCtx) e
 	}
 	tiles := []hubTile{}
 	for _, rt := range routes {
-		if !rt.OnUsersHub(rc.user) {
-			continue
-		}
-		t := hubTile{ID: rt.ID, Title: rt.Hub.Title, Subtitle: rt.Hub.Subtitle, URL: "https://" + rt.Host + rt.PathPrefix + "/", Auth: rt.Auth}
-		if t.Title == "" {
-			t.Title = rt.Name
-		}
-		t.Icon = ir.url(rt)
-		tiles = append(tiles, t)
+		tiles = append(tiles, hubTile{ID: rt.ID, Title: rt.Hub.Title, Subtitle: rt.Hub.Subtitle, URL: tileURL(rt), Icon: ir.url(rt), Auth: rt.Auth})
 	}
-	sort.SliceStable(tiles, func(i, j int) bool { return strings.ToLower(tiles[i].Title) < strings.ToLower(tiles[j].Title) })
 	st := rc.settings
 	widgets := []string{}
 	if rc.user.IsAdministrator() && st.HubWidgets != nil {

@@ -1,10 +1,11 @@
 // Global application state.
-import { get, post, api, setCsrf } from './api.js';
+import { get, post, api, setCsrf, SIGNED_OUT } from './api.js';
 import { createPasskey, getPasskey } from './webauthn.js';
 
 export const app = $state({
   meta: null, // { name, version, listener, setup_complete, ui_host }
   session: null, // { user, csrf_token, method, ... }
+  visitorsHub: null, // the Hub of someone who is not signed in, while it is open to them
   loading: true,
   toasts: [],
   stepUp: null, // pending step-up promise resolver
@@ -24,6 +25,34 @@ export function toast(message, kind = 'ok') {
 export async function loadMeta() {
   app.meta = await get('/api/meta');
   applyBrand(app.meta.brand);
+}
+
+// loadHomeMeta is loadMeta for the home page, which people who are not signed in
+// may open too: it returns false for them, when Authelia is in front. It asks
+// for what every start needs, not for /api/auth/session, whose rate limit is
+// the one of sign-ins: reloading the page often would use it up.
+export async function loadHomeMeta() {
+  try {
+    app.meta = await api('GET', '/api/meta', undefined, { redirect: 'manual' });
+  } catch (err) {
+    if (err.code === SIGNED_OUT) return false;
+    throw err;
+  }
+  applyBrand(app.meta.brand);
+  return true;
+}
+
+// loadVisitorsHub fills app.visitorsHub, the Hub of someone who is not signed
+// in; it returns false while the Hub is closed to them.
+export async function loadVisitorsHub() {
+  try {
+    const hub = await get('/api/visitors/hub');
+    applyBrand(hub.brand);
+    app.visitorsHub = hub;
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Branding chosen in Settings: page title, favicon, accent colour and hub

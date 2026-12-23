@@ -179,6 +179,9 @@ func TestUpgradeFrom026KeepsWhoSeesTheRoutes(t *testing.T) {
 		if _, err := db.Exec(string(schema)); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := db.Exec(`INSERT INTO settings(key, value) VALUES ('global', '{"setup_complete":true,"hub_title":"Olympus"}')`); err != nil {
+			t.Fatal(err)
+		}
 		now := time.Now().UTC()
 		for name, rt := range map[string]struct {
 			auth    string
@@ -200,5 +203,11 @@ func TestUpgradeFrom026KeepsWhoSeesTheRoutes(t *testing.T) {
 	}
 	if want := []string{"The blog: users", "The ops: hidden", "The photos: users"}; !slices.Equal(got, want) {
 		t.Errorf("after the upgrade: %q, want %q", got, want)
+	}
+	if st, err := e.store.GetSettings(t.Context()); err != nil || st.HubTitle != "Olympus" || st.HubOpenToVisitors {
+		t.Errorf("after the upgrade: %+v, %v; want the Hub closed to Visitors", st, err)
+	}
+	if r := e.edgeClient().do("GET", "/api/visitors/hub", nil); r.Status != 404 {
+		t.Errorf("a Visitor after the upgrade: %d", r.Status)
 	}
 }

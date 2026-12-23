@@ -30,7 +30,7 @@ func TestRouteTableGolden(t *testing.T) {
 		where := "both"
 		if r.LocalOnly {
 			where = "local"
-		} else if r.Access == Ticket {
+		} else if r.Access == Ticket || r.Access == Visitors {
 			where = "edge"
 		}
 		lines = append(lines, fmt.Sprintf("%-6s %-42s %-7s %-6s %s", r.Method, r.Pattern, r.Access, r.Who, where))
@@ -85,8 +85,8 @@ func TestAccessMatrix(t *testing.T) {
 	e := newEnv(t)
 	admin, _ := e.completeSetup()
 	for _, rt := range e.srv.Routes() {
-		if rt.Access == Public || rt.Access == SetupOnly || rt.Access == Ticket {
-			// Ticket routes: TestAddAutheliaPasskeyFromTheUI.
+		if rt.Access == Public || rt.Access == SetupOnly || rt.Access == Ticket || rt.Access == Visitors {
+			// Ticket routes: TestAddAutheliaPasskeyFromTheUI. Visitors: visitors_test.go.
 			continue
 		}
 		path := concrete(rt.Pattern)

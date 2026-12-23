@@ -207,6 +207,8 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, rc *r
 		HubTitle              string          `json:"hub_title"`
 		HubWidgets            []string        `json:"hub_widgets"`
 		HubBackground         bool            `json:"hub_background"`
+		// Left as it is when absent.
+		HubOpenToVisitors *bool `json:"hub_open_to_visitors"`
 		// Round-tripped from GET but changed on the CrowdSec page.
 		CrowdSecEnabled *bool `json:"crowdsec_enabled"`
 		// Round-tripped from GET but changed through PUT /api/branding.
@@ -260,6 +262,9 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, rc *r
 		}
 		next.HubWidgets = widgets
 		next.HubBackground = req.HubBackground
+	}
+	if req.HubOpenToVisitors != nil {
+		next.HubOpenToVisitors = *req.HubOpenToVisitors
 	}
 	ctx := r.Context()
 	if next.UIProtectWithAuthelia != rc.settings.UIProtectWithAuthelia || next.AuthSubdomain != rc.settings.AuthSubdomain {
@@ -319,6 +324,13 @@ func settingsDiff(a, b store.Settings) string {
 	}
 	if a.UIProtectWithAuthelia != b.UIProtectWithAuthelia {
 		out = append(out, "UI Authelia protection changed")
+	}
+	if a.HubOpenToVisitors != b.HubOpenToVisitors {
+		if b.HubOpenToVisitors {
+			out = append(out, "Hub: open to Visitors")
+		} else {
+			out = append(out, "Hub: closed to Visitors")
+		}
 	}
 	return strings.Join(out, "; ")
 }

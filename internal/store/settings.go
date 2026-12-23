@@ -47,6 +47,9 @@ type Settings struct {
 	HubTitle      string   `json:"hub_title"`
 	HubWidgets    []string `json:"hub_widgets"`
 	HubBackground bool     `json:"hub_background"`
+	// HubOpenToVisitors shows the Hub to people who are not signed in, with
+	// the routes shown to everyone only.
+	HubOpenToVisitors bool `json:"hub_open_to_visitors"`
 
 	// Shield
 	CrowdSecEnabled bool `json:"crowdsec_enabled"`

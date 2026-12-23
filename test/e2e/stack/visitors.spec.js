@@ -1,0 +1,88 @@
+// The Hub opened to people who are not signed in, on the real stack
+// (playwright.stack.config.js): what they see without signing in, and the way
+// to the full Hub through Authelia.
+import { test, expect } from '@playwright/test';
+import { DOMAIN, PASSWORD, PORTAL, UI, autheliaSignIn, freshCode, openSignIn, owner, ownerAPI, waitServed } from './helpers.js';
+
+test.describe.configure({ mode: 'serial' });
+
+const made = [];
+
+// Saves the general settings with the Hub open to Visitors, or not.
+async function setHub(call, open) {
+  await call('POST', '/api/auth/reauth', { password: PASSWORD, code: await freshCode(owner.secret) });
+  const settings = await call('GET', '/api/settings');
+  delete settings.setup_complete;
+  await call('PUT', '/api/settings', { ...settings, hub_open_to_visitors: open });
+}
+
+test.beforeAll(async ({ browser }) => {
+  test.setTimeout(10 * 60_000);
+  const { ctx, call } = await ownerAPI();
+  for (const [name, auth, visibility] of [['welcome', 'none', 'everyone'], ['quiet', 'none', 'users'], ['private', 'authelia', 'users']]) {
+    made.push(await call('POST', '/api/routes', {
+      name, host: `${name}.${DOMAIN}`, kind: 'container', target: { container: 'demo-hello', port: 80 }, auth, enabled: true, hub: { visibility },
+    }));
+  }
+  await setHub(call, true);
+  await ctx.dispose();
+  const page = await (await browser.newContext()).newPage();
+  await waitServed(page, UI, (p) => p.getByRole('link', { name: 'Sign in' }).waitFor({ timeout: 10_000 }).then(() => true, () => false));
+  await page.context().close();
+});
+
+// The suite's other files find the stack as it was.
+test.afterAll(async () => {
+  const { ctx, call } = await ownerAPI();
+  await setHub(call, false);
+  for (const r of made) await call('DELETE', `/api/routes/${r.id}`);
+  await ctx.dispose();
+});
+
+test('someone who is not signed in sees the apps shown to everyone, then signs in to their full Hub', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const problems = [];
+  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(m.text()); });
+  const asked = [];
+  page.on('request', (r) => asked.push(new URL(r.url()).pathname));
+
+  await page.goto(UI);
+  await expect(page.locator('a.tile')).toHaveText(['welcome']);
+  await expect(page.locator('a.tile')).toHaveAttribute('href', `https://welcome.${DOMAIN}/`);
+  await page.waitForLoadState('networkidle');
+  expect(asked.filter((p) => p.startsWith('/api/'))).toEqual(['/api/meta', '/api/visitors/hub']);
+  expect(problems).toEqual([]);
+  // Reloading often shows the same page: nothing it asks for has the rate limit
+  // of the sign-ins (20 a minute).
+  for (let i = 0; i < 25; i++) await page.reload();
+  await expect(page.locator('a.tile')).toHaveText(['welcome']);
+  expect(problems).toEqual([]);
+
+  // Sign in: the portal, two factors, then the full Hub.
+  await page.getByRole('link', { name: 'Sign in' }).click();
+  await page.waitForURL((u) => u.href.startsWith(PORTAL));
+  await autheliaSignIn(page, 'admin', PASSWORD, owner.secret);
+  await page.waitForURL(`${UI}/hub`);
+  await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
+  for (const name of ['welcome', 'quiet', 'private']) await expect(page.locator('a.tile', { hasText: name })).toBeVisible();
+
+  // Signed in, the home page is the full Hub.
+  problems.length = 0;
+  await page.goto(UI);
+  await expect(page.locator('a.tile', { hasText: 'private' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Sign in' })).toHaveCount(0);
+  expect(problems).toEqual([]);
+  await context.close();
+});
+
+test('another page goes straight to the sign-in, then opens', async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await openSignIn(page, `${UI}/settings`);
+  await autheliaSignIn(page, 'admin', PASSWORD, owner.secret);
+  await page.waitForURL(`${UI}/settings`);
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  await context.close();
+});
