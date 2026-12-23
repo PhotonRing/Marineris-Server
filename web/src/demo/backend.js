@@ -31,8 +31,8 @@ const notInDemo = (what) => fail(400, 'demo', `${what} needs a real server: not 
 const unconfirmed = () => (Date.now() - confirmedAt > 10 * 60000 ? fail(403, 'reauth_required', 'confirm your identity to continue') : null);
 const iso = () => new Date().toISOString();
 
-function audit(action, target, details = '') {
-  db.audit.unshift({ id: nextId++, at: iso(), actor: 'admin', ip: '203.0.113.24', action, target, success: true, details });
+function audit(action, target, details = '', success = true) {
+  db.audit.unshift({ id: nextId++, at: iso(), actor: 'admin', ip: '203.0.113.24', action, target, success, details });
 }
 
 // Every change goes through "validate, snapshot, apply" on the real server:
@@ -559,6 +559,9 @@ function crossesUpdate(method, pattern, p) {
   if (isUpdating(db.stacks.find((s) => s.name === name))) return fail(409, 'update_running', 'an update of this stack is running: it cannot be changed until the update is over');
 }
 
+// How long a step of an Update takes: enough to be read.
+const STEP = 2000;
+
 const later = (ms) => new Promise((done) => setTimeout(done, ms));
 
 // The Updates of the server, one at a time.
@@ -584,7 +587,7 @@ const runsOf = (s, service) => db.containers.find((c) => c.stack === s.name && c
 
 async function playReturn(s, name) {
   s.update = { ...s.update, step: 'returning' };
-  await later(2000);
+  await later(3 * STEP);
   const { image, previous } = s.remembered[name];
   s.remembered[name] = { image, left: { runs: runsOf(s, name), why: 'returned' } };
   db.images.local[image] = previous.runs;
@@ -595,25 +598,44 @@ async function playReturn(s, name) {
 
 async function playUpdate(s) {
   const now = (update) => { s.update = { ...s.update, ...update }; };
-  const over = (outcome, details) => {
+  const over = (outcome, details, success = true) => {
     now({ step: undefined, outcome, ended_at: iso() });
-    audit('stack.update.end', s.name, details);
+    audit('stack.update.end', s.name, details, success);
   };
+  const imageOf = (name) => parseServices(s.compose).find((d) => d.name === name).image;
   now({ step: 'downloading' });
-  await later(1000);
-  const updated = s.update.services.filter((name) => {
-    const { image } = parseServices(s.compose).find((d) => d.name === name);
-    askRegistry(db.images, image);
-    const check = checkState(db.images, image, db.containers.filter((c) => c.stack === s.name && c.service === name));
-    return check.state === 'update_available';
-  });
+  await later(STEP);
+  const states = Object.fromEntries(s.update.services.map((name) => {
+    askRegistry(db.images, imageOf(name));
+    return [name, checkState(db.images, imageOf(name), db.containers.filter((c) => c.stack === s.name && c.service === name)).state];
+  }));
+  // Docker tries what the registry says nothing of, and has no password either.
+  const refused = s.update.services.find((name) => states[name] === 'uncheckable');
+  if (refused) {
+    now({ failure: { service: refused, reason: `Error response from daemon: pull access denied for ${imageOf(refused).split(':')[0]}, repository does not exist or may require 'docker login'` } });
+    return over('download_failed', `nothing was replaced; ${refused}: ${s.update.failure.reason}`, false);
+  }
+  const updated = s.update.services.filter((name) => states[name] === 'update_available');
   if (!updated.length) return over('up_to_date', 'already up to date');
   now({ step: 'starting', updated });
-  await later(500);
+  await later(STEP);
   now({ step: 'watching' });
-  await later(1500);
+  await later(STEP);
+  const broken = updated.find((name) => db.images.registry[imageOf(name)]?.fails);
+  if (broken) {
+    now({ step: 'returning', failure: { service: broken, reason: db.images.registry[imageOf(broken)].fails } });
+    await later(STEP);
+    for (const name of updated) {
+      const image = imageOf(name);
+      const { previous } = s.remembered?.[name]?.image === image ? s.remembered[name] : {};
+      s.remembered = { ...s.remembered, [name]: { image, previous, left: { runs: db.images.answers[image].digest, why: 'update_failed' } } };
+    }
+    converge(s, updated, { applied: false });
+    over('returned', `${updated.join(', ')}; ${broken}: ${s.update.failure.reason}`, false);
+    return audit('stack.update.return', s.name, updated.join(', '));
+  }
   for (const name of updated) {
-    const { image } = parseServices(s.compose).find((d) => d.name === name);
+    const image = imageOf(name);
     s.remembered = { ...s.remembered, [name]: { image, previous: { runs: runsOf(s, name), replaced_at: iso() } } };
   }
   converge(s, updated, { applied: false, pull: true });

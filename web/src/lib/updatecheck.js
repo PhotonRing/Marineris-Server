@@ -22,7 +22,7 @@ const reasons = {
   too_many_requests: 'the registry had too many requests from this address',
 };
 
-const why = (reason) => reasons[reason] || reason;
+export const why = (reason) => reasons[reason] || reason;
 
 // label is the state in two or three words, note what explains it ('' when
 // there is nothing to add).
@@ -38,3 +38,8 @@ export function describeCheck(check, now = Date.now()) {
   }
   return { label, note: notes.join(' ') };
 }
+
+// What happened with the image the registry has now, when the service had it and
+// left it.
+const lefts = { update_failed: 'The last try failed', returned: 'You returned from it' };
+export const describeLeft = (check) => lefts[check?.left] || '';

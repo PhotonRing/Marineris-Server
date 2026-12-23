@@ -2,7 +2,8 @@
 // the comparison (same rules as internal/updatecheck). A digest is any text.
 
 // images is { registry, local, answers }, each by image name. The registry has
-// { digest }, or { reason } or { failure } when it gives none; the server has the
+// { digest }, with { fails } when that image does not start properly, or
+// { reason } or { failure } when it gives none; the server has the
 // images its containers run.
 export function images(containers, registry, answers) {
   return { registry, local: Object.fromEntries(containers.map((c) => [c.image, c.runs])), answers };

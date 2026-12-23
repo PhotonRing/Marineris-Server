@@ -192,13 +192,15 @@ export function seed() {
       containers,
       {
         'jellyfin/jellyfin:10.11': { digest: 'jellyfin of yesterday' },
+        // Its update fails, and it returns to the image it runs.
+        'ghcr.io/paperless-ngx/paperless-ngx:2.20': { digest: 'paperless of yesterday', fails: 'its healthcheck fails' },
         'mazzolino/restic:1.8': { failure: 'timeout' },
         'ghcr.io/mars-example/scanner:3': { reason: 'sign_in_required' },
       },
       {
         'jellyfin/jellyfin:10.11': { digest: 'jellyfin of yesterday', at: ago(300) },
         'fallenbagel/jellyseerr:2': { digest: 'fallenbagel/jellyseerr:2 today', at: ago(300) },
-        'ghcr.io/paperless-ngx/paperless-ngx:2.20': { digest: 'ghcr.io/paperless-ngx/paperless-ngx:2.20 today', at: ago(300) },
+        'ghcr.io/paperless-ngx/paperless-ngx:2.20': { digest: 'paperless of yesterday', at: ago(300) },
         'ghcr.io/mars-example/scanner:3': { reason: 'sign_in_required', at: ago(300) },
         'mazzolino/restic:1.8': { digest: 'mazzolino/restic:1.8 today', failure: 'timeout', at: ago(3180) },
         // Not checked yet: louislam/uptime-kuma:2.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeCheck } from './updatecheck.js';
+import { describeCheck, describeLeft } from './updatecheck.js';
 
 const now = Date.parse('2026-12-23T12:00:00Z');
 const describe = (check) => describeCheck(check, now);
@@ -22,4 +22,11 @@ test('a failed check keeps what was known, with its date', () => {
   assert.deepEqual(describe({ state: 'update_available', failure: 'timeout', checked_at: '2026-12-21T12:00:00Z' }),
     { label: 'Update available', note: 'The last check failed: the registry took too long to answer. This is what was known 2 days ago.' });
   assert.equal(describe({ state: 'not_checked', failure: 'no_network' }).note, 'The last check failed: the registry could not be reached.');
+});
+
+test('an update tried and left says which of the two happened', () => {
+  assert.equal(describeLeft({ state: 'update_available', left: 'update_failed' }), 'The last try failed');
+  assert.equal(describeLeft({ state: 'update_available', left: 'returned' }), 'You returned from it');
+  assert.equal(describeLeft({ state: 'update_available' }), '');
+  assert.equal(describeLeft(null), '');
 });

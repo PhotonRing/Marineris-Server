@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { shot, watch } from './helpers.js';
+import { shot, update, watch } from './helpers.js';
 
 const service = (page, name) => page.getByRole('navigation', { name: 'Services' }).getByRole('button', { name: new RegExp(`^${name}`) });
 const said = (page) => page.locator('.update-check');
@@ -18,8 +18,8 @@ for (const width of [1280, 390]) {
     await page.goto('./#/stacks');
     const row = (name) => page.getByRole('row').filter({ has: page.getByRole('link', { name: new RegExp(`^${name}`) }) });
     await expect(row('media').getByText('Update available')).toBeVisible();
-    await expect(row('documents')).toBeVisible();
-    await expect(page.getByText('Update available')).toHaveCount(1);
+    await expect(row('documents').getByText('Update available')).toBeVisible();
+    await expect(page.getByText('Update available')).toHaveCount(2);
     await shot(page, 'updates-list');
 
     // On the stack, in the list of services, on the service.
@@ -71,7 +71,7 @@ test('the badge goes once the service runs the newer image', async ({ page }) =>
   await page.getByRole('button', { name: 'Recreate', exact: true }).click();
   await expect(page.locator('.toast')).toContainText('jellyfin recreated');
   await expect(said(page)).toContainText('Update available');
-  await page.getByRole('button', { name: 'Update image', exact: true }).click();
+  await update(page, 'Update jellyfin');
   await expect(said(page)).toContainText('Up to date', { timeout: 15_000 });
   await expect(page.getByText('Update available')).toHaveCount(0);
   expect(problems).toEqual([]);

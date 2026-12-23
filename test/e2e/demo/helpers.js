@@ -20,6 +20,16 @@ export function watch(page) {
   return problems;
 }
 
+// Presses an "Update" button of a stack's page, or the one that returns a
+// service, and confirms.
+export async function update(page, name = 'Update') {
+  await page.getByRole('button', { name, exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^(Update|Return)$/ }).click();
+}
+
+// What a stack's page says of its last update.
+export const progress = (page) => page.getByRole('group', { name: 'Last update' });
+
 // The demo takes any password and code for a step-up.
 export async function confirmIdentity(page) {
   const dialog = page.getByRole('dialog').filter({ hasText: "Confirm it's you" });
