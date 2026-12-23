@@ -12,14 +12,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/photonring/marineris-server/internal/publichttp"
 )
 
 // MaxSize bounds an icon.
@@ -85,64 +84,9 @@ type Fetcher struct {
 	Client *http.Client
 }
 
-// publicIP reports whether ip may be contacted.
-func publicIP(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if !ip.IsValid() || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() || ip.IsUnspecified() || ip.IsInterfaceLocalMulticast() {
-		return false
-	}
-	for _, p := range []netip.Prefix{
-		netip.MustParsePrefix("100.64.0.0/10"), // carrier-grade NAT
-		netip.MustParsePrefix("192.0.0.0/24"),
-		netip.MustParsePrefix("198.18.0.0/15"),
-		netip.MustParsePrefix("240.0.0.0/4"),
-	} {
-		if p.Contains(ip) {
-			return false
-		}
-	}
-	return true
-}
-
 // NewFetcher returns a fetcher whose connections may only reach public IP
 // addresses (checked after DNS resolution, so DNS rebinding does not help).
-func NewFetcher() *Fetcher {
-	dialer := &net.Dialer{
-		Timeout: 5 * time.Second,
-		Control: func(_, address string, _ syscall.RawConn) error {
-			host, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return err
-			}
-			ip, err := netip.ParseAddr(host)
-			if err != nil || !publicIP(ip) {
-				return fmt.Errorf("icons: refusing to connect to non-public address %s", host)
-			}
-			return nil
-		},
-	}
-	tr := &http.Transport{
-		Proxy:                 nil,
-		DialContext:           dialer.DialContext,
-		TLSHandshakeTimeout:   5 * time.Second,
-		ResponseHeaderTimeout: 10 * time.Second,
-		MaxIdleConns:          2,
-	}
-	return &Fetcher{Client: &http.Client{
-		Transport: tr,
-		Timeout:   15 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 3 {
-				return errors.New("icons: too many redirects")
-			}
-			if req.URL.Scheme != "https" {
-				return errors.New("icons: redirect to a non-HTTPS URL")
-			}
-			return nil
-		},
-	}}
-}
+func NewFetcher() *Fetcher { return &Fetcher{Client: publichttp.NewClient(15 * time.Second)} }
 
 // Fetch downloads and validates an icon from an https URL.
 func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (string, []byte, error) {

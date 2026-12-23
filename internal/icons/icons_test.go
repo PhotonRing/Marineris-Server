@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"strings"
 	"testing"
 )
@@ -47,19 +46,6 @@ func TestSlug(t *testing.T) {
 	} {
 		if got := SuggestSlug(img); got != want {
 			t.Errorf("%s: got %q want %q", img, got, want)
-		}
-	}
-}
-
-func TestPublicIP(t *testing.T) {
-	for _, s := range []string{"127.0.0.1", "10.1.2.3", "192.168.1.1", "172.20.0.5", "169.254.169.254", "100.64.1.1", "::1", "fd00::1", "fe80::1", "0.0.0.0", "::ffff:127.0.0.1", "224.0.0.1"} {
-		if publicIP(netip.MustParseAddr(s)) {
-			t.Errorf("%s considered public", s)
-		}
-	}
-	for _, s := range []string{"1.1.1.1", "151.101.1.1", "2606:4700::1111"} {
-		if !publicIP(netip.MustParseAddr(s)) {
-			t.Errorf("%s considered private", s)
 		}
 	}
 }
