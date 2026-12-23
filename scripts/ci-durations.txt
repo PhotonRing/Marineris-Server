@@ -7,6 +7,7 @@ unknown-host 1
 stack-services 5
 stack-update 53
 stack-update-whole 60
+stack-update-cut-short 65
 old-compose-file 39
 unnamed-volumes 7
 routes-follow-rename 9

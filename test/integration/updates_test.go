@@ -345,11 +345,11 @@ func anUpdateCutShortIsConcluded(t *testing.T, a *api) {
 		id := strings.TrimSpace(docker(t, "ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project="+stack))
 		return strings.TrimSpace(docker(t, "inspect", "--format", format, id))
 	}
-	deploy := func(stack, grace string) {
+	deploy := func(stack, rest string) {
 		t.Helper()
 		docker(t, "tag", b.older, b.name)
 		a.must("POST", "/api/stacks", map[string]any{"name": stack, "compose": "services:\n  app:\n    image: " + b.name +
-			"\n    command: [sleep, infinity]\n    volumes: [/data]\n    stop_grace_period: " + grace + "\n"})
+			"\n    command: [sleep, infinity]\n    volumes: [/data]\n" + rest})
 		a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
 		docker(t, "exec", container(stack, "{{.Id}}"), "touch", "/data/kept")
 	}
@@ -408,7 +408,7 @@ func anUpdateCutShortIsConcluded(t *testing.T, a *api) {
 		docker(t, "exec", container(stack, "{{.Id}}"), "test", "-e", "/data/kept")
 	}
 
-	deploy(stack, "1s")
+	deploy(stack, "    stop_grace_period: 1s\n")
 	asked(stack, "watching")
 	b.newer = localImage(b.name)
 	app := container(stack, "{{.Id}}")
@@ -422,7 +422,7 @@ func anUpdateCutShortIsConcluded(t *testing.T, a *api) {
 	}
 
 	// sleep does not end when asked to: Docker is still waiting for it.
-	deploy(killed, "8s")
+	deploy(killed, "    stop_grace_period: 8s\n    healthcheck: {test: \"true\", interval: 1s}\n")
 	asked(killed, "starting")
 	time.Sleep(time.Second)
 	docker(t, "kill", "marineris")

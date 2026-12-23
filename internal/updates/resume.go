@@ -95,7 +95,7 @@ func (m *Manager) resume(ctx context.Context, op *operation, unread error) (outc
 		// Without them, what is recorded is not known to be there: all is redone.
 		m.Log.Warn("the containers of an update cut short could not be listed", "stack", op.Stack, "err", err)
 	}
-	m.checkMade(op, containers)
+	op.checkMade(containers)
 	m.putFollowedTagsBack(ctx, op)
 	if op.Step == StepReturning {
 		return m.bringBackAll(ctx, op)
@@ -121,7 +121,7 @@ func (m *Manager) resume(ctx context.Context, op *operation, unread error) (outc
 
 // checkMade forgets that containers were made when they are no longer there,
 // with those that share their namespaces.
-func (m *Manager) checkMade(op *operation, containers []docker.Container) {
+func (op *operation) checkMade(containers []docker.Container) {
 	var gone []string
 	for _, s := range op.Services {
 		image := s.Ran
