@@ -286,9 +286,10 @@ type Stack struct {
 	DeployedAt    *time.Time        `json:"deployed_at"`
 }
 
-// PendingChanges tells whether the stack was changed after its last deployment.
-// hasContainers: when it was never deployed, its containers come from a
-// deployment that failed, or from elsewhere, not from this file.
+// PendingChanges tells whether the stack has containers that its file may not
+// describe, or was changed after its last deployment. hasContainers: when no
+// deployment ever succeeded, its containers come from one that failed or from
+// elsewhere, and the file is still to be applied.
 func (st *Stack) PendingChanges(hasContainers bool) bool {
 	if st.DeployedAt == nil {
 		return hasContainers
