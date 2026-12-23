@@ -68,7 +68,7 @@ type UpdateService struct {
 	// Made: its new containers are made, on the images the step asks for. Unlike
 	// Replaced, it is recorded once done, and a return starts without it.
 	Made bool `json:"made,omitempty"`
-	// Stayed: the return failed, and it still runs New.
+	// Stayed: it could not be returned, and still runs New.
 	Stayed bool `json:"stayed,omitempty"`
 	// Apps are the names of its containers that were on the apps network.
 	Apps []string `json:"apps,omitempty"`

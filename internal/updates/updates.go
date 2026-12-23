@@ -272,7 +272,8 @@ func (m *Manager) run(ctx context.Context, op *operation, how func(context.Conte
 	if ctx.Err() != nil {
 		return // Marineris stops: nothing failed, and the record says where it was
 	}
-	if outcome == ReturnFailed {
+	// A service that did not work before is no failure, returned or not.
+	if outcome == ReturnFailed || outcome == Returned && len(op.StillFailing) > 0 {
 		if m.findStayed(ctx, op); ctx.Err() != nil {
 			return
 		}

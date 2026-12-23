@@ -317,6 +317,27 @@ func TestAReturnByHandThatChangesNothingCanBeAskedAgain(t *testing.T) {
 	s.wantRuns(ran(0))
 }
 
+// A stopped service that cannot return is no failure, but it has its image to
+// return to all the same.
+func TestAStoppedServiceThatCouldNotReturnKeepsItsImageToReturnTo(t *testing.T) {
+	t.Parallel()
+	s := newServiceEnv(t, "app , depends_on: [halted]", "halted ")
+	s.newer("app", unhealthy)
+	s.newer("halted", staysUp)
+	s.engine.halt("blog", "exited", "halted")
+	s.engine.replaceErr[ran(1)] = errors.New("exec: no such file")
+	if got := s.update(""); got != "returned (app: its healthcheck fails) [halted: exec: no such file]" {
+		t.Errorf("shown: %s", got)
+	}
+	if got := s.engine.running("blog", "halted"); got != newerOf(1) {
+		t.Errorf("the stopped service has %s", got)
+	}
+	s.wantRemembered("halted", ran(1)+", update_failed")
+	if got := s.audited("stack.update.return", "%.0s%.0s%.0s%v %s"); len(got) != 1 || got[0] != "true halted: stays on 212121212121, app: 202020202020 to 101010101010" {
+		t.Errorf("audit log: %q", got)
+	}
+}
+
 // --- What is refused --------------------------------------------------------
 
 func TestAReturnByHandKeepsWhatWasRefusedBefore(t *testing.T) {

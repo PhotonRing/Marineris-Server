@@ -34,15 +34,12 @@ func replacedBy(u *store.Update, before, after map[string]store.ServiceImages) (
 		if s.New == "" {
 			continue
 		}
-		switch p := before[s.Name].Previous; {
-		case u.Outcome == Updated && p != nil:
+		p, now := before[s.Name].Previous, after[s.Name].Previous
+		if p != nil && (u.Outcome == Updated || s.Stayed && now != nil && now.ID != p.ID) {
 			out = append(out, p.ID)
-		case u.Outcome == Returned:
+		}
+		if u.Outcome == Returned && !s.Stayed {
 			out = append(out, s.New)
-		case u.Outcome == ReturnFailed && p != nil:
-			if now := after[s.Name].Previous; now != nil && now.ID != p.ID {
-				out = append(out, p.ID)
-			}
 		}
 	}
 	return out

@@ -69,8 +69,8 @@ func (m *Manager) tagAgain(ctx context.Context, op *operation, id, name string) 
 	return err
 }
 
-// findStayed records which services still run their newer image after a return
-// that failed, and says so in its failure: they may not all have.
+// findStayed records which services still run their newer image after a return,
+// and says so in its failure, if any: the others may be back.
 func (m *Manager) findStayed(ctx context.Context, op *operation) {
 	var containers []docker.Container
 	err := m.insist(ctx, op, func(ctx context.Context) (err error) {
