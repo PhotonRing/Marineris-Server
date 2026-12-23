@@ -109,6 +109,14 @@ changes: the images the containers run, and where their names point.
    later "Recreate" keeps it, and the service is recreated and watched once more
    ([ADR 0008](adr/0008-a-failed-update-moves-the-tag-back.md)).
 
+Services that share the network, IPC or PID namespace of another, directly or not, are
+its **followers** (`stacks.WithFollowers`): Docker cuts them off when its container is
+replaced, or starts again. An Update and a return recreate them too. So does "Recreate",
+which Compose limits to the service (`internal/updates/followers.go`), and "Apply changes"
+for one that names the container it follows, which Compose does not see. They keep the
+image they run, and one that was stopped is not started. When the service is started or
+restarted, those that run are restarted. The services answer lists them (`followers`).
+
 An Administrator can also return one service to its Previous image later (`return.go`).
 It is the fourth step alone, recorded and refused like an Update; when that image does
 not start either, nothing else is tried. The service then has no Previous image.

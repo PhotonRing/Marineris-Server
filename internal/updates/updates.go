@@ -120,6 +120,9 @@ type Manager struct {
 	// mayChangeImages is the last answer to CheckCompose.
 	mayChangeImages atomic.Bool
 
+	// replacing is held while containers are replaced (replace).
+	replacing sync.Mutex
+
 	mu sync.Mutex
 	// last is closed when the last Update of the queue is over.
 	last chan struct{}

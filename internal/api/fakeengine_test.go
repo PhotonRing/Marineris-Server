@@ -122,8 +122,17 @@ type engineContainer struct {
 	// attached to the apps network.
 	name     string
 	routable bool
-	// joined are the containers whose namespaces it was made in, by service.
-	joined map[string]string
+	// starts counts its starts: each one makes its namespaces anew. joined are
+	// the containers whose namespaces it shares, by service, and the start of
+	// each it joined them at.
+	starts int
+	joined map[string]namespaces
+}
+
+// namespaces are those of one start of a container.
+type namespaces struct {
+	id    string
+	start int
 }
 
 func newFakeEngine() *fakeEngine {
@@ -234,6 +243,7 @@ func (f *fakeEngine) list() []docker.Container {
 	for _, c := range f.containers {
 		out = append(out, f.summary(c))
 	}
+	slices.SortStableFunc(out, func(a, b docker.Container) int { return strings.Compare(a.Name, b.Name) }) // as docker.Client.List
 	return out
 }
 
@@ -408,11 +418,11 @@ func (f *fakeEngine) replace(stack string, images []stacks.ServiceImage, force b
 			continue
 		}
 		f.containers = slices.DeleteFunc(f.containers, own)
-		joined := map[string]string{}
+		joined := map[string]namespaces{}
 		for _, shared := range i.Shares {
 			for _, c := range f.containers {
 				if c.stack == stack && c.service == shared {
-					joined[shared] = c.id
+					joined[shared] = namespaces{c.id, c.starts}
 				}
 			}
 		}
@@ -428,8 +438,12 @@ func (f *fakeEngine) replace(stack string, images []stacks.ServiceImage, force b
 // does.
 func sharedFirst(images []stacks.ServiceImage) []stacks.ServiceImage {
 	var out []stacks.ServiceImage
+	is := func(name string) func(stacks.ServiceImage) bool {
+		return func(o stacks.ServiceImage) bool { return o.Service == name }
+	}
+	// One that is not among them has its container already.
 	made := func(name string) bool {
-		return slices.ContainsFunc(out, func(o stacks.ServiceImage) bool { return o.Service == name })
+		return slices.ContainsFunc(out, is(name)) || !slices.ContainsFunc(images, is(name))
 	}
 	for len(out) < len(images) {
 		for _, i := range images {
@@ -441,14 +455,49 @@ func sharedFirst(images []stacks.ServiceImage) []stacks.ServiceImage {
 	return out
 }
 
+// acts starts, stops or restarts a container, by its name, as Docker does: one
+// that shares the namespaces of another needs that one, by its ID, to run.
+func (f *fakeEngine) acts(name, action string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := slices.IndexFunc(f.containers, func(c *engineContainer) bool { return f.summary(c).Name == name })
+	if n < 0 {
+		return nil // not one of the engine's
+	}
+	c := f.containers[n]
+	if action == "stop" {
+		c.state = "exited"
+		return nil
+	}
+	if action == "start" && c.state == "" {
+		return nil
+	}
+	c.state = "exited"
+	for service, at := range c.joined {
+		shared := slices.IndexFunc(f.containers, func(o *engineContainer) bool { return o.id == at.id })
+		if shared < 0 {
+			return errors.New("No such container: " + at.id)
+		}
+		if f.containers[shared].state != "" {
+			return errors.New("cannot join the namespace of a non running container: " + at.id)
+		}
+		c.joined[service] = namespaces{at.id, f.containers[shared].starts}
+	}
+	c.state, c.started = "", f.clock.Now()
+	c.starts++
+	return nil
+}
+
 // cutOff are the services of a stack left in the namespace of a container that
-// is gone.
+// is gone or, when they run, that was started again since.
 func (f *fakeEngine) cutOff(stack string) (out []string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, c := range f.containers {
-		for _, id := range c.joined {
-			if c.stack == stack && !slices.ContainsFunc(f.containers, func(o *engineContainer) bool { return o.id == id }) {
+		for _, at := range c.joined {
+			if c.stack == stack && !slices.ContainsFunc(f.containers, func(o *engineContainer) bool {
+				return o.id == at.id && (o.starts == at.start || c.state != "")
+			}) {
 				out = append(out, c.service)
 			}
 		}

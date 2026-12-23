@@ -556,7 +556,7 @@ function stackServices(s) {
     const icon = db.serviceIcons.get(`${s.name}/${d.name}`) || '';
     const route = db.routes.find((r) => r.kind === 'container' && containers.some((c) => c.name === r.target.container));
     if (route && !routed) routed = d.name;
-    return { ...d, icon, icon_source: icon ? 'custom' : '', state: containersState(containers), containers, ...updatesOf(s, d, containers), pinned: isPinned(d.image), automatic: automatic.includes(d.name) && !isPinned(d.image) };
+    return { ...d, icon, icon_source: icon ? 'custom' : '', state: containersState(containers), containers, followers: [], ...updatesOf(s, d, containers), pinned: isPinned(d.image), automatic: automatic.includes(d.name) && !isPinned(d.image) };
   });
   const main = defs.find((d) => d.labels.some((l) => l.key === 'io.marineris.main' && l.value === 'true'))?.name || routed || defs[0]?.name || '';
   for (const v of services) v.main = v.name === main;

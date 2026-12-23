@@ -67,6 +67,12 @@ export async function updateResults(page) {
   await expect(page.getByText('is no longer on the server: there is nothing to return to.')).toBeVisible();
   await page.getByRole('button', { name: 'Logs of app' }).click();
   await expect(page.locator('pre.logs')).toHaveText('logs of app');
+  // What a recreation does to the others is said before.
+  given = { services: [service('app', { followers: ['database', 'worker'] }), service('database')] };
+  await page.reload();
+  await expect(page.getByText('restarting app does the same to database and worker, which share its network or its processes.')).toBeVisible();
+  await fits(page);
+  await shots(page, 'state-followers');
   // A good result is no news after a day.
   given = { update: { ...ended, outcome: 'updated', ended_at: ago(1500) } };
   await page.reload();

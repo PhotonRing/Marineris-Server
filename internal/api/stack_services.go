@@ -71,6 +71,10 @@ type serviceView struct {
 	// Automatic: it is chosen for Automatic updates, which a Pinned one never is.
 	Automatic bool `json:"automatic"`
 	Pinned    bool `json:"pinned"`
+	// Followers are the services with a container that share its network, IPC or
+	// PID namespace, directly or not: what recreates or restarts it does the same
+	// to them.
+	Followers []string `json:"followers"`
 }
 
 type stackSummary struct {
@@ -125,7 +129,7 @@ func (s *Server) stackServices(ctx context.Context, st *store.Stack, containers 
 	}
 	firstRouted := ""
 	for _, def := range defs {
-		v := serviceView{Service: def, Containers: []docker.Container{}}
+		v := serviceView{Service: def, Containers: []docker.Container{}, Followers: []string{}}
 		for _, c := range containers {
 			if c.Stack == st.Name && c.Service == def.Name {
 				v.Containers = append(v.Containers, c)
@@ -220,6 +224,7 @@ func (s *Server) handleStackServices(w http.ResponseWriter, r *http.Request, rc 
 			return err
 		}
 	}
+	s.addFollowers(ctx, st, sum.Services)
 	for i := range sum.Services {
 		if state, known := checks[st.Name][sum.Services[i].Name]; known {
 			sum.Services[i].Check = &state
@@ -342,7 +347,8 @@ func hasContainers(cs []docker.Container, stack string) bool {
 	return slices.ContainsFunc(cs, func(c docker.Container) bool { return c.Stack == stack })
 }
 
-// recreate recreates services of a stack (Manager.Recreate). The caller has the
+// recreate recreates services of a stack (Manager.Recreate), then those that
+// share a namespace of one of them (updates.Followers). The caller has the
 // stack's turn, and read the stack in it. pending: the stack has changes that
 // these services may not be the only ones to need; it then still has them
 // afterwards, unless every service was recreated.
@@ -352,14 +358,22 @@ func (s *Server) recreate(r *http.Request, rc *reqCtx, st *store.Stack, env stri
 	if err != nil {
 		return err
 	}
+	followers, err := s.followersBefore(ctx, st, env, accepted)
+	if err != nil {
+		return err
+	}
 	downloaded := s.downloading(ctx, st)
-	err = s.Stacks.Recreate(ctx, st.Name, []byte(st.Compose), []byte(env), accepted, services)
+	var followed []string
+	var left error // of the followers: the services themselves are recreated
+	if err = s.Stacks.Recreate(ctx, st.Name, []byte(st.Compose), []byte(env), accepted, services); err == nil {
+		followed, left = followers.Recreate(ctx)
+	}
 	downloaded(ctx)
 	target := st.Name
 	if len(services) == 1 {
 		target += "/" + services[0]
 	}
-	s.audit(r, rc, "stack.recreate", target, err == nil, errString(err))
+	s.audit(r, rc, "stack.recreate", target, err == nil && left == nil, recreatedToo(followed, errors.Join(err, left)))
 	if err != nil {
 		return dockerErr(err)
 	}
@@ -367,15 +381,17 @@ func (s *Server) recreate(r *http.Request, rc *reqCtx, st *store.Stack, env stri
 	if err != nil {
 		return err
 	}
-	if !pending || len(services) == len(defs) {
-		services = nil
+	if !pending || !slices.ContainsFunc(defs, func(d stacks.Service) bool {
+		return !slices.Contains(services, d.Name) && !slices.Contains(followed, d.Name)
+	}) {
+		services, followed = nil, nil
 	}
-	if err := s.markApplied(ctx, st, services...); err != nil {
+	if err := s.markApplied(ctx, st, services, followed); err != nil {
 		return err
 	}
 	s.fetchServiceIcons(st)
 	s.attachRouted(ctx, st.Name)
-	return nil
+	return leftBehind(left)
 }
 
 // handleServiceAction starts, stops or restarts the containers of a service,
@@ -427,6 +443,11 @@ func (s *Server) handleServiceAction(action string) func(http.ResponseWriter, *h
 		if n == 0 {
 			return &Error{Status: http.StatusConflict, Code: "not_deployed", Message: "the service has no container: deploy the stack first"}
 		}
+		if startsAgain(cs, action, func(c docker.Container) bool { return c.Stack == st.Name && c.Service == svc }) {
+			if err := s.restartFollowers(ctx, r, rc, st, cs, []string{svc}); err != nil {
+				return err
+			}
+		}
 		return ok(w, map[string]bool{"ok": true})
 	}
 }
@@ -450,12 +471,10 @@ func (s *Server) handleStackRestart(w http.ResponseWriter, r *http.Request, rc *
 	if err != nil {
 		return dockerErr(err)
 	}
-	for _, c := range cs {
-		if c.Stack == st.Name {
-			if err := s.Docker.Action(ctx, c.Name, "restart"); err != nil {
-				s.audit(r, rc, "stack.restart", st.Name, false, err.Error())
-				return dockerErr(err)
-			}
+	for _, c := range s.ownInOrder(ctx, st, cs) {
+		if err := s.Docker.Action(ctx, c.Name, "restart"); err != nil {
+			s.audit(r, rc, "stack.restart", st.Name, false, err.Error())
+			return dockerErr(err)
 		}
 	}
 	s.audit(r, rc, "stack.restart", st.Name, true, "")
@@ -720,7 +739,7 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 			s.audit(r, rc, "stack.deploy", newName, false, err.Error())
 			return dockerErr(err)
 		}
-		if err := s.markApplied(ctx, &next); err != nil {
+		if err := s.markApplied(ctx, &next, nil, nil); err != nil {
 			return err
 		}
 		s.fetchServiceIcons(&next)
@@ -758,9 +777,11 @@ func (s *Server) handleStackStart(w http.ResponseWriter, r *http.Request, rc *re
 		return dockerErr(err)
 	}
 	n := 0
-	for _, c := range cs {
-		if c.Stack == st.Name && c.State != "running" {
+	var started []string
+	for _, c := range s.ownInOrder(ctx, st, cs) {
+		if c.State != "running" {
 			n++
+			started = append(started, c.Service)
 			if err := s.Docker.Action(ctx, c.Name, "start"); err != nil {
 				s.audit(r, rc, "stack.start", st.Name, false, err.Error())
 				return dockerErr(err)
@@ -768,6 +789,9 @@ func (s *Server) handleStackStart(w http.ResponseWriter, r *http.Request, rc *re
 		}
 	}
 	s.audit(r, rc, "stack.start", st.Name, true, strconv.Itoa(n)+" containers started")
+	if err := s.restartFollowers(ctx, r, rc, st, cs, started); err != nil {
+		return err
+	}
 	return ok(w, map[string]bool{"ok": true})
 }
 

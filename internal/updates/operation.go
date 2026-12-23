@@ -21,29 +21,7 @@ type operation struct {
 }
 
 func (m *Manager) operation(ctx context.Context, def stacks.Definition, u *store.Update) *operation {
-	return &operation{Update: u, def: def, images: inOrder(m.Stacks.Images(ctx, def.Name, def.Compose, def.Env))}
-}
-
-// inOrder puts each service after those it needs.
-func inOrder(images []stacks.ServiceImage) []stacks.ServiceImage {
-	var out []stacks.ServiceImage
-	seen := map[string]bool{}
-	var add func(name string)
-	add = func(name string) {
-		n := slices.IndexFunc(images, func(i stacks.ServiceImage) bool { return i.Service == name })
-		if n < 0 || seen[name] {
-			return
-		}
-		seen[name] = true
-		for _, needed := range images[n].Needs {
-			add(needed)
-		}
-		out = append(out, images[n])
-	}
-	for _, i := range images {
-		add(i.Service)
-	}
-	return out
+	return &operation{Update: u, def: def, images: stacks.InOrder(m.Stacks.Images(ctx, def.Name, def.Compose, def.Env))}
 }
 
 // before describes services as they are now, all those that have a container
@@ -144,19 +122,8 @@ func (m *Manager) addFollowers(ctx context.Context, op *operation, containers []
 	return nil
 }
 
-// withFollowers adds to services those that share a namespace of one of them,
-// directly or not.
 func (op *operation) withFollowers(services []string) []string {
-	out := slices.Clone(services)
-	for grown := true; grown; {
-		grown = false
-		for _, i := range op.images {
-			if !slices.Contains(out, i.Service) && slices.ContainsFunc(i.Shares, func(name string) bool { return slices.Contains(out, name) }) {
-				out, grown = append(out, i.Service), true
-			}
-		}
-	}
-	return out
+	return stacks.WithFollowers(op.images, services)
 }
 
 // waves groups the services chosen: each wave needs only services of those

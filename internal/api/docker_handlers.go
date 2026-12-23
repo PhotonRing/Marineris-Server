@@ -108,16 +108,16 @@ func (s *Server) handleContainerLogs(w http.ResponseWriter, r *http.Request, rc 
 }
 
 // changingContainer is changingStack for the stack a container belongs to, if
-// any.
-func (s *Server) changingContainer(ctx context.Context, ref string) (end func(), err error) {
-	c, err := s.Docker.Inspect(ctx, ref)
-	if err != nil {
-		return nil, dockerErr(err)
+// any. It returns the container as it was before its turn.
+func (s *Server) changingContainer(ctx context.Context, ref string) (c *docker.Detail, end func(), err error) {
+	if c, err = s.Docker.Inspect(ctx, ref); err != nil {
+		return nil, nil, dockerErr(err)
 	}
 	if c.Stack == "" {
-		return func() {}, nil
+		return c, func() {}, nil
 	}
-	return s.changingStack(ctx, c.Stack)
+	end, err = s.changingStack(ctx, c.Stack)
+	return c, end, err
 }
 
 func (s *Server) handleContainerAction(action string) func(http.ResponseWriter, *http.Request, *reqCtx) error {
@@ -129,15 +129,32 @@ func (s *Server) handleContainerAction(action string) func(http.ResponseWriter, 
 		if err != nil {
 			return err
 		}
-		end, err := s.changingContainer(r.Context(), ref)
+		c, end, err := s.changingContainer(r.Context(), ref)
 		if err != nil {
 			return err
 		}
 		defer end()
-		err = s.Docker.Action(r.Context(), ref, action)
+		ctx := context.WithoutCancel(r.Context())
+		// Without a stack of Marineris, nothing says what follows it.
+		st, err := s.Store.GetStack(ctx, c.Stack)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		var before []docker.Container
+		if st != nil && action != "stop" {
+			if before, err = s.Docker.List(ctx); err != nil {
+				return dockerErr(err)
+			}
+		}
+		err = s.Docker.Action(ctx, ref, action)
 		s.audit(r, rc, "container."+action, ref, err == nil, "")
 		if err != nil {
 			return dockerErr(err)
+		}
+		if startsAgain(before, action, func(o docker.Container) bool { return o.ID == c.ID }) {
+			if err := s.restartFollowers(ctx, r, rc, st, before, []string{c.Service}); err != nil {
+				return err
+			}
 		}
 		return ok(w, map[string]bool{"ok": true})
 	}
@@ -151,7 +168,7 @@ func (s *Server) handleContainerRemove(w http.ResponseWriter, r *http.Request, r
 	if err != nil {
 		return err
 	}
-	end, err := s.changingContainer(r.Context(), ref)
+	_, end, err := s.changingContainer(r.Context(), ref)
 	if err != nil {
 		return err
 	}
@@ -514,18 +531,29 @@ func (s *Server) handleStackDeploy(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return err
 	}
+	followers, err := s.followersBefore(ctx, st, env, accepted)
+	if err != nil {
+		return err
+	}
 	downloaded := s.downloading(ctx, st)
-	err = s.Stacks.Deploy(ctx, st.Name, []byte(st.Compose), []byte(env), accepted)
+	var followed []string
+	var left error // of the followers: the stack is deployed
+	if err = s.Stacks.Deploy(ctx, st.Name, []byte(st.Compose), []byte(env), accepted); err == nil {
+		followed, left = followers.Recreate(ctx)
+	}
 	downloaded(ctx)
-	s.audit(r, rc, "stack.deploy", st.Name, err == nil, errString(err))
+	s.audit(r, rc, "stack.deploy", st.Name, err == nil && left == nil, recreatedToo(followed, errors.Join(err, left)))
 	if err != nil {
 		return dockerErr(err)
 	}
-	if err := s.markApplied(ctx, st); err != nil {
+	if err := s.markApplied(ctx, st, nil, nil); err != nil {
 		return err
 	}
 	s.fetchServiceIcons(st)
 	s.attachRouted(ctx, st.Name)
+	if left != nil {
+		return leftBehind(left)
+	}
 	return ok(w, map[string]bool{"ok": true})
 }
 

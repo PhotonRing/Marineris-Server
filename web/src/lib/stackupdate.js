@@ -136,6 +136,13 @@ const pinned = (service) => service.update_check?.state === 'pinned';
 export const concerned = (services, name = '') =>
   services.filter((s) => (name ? s.name === name : s.containers.length && !pinned(s))).map((s) => ({ ...s, crashOnly: s.containers.some(lacksHealthcheck) }));
 
+// What else is recreated or restarted with a service: those that share its
+// network, IPC or PID namespace. '' without any.
+export function sayFollowers({ name, followers = [] }) {
+  if (!followers.length) return '';
+  return `Recreating, updating or restarting ${name} does the same to ${list(followers)}, which ${many(followers, 'shares', 'share')} its network or its processes.`;
+}
+
 const PENDING = 'compose.yaml was saved but not applied: press “Apply changes” first';
 
 // Why neither an update nor a return can start; '' when one can.

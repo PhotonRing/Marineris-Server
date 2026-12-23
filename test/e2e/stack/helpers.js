@@ -154,7 +154,13 @@ export async function newUser(browser, call, { username, password, groups = [] }
   const secret = (await page.locator('#secret').textContent()).trim();
   await page.getByLabel('Code').fill(await freshCode(secret));
   await page.getByRole('button', { name: /^Join / }).click();
-  await page.waitForURL((u) => !u.pathname.startsWith('/marineris-link'), { timeout: 60_000 });
+  const joined = page.waitForURL((u) => !u.pathname.startsWith('/marineris-link'), { timeout: 60_000 });
+  // Chromium runs on the machine of the containers: it drops its requests when
+  // one of them starts or stops (net::ERR_NETWORK_CHANGED). The User may be
+  // there all the same: the Owner's API, which is not asked by Chromium, knows.
+  const lost = page.getByRole('status').getByText('Failed to fetch').waitFor({ timeout: 60_000 }).then(() =>
+    expect.poll(async () => (await call('GET', '/api/users')).map((u) => u.username), { message: 'the request to join was lost' }).toContain(username));
+  await Promise.any([joined, lost]).catch((err) => { throw err.errors[0]; });
   await context.close();
   return secret;
 }
