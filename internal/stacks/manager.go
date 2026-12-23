@@ -20,6 +20,7 @@ import (
 	"github.com/docker/cli/cli/flags"
 	"github.com/docker/compose/v5/pkg/api"
 	"github.com/docker/compose/v5/pkg/compose"
+	"github.com/moby/moby/client"
 
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/secrets"
@@ -75,6 +76,8 @@ type Manager struct {
 
 	mu      sync.Mutex
 	service api.Compose
+	// engine is the Docker client Compose was given.
+	engine client.APIClient
 	// ownProjects are the Compose projects of Marineris last seen.
 	ownProjects map[string]bool
 
@@ -311,7 +314,7 @@ func (m *Manager) compose() (api.Compose, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.service = svc
+	m.service, m.engine = svc, dockerCli.Client()
 	return svc, nil
 }
 
@@ -398,7 +401,7 @@ func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []
 }
 
 // Down stops and removes a stack's containers and networks. Volumes are kept
-// unless removeVolumes is set.
+// unless removeVolumes is set, those without a name included.
 func (m *Manager) Down(ctx context.Context, name string, removeVolumes bool) error {
 	if err := validate.StackName(name); err != nil {
 		return err
@@ -410,7 +413,16 @@ func (m *Manager) Down(ctx context.Context, name string, removeVolumes bool) err
 	if err != nil {
 		return err
 	}
-	return svc.Down(ctx, name, api.DownOptions{RemoveOrphans: true, Volumes: removeVolumes})
+	var unnamed []string
+	if removeVolumes {
+		if unnamed, err = m.unnamedVolumes(ctx, name); err != nil {
+			return err
+		}
+	}
+	if err := svc.Down(ctx, name, api.DownOptions{RemoveOrphans: true, Volumes: removeVolumes}); err != nil {
+		return err
+	}
+	return m.removeVolumes(ctx, unnamed)
 }
 
 // Remove deletes the stack directory from disk.

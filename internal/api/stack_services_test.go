@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -252,6 +253,9 @@ func TestStackRenameAndRouteIcons(t *testing.T) {
 		}
 	}
 	must("POST", "/api/stacks/media/rename", map[string]string{"name": "films"})
+	if got := e.stacks.calls; !slices.Equal(got, []string{"move:media:films", "remove:media", "deploy:films"}) {
+		t.Errorf("rename: %v", got)
+	}
 	if r := admin.do("GET", "/api/stacks/media", nil); r.Status != http.StatusNotFound {
 		t.Fatal("the old name still exists")
 	}
@@ -272,6 +276,29 @@ func TestStackRenameAndRouteIcons(t *testing.T) {
 		t.Fatalf("route target not renamed: %s", routes.Raw)
 	}
 	must("POST", "/api/stacks/films/start", nil)
+}
+
+// A rename that is not stored gives the stack its volumes back.
+func TestARenameThatIsNotStoredIsUndone(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	admin, _ := e.completeSetup()
+	if r := admin.do("POST", "/api/stacks", map[string]any{"name": "media", "compose": testCompose}); r.Status != http.StatusOK {
+		t.Fatalf("create: %d %s", r.Status, r.Raw)
+	}
+	e.stacks.onCall = func(call string) {
+		if call == "move:media:films" {
+			if err := e.store.CreateStack(t.Context(), &store.Stack{Name: "films", Compose: testCompose}); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	if r := admin.do("POST", "/api/stacks/media/rename", map[string]string{"name": "films"}); r.Status == http.StatusOK {
+		t.Fatalf("rename: %d %s", r.Status, r.Raw)
+	}
+	if got := e.stacks.calls; !slices.Equal(got, []string{"move:media:films", "move:films:media"}) {
+		t.Errorf("rename: %v", got)
+	}
 }
 
 // A stack deployed on one of Marineris's networks by an earlier version is

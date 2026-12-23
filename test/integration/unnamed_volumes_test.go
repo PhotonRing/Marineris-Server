@@ -3,13 +3,12 @@
 package integration
 
 import (
-	"os/exec"
 	"strings"
 	"testing"
 )
 
 // unnamedVolumesAreKept writes a file in a volume without a name, then has the
-// container replaced in both ways.
+// container replaced in every way: recreated, changed, renamed.
 func unnamedVolumesAreKept(t *testing.T, a *api) {
 	t.Helper()
 	compose := func(greeting string) map[string]any {
@@ -46,9 +45,15 @@ func unnamedVolumesAreKept(t *testing.T, a *api) {
 	a.must("PUT", "/api/stacks/it-volumes", compose("second"))
 	a.must("POST", "/api/stacks/it-volumes/deploy", nil)
 	replaced("apply changes")
-	volumes := unnamedVolumes(t, "it-volumes")
-	a.must("DELETE", "/api/stacks/it-volumes?volumes=true", nil)
-	for _, v := range volumes {
-		_ = exec.Command("docker", "volume", "rm", v).Run() // left by Docker once a container has replaced another
+	a.must("POST", "/api/stacks/it-volumes/rename", map[string]any{"name": "it-volumes-renamed"})
+	replaced("rename")
+
+	volume := strings.TrimSpace(docker(t, "inspect", "-f", `{{range .Mounts}}{{if eq .Destination "/cache"}}{{.Name}}{{end}}{{end}}`, "it-volumes"))
+	if volume == "" || !strings.Contains(docker(t, "volume", "ls", "-q"), volume) {
+		t.Fatalf("the volume %q is not listed", volume)
+	}
+	a.must("DELETE", "/api/stacks/it-volumes-renamed?volumes=true", nil)
+	if strings.Contains(docker(t, "volume", "ls", "-q"), volume) {
+		t.Error("the volume without a name is still there once deleted with the stack")
 	}
 }

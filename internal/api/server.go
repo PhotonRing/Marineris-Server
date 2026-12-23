@@ -87,6 +87,8 @@ type StacksAPI interface {
 	DownloadImages(ctx context.Context, d stacks.Definition, services []string) error
 	ReplaceContainers(ctx context.Context, d stacks.Definition, services []string) error
 	Down(ctx context.Context, name string, removeVolumes bool) error
+	// Move takes a stack down so that it can be deployed under another name.
+	Move(ctx context.Context, from, to string) error
 	Remove(name string) error
 	BindRoots() []string
 	// Survey asks Docker once to check any number of stacks.
