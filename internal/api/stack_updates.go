@@ -98,6 +98,8 @@ func updateErr(err error) error {
 		return errUpdateRunning
 	case errors.Is(err, updates.ErrNotApplied):
 		return &Error{Status: http.StatusConflict, Code: "changes_not_applied", Message: "compose.yaml was saved but not applied: apply the changes first, an update never does it"}
+	case errors.Is(err, updates.ErrOldCompose):
+		return oldComposeError()
 	case errors.Is(err, updates.ErrNotDeployed):
 		return &Error{Status: http.StatusConflict, Code: "not_deployed", Message: "the service has no container: deploy the stack first"}
 	}

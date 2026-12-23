@@ -284,12 +284,19 @@ func (s *Server) handleStackList(w http.ResponseWriter, r *http.Request, rc *req
 	if err != nil {
 		return err
 	}
+	problem := ""
+	if len(list) > 0 {
+		problem = s.updateProblem(dctx)
+	}
 	for _, st := range list {
 		item := map[string]any{
 			"name": st.Name, "created_at": st.CreatedAt, "updated_at": st.UpdatedAt, "deployed_at": st.DeployedAt,
 			"containers": total[st.Name], "running": running[st.Name],
 			"reserved": survey != nil && survey.OwnProject(st.Name), "locked": locked(st),
 			"update_running": updating[st.Name],
+		}
+		if problem != "" {
+			item["update_problem"] = problem
 		}
 		if policy, known := s.listedPolicy(r.Context(), survey, st); known {
 			item["policy"] = policy

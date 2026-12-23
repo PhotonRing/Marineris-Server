@@ -208,6 +208,9 @@ func TestAnUpdateThatCannotStartSaysWhy(t *testing.T) {
 		"not deployed": {func(_ *testing.T, e *env, _ *client) {
 			e.engine.removes("home")
 		}, "409 not_deployed"},
+		"an older compose.yml": {func(_ *testing.T, e *env, _ *client) {
+			e.setDocker(func(f *fakeDocker) { f.imagesFixed = true })
+		}, "409 old_compose"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

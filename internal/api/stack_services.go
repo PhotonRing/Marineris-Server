@@ -77,6 +77,8 @@ type stackSummary struct {
 	PendingChanges bool `json:"pending_changes"`
 	// Update is the Update that runs, or the last one; null when there was none.
 	Update *updateView `json:"update"`
+	// UpdateProblem is what keeps every stack from being updated (updateProblem).
+	UpdateProblem string `json:"update_problem,omitempty"`
 }
 
 // stackServices describes the services of a stack: definition, containers,
@@ -190,6 +192,7 @@ func (s *Server) handleStackServices(w http.ResponseWriter, r *http.Request, rc 
 	if sum.Update, err = s.stackUpdate(ctx, st.Name); err != nil {
 		return err
 	}
+	sum.UpdateProblem = s.updateProblem(ctx)
 	return ok(w, sum)
 }
 
@@ -431,6 +434,12 @@ func (s *Server) handleStackPull(w http.ResponseWriter, r *http.Request, rc *req
 	env, err := s.stackEnv(st)
 	if err != nil {
 		return err
+	}
+	if s.updates != nil {
+		if err := s.updates.CheckCompose(r.Context()); err != nil {
+			s.audit(r, rc, "stack.update", st.Name, false, errString(err))
+			return updateErr(err)
+		}
 	}
 	if err := s.recreate(r, rc, st, env, nil, true, false); err != nil {
 		return err

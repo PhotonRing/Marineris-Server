@@ -4,7 +4,9 @@ package integration
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -36,15 +38,23 @@ func localImage(name string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// imagesAreUpdatedAndReturned gives an older image the tag of a newer one, on
-// this server only: the registry then has an Update for it.
-func imagesAreUpdatedAndReturned(t *testing.T, a *api) {
+// behind is an image whose tag points to an older one on this server only: the
+// registry then has an Update for it.
+type behind struct {
+	name, older string
+	// newer is the one downloaded by a test, if it did.
+	newer string
+}
+
+// anImageBehind makes one, for stacks that are deleted at the end with what was
+// downloaded.
+func anImageBehind(t *testing.T, a *api, stacks ...string) *behind {
 	const oldName, name = "busybox:1.36.1", "busybox:1.37.0"
 	hadOld, had := localImage(oldName), localImage(name)
 	docker(t, "pull", "-q", oldName)
-	older, newer := localImage(oldName), ""
+	b := &behind{name: name, older: localImage(oldName)}
 	t.Cleanup(func() {
-		for _, stack := range []string{"it-update", "it-update-fails"} {
+		for _, stack := range stacks {
 			_, _, _ = a.do("DELETE", "/api/stacks/"+stack+"?volumes=true", nil)
 			for _, id := range strings.Fields(docker(t, "ps", "-aq", "--filter", "label=com.docker.compose.project="+stack)) {
 				docker(t, "rm", "-f", "-v", id)
@@ -58,12 +68,90 @@ func imagesAreUpdatedAndReturned(t *testing.T, a *api) {
 				docker(t, "rmi", ref)
 			}
 		}
-		for _, id := range []string{older, newer} {
+		for _, id := range []string{b.older, b.newer} {
 			if id != "" && id != hadOld && id != had && localImage(id) != "" {
 				docker(t, "rmi", id)
 			}
 		}
 	})
+	docker(t, "tag", b.older, name)
+	return b
+}
+
+// anOlderComposeFileIsNoticed gives the socket proxy the rules of the
+// compose.yml of 0.2.7, then those of this version, and leaves Marineris alone.
+func anOlderComposeFileIsNoticed(t *testing.T, a *api) {
+	const stack, deployed = "it-old-compose", "../../deploy/compose.yml"
+	file, err := os.ReadFile(deployed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(file)
+	for now, before := range map[string]string{
+		"|images/create|images/sha256:[a-f0-9]{64}/tag)'":                              "|images/create)'",
+		"/((containers|networks|volumes)/[a-zA-Z0-9_.-]+|images/sha256:[a-f0-9]{64})'": "/(containers|networks|volumes)/[a-zA-Z0-9_.-]+'",
+	} {
+		if strings.Count(text, now) != 1 {
+			t.Fatalf("compose.yml does not hold %q once: the test proves nothing", now)
+		}
+		text = strings.Replace(text, now, before, 1)
+	}
+	old := filepath.Join(t.TempDir(), "compose.yml")
+	if err := os.WriteFile(old, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	proxyFrom := func(t *testing.T, file string) {
+		t.Helper()
+		docker(t, "compose", "-p", "marineris", "--project-directory", "../../deploy", "--env-file", os.Getenv("IT_ENV_FILE"), "-f", file, "-f", "compose.it.yml",
+			"up", "-d", "--no-deps", "socket-proxy")
+	}
+	said := func(problem string) error {
+		if now := a.must("GET", "/api/stacks/"+stack+"/services", nil)["update_problem"]; fmt.Sprint(now) != problem {
+			return fmt.Errorf("the page of the stack says %v, want %s", now, problem)
+		}
+		return nil
+	}
+	marineris := docker(t, "inspect", "-f", "{{.Id}} {{.State.StartedAt}}", "marineris")
+
+	b := anImageBehind(t, a, stack)
+	a.must("POST", "/api/stacks", map[string]any{"name": stack, "compose": "services:\n  app:\n    image: " + b.name + "\n    command: [sleep, infinity]\n    stop_grace_period: 1s\n"})
+	a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
+
+	t.Cleanup(func() { proxyFrom(t, deployed) })
+	proxyFrom(t, old)
+	// Marineris may know already that the file was the right one: an Update asks.
+	waitFor(t, "the refusal of an update", time.Minute, func() error {
+		code, _, raw := a.do("POST", "/api/stacks/"+stack+"/services/app/update", nil)
+		if code != 409 || !strings.Contains(string(raw), "old_compose") {
+			if code == 202 {
+				t.Fatal("an update has started with the older compose.yml")
+			}
+			return fmt.Errorf("HTTP %d: %s", code, raw)
+		}
+		return nil
+	})
+	if err := said("old_compose"); err != nil {
+		t.Error(err)
+	}
+	if now := localImage(b.name); now != b.older {
+		t.Errorf("the refused update downloaded %s", now)
+	}
+
+	proxyFrom(t, deployed)
+	waitFor(t, "the new compose.yml to be noticed", time.Minute, func() error { return said("<nil>") })
+	if u := updateService(t, a, stack, "app"); u["outcome"] != "updated" {
+		t.Errorf("update with the new file: %v", u)
+	}
+	b.newer = localImage(b.name)
+	if now := docker(t, "inspect", "-f", "{{.Id}} {{.State.StartedAt}}", "marineris"); now != marineris {
+		t.Error("Marineris was restarted; the test proves nothing")
+	}
+}
+
+// imagesAreUpdatedAndReturned makes an Update that succeeds, and one that fails.
+func imagesAreUpdatedAndReturned(t *testing.T, a *api) {
+	b := anImageBehind(t, a, "it-update", "it-update-fails")
+	older, name := b.older, b.name
 
 	containerOf := func(stack, service string) string {
 		return strings.TrimSpace(docker(t, "ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project="+stack, "--filter", "label=com.docker.compose.service="+service))
@@ -97,7 +185,8 @@ func imagesAreUpdatedAndReturned(t *testing.T, a *api) {
 	if u := updateService(t, a, "it-update", "app"); u["outcome"] != "updated" {
 		t.Fatalf("update: %v", u)
 	}
-	newer = localImage(name)
+	newer := localImage(name)
+	b.newer = newer
 	if newer == older || runs("it-update", "app") != newer {
 		t.Fatalf("after the update the app runs %s; the tag points to %s, the older image is %s", runs("it-update", "app"), newer, older)
 	}

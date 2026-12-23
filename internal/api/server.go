@@ -72,6 +72,8 @@ type DockerAPI interface {
 	// ImageID is the image a name points to on the server; TagImage moves it.
 	ImageID(ctx context.Context, name string) (string, error)
 	TagImage(ctx context.Context, id, name string) error
+	// MayChangeImages tells whether the socket proxy lets images be changed.
+	MayChangeImages(ctx context.Context) (bool, error)
 }
 
 // StacksAPI is the subset of the stack manager used by the API.

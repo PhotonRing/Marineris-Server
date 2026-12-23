@@ -22,7 +22,7 @@ var (
 // Refusal is why services of a stack cannot be updated, or returned to their
 // Previous images, now; nil when they can. Without services it is about the
 // stack alone. The reason is store.ErrUpdateRunning, ErrNotDeployed,
-// ErrNotApplied, a stacks.PolicyError, stacks.ErrOwnProject or
+// ErrNotApplied, ErrOldCompose, a stacks.PolicyError, stacks.ErrOwnProject or
 // ErrOwnProjectUnknown; any other error means that it could not be told.
 //
 // It holds for as long as the caller has the stack's turn.
@@ -71,6 +71,10 @@ func (m *Manager) ready(ctx context.Context, stack string, services []string) (d
 		if len(containersOf(containers, stack, name)) == 0 {
 			return refuse(fmt.Errorf("%w: %s/%s", ErrNotDeployed, stack, name))
 		}
+	}
+	// The last: it asks Docker about an image that does not exist.
+	if err := m.CheckCompose(ctx); err != nil {
+		return refuse(err)
 	}
 	return def, containers, nil
 }

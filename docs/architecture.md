@@ -115,6 +115,12 @@ stack or its containers is refused (`update_running`). An Update is itself refus
 it is, or has a saved file that was not applied: an Update never applies one. Changes and
 the start of an Update take turns, per stack.
 
+A `compose.yml` older than 0.2.8 has a socket proxy that refuses to tag and delete
+images: the Previous image could not come back, so no Update starts (`old_compose`).
+Marineris finds out by asking for both with an image ID that cannot exist: `403` comes
+from the proxy, `404` from Docker. Each Update asks again. The pages ask until the
+answer is yes, so a new file is noticed without a restart of Marineris.
+
 ## Listeners
 
 | Listener | Reachable from | Serves |

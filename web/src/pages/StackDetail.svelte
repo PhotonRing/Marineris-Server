@@ -14,6 +14,7 @@
   // tabs to read logs and edit the service (written back to compose.yaml).
   import { onMount, onDestroy } from 'svelte';
   import { get, post, put, del, describe } from '../lib/api.js';
+  import { isOldCompose } from '../lib/oldcompose.js';
   import { path, navigate, link } from '../lib/router.js';
   import { app, toast } from '../lib/state.svelte.js';
   import { isUpdating, updatingNote } from '../lib/stackupdate.js';
@@ -25,6 +26,7 @@
   import MountsEditor from '../components/MountsEditor.svelte';
   import PolicyFindings from '../components/PolicyFindings.svelte';
   import AcceptDialog from '../components/AcceptDialog.svelte';
+  import UpdateProblem from '../components/UpdateProblem.svelte';
 
   const name = decodeURIComponent($path.split('/')[2] || '');
   const base = `/api/stacks/${encodeURIComponent(name)}`;
@@ -275,6 +277,8 @@
 
   // What the stack buttons can do in its current state.
   let deployed = $derived(summary && summary.state !== 'not_deployed');
+  // Marineris could not undo an Update that fails: none can start.
+  let noUpdate = $derived(isOldCompose(summary?.update_problem) ? 'Updates need the compose.yml of this version of Marineris: see the top of the page' : '');
   const stopNote = 'Stopping it removes its containers: it then needs a deployment to run again.';
   let anyRunning = $derived(!!summary?.services.some((s) => s.containers.some((c) => c.state === 'running')));
   let anyStopped = $derived(!!summary?.services.some((s) => s.containers.some((c) => c.state !== 'running')));
@@ -407,7 +411,7 @@
             <button disabled={off} onclick={() => stackAction('start', `${name} started`)} title="Start the containers that are stopped"><Play size={16} aria-hidden="true" />Start</button>
           {/if}
           <button disabled={off || !anyRunning} onclick={() => stackAction('restart', `${name} restarted`)} title="Restart every container, without applying any change"><RotateCw size={16} aria-hidden="true" />Restart</button>
-          <button disabled={off} onclick={() => stackAction('pull', `${name} updated`)} title="Download newer versions of the images, then recreate every service (volumes keep their data)"><Download size={16} aria-hidden="true" />{busy === 'pull' ? 'Updating…' : 'Update images'}</button>
+          <button disabled={off || !!noUpdate} onclick={() => stackAction('pull', `${name} updated`)} title={noUpdate || 'Download newer versions of the images, then recreate every service (volumes keep their data)'}><Download size={16} aria-hidden="true" />{busy === 'pull' ? 'Updating…' : 'Update images'}</button>
           <button disabled={off} onclick={() => stackAction('down', `${name} stopped`)} title="Stop and remove the containers. Volumes, files and settings are kept: Deploy starts the stack again"><Square size={16} aria-hidden="true" />Stop</button>
         {/if}
         {#if !stack.reserved}
@@ -420,6 +424,8 @@
     {#if updating}
       <div class="alert" role="status">{updatingNote}</div>
     {/if}
+
+    {#if !stack.reserved}<UpdateProblem problem={summary.update_problem} />{/if}
 
     {#if stack.reserved}
       <div class="alert warning">
@@ -521,7 +527,7 @@
               {/if}
               <button class="small" disabled={off || !running(svc)} onclick={() => serviceAction('restart', `${selected} restarted`)} title="Restart the container, without applying any change"><RotateCw size={14} aria-hidden="true" />Restart</button>
               <button class="small" disabled={off} onclick={() => serviceAction('recreate', `${selected} recreated`)} title="Replace the container with a new one built from the saved definition (applies saved changes; volumes keep their data)"><RefreshCcw size={14} aria-hidden="true" />{busy === 'recreate' ? 'Recreating…' : 'Recreate'}</button>
-              <button class="small" disabled={off || !svc.containers.length} onclick={() => serviceAction('update', `${selected}: the update has started`)} title={svc.containers.length ? 'Download a newer version of the image, then recreate the container. If it does not start properly, the previous image comes back' : 'No container yet: deploy the stack first'}><Download size={14} aria-hidden="true" />{busy === 'update' ? 'Starting…' : 'Update image'}</button>
+              <button class="small" disabled={off || !svc.containers.length || !!noUpdate} onclick={() => serviceAction('update', `${selected}: the update has started`)} title={noUpdate ? noUpdate : svc.containers.length ? 'Download a newer version of the image, then recreate the container. If it does not start properly, the previous image comes back' : 'No container yet: deploy the stack first'}><Download size={14} aria-hidden="true" />{busy === 'update' ? 'Starting…' : 'Update image'}</button>
             </div>
           </div>
 
