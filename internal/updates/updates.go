@@ -9,7 +9,6 @@ package updates
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
 	"sync"
@@ -50,9 +49,6 @@ const (
 	replaceLimit  = 30 * time.Minute
 )
 
-// ErrNotDeployed is returned for a service without a container.
-var ErrNotDeployed = errors.New("updates: the service has no container")
-
 // Docker is what an Update asks Docker.
 type Docker interface {
 	List(ctx context.Context) ([]docker.Container, error)
@@ -63,6 +59,7 @@ type Docker interface {
 
 // Stacks is what an Update asks the stack manager.
 type Stacks interface {
+	CheckName(ctx context.Context, name string) error
 	Check(ctx context.Context, name string, composeYAML, env []byte) ([]stacks.Violation, error)
 	Images(ctx context.Context, name string, composeYAML, env []byte) []stacks.ServiceImage
 	DownloadImages(ctx context.Context, d stacks.Definition, services []string) error
@@ -134,25 +131,26 @@ func (m *Manager) State(ctx context.Context, stack string) (*store.Update, error
 	return u, err
 }
 
+// Running tells whether an Update of a stack waits or runs.
+func (m *Manager) Running(ctx context.Context, stack string) (bool, error) {
+	u, err := m.State(ctx, stack)
+	return u != nil && u.Outcome == "", err
+}
+
 // Start begins an Update and returns it as it is recorded. What refuses it is
-// answered here; what happens later is in State.
+// answered here (Refusal); what happens later is in State. The caller has the
+// stack's turn: nothing changes the stack until the Update is recorded, and it
+// is refused from then on.
 func (m *Manager) Start(ctx context.Context, r Request) (*store.Update, error) {
 	if err := m.life.Err(); err != nil {
 		return nil, err
 	}
-	def, err := m.Definition(ctx, r.Stack)
+	def, containers, err := m.ready(ctx, r.Stack, r.Services)
 	if err != nil {
-		return nil, err
-	}
-	findings, err := m.Stacks.Check(ctx, def.Name, def.Compose, def.Env)
-	if err != nil {
-		return nil, err
-	}
-	if err := stacks.NewReview(findings, def.Accepted).Err(); err != nil {
 		return nil, err
 	}
 	u := &store.Update{Stack: r.Stack, Actor: r.Actor, Step: StepDownloading}
-	if u.Services, err = m.before(ctx, def, r.Services); err != nil {
+	if u.Services, err = m.before(ctx, def, containers, r.Services); err != nil {
 		return nil, err
 	}
 	if err := m.Store.BeginUpdate(ctx, u); err != nil {
@@ -164,22 +162,14 @@ func (m *Manager) Start(ctx context.Context, r Request) (*store.Update, error) {
 	return &begun, nil
 }
 
-// before describes services as they are now.
-func (m *Manager) before(ctx context.Context, def stacks.Definition, names []string) ([]store.UpdateService, error) {
-	containers, err := m.Docker.List(ctx)
-	if err != nil {
-		return nil, err
-	}
+// before describes services as they are now. Each has a container (ready).
+func (m *Manager) before(ctx context.Context, def stacks.Definition, containers []docker.Container, names []string) (out []store.UpdateService, err error) {
 	images := map[string]string{}
 	for _, i := range m.Stacks.Images(ctx, def.Name, def.Compose, def.Env) {
 		images[i.Service] = i.Image
 	}
-	var out []store.UpdateService
 	for _, name := range names {
 		own := containersOf(containers, def.Name, name)
-		if len(own) == 0 {
-			return nil, fmt.Errorf("%w: %s", ErrNotDeployed, name)
-		}
 		s := store.UpdateService{Name: name, Image: images[name], Ran: own[0].ImageID, State: stateOf(own)}
 		if s.Tagged, err = m.Docker.ImageID(ctx, s.Image); err != nil && !errors.Is(err, docker.ErrNoImage) {
 			return nil, err

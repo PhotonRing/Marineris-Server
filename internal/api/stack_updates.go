@@ -68,8 +68,7 @@ func (s *Server) handleServiceImageUpdate(w http.ResponseWriter, r *http.Request
 		return err
 	}
 	ctx := context.WithoutCancel(r.Context())
-	// Its turn: an Update does not start in the middle of a change.
-	end, err := s.changingStack(r.Context(), r)
+	end, err := s.changingStack(r.Context(), r.PathValue("name"))
 	if err != nil {
 		return err
 	}
@@ -87,11 +86,16 @@ func (s *Server) handleServiceImageUpdate(w http.ResponseWriter, r *http.Request
 	return nil
 }
 
-// updateErr is why an Update did not start.
+var errUpdateRunning = &Error{Status: http.StatusConflict, Code: "update_running",
+	Message: "an update of this stack is running: it cannot be changed until the update is over"}
+
+// updateErr is why an Update did not start (updates.Manager.Refusal).
 func updateErr(err error) error {
 	switch {
 	case errors.Is(err, store.ErrUpdateRunning):
-		return &Error{Status: http.StatusConflict, Code: "update_running", Message: "an update of this stack is running"}
+		return errUpdateRunning
+	case errors.Is(err, updates.ErrNotApplied):
+		return &Error{Status: http.StatusConflict, Code: "changes_not_applied", Message: "compose.yaml was saved but not applied: apply the changes first, an update never does it"}
 	case errors.Is(err, updates.ErrNotDeployed):
 		return &Error{Status: http.StatusConflict, Code: "not_deployed", Message: "the service has no container: deploy the stack first"}
 	}

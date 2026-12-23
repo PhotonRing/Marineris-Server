@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/updates"
 )
 
@@ -299,8 +300,11 @@ func TestStoppingMarinerisLeavesTheUpdateRecorded(t *testing.T) {
 	<-watching
 	done := make(chan struct{})
 	go func() { e.srv.Stop(); close(done) }()
-	for admin.do("POST", "/api/stacks/blog/services/db/update", nil).code() == "update_running" {
-		time.Sleep(time.Millisecond) // until the server refuses new ones
+	for {
+		if _, err := e.srv.updates.Start(t.Context(), updates.Request{Stack: "blog"}); !errors.Is(err, store.ErrUpdateRunning) {
+			break // the server refuses new ones
+		}
+		time.Sleep(time.Millisecond)
 	}
 	close(stopped)
 	<-done
