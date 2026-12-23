@@ -76,6 +76,18 @@ _Avoid_: project, app
 A Stack with at least one setting that can give its containers control of the server. It is deployed only once the Owner has accepted each of those settings; until then, or when one is added or changed, it waits for the Owner. Once one is accepted, the Stack is **locked**: only the Owner edits, renames or deletes it, and other Administrators run it as it is and update its images.
 _Avoid_: privileged stack, dangerous stack, trusted stack
 
+**Update**:
+Replacing the image a service of a Stack runs with the newer one its registry publishes under the same tag. A higher tag (`v2.4.0` when the file says `v2.3.1`) is not an Update: someone changes the file for that. Marineris's own components never have one: they change with a new version of Marineris, which it only announces.
+_Avoid_: upgrade (moving Marineris itself to a new version), pull, new version
+
+**Automatic update**:
+An Update Marineris makes by itself after its daily check, for the services an Administrator has chosen, one by one. In an Unsafe stack, only the Owner chooses them.
+_Avoid_: auto-pull, scheduled update
+
+**Previous image**:
+The image a service ran before its last Update, kept so the service can return to it: by itself when the Update fails, or when an Administrator asks. Only the image returns, never the data.
+_Avoid_: backup, old version, rollback (of a configuration, see Proxy & SSO)
+
 ## Single sign-on
 
 **OIDC client**:
