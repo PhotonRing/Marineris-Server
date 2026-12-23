@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { shots } from './crowdsec-health.js';
+import { noUpdates } from './helpers.js';
 
 const container = { id: 'c1', name: 'jellyfin', image: 'jellyfin/jellyfin:10.11', state: 'running', status: 'Up 2 days', health: 'healthy', created: 0, ports: [8096], stack: 'media', service: 'jellyfin', networks: ['media_default'], system: false, routable: false };
 const service = { name: 'jellyfin', image: container.image, restart: 'unless-stopped', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: true, icon: '', icon_source: '', state: 'running', containers: [container] };
@@ -15,7 +16,7 @@ export async function updatesNeedTheNewCompose(page) {
   await page.route('**/api/overview', (r) => r.fulfill({ json: overview }));
   await page.route('**/api/stacks', (r) => r.fulfill({ json: [{ ...stack, containers: 1, running: 1, state: 'running', main: 'jellyfin', icon: '', services: 1, pending_changes: false, update_problem: problem }] }));
   await page.route('**/api/stacks/media', (r) => r.fulfill({ json: { ...stack, compose: 'services:\n  jellyfin:\n    image: jellyfin/jellyfin:10.11\n', env: '', version: '1', images: [], findings: [] } }));
-  await page.route('**/api/stacks/media/services', (r) => r.fulfill({ json: { main: 'jellyfin', icon: '', state: 'running', services: [service], volumes: [], bind_roots: [], pending_changes: false, update: null, update_problem: problem } }));
+  await page.route('**/api/stacks/media/services', (r) => r.fulfill({ json: { main: 'jellyfin', icon: '', state: 'running', services: [service], volumes: [], bind_roots: [], pending_changes: false, ...noUpdates, update_problem: problem } }));
   await page.route(/\/api\/(networks|volumes)$/, (r) => r.fulfill({ json: [] }));
 
   const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);

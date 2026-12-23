@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { failuresOnThePage, oldComposeOnThePage } from './crowdsec-health.js';
 import { updatesNeedTheNewCompose } from './updates-old-compose.js';
 import { searchesOnThePage } from './crowdsec-search.js';
-import { PASSWORD, setupToken, totp, watchConsole } from './helpers.js';
+import { PASSWORD, noUpdates, setupToken, totp, watchConsole } from './helpers.js';
 import { portalInFront, visitorsWithoutAuthelia } from './visitors.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -175,7 +175,7 @@ test('a stack named like the project of Marineris can only be read and deleted',
     r.fulfill({ json: stored ? [{ name: 'marineris', reserved: true, state: 'running', running: 1, containers: 1, services: 1, icon: '', main: 'app', pending_changes: true, deployed_at: at }] : [] }),
   );
   await page.route('**/api/stacks/marineris/services', (r) =>
-    r.fulfill({ json: { main: 'app', icon: '', state: 'running', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
+    r.fulfill({ json: { main: 'app', icon: '', state: 'running', services: [service], volumes: [], bind_roots: [], pending_changes: false, ...noUpdates } }),
   );
   await page.route(/\/api\/stacks\/marineris(\?.*)?$/, (r) => {
     if (r.request().method() === 'DELETE') {
@@ -217,7 +217,7 @@ test('the Owner accepts what the server shows, and sees it again when it changed
   const stack = { name: 'home', compose: 'services: {}', env: '', reserved: false, deployed_at: null, version: 'v1', policy: 'waiting', images: [{ service: 'app', image: 'nginx:1' }], findings: [finding('/dev/a:/dev/a:rwm')] };
   const accepted = [];
   await page.route('**/api/stacks/home/services', (r) =>
-    r.fulfill({ json: { main: 'app', icon: '', state: 'not_deployed', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
+    r.fulfill({ json: { main: 'app', icon: '', state: 'not_deployed', services: [service], volumes: [], bind_roots: [], pending_changes: false, ...noUpdates } }),
   );
   await page.route(/\/api\/stacks\/home$/, (r) => r.fulfill({ json: stack }));
   await page.route('**/api/stacks/home/accept', (r) => {
@@ -259,7 +259,7 @@ test('a stack the Owner accepted while someone else edits it becomes read-only',
     await r.fulfill({ response, json });
   });
   await page.route('**/api/stacks/home/services', (r) =>
-    r.fulfill({ json: { main: 'app', icon: '', state: 'running', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
+    r.fulfill({ json: { main: 'app', icon: '', state: 'running', services: [service], volumes: [], bind_roots: [], pending_changes: false, ...noUpdates } }),
   );
   await page.route('**/api/stacks/home/services/app', (r) => {
     Object.assign(stack, { locked: true, policy: 'accepted' });
@@ -283,7 +283,7 @@ test('accepting access to Docker has its own warning', async ({ page }) => {
   const device = { service: 'manager', setting: 'devices', value: '/dev/a:/dev/a:rwm', message: 'direct access to host devices', level: 'unsafe' };
   const stack = { name: 'manager', compose: 'services: {}', env: '', reserved: false, deployed_at: null, version: 'v1', policy: 'waiting', findings: [device] };
   await page.route('**/api/stacks/manager/services', (r) =>
-    r.fulfill({ json: { main: 'manager', icon: '', state: 'not_deployed', services: [service], volumes: [], bind_roots: [], pending_changes: false } }),
+    r.fulfill({ json: { main: 'manager', icon: '', state: 'not_deployed', services: [service], volumes: [], bind_roots: [], pending_changes: false, ...noUpdates } }),
   );
   await page.route(/\/api\/stacks\/manager$/, (r) => r.fulfill({ json: stack }));
   await login(page);
