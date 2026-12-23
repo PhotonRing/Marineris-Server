@@ -8,7 +8,7 @@ once() { # once SUITE NAMES
   for jobs in 1 3 4; do
     got=$(scripts/ci-split.sh "$1" $jobs 2>/dev/null)
     [ "$(echo "$got" | tr ',' '\n' | grep -c .)" = $jobs ] || { echo "ci-split: $1: not $jobs jobs: $got" >&2; bad=1; }
-    [ "$(echo "$got" | tr -d '[]"' | tr ', ' '\n\n' | sort)" = "$(echo "$2" | sort)" ] || { echo "ci-split: $1 in $jobs jobs misses or repeats a test: $got" >&2; bad=1; }
+    [ "$(echo "$got" | tr -d '[]"' | tr ', ' '\n' | sort)" = "$(echo "$2" | sort)" ] || { echo "ci-split: $1 in $jobs jobs misses or repeats a test: $got" >&2; bad=1; }
   done
 }
 new=test/e2e/stack/ci-split-test-$$.spec.js
