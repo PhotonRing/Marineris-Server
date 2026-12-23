@@ -1,7 +1,7 @@
 <script>
   import { onMount, untrack } from 'svelte';
   import { app, loadMeta, loadHomeMeta, loadSession, loadTheme, loadVisitorsHub, logout, applyTheme, refreshSession } from './lib/state.svelte.js';
-  import { onChanged, onSlow, onStepUp, onUnauthenticated } from './lib/api.js';
+  import { onChanged, onSignedOut, onSlow, onStepUp, onUnauthenticated } from './lib/api.js';
   import { path, link, navigate } from './lib/router.js';
   import SuspendedBanner from './components/SuspendedBanner.svelte';
   import StepUp from './components/StepUp.svelte';
@@ -109,23 +109,61 @@
   onMount(async () => {
     onStepUp(() => new Promise((resolve) => (app.stepUp = resolve)));
     onUnauthenticated(() => (app.session = null));
+    onSignedOut(toPortal);
     onChanged(refreshSession);
     onSlow((n) => (app.slow = n));
     await loadTheme();
+    await start();
+  });
+
+  // The browser is on its way to another page.
+  let leaving = false;
+
+  // start finds out who is here, and what they see first.
+  async function start() {
+    app.loading = true;
+    app.visitorsHub = null;
     try {
       // Only the home page has something for people who are not signed in; any
       // other asks for the sign-in.
-      if ($path === '/' && !(await loadHomeMeta()) && (await loadVisitorsHub())) return;
-      if (!app.meta) await loadMeta();
-      if (app.meta.setup_complete) await loadSession();
+      if ($path === '/') {
+        if (!(await loadHomeMeta())) {
+          // Closed meanwhile: the sign-in, as on any other page.
+          if (!(await loadVisitorsHub())) toPortal();
+          return;
+        }
+        if (!app.meta.signed_in && app.meta.hub_open_to_visitors && (await loadVisitorsHub())) return;
+      } else {
+        await loadMeta();
+      }
+      if (app.meta.setup_complete && app.meta.signed_in) await loadSession();
+    } catch (err) {
+      if (!leaving) throw err;
     } finally {
-      app.loading = false;
+      app.loading = leaving;
     }
-  });
+  }
+
+  // toPortal loads the page again: Authelia, in front, sends the browser to its
+  // sign-in, then back here. "/" may be open to people who are not signed in:
+  // the page it was showing is not.
+  function toPortal() {
+    leaving = true;
+    if ($path === '/') window.location.assign(current.path);
+    else window.location.reload();
+  }
 
   async function doLogout() {
-    await logout();
-    navigate('/', { replace: true });
+    app.loading = true;
+    try {
+      leaving = await logout();
+      navigate('/', { replace: true });
+      if (!leaving) await start();
+      // The browser may come back to this page as it was.
+      else window.addEventListener('pageshow', () => window.location.reload());
+    } finally {
+      app.loading = leaving;
+    }
   }
 
   function toggleTheme() {
@@ -135,7 +173,7 @@
 
 {#if app.loading}
   <div class="center"><p class="muted">Loading…</p></div>
-{:else if app.visitorsHub}
+{:else if app.visitorsHub && $path === '/'}
   <VisitorsHub hub={app.visitorsHub} />
 {:else if !app.meta}
   <div class="center"><div class="alert error">Cannot reach the Marineris API.</div></div>

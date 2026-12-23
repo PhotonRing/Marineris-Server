@@ -9,6 +9,7 @@ const demo = import.meta.env.VITE_DEMO === '1' ? import('../demo/backend.js') : 
 let csrf = '';
 let stepUpHandler = null;
 let unauthenticatedHandler = null;
+let signedOutHandler = null;
 let changedHandler = null;
 let slowHandler = null;
 
@@ -22,6 +23,12 @@ export function onStepUp(fn) {
 
 export function onUnauthenticated(fn) {
   unauthenticatedHandler = fn;
+}
+
+// onSignedOut: called when Authelia, in front, asks for a sign-in: only a page
+// load can lead to its portal.
+export function onSignedOut(fn) {
+  signedOutHandler = fn;
 }
 
 // onChanged: called after every successful change.
@@ -67,9 +74,9 @@ export class ApiError extends Error {
 // CrowdSec counts.
 export const SIGNED_OUT = 'signed_out_at_portal';
 
-async function send(method, path, body, raw, redirect = 'follow') {
+async function send(method, path, body, raw) {
   if (demo) return (await demo).handle(method, path, raw && body ? JSON.parse(body) : body);
-  const opts = { method, headers: {}, credentials: 'same-origin', redirect };
+  const opts = { method, headers: {}, credentials: 'same-origin', redirect: 'manual' };
   if (body !== undefined && body !== null) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = raw ? body : JSON.stringify(body);
@@ -94,14 +101,16 @@ async function send(method, path, body, raw, redirect = 'follow') {
   return { ok: res.ok, status: res.status, data };
 }
 
-export async function api(method, path, body, { raw = false, retry = true, redirect } = {}) {
-  const { ok, status, data } = await (method === 'GET' ? send(method, path, body, raw, redirect) : watched(send(method, path, body, raw)));
+// signIn: false leaves it to the caller to act on SIGNED_OUT.
+export async function api(method, path, body, { raw = false, retry = true, signIn = true } = {}) {
+  const { ok, status, data } = await (method === 'GET' ? send(method, path, body, raw) : watched(send(method, path, body, raw)));
   if (!ok) {
     const err = new ApiError(status, data);
     if (err.code === 'reauth_required' && retry && stepUpHandler) {
-      if (await stepUpHandler()) return api(method, path, body, { raw, retry: false });
+      if (await stepUpHandler()) return api(method, path, body, { raw, retry: false, signIn });
     }
     if (err.code === 'unauthenticated' && unauthenticatedHandler) unauthenticatedHandler();
+    if (err.code === SIGNED_OUT && signIn) signedOutHandler?.();
     throw err;
   }
   if (data && typeof data === 'object' && data.csrf_token) csrf = data.csrf_token;

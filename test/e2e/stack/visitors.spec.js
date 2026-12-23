@@ -7,6 +7,9 @@ import { DOMAIN, PASSWORD, PORTAL, UI, autheliaSignIn, freshCode, openSignIn, ow
 test.describe.configure({ mode: 'serial' });
 
 const made = [];
+// Invited below.
+const VERA = 'vera';
+const VERA_PASSWORD = 'Ius-Chasma-E2E-2026!';
 
 // Saves the general settings with the Hub open to Visitors, or not.
 async function setHub(call, open) {
@@ -36,6 +39,8 @@ test.afterAll(async () => {
   const { ctx, call } = await ownerAPI();
   await setHub(call, false);
   for (const r of made) await call('DELETE', `/api/routes/${r.id}`);
+  const vera = (await call('GET', '/api/users')).find((u) => u.username === VERA);
+  if (vera) await call('DELETE', `/api/users/${vera.id}`);
   await ctx.dispose();
 });
 
@@ -92,5 +97,65 @@ test('another page goes straight to the sign-in, then opens', async ({ browser }
   await autheliaSignIn(page, 'admin', PASSWORD, owner.secret);
   await page.waitForURL(`${UI}/settings`);
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  await context.close();
+});
+
+test("a link ends on the sign-in then the full Hub, and logging out on the Visitors' Hub", async ({ browser }) => {
+  const { ctx, call } = await ownerAPI();
+  await call('POST', '/api/auth/reauth', { password: PASSWORD, code: await freshCode(owner.secret) });
+  const { url } = await call('POST', '/api/invites', { username: VERA });
+  await ctx.dispose();
+
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const problems = [];
+  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(m.text()); });
+  const asked = [];
+  page.on('request', (r) => asked.push(new URL(r.url()).pathname));
+  const signedIn = () => expect(page.getByRole('button', { name: 'Log out', exact: true })).toBeVisible();
+  const atPortal = () => page.waitForURL((u) => u.href.startsWith(PORTAL) && !u.pathname.startsWith('/marineris-link'), { timeout: 60_000 });
+
+  await waitServed(page, url, (p) => p.getByLabel('Choose a password').waitFor({ timeout: 10_000 }).then(() => true, () => false));
+  await page.getByLabel('Choose a password').fill(VERA_PASSWORD);
+  await page.getByLabel('Type it again').fill(VERA_PASSWORD);
+  const secret = (await page.locator('#secret').textContent()).trim();
+  await page.getByLabel('Code').fill(await freshCode(secret));
+  await page.getByRole('button', { name: /^Join / }).click();
+  await atPortal();
+  await autheliaSignIn(page, VERA, VERA_PASSWORD, secret);
+  await page.waitForURL((u) => u.hostname === DOMAIN);
+  await signedIn();
+  await expect(page.locator('a.tile', { hasText: 'private' })).toBeVisible();
+
+  // Signed in, "/" does not even ask for the Visitors' Hub.
+  problems.length = asked.length = 0;
+  await page.goto(`${UI}/`);
+  await signedIn();
+  expect(asked).not.toContain('/api/visitors/hub');
+
+  await page.getByRole('button', { name: 'Log out', exact: true }).click();
+  await page.waitForURL(`${UI}/`, { timeout: 30_000 });
+  await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.locator('a.tile')).toHaveText(['welcome']);
+  expect(problems).toEqual([]);
+
+  // Signed in through another app, "/" is the full Hub at once.
+  await page.goto(`https://private.${DOMAIN}/`);
+  await atPortal();
+  await autheliaSignIn(page, VERA, VERA_PASSWORD, secret);
+  await page.waitForURL(`https://private.${DOMAIN}/`);
+  asked.length = 0;
+  await page.goto(`${UI}/`);
+  await signedIn();
+  expect(asked).not.toContain('/api/visitors/hub');
+
+  // The session ends while a page is open: the sign-in, then the page asked for.
+  await context.clearCookies();
+  await page.getByRole('link', { name: 'Account', exact: true }).click();
+  await atPortal();
+  await autheliaSignIn(page, VERA, VERA_PASSWORD, secret);
+  await page.waitForURL(`${UI}/account`);
+  await signedIn();
   await context.close();
 });
