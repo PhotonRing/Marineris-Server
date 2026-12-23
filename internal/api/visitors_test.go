@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -416,5 +417,39 @@ func TestAPathSpelledOtherwiseIsAnsweredToNobody(t *testing.T) {
 		if r := e.edgeClient().do("GET", uri, nil); r.Status != 200 {
 			t.Errorf("%s: %d", uri, r.Status)
 		}
+	}
+}
+
+// The Proxy & SSO page says that the Hub is open on the line of the web
+// interface, and what the rule that opens it is limited to.
+func TestTheConfigSummarySaysThatTheHubIsOpen(t *testing.T) {
+	t.Parallel()
+	_, owner := visitorsEnv(t)
+	summary := func() (open []string, bypass []any) {
+		t.Helper()
+		body := mustDo(t, owner, "GET", "/api/config/summary", nil).Body
+		for _, x := range body["caddy"].(map[string]any)["sites"].([]any) {
+			if s := x.(map[string]any); s["hub_open"] == true {
+				open = append(open, s["address"].(string))
+			}
+		}
+		for _, x := range body["authelia"].(map[string]any)["rules"].([]any) {
+			r := x.(map[string]any)
+			methods := r["methods"].([]any)
+			if r["policy"] == "bypass" {
+				bypass = append(bypass, methods)
+			} else if len(methods) != 0 {
+				t.Errorf("a rule for every method says %v", methods)
+			}
+		}
+		return open, bypass
+	}
+	open, bypass := summary()
+	if !slices.Equal(open, []string{uiHost}) || !reflect.DeepEqual(bypass, []any{[]any{"GET", "HEAD"}}) {
+		t.Errorf("open: sites %v, bypass rules %v", open, bypass)
+	}
+	openHub(t, owner, false)
+	if open, bypass := summary(); open != nil || bypass != nil {
+		t.Errorf("closed: sites %v, bypass rules %v", open, bypass)
 	}
 }

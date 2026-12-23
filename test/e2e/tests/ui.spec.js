@@ -135,6 +135,30 @@ test('branding: name, accent colour and header icon from the settings', async ({
   expect(problems).toEqual([]);
 });
 
+test('opening the Hub: a refusal shows its reason and unticks the box, and other settings leave it alone', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page);
+  const sent = [];
+  await page.route('**/api/settings', async (route) => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({ status: 502, json: { code: 'apply_failed', error: 'Authelia is not healthy with the new configuration' } });
+  });
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  const box = page.getByRole('checkbox', { name: 'Open the Hub to people who are not signed in' });
+  await expect(box).not.toBeChecked();
+  await box.check();
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Authelia is not healthy with the new configuration');
+  await expect(box).not.toBeChecked();
+  await page.getByLabel('Hub title').fill('Home');
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[0].hub_open_to_visitors).toBe(true);
+  expect(sent[1]).not.toHaveProperty('hub_open_to_visitors');
+  expect(problems).toEqual([]);
+});
+
 // Such a stack can no longer be created: the answers describe one stored by an
 // earlier version.
 test('a stack named like the project of Marineris can only be read and deleted', async ({ page }) => {

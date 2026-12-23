@@ -387,6 +387,17 @@ function saveAuthelia(b) {
   return ok({ settings: db.authelia, limits: AUTHELIA_LIMITS });
 }
 
+// visitorsPaths of internal/authelia/authelia.go.
+const VISITORS_PATHS = [
+  String.raw`^/(\?.*)?$`,
+  String.raw`^/assets/[A-Za-z0-9_-]+\.(css|js)$`,
+  // In two parts: the demo's build moves the paths of the branding folder.
+  '^/branding' + String.raw`/(theme\.json|favicon-32\.png|icon-192\.png|background\.webp|wordmark\.svg)$`,
+  String.raw`^/api/visitors/hub$`,
+  String.raw`^/api/visitors/icons/[0-9]+(\?.*)?$`,
+  String.raw`^/api/visitors/brand/(favicon|logo|background)(\?.*)?$`,
+];
+
 // Plain-terms view of the generated configurations (internal/api/config_summary.go).
 function configSummary() {
   const st = db.settings;
@@ -399,7 +410,7 @@ function configSummary() {
   };
   const target = (r) => (r.kind === 'container' ? `container ${r.target.container}:${r.target.port}` : r.kind === 'external' ? r.target.url : `${r.kind === 'spa' ? 'single-page app' : 'static folder'} · ${r.target.folder}`);
   const sites = [];
-  if (st.ui_host) sites.push({ address: st.ui_host, role: 'ui', name: 'Marineris', target: 'Marineris web interface', access: st.ui_protect_with_authelia ? 'admins' : 'none', rate_limit: `${rate(st.login_rate_limit)} (login)`, tls: cert(st.ui_host), enabled: true, link: '/settings' });
+  if (st.ui_host) sites.push({ address: st.ui_host, role: 'ui', name: 'Marineris', target: 'Marineris web interface', access: st.ui_protect_with_authelia ? 'admins' : 'none', rate_limit: `${rate(st.login_rate_limit)} (login)`, tls: cert(st.ui_host), enabled: true, link: '/settings', hub_open: st.hub_open_to_visitors });
   for (const d of db.domains) sites.push({ address: `${st.auth_subdomain}.${d.name}`, role: 'portal', name: 'Authelia portal', target: 'Authelia login portal', access: 'none', rate_limit: '', tls: cert(`${st.auth_subdomain}.${d.name}`), enabled: true, link: '/domains' });
   for (const r of [...db.routes].sort((a, b) => (a.host + a.path_prefix).localeCompare(b.host + b.path_prefix))) {
     sites.push({ address: r.host + (r.path_prefix || ''), role: 'route', name: r.name, target: target(r), access: r.auth, allow_list: allowNames(r), rate_limit: rate(r.rate_limit || st.default_rate_limit), tls: cert(r.host), enabled: r.enabled, link: '/routes' });
@@ -420,15 +431,16 @@ function configSummary() {
   ];
   const protectedRes = [
     ...db.routes.filter((r) => r.enabled && r.auth !== 'none').map((r) => ({ host: r.host, path: r.path_prefix || '', restricted: r.auth === 'restricted', subjects: [...r.allow_list.groups.map((g) => `group:${g.name}`), ...r.allow_list.users.map((x) => `user:${x.username}`)] })),
-    ...(st.ui_host && st.ui_protect_with_authelia ? [{ host: st.ui_host, path: '', restricted: false, subjects: [] }] : []),
+    ...(st.ui_host && st.ui_protect_with_authelia ? [{ host: st.ui_host, path: '', restricted: false, subjects: [], openHub: st.hub_open_to_visitors }] : []),
   ].sort((a, b) => a.host.localeCompare(b.host) || b.path.length - a.path.length);
   const rules = [];
   for (const res of protectedRes) {
+    if (res.openHub) rules.push({ domains: [res.host], resources: VISITORS_PATHS, methods: ['GET', 'HEAD'], subjects: [], policy: 'bypass' });
     const resources = res.path ? [`^${res.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([/?#].*)?$`] : [];
     if (res.restricted) {
-      if (res.subjects.length) rules.push({ domains: [res.host], resources, subjects: res.subjects, policy: 'two_factor' });
-      rules.push({ domains: [res.host], resources, subjects: [], policy: 'deny' });
-    } else rules.push({ domains: [res.host], resources, subjects: [], policy: 'two_factor' });
+      if (res.subjects.length) rules.push({ domains: [res.host], resources, methods: [], subjects: res.subjects, policy: 'two_factor' });
+      rules.push({ domains: [res.host], resources, methods: [], subjects: [], policy: 'deny' });
+    } else rules.push({ domains: [res.host], resources, methods: [], subjects: [], policy: 'two_factor' });
   }
   return {
     overrides: override.states(),
@@ -654,10 +666,11 @@ const routes = [
     const title = sharedText(b.hub_title);
     const why = [...title].length > 64 ? 'is limited to 64 characters' : titleError(title);
     if (why) return fail(400, 'invalid', `hub_title: ${why}`, { field: 'hub_title' });
+    const was = db.settings.hub_open_to_visitors;
     db.settings = { ...db.settings, ...b, hub_title: title, setup_complete: true };
     db.meta.ui_host = db.settings.ui_host;
     applied('settings updated', ['caddy', 'authelia']);
-    audit('settings.update', 'settings');
+    audit('settings.update', 'settings', b.hub_open_to_visitors === undefined || b.hub_open_to_visitors === was ? '' : `Hub: ${b.hub_open_to_visitors ? 'open' : 'closed'} to Visitors`);
     return ok(db.settings);
   }],
   ['GET', '/api/audit', () => ok(db.audit.slice(0, 200))],
