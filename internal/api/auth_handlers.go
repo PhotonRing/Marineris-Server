@@ -42,7 +42,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request, _ *reqCtx)
 }
 
 func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	b, err := s.brand(r.Context(), rc.settings)
+	b, err := s.brand(r.Context(), rc.settings, brandingPrefix)
 	if err != nil {
 		return err
 	}

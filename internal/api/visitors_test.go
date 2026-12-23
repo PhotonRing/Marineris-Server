@@ -12,11 +12,15 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/photonring/marineris-server/internal/authelia"
+	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/store"
 )
 
@@ -68,7 +72,7 @@ func TestVisitorsSeeTheAppsShownToEveryoneAndNothingElse(t *testing.T) {
 	e, owner := visitorsEnv(t)
 	mustDo(t, owner, "PUT", "/api/branding", map[string]any{"name": "Olympus", "accent": "#e8743b"})
 	version := regexp.MustCompile(`\?v=[a-z0-9]+`)
-	// The whole answer: a new field is a new thing told to strangers.
+	// The whole answer: a new field is a new thing told to Visitors.
 	answer := func(what, images, icon string) {
 		t.Helper()
 		r := mustDo(t, e.edgeClient(), "GET", visitorsHubPath, nil)
@@ -201,18 +205,164 @@ func TestVisitorsGetTheIconsOfTheirTilesOnly(t *testing.T) {
 }
 
 // Anyone may ask for the page and its icons, as often as they like: Docker is
-// not asked each time.
+// not asked each time, whether it answers, fails or hangs, and the page comes.
 func TestVisitorsShareOneListOfContainers(t *testing.T) {
 	t.Parallel()
-	e, _ := visitorsEnv(t)
-	before := e.docker.listed.Load()
-	for range 20 {
-		e.edgeClient().do("GET", visitorsHubPath, nil)
-		e.edgeClient().do("GET", "/api/visitors/icons/1/image", nil)
+	for name, set := range map[string]func(*fakeDocker){
+		"answers": func(*fakeDocker) {},
+		"fails":   func(f *fakeDocker) { f.listErr = errors.New("connection refused") },
+		"hangs":   func(f *fakeDocker) { f.listHangs.Store(true) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, owner := visitorsEnv(t)
+			// Its icon follows the service of its container: Docker says which.
+			films := withHub(routeBody("films", store.AuthNone), "everyone")
+			films["kind"], films["target"] = "container", map[string]any{"container": "media-jellyfin-1", "port": 8096}
+			id := mustDo(t, owner, "POST", "/api/routes", films).Body["id"]
+			set(e.docker)
+			before, start := e.docker.listed.Load(), time.Now()
+			for range 20 {
+				if r := e.edgeClient().do("GET", visitorsHubPath, nil); r.Status != 200 || !slices.Contains(hubTitles(r), "films") {
+					t.Fatalf("the Visitors' Hub: %d %s", r.Status, r.Raw)
+				}
+				e.edgeClient().do("GET", fmt.Sprintf("/api/visitors/icons/%v/image", id), nil)
+			}
+			// One question, and one more for each visitorsListAge a slow machine takes.
+			most := 1 + int64(time.Since(start)/visitorsListAge)
+			if n := e.docker.listed.Load() - before; n < 1 || n > most {
+				t.Errorf("Docker was asked %d times for 40 requests, want 1 to %d", n, most)
+			}
+		})
 	}
-	if n := e.docker.listed.Load() - before; n > 5 {
-		t.Errorf("Docker was asked %d times for 40 requests", n)
+}
+
+// lists is a Docker whose answers a test decides, and what Visitors' requests
+// get from it.
+type lists struct {
+	recent recentContainers
+	asked  int
+	ask    func(context.Context) ([]docker.Container, error)
+}
+
+func (l *lists) get(ctx context.Context) string {
+	var names []string
+	for _, c := range l.recent.list(ctx, func(ctx context.Context) ([]docker.Container, error) {
+		l.asked++
+		return l.ask(ctx)
+	}) {
+		names = append(names, c.Name)
 	}
+	return strings.Join(names, " ")
+}
+
+func (l *lists) want(t *testing.T, what, names string, asked int) {
+	t.Helper()
+	if got := l.get(t.Context()); got != names || l.asked != asked {
+		t.Errorf("%s: %q after %d questions, want %q after %d", what, got, l.asked, names, asked)
+	}
+}
+
+func answers(names ...string) func(context.Context) ([]docker.Container, error) {
+	return func(context.Context) ([]docker.Container, error) {
+		cs := []docker.Container{}
+		for _, n := range names {
+			cs = append(cs, docker.Container{Name: n})
+		}
+		return cs, nil
+	}
+}
+
+func fails(context.Context) ([]docker.Container, error) { return nil, errors.New("connection refused") }
+
+func hangs(ctx context.Context) ([]docker.Container, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestAFailureOfDockerCountsAsAnAnswerAndKeepsTheListBefore(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		l := &lists{ask: fails}
+		l.want(t, "a first failure", "", 1)
+		l.want(t, "at once after it", "", 1)
+		time.Sleep(visitorsListAge)
+		l.ask = answers("web")
+		l.want(t, "Docker is back", "web", 2)
+		time.Sleep(visitorsListAge - time.Millisecond)
+		l.ask = fails
+		l.want(t, "still recent", "web", 2)
+		time.Sleep(time.Millisecond)
+		l.want(t, "a failure after a list", "web", 3)
+		l.want(t, "at once after that one", "web", 3)
+		time.Sleep(visitorsListAge)
+		l.ask = answers()
+		l.want(t, "no container any more", "", 4)
+		l.want(t, "an empty list is an answer", "", 4)
+	})
+}
+
+func TestNobodyWaitsLongForADockerThatHangs(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		l := &lists{ask: answers("web")}
+		l.want(t, "a first list", "web", 1)
+		time.Sleep(visitorsListAge)
+		l.ask = hangs
+		start := time.Now()
+
+		// One leaves early, the others get the list before after a short wait.
+		var wg sync.WaitGroup
+		took := func(what string, ctx context.Context, want time.Duration) {
+			from := time.Now()
+			if got := l.get(ctx); got != "web" || time.Since(from) != want {
+				t.Errorf("%s: %q after %s, want the list before after %s", what, got, time.Since(from), want)
+			}
+		}
+		leaving, leave := context.WithTimeout(t.Context(), time.Second/2)
+		defer leave()
+		wg.Go(func() { took("who leaves", leaving, time.Second/2) })
+		synctest.Wait() // the question is the one of who leaves
+		for range 50 {
+			wg.Go(func() { took("who stays", t.Context(), visitorsListWait) })
+		}
+		wg.Wait()
+		took("who comes later", t.Context(), 0)
+		if l.asked != 2 {
+			t.Errorf("%d questions, want one while Docker hangs", l.asked-1)
+		}
+
+		// The question ends, then Docker is left alone for a while.
+		time.Sleep(visitorsListTimeout + visitorsListAge - time.Since(start) - time.Millisecond)
+		took("just before the next question", t.Context(), 0)
+		if l.asked != 2 {
+			t.Error("asked again too soon after a question without an answer")
+		}
+		time.Sleep(time.Millisecond)
+		l.ask = answers("web", "blog")
+		l.want(t, "Docker is back", "web blog", 3)
+	})
+}
+
+// The first request gone, the answer to its question still serves the others.
+func TestAVisitorWhoLeavesDoesNotCutTheQuestionShort(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		l := &lists{ask: func(ctx context.Context) ([]docker.Container, error) {
+			select {
+			case <-time.After(time.Second):
+				return answers("web")(ctx)
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}}
+		gone, leave := context.WithCancel(t.Context())
+		leave()
+		if got := l.get(gone); got != "" {
+			t.Errorf("who has left: %q", got)
+		}
+		l.want(t, "who stays", "web", 1)
+	})
 }
 
 func TestVisitorsEndpointsIgnoreWhoAsks(t *testing.T) {

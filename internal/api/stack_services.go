@@ -157,11 +157,18 @@ func (s *Server) stackServices(ctx context.Context, st *store.Stack, containers 
 	return sum, nil
 }
 
-func (s *Server) listContainers(ctx context.Context) []docker.Container {
+// askContainers lists the containers, none without Docker.
+func (s *Server) askContainers(ctx context.Context) ([]docker.Container, error) {
 	if s.Docker == nil {
-		return nil
+		return nil, nil
 	}
-	cs, err := s.Docker.List(ctx)
+	return s.Docker.List(ctx)
+}
+
+// listContainers is askContainers for what does without Docker: no container
+// when it fails.
+func (s *Server) listContainers(ctx context.Context) []docker.Container {
+	cs, err := s.askContainers(ctx)
 	if err != nil {
 		return nil
 	}

@@ -69,7 +69,7 @@ func (s *Server) handleLinkRead(w http.ResponseWriter, r *http.Request, rc *reqC
 		return err
 	}
 	ctx := r.Context()
-	b, err := s.brand(ctx, rc.settings)
+	b, err := s.brand(ctx, rc.settings, brandingPrefix)
 	if err != nil {
 		return err
 	}
