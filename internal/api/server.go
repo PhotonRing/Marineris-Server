@@ -80,6 +80,8 @@ type StacksAPI interface {
 	Deploy(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance) error
 	Recreate(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance, services []string, pull bool) error
 	Down(ctx context.Context, name string, removeVolumes bool) error
+	// Move takes a stack down so that it can be deployed under another name.
+	Move(ctx context.Context, from, to string) error
 	Remove(name string) error
 	BindRoots() []string
 	// Survey asks Docker once to check any number of stacks.

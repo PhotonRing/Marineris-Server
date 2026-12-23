@@ -223,7 +223,7 @@
     <p>This removes <strong>{deleteName}</strong> from the list and deletes its files. No container or volume is touched.</p>
   {:else}
     <p>This stops and removes the containers of <strong>{deleteName}</strong> and deletes its files.</p>
-    <label class="check"><input type="checkbox" bind:checked={deleteVolumes} /> Also delete its named volumes (data loss)</label>
+    <label class="check"><input type="checkbox" bind:checked={deleteVolumes} /> Also delete its volumes (data loss)</label>
   {/if}
   <div class="field">
     <label for="dc">Type the stack name to confirm</label>

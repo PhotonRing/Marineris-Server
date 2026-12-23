@@ -623,11 +623,16 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	if deployed {
-		if err := s.Stacks.Down(ctx, oldName, false); err != nil {
+		if err := s.Stacks.Move(ctx, oldName, newName); err != nil {
 			return dockerErr(err)
 		}
 	}
 	if err := s.Store.RenameStack(ctx, st, &next); err != nil {
+		if deployed { // it keeps its name: so does what its next deployment needs
+			if berr := s.Stacks.Move(ctx, newName, oldName); berr != nil {
+				s.Log.Error("giving a stack its volumes back failed", "stack", oldName, "err", berr)
+			}
+		}
 		return err
 	}
 	if err := s.Stacks.Remove(oldName); err != nil {
