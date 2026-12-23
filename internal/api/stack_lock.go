@@ -100,10 +100,11 @@ func (s *Server) lockedStacks(ctx context.Context) ([]stacks.LockedStack, error)
 }
 
 // changingStack waits for its turn to change the stack of a request. Saving,
-// accepting, renaming and deleting a stack each take it before they read the
-// stack and keep it until what they decided is done, so that none decides on a
-// stack another one is changing. Call the function returned to end the change;
-// more than once is fine.
+// accepting, renaming, deleting, deploying and recreating a stack each take it
+// before they read the stack and keep it until what they decided is done, so
+// that none decides on a stack another one is changing. A deployment can keep
+// it for minutes, while it downloads images. Call the function returned to end
+// the change; more than once is fine.
 func (s *Server) changingStack(ctx context.Context, r *http.Request) (end func(), err error) {
 	return s.stackChanges.begin(ctx, r.PathValue("name"))
 }

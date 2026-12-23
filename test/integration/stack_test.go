@@ -484,6 +484,9 @@ networks:
 	// --- An Update, and one whose Previous image comes back ----------------
 	part("stack-update", func(t *testing.T) { imagesAreUpdatedAndReturned(t, a) })
 
+	// --- Volumes without a name keep their data ----------------------------
+	part("unnamed-volumes", func(t *testing.T) { unnamedVolumesAreKept(t, a) })
+
 	// --- CrowdSec: Bans enforced at the edge, seen and lifted --------------
 	crowdsecPart("crowdsec-command-line-bans", func(t *testing.T) {
 		cur := a.must("GET", "/api/config/components/caddy/current", nil)

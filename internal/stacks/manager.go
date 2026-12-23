@@ -307,7 +307,7 @@ func (m *Manager) compose() (api.Compose, error) {
 	if err := dockerCli.Initialize(&flags.ClientOptions{Hosts: []string{m.dockerHost}}); err != nil {
 		return nil, err
 	}
-	svc, err := compose.NewComposeService(dockerCli)
+	svc, err := compose.NewComposeService(keepingCli{dockerCli})
 	if err != nil {
 		return nil, err
 	}
@@ -345,14 +345,10 @@ func (m *Manager) Deploy(ctx context.Context, name string, composeYAML, env []by
 	if err != nil {
 		return err
 	}
-	return svc.Up(ctx, project, api.UpOptions{
-		Create: api.CreateOptions{
-			RemoveOrphans:        true,
-			Recreate:             api.RecreateDiverged,
-			RecreateDependencies: api.RecreateDiverged,
-			QuietPull:            true,
-		},
-		Start: api.StartOptions{Project: project},
+	return up(ctx, svc, project, api.CreateOptions{
+		RemoveOrphans:        true,
+		Recreate:             api.RecreateDiverged,
+		RecreateDependencies: api.RecreateDiverged,
 	})
 }
 
@@ -394,14 +390,10 @@ func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []
 			return err
 		}
 	}
-	return svc.Up(ctx, project, api.UpOptions{
-		Create: api.CreateOptions{
-			Services:             services,
-			Recreate:             api.RecreateForce,
-			RecreateDependencies: api.RecreateDiverged,
-			QuietPull:            true,
-		},
-		Start: api.StartOptions{Project: project},
+	return up(ctx, svc, project, api.CreateOptions{
+		Services:             services,
+		Recreate:             api.RecreateForce,
+		RecreateDependencies: api.RecreateDiverged,
 	})
 }
 

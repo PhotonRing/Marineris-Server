@@ -49,15 +49,10 @@ func (m *Manager) ReplaceContainers(ctx context.Context, d Definition, services 
 	if err != nil {
 		return err
 	}
-	return svc.Up(ctx, project, api.UpOptions{
-		Create: api.CreateOptions{
-			Services:             services,
-			Recreate:             api.RecreateForce,
-			RecreateDependencies: api.RecreateNever,
-			Inherit:              true,
-			QuietPull:            true,
-		},
-		Start: api.StartOptions{Project: project},
+	return up(ctx, svc, project, api.CreateOptions{
+		Services:             services,
+		Recreate:             api.RecreateForce,
+		RecreateDependencies: api.RecreateNever,
 	})
 }
 

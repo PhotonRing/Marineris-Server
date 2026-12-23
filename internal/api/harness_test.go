@@ -266,6 +266,8 @@ func (f *fakeDocker) RemoveVolume(context.Context, string) error       { return 
 type fakeStacks struct {
 	mu    sync.Mutex
 	calls []string
+	// onCall, when set, is called at the start of every one of them.
+	onCall func(call string)
 	// server is the Docker the names and policy are checked with.
 	server stacks.Docker
 	// locked is the source of the locked stacks the server gave.
@@ -277,6 +279,9 @@ type fakeStacks struct {
 }
 
 func (f *fakeStacks) record(call string) {
+	if f.onCall != nil {
+		f.onCall(call)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, call)

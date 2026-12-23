@@ -21,6 +21,9 @@ type appAndDatabase struct {
 	created []string // the bodies
 }
 
+// unnamedOf is the volume without a name of each service, named as Docker does.
+var unnamedOf = map[string]string{"app": strings.Repeat("a1", 32), "db": strings.Repeat("d2", 32)}
+
 func (e *appAndDatabase) container(id, service string) map[string]any {
 	return map[string]any{
 		"Id": id, "Names": []string{"/s-" + service + "-1"}, "Image": service + ":1", "ImageID": "sha256:old", "State": "running",
@@ -30,7 +33,7 @@ func (e *appAndDatabase) container(id, service string) map[string]any {
 			// Neither was made from the file given: Compose would recreate both.
 			"com.docker.compose.config-hash": "another",
 		},
-		"Mounts": []map[string]string{{"Type": "volume", "Name": "unnamed-" + service, "Destination": "/data", "Driver": "local"}},
+		"Mounts": []map[string]string{{"Type": "volume", "Name": unnamedOf[service], "Destination": "/data", "Driver": "local"}},
 	}
 }
 
@@ -106,7 +109,7 @@ func TestReplacingAContainerDownloadsNothingAndLeavesTheOthers(t *testing.T) {
 		if len(e.created) != 1 || !strings.Contains(e.created[0], `"app:1"`) {
 			t.Fatalf("%s: %d containers created: %q", policy, len(e.created), e.changes)
 		}
-		if !strings.Contains(e.created[0], "unnamed-app") {
+		if !strings.Contains(e.created[0], unnamedOf["app"]) {
 			t.Errorf("%s: the volume without a name is not kept", policy)
 		}
 		if !slices.Contains(e.changes, "DELETE containers/aaaaaaaaaaaaaaaa") {

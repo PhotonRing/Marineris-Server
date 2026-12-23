@@ -270,7 +270,6 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 	if st, err = s.saveStack(ctx, st, string(compose), st.Env, review); err != nil {
 		return err
 	}
-	end() // pulling an image can take minutes
 	s.audit(r, rc, "stack.service.update", st.Name+"/"+svc, true, "")
 	// Saved all the same when it waits for the Owner: the answer says so.
 	deploy := req.Deploy && review.Err() == nil
@@ -285,6 +284,8 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 	}{s.stackView(ctx, st, env, review), deploy})
 }
 
+// recreate recreates services of a stack (Manager.Recreate). The caller has the
+// stack's turn, and read the stack in it.
 func (s *Server) recreate(r *http.Request, rc *reqCtx, st *store.Stack, env string, services []string, pull bool) error {
 	ctx := context.WithoutCancel(r.Context())
 	accepted, err := s.acceptances(st)
@@ -321,6 +322,13 @@ func (s *Server) handleServiceAction(action string) func(http.ResponseWriter, *h
 			return err
 		}
 		ctx := context.WithoutCancel(r.Context())
+		if action == "recreate" {
+			end, err := s.changingStack(r.Context(), r)
+			if err != nil {
+				return err
+			}
+			defer end()
+		}
 		st, svc, err := s.lookupService(ctx, r, s.actionableStack)
 		if err != nil {
 			return err
@@ -390,6 +398,11 @@ func (s *Server) handleStackPull(w http.ResponseWriter, r *http.Request, rc *req
 	if err := s.requireStacks(); err != nil {
 		return err
 	}
+	end, err := s.changingStack(r.Context(), r)
+	if err != nil {
+		return err
+	}
+	defer end()
 	st, err := s.actionableStack(r.Context(), r)
 	if err != nil {
 		return err

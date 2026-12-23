@@ -444,6 +444,11 @@ func (s *Server) handleStackDeploy(w http.ResponseWriter, r *http.Request, rc *r
 	if err := s.requireStacks(); err != nil {
 		return err
 	}
+	end, err := s.changingStack(r.Context(), r)
+	if err != nil {
+		return err
+	}
+	defer end()
 	ctx := context.WithoutCancel(r.Context())
 	st, err := s.actionableStack(ctx, r)
 	if err != nil {
