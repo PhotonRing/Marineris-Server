@@ -232,6 +232,9 @@ func onlyWhatChangedIsUpdated(t *testing.T, a *api) {
 	docker(t, "pull", "-q", same) // the registry has nothing newer for it
 	b := anImageBehind(t, a, stack, fails)
 
+	// Judged by a healthcheck, a service takes a second instead of thirty.
+	const healthy = `    healthcheck: {test: "true", interval: 1s}
+`
 	container := func(stack, service, format string) string {
 		id := strings.TrimSpace(docker(t, "ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project="+stack, "--filter", "label=com.docker.compose.service="+service))
 		return strings.TrimSpace(docker(t, "inspect", "--format", format, id))
@@ -250,7 +253,7 @@ func onlyWhatChangedIsUpdated(t *testing.T, a *api) {
     command: [sleep, infinity]
     stop_grace_period: 1s
     network_mode: service:web
-  db:
+` + healthy + `  db:
     image: ` + same + `
     command: [sleep, infinity]
     stop_grace_period: 1s
@@ -258,7 +261,7 @@ func onlyWhatChangedIsUpdated(t *testing.T, a *api) {
     image: ` + b.name + `
     command: [sleep, infinity]
     stop_grace_period: 1s
-  halted:
+` + healthy + `  halted:
     image: ` + b.name + `
     command: [sleep, infinity]
     stop_grace_period: 1s
@@ -294,7 +297,7 @@ func onlyWhatChangedIsUpdated(t *testing.T, a *api) {
 		}
 	}
 
-	deploy(stack, "")
+	deploy(stack, healthy)
 	answers(stack, "v1.36.1")
 	db, beside := container(stack, "db", "{{.Id}}"), container(stack, "beside", "{{.Id}}")
 	u := update(t, a, stack, "/api/stacks/"+stack+"/update")
