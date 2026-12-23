@@ -68,7 +68,7 @@ for (const width of [1280, 390]) {
     await page.getByRole('button', { name: 'Apply changes' }).click();
     await expect(skipped(page)).toHaveCount(0);
     await changeSettings(page, { update_check_enabled: false });
-    await expect(skipped(page)).toContainText('the daily check for Updates is off', { timeout: 10_000 });
+    await expect(skipped(page)).toContainText('the daily check for updates is off', { timeout: 10_000 });
     expect(problems).toEqual([]);
   });
 

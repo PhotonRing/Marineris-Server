@@ -12,7 +12,7 @@
 <div class="card">
   <h2>Updates</h2>
   <div class="field">
-    <label class="check"><input type="checkbox" bind:checked={schedule.enabled} aria-describedby="uc-help" /> Check for Updates every day</label>
+    <label class="check"><input type="checkbox" bind:checked={schedule.enabled} aria-describedby="uc-help" /> Check for updates every day</label>
     <div class="help" id="uc-help">
       {#if schedule.enabled}
         Marineris asks the registries whether they have a newer image for the services of your stacks.

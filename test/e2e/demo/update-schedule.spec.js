@@ -4,7 +4,7 @@ import { changeSettings, shot, watch } from './helpers.js';
 
 const OFF = 'Automatic updates are stopped too, and new versions of Marineris are no longer announced.';
 const card = (page) => page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Updates', exact: true }) });
-const box = (page) => page.getByRole('checkbox', { name: 'Check for Updates every day' });
+const box = (page) => page.getByRole('checkbox', { name: 'Check for updates every day' });
 const time = (page) => page.getByLabel('Time', { exact: true });
 const zone = (page) => page.getByLabel('Time zone');
 
@@ -66,7 +66,7 @@ for (const width of [1280, 390]) {
     // "Check now" still works.
     await page.goto('./#/stacks/monitoring');
     await page.getByRole('button', { name: 'Check now' }).click();
-    await expect(page.getByText('Last check for Updates: just now')).toBeVisible();
+    await expect(page.getByText('Last check for updates: just now')).toBeVisible();
 
     await page.goto('./#/audit');
     await expect(page.getByRole('row', { name: /settings\.update.*Updates: checked every day at 03:15 \(America\/New_York\)/ })).toBeVisible();

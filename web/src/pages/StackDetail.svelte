@@ -298,7 +298,7 @@
       } while (!error && summary.last_check.running);
       if (error) return;
       if (summary.last_check.finished_at === before) toast('The check did not finish: the log of Marineris says why', 'error');
-      else toast(summary.update_available ? 'Check finished: an Update is available for this stack' : 'Check finished: no Update found for this stack');
+      else toast(summary.update_available ? 'Check finished: an update is available for this stack' : 'Check finished: no update found for this stack');
     } catch (err) {
       toast(describe(err), 'error');
     } finally {
@@ -498,12 +498,12 @@
             {#if stack.policy === 'waiting'}<span class="badge warn" title="Its unsafe settings have to be accepted by the Owner before it is deployed">waits for the Owner</span>{/if}
             {#if stack.policy === 'refused' && !stack.reserved}<span class="badge error" title="It cannot be deployed as it is: the reasons are below">refused</span>{/if}
             {#if stack.policy === 'accepted'}<span class="badge" title="The Owner accepted settings that can give its containers control of the server">unsafe, accepted</span>{/if}
-            {#if summary.pending_changes}<span class="badge warn" title="compose.yaml was saved after the last deployment: press Apply changes">changes not applied</span>{#if deployed}<span class="muted">Apply them before an update</span>{/if}{/if}
+            {#if summary.pending_changes}<span class="badge warn" title="compose.yaml was saved but not applied: press Apply changes">changes not applied</span>{#if deployed}<span class="muted">Apply them before an update</span>{/if}{/if}
             {#if summary.update_available}<span class="badge info" title="The registry has a newer image under the tag a service follows">Update available</span>{/if}
           </div>
           {#if deployed && !stack.reserved}
             <div class="row small last-check">
-              <span class="muted">{summary.last_check.finished_at ? `Last check for Updates: ${fromNow(summary.last_check.finished_at)}` : 'Never checked for Updates'}</span>
+              <span class="muted">{summary.last_check.finished_at ? `Last check for updates: ${fromNow(summary.last_check.finished_at)}` : 'Never checked for updates'}</span>
               <button class="small" disabled={checking || summary.last_check.running} onclick={checkNow} title="Ask the registries whether they have a newer image for the services of every stack. Nothing is downloaded">{checking || summary.last_check.running ? 'Checking…' : 'Check now'}</button>
             </div>
           {/if}

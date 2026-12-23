@@ -22,7 +22,8 @@ export function imageToRun(im, name, pull) {
   return im.local[name];
 }
 
-// Pinned by digest: it never has an Update.
+// Pinned: it never has an Update. Here by its digest only: no stack of the demo
+// has “pull_policy: never”, which pins an image too.
 export const isPinned = (name) => name.includes('@');
 
 export function askRegistry(im, name) {

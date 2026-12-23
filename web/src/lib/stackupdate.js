@@ -2,7 +2,7 @@
 // the API describes it with the services (internal/api/stack_updates.go): where
 // it is or how it ended, in words, and why one cannot start.
 import { isOldCompose } from './oldcompose.js';
-import { why as registryReason } from './updatecheck.js';
+import { ALL_PINNED, PINNED, why as registryReason } from './updatecheck.js';
 
 // Whether it waits or runs: an outcome says that it is over.
 export const isUpdating = (summary) => !!summary?.update && !summary.update.outcome;
@@ -158,12 +158,12 @@ export function sayFollowers({ name, followers = [] }) {
   return `Recreating, updating or restarting ${name} does the same to ${list(followers)}, which ${many(followers, 'shares', 'share')} its network or its processes.`;
 }
 
-const PENDING = 'compose.yaml was saved but not applied: press “Apply changes” first';
-
 // The same, in the dialog before an update or a return.
 export function sayRecreatedToo({ followers = [] }) {
   return followers.length ? `${list(followers)} ${many(followers, 'is', 'are')} recreated with it, because ${many(followers, 'it shares', 'they share')} its network or its processes.` : '';
 }
+
+const PENDING = 'compose.yaml was saved but not applied: press “Apply changes” first';
 
 // Why neither an update nor a return can start; '' when one can.
 function refused(summary) {
@@ -172,12 +172,12 @@ function refused(summary) {
 }
 
 export function stackUpdateOff(summary) {
-  return refused(summary) || (concerned(summary.services).length ? '' : 'Every image of this stack is pinned: they never have an update');
+  return refused(summary) || (concerned(summary.services).length ? '' : ALL_PINNED);
 }
 
 export function updateOff(summary, service) {
   if (!service.containers.length) return 'No container yet: deploy the stack first';
-  return refused(summary) || (pinned(service) ? 'This image is pinned: it never has an update' : '');
+  return refused(summary) || (pinned(service) ? PINNED : '');
 }
 
 export function returnOff(summary, service) {

@@ -195,7 +195,7 @@
                 {:else if s.state === 'not_deployed' || !s.containers}
                   <button class="small" disabled={s.update_running} onclick={() => action(s, 'deploy')} title="Create and start the containers described in compose.yaml">Deploy</button>
                 {:else}
-                  {#if s.pending_changes}<button class="small" disabled={s.update_running} onclick={() => action(s, 'deploy')} title="compose.yaml changed since the last deployment: recreate the services whose definition changed">Apply changes</button>{/if}
+                  {#if s.pending_changes}<button class="small" disabled={s.update_running} onclick={() => action(s, 'deploy')} title="compose.yaml was saved but not applied: recreate the services whose definition changed">Apply changes</button>{/if}
                   <button class="small" disabled={s.update_running} onclick={() => action(s, 'down')} title={`Stop and remove the containers. Volumes, files and settings are kept${blocked(s) ? '. It can then not be deployed again as it is' : ''}`}>Stop</button>
                 {/if}
                 <button class="small danger" disabled={s.update_running || (s.locked && !isOwner)} onclick={() => askDelete(s)} title={s.locked && !isOwner ? 'Only the Owner can delete this stack: they accepted unsafe settings of it' : s.reserved ? 'Remove the entry and the files of this stack; containers and volumes are not touched' : 'Remove the containers and files of the stack (volumes only if you choose so)'}>Delete</button>

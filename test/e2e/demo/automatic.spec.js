@@ -52,7 +52,7 @@ for (const width of [1280, 390]) {
     await service(page, 'database').click();
     await expect(ofService(page, 'database')).toBeDisabled();
     await expect(ofService(page, 'database')).not.toBeChecked();
-    await expect(ofService(page, 'database')).toHaveAccessibleDescription('This image is pinned: it never has an update');
+    await expect(ofService(page, 'database')).toHaveAccessibleDescription('This image is pinned in compose.yaml, by its digest or “pull_policy: never”: it never has an update');
     await fits(page);
     await shot(page, 'automatic-pinned');
 

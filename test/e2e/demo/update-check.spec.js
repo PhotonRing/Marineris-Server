@@ -28,7 +28,7 @@ for (const width of [1280, 390]) {
     await expect(service(page, 'jellyfin')).toContainText('Update available');
     await expect(service(page, 'jellyseerr')).not.toContainText('Update available');
     await expect(said(page)).toHaveText(/Update available\s+Follows the tag 10\.11\s*$/);
-    await expect(page.getByText('Last check for Updates: 5 hours ago')).toBeVisible();
+    await expect(page.getByText('Last check for updates: 5 hours ago')).toBeVisible();
     await shot(page, 'updates-available');
     await service(page, 'jellyseerr').click();
     await expect(said(page)).toHaveText(/Up to date\s+Follows the tag 2\s*$/);
@@ -56,9 +56,9 @@ for (const width of [1280, 390]) {
     await shot(page, 'updates-not-checked');
     await page.getByRole('button', { name: 'Check now' }).click();
     await expect(page.getByRole('button', { name: 'Checking…' })).toBeDisabled();
-    await expect(page.locator('.toast')).toContainText('no Update found for this stack');
+    await expect(page.locator('.toast')).toContainText('no update found for this stack');
     await expect(said(page)).toContainText('Up to date');
-    await expect(page.getByText('Last check for Updates: just now')).toBeVisible();
+    await expect(page.getByText('Last check for updates: just now')).toBeVisible();
     await fits(page);
     expect(problems).toEqual([]);
   });

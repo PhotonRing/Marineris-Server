@@ -24,11 +24,15 @@ const reasons = {
 
 export const why = (reason) => reasons[reason] || reason;
 
+// Pinned: by its digest, or never downloaded. The API does not say which.
+export const PINNED = 'This image is pinned in compose.yaml, by its digest or “pull_policy: never”: it never has an update';
+export const ALL_PINNED = 'Every image of this stack is pinned: they never have an update';
+
 // label is the state in two or three words, note what explains it ('' when
 // there is nothing to add).
 export function describeCheck(check, now = Date.now()) {
   const label = states[check.state] || check.state;
-  if (check.state === 'pinned') return { label, note: 'The file asks for this exact image: it never has an Update.' };
+  if (check.state === 'pinned') return { label, note: `${PINNED}.` };
   if (check.reason === 'not_applied') return { label, note: 'The image changed in compose.yaml: apply the changes, then check.' };
   const notes = [];
   if (check.reason) notes.push(`${why(check.reason).replace(/^./, (c) => c.toUpperCase())}.`);

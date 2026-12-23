@@ -640,7 +640,7 @@ function startUpdate(s, names, target, back = false) {
   s.update = { return: back, step: updatesWaiting ? 'waiting' : back ? 'returning' : 'downloading', services, updated: [], actor: 'admin', automatic: false, started_at: iso() };
   updatesWaiting++;
   updatesBefore = updatesBefore.then(() => (back ? playReturn(s, names[0]) : playUpdate(s))).finally(() => updatesWaiting--);
-  audit(back ? 'stack.return' : 'stack.update', target, services.join(', '));
+  audit(back ? 'stack.return' : 'stack.update.start', target, services.join(', '));
   return { ok: true, status: 202, data: { update: s.update } };
 }
 
