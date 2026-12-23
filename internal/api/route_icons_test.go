@@ -96,7 +96,7 @@ func TestMovingARouteToAnotherStackDropsTheOldLink(t *testing.T) {
 		t.Fatalf("the link to the old stack is kept: %v", link)
 	}
 	// The route then shows its new service's icon automatically.
-	if icon := admin.do("GET", fmt.Sprintf("/api/hub/icons/%d", films), nil); !strings.Contains(string(icon.Raw), "<svg") {
+	if icon := admin.do("GET", fmt.Sprintf("/api/hub/icons/%d/image", films), nil); !strings.Contains(string(icon.Raw), "<svg") {
 		t.Fatalf("the hub does not serve the new service's icon: %d %s", icon.Status, icon.Raw)
 	}
 
@@ -117,7 +117,7 @@ func TestAnExistingCrossStackLinkStillResolves(t *testing.T) {
 	if err := e.store.SetRouteIconLink(t.Context(), films, "tools/app"); err != nil {
 		t.Fatal(err)
 	}
-	if icon := admin.do("GET", fmt.Sprintf("/api/hub/icons/%d", films), nil); !strings.Contains(string(icon.Raw), "<svg") {
+	if icon := admin.do("GET", fmt.Sprintf("/api/hub/icons/%d/image", films), nil); !strings.Contains(string(icon.Raw), "<svg") {
 		t.Fatalf("the existing link is not served: %d %s", icon.Status, icon.Raw)
 	}
 	// Saving the route without moving it keeps the link.

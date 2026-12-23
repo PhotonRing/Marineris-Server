@@ -156,7 +156,7 @@ func (s *Server) table() []Route {
 
 		// Hub (app launcher) and system widgets
 		{G, "/api/hub", Authed, AnyUser, false, s.handleHub},
-		{G, "/api/hub/icons/{id}", Authed, AnyUser, false, s.handleHubIcon},
+		{G, "/api/hub/icons/{id}/image", Authed, AnyUser, false, s.handleHubIcon},
 		{G, "/api/system/stats", Authed, Administrator, false, s.handleSystemStats},
 		{U, "/api/routes/{id}/icon", Authed, Administrator, false, s.handleRouteIconSet},
 		{D, "/api/routes/{id}/icon", Authed, Administrator, false, s.handleRouteIconDelete},
@@ -284,7 +284,7 @@ func (s *Server) table() []Route {
 		{P, "/api/stacks/{name}/services/{service}/restart", Authed, Administrator, false, s.handleServiceAction("restart")},
 		{P, "/api/stacks/{name}/services/{service}/recreate", Authed, Administrator, false, s.handleServiceAction("recreate")},
 		{P, "/api/stacks/{name}/services/{service}/update", Authed, Administrator, false, s.handleServiceAction("update")},
-		{G, "/api/stacks/{name}/icons/{service}", Authed, Administrator, false, s.handleServiceIcon},
+		{G, "/api/stacks/{name}/icons/{service}/image", Authed, Administrator, false, s.handleServiceIcon},
 		{U, "/api/stacks/{name}/icons/{service}", Authed, Administrator, false, s.handleServiceIconSet},
 		{D, "/api/stacks/{name}/icons/{service}", Authed, Administrator, false, s.handleServiceIconDelete},
 		{D, "/api/stacks/{name}", StepUp, Administrator, false, s.handleStackDelete},

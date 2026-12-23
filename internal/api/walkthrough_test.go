@@ -154,15 +154,15 @@ func TestWalkthrough(t *testing.T) {
 		t.Fatal("bad icon name accepted")
 	}
 	hub = must("GET", "/api/hub", nil)
-	if !strings.Contains(string(hub.Raw), "/api/hub/icons/1?v=") {
+	if !strings.Contains(string(hub.Raw), "/api/hub/icons/1/image?v=") {
 		t.Fatalf("icon URL missing: %s", hub.Raw)
 	}
-	icon := admin.do("GET", "/api/hub/icons/1", nil)
+	icon := admin.do("GET", "/api/hub/icons/1/image", nil)
 	if icon.Status != 200 || icon.Header.Get("Content-Type") != "image/svg+xml" || !strings.Contains(icon.Header.Get("Content-Security-Policy"), "sandbox") {
 		t.Fatalf("icon served unsafely: %d %v", icon.Status, icon.Header)
 	}
 	must("DELETE", "/api/routes/1/icon", nil)
-	if r := admin.do("GET", "/api/hub/icons/1", nil); r.Status != 404 {
+	if r := admin.do("GET", "/api/hub/icons/1/image", nil); r.Status != 404 {
 		t.Fatal("icon not deleted")
 	}
 	// Updating a route without hub fields keeps them.

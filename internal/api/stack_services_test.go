@@ -117,7 +117,7 @@ func TestStackServices(t *testing.T) {
 	must("PUT", "/api/stacks/media/icons/jellyfin", map[string]string{"data": pngPixel})
 	r = must("GET", "/api/stacks/media/services", nil)
 	icon, _ := r.Body["services"].([]any)[1].(map[string]any)["icon"].(string)
-	if !strings.HasPrefix(icon, "/api/stacks/media/icons/jellyfin?v=") {
+	if !strings.HasPrefix(icon, "/api/stacks/media/icons/jellyfin/image?v=") {
 		t.Fatalf("icon url %q", icon)
 	}
 	if r := must("GET", icon, nil); r.Header.Get("Content-Type") != "image/png" || !strings.Contains(r.Header.Get("Content-Security-Policy"), "sandbox") {
@@ -162,7 +162,7 @@ func TestStackRenameAndRouteIcons(t *testing.T) {
 	}
 	served := func(id int64) string {
 		t.Helper()
-		r := admin.do("GET", fmt.Sprintf("/api/hub/icons/%d", id), nil)
+		r := admin.do("GET", fmt.Sprintf("/api/hub/icons/%d/image", id), nil)
 		if r.Status != http.StatusOK {
 			return ""
 		}

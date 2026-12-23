@@ -72,7 +72,7 @@ func TestWhoSeesATileAndItsIcon(t *testing.T) {
 				if sees || user == testUser {
 					status = http.StatusOK
 				}
-				if got := c.do("GET", fmt.Sprintf("/api/hub/icons/%v", id), nil).Status; got != status {
+				if got := c.do("GET", fmt.Sprintf("/api/hub/icons/%v/image", id), nil).Status; got != status {
 					t.Errorf("%s: icon for %s: %d, want %d", what, user, got, status)
 				}
 			}

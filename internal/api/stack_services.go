@@ -116,7 +116,8 @@ func (s *Server) stackServices(ctx context.Context, st *store.Stack, containers 
 		v.State = containersState(v.Containers)
 		key := st.Name + "/" + def.Name
 		if t, ok := iconVersions[key]; ok {
-			v.Icon = "/api/stacks/" + st.Name + "/icons/" + def.Name + "?v=" + strconv.FormatInt(t.UnixNano(), 36)
+			// It ends as hubIcon does: the Stacks page shows an icon per stack.
+			v.Icon = "/api/stacks/" + st.Name + "/icons/" + def.Name + "/image?v=" + strconv.FormatInt(t.UnixNano(), 36)
 			v.IconSource = "custom"
 		}
 		for _, c := range v.Containers {

@@ -29,6 +29,11 @@ type hubTile struct {
 	Auth     string `json:"auth"`
 }
 
+// hubIcon is the address of a User's icon, %d being the route's id. The
+// addresses of the images a page shows many of end with the same name: CrowdSec
+// takes 40 names without a file extension, asked for within seconds, for a crawl.
+const hubIcon = "/api/hub/icons/%d/image"
+
 // iconResolver finds where a route's hub icon comes from: its own icon,
 // else the stack or service it links to, else (for a route to a stack's
 // container) its service's icon. Icons of services are only their own:
@@ -45,7 +50,7 @@ type iconResolver struct {
 }
 
 func (s *Server) newIconResolver(ctx context.Context) (*iconResolver, error) {
-	return s.iconResolverFor(ctx, "/api/hub/icons/%d", s.listContainers)
+	return s.iconResolverFor(ctx, hubIcon, s.listContainers)
 }
 
 func (s *Server) iconResolverFor(ctx context.Context, address string, find func(context.Context) []docker.Container) (*iconResolver, error) {
