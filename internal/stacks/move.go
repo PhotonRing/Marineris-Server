@@ -48,7 +48,7 @@ func (m *Manager) Stop(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	if err := m.Down(context.WithValue(ctx, holdersStayKey{}, true), name, false); err != nil {
+	if _, err := m.Down(context.WithValue(ctx, holdersStayKey{}, true), name, false); err != nil {
 		errs := []error{err}
 		for i, c := range old { // a container still there holds its volumes itself
 			if _, err := m.engine.ContainerInspect(ctx, c.ID, client.ContainerInspectOptions{}); err == nil {
@@ -86,7 +86,7 @@ func (m *Manager) Move(ctx context.Context, from, to string) error {
 	if err != nil {
 		return err
 	}
-	if err := m.Down(ctx, from, false); err != nil {
+	if _, err := m.Down(ctx, from, false); err != nil {
 		return errors.Join(err, m.moveBack(ctx, from, old, holders))
 	}
 	if len(old) > 0 {
@@ -327,7 +327,7 @@ func (m *Manager) unnamedVolumes(ctx context.Context, name string) ([]string, er
 func (m *Manager) removeVolumes(ctx context.Context, names []string) error {
 	var errs []error
 	for _, v := range names {
-		if _, err := m.engine.VolumeRemove(ctx, v, client.VolumeRemoveOptions{}); err != nil && !errdefs.IsNotFound(err) && !errdefs.IsConflict(err) {
+		if _, err := m.engine.VolumeRemove(ctx, v, client.VolumeRemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) && !errdefs.IsConflict(err) {
 			errs = append(errs, err)
 		}
 	}

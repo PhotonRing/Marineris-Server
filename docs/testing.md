@@ -51,6 +51,9 @@ One line per behaviour: a new test adds its own line, next to its subject.
   after "Stop" then "Deploy", for containers the Routes page attached to the apps
   network.
 - A renamed stack deleted with its volumes: the ones with and without a name are gone.
+- A new stack under the former name of a renamed one: refused its volume, then, sharing
+  it on purpose, deleted with its volumes while the renamed one runs or is stopped. The
+  volume and its file stay, and go with their own stack.
 - CrowdSec's container refused by both listeners, also once Docker has given
   Marineris a new address.
 - A Ban listed, found by the search through its range too, enforced at the edge

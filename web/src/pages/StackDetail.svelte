@@ -15,6 +15,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { get, post, put, del, describe } from '../lib/api.js';
   import { isOldCompose } from '../lib/oldcompose.js';
+  import { deletedToast } from '../lib/keptvolumes.js';
   import { path, navigate, link } from '../lib/router.js';
   import { app, toast } from '../lib/state.svelte.js';
   import { isUpdating, updatingNote } from '../lib/stackupdate.js';
@@ -365,8 +366,7 @@
 
   async function doDelete() {
     try {
-      await del(`${base}?volumes=${deleteVolumes}`);
-      toast(`Stack ${name} deleted`);
+      toast(...deletedToast(name, await del(`${base}?volumes=${deleteVolumes}`)));
       deleteOpen = false;
       navigate('/stacks');
     } catch (err) {

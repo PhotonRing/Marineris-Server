@@ -276,6 +276,8 @@ type fakeStacks struct {
 	calls []string
 	// onCall, when set, is called at the start of every one of them.
 	onCall func(call string)
+	// kept are the volumes that stay when a stack is deleted with them.
+	kept []stacks.KeptVolume
 	// server is the Docker the names and policy are checked with.
 	server stacks.Docker
 	// locked is the source of the locked stacks the server gave.
@@ -364,9 +366,12 @@ func (f *fakeStacks) Recreate(ctx context.Context, name string, c, e []byte, acc
 	f.record("recreate:" + name)
 	return f.engine.replace(name, of(f.Images(ctx, name, c, e), services), true)
 }
-func (f *fakeStacks) Down(_ context.Context, name string, _ bool) error {
+func (f *fakeStacks) Down(_ context.Context, name string, volumes bool) ([]stacks.KeptVolume, error) {
 	f.record("down:" + name)
-	return nil
+	if !volumes {
+		return nil, nil
+	}
+	return f.kept, nil
 }
 func (f *fakeStacks) Stop(_ context.Context, name string) error {
 	f.record("stop stack:" + name)

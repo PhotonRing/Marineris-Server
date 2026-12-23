@@ -135,7 +135,7 @@ func TestDeletingAStoppedStack(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if err := m.Down(t.Context(), name, remove); err != nil {
+				if _, err := m.Down(t.Context(), name, remove); err != nil {
 					t.Fatal(err)
 				}
 				want := 3

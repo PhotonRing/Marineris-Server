@@ -374,22 +374,27 @@ export const imagesOf = (compose, env = '') => entries(load(compose, env).doc?.s
 
 export const isReadable = (compose, env = '') => !load(compose, env).findings;
 
-// The volumes of a locked stack, as in internal/stacks/locked.go.
-export function lockedVolumes({ name, compose, env = '', acceptances }) {
+// The volumes a stack declares.
+export function volumesOf({ name, compose, env = '' }) {
   const { doc } = load(compose, env);
-  return entries(doc?.volumes)
-    .map(([key, v]) => ({ key, name: nameIn(doc, name, 'volumes', key), stack: name, external: v?.external }))
+  return entries(doc?.volumes).map(([key, v]) => ({ key, name: nameIn(doc, name, 'volumes', key), stack: name, external: v?.external }));
+}
+
+// The volumes of a locked stack, as in internal/stacks/locked.go.
+export function lockedVolumes({ acceptances, ...stack }) {
+  return volumesOf(stack)
     .filter((v) => !v.external && !acceptances.some((a) => !a.service && a.setting === `volumes.${v.key}.name` && a.value === v.name));
 }
 
 // The findings of a stack. networks, containers and volumes are those of the
 // server, ownPaths the files of Marineris besides its data folder, locked the
-// volumes of the other stacks that are locked.
+// volumes of the other stacks that are locked, owned those Docker has of the
+// others, by the name of their stack.
 export function checkStack(stack) {
   return findingsOf(stack).map((f) => (f.message.endsWith(CONTROLS_DOCKER) || f.message.includes(NO_DOCKER) ? { ...f, docker_access: true } : f));
 }
 
-function findingsOf({ name, compose, env = '', roots, networks, containers, volumes, ownPaths, portalHosts = [], locked = [] }) {
+function findingsOf({ name, compose, env = '', roots, networks, containers, volumes, ownPaths, portalHosts = [], locked = [], owned = [] }) {
   const { doc, findings: unread } = load(compose, env);
   if (unread) return unread;
   const lockedVolume = (volume, add) => {
@@ -437,6 +442,8 @@ function findingsOf({ name, compose, env = '', roots, networks, containers, volu
       const found = apply(rules, volume, `volumes.${key}.`);
       if (!refusedVolume(volume.name, ctx)) {
         lockedVolume(volume.name, (level, value, message) => found.push({ setting: `volumes.${key}.name`, value, message, level }));
+        const other = !declared?.external && volume.name === `${name}_${key}` && !locked.some((x) => x.name === volume.name) && owned.find((x) => x.name === volume.name);
+        if (other) found.push({ setting: `volumes.${key}.name`, value: volume.name, message: `the volume "${volume.name}" holds the data of the stack "${other.stack}": call this one something else, or declare it with 'external: true' and 'name: ${volume.name}' to share it`, level: 'refused' });
         existingVolume(volume.name, (level, value, message, more) => {
           const setting = `volumes.${key}${more}`;
           if (!found.some((f) => f.setting === setting && f.value === value)) found.push({ setting, value, message, level });

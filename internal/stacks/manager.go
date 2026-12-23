@@ -164,6 +164,9 @@ func (m *Manager) existingAround(ctx context.Context, cs []docker.Container) (Se
 	if s.LockedVolumes, err = m.lockedVolumes(ctx, vols); err != nil {
 		return s, err
 	}
+	if s.VolumeOwners, err = m.volumeOwners(ctx, vols); err != nil {
+		return s, err
+	}
 	s.PortalHosts, err = m.currentPortalHosts(ctx)
 	return s, err
 }
@@ -404,33 +407,31 @@ func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []
 
 // Down stops and removes a stack's containers and networks. Volumes are kept
 // unless removeVolumes is set, those without a name and those of its former
-// names included.
-func (m *Manager) Down(ctx context.Context, name string, removeVolumes bool) error {
+// names included; it then returns those that stay all the same, because
+// something else uses them. Compose is not asked to remove any: it only knows
+// under which name Docker files a volume, not who uses it.
+func (m *Manager) Down(ctx context.Context, name string, removeVolumes bool) ([]KeptVolume, error) {
 	if err := validate.StackName(name); err != nil {
-		return err
+		return nil, err
 	}
 	if err := m.CheckName(ctx, name); err != nil {
-		return err
+		return nil, err
 	}
 	svc, err := m.compose()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var more []string // that Compose leaves
+	var remove []string
+	var kept []KeptVolume
 	if removeVolumes {
-		former, err := m.formerVolumesToRemove(ctx, name)
-		if err != nil {
-			return err
+		if remove, kept, err = m.volumesToRemove(ctx, name); err != nil {
+			return nil, err
 		}
-		if more, err = m.unnamedVolumes(ctx, name); err != nil {
-			return err
-		}
-		more = append(more, former...)
 	}
-	if err := svc.Down(ctx, name, api.DownOptions{RemoveOrphans: true, Volumes: removeVolumes}); err != nil {
-		return err
+	if err := svc.Down(ctx, name, api.DownOptions{RemoveOrphans: true}); err != nil {
+		return nil, err
 	}
-	return m.removeVolumes(ctx, more)
+	return kept, m.removeVolumes(ctx, remove)
 }
 
 // Remove deletes the stack directory from disk.

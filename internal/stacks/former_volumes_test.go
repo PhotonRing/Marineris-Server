@@ -66,6 +66,12 @@ func (s *testServer) deploy(name string) {
 	s.must(s.m.Deploy(s.t.Context(), name, s.stacks[name].Compose, nil, nil))
 }
 
+func (s *testServer) down(name string, removeVolumes bool) {
+	s.t.Helper()
+	_, err := s.m.Down(s.t.Context(), name, removeVolumes)
+	s.must(err)
+}
+
 func (s *testServer) rename(from, to string) {
 	s.t.Helper()
 	st := s.stacks[from]
@@ -127,7 +133,7 @@ func TestDeletingARenamedStackRemovesItsNamedVolumes(t *testing.T) {
 					t.Fatalf("volumes: %v", before)
 				}
 				for stack := range s.stacks {
-					s.must(s.m.Down(t.Context(), stack, remove))
+					s.down(stack, remove)
 				}
 				want := before
 				if remove {
@@ -158,7 +164,7 @@ func TestDeletingARenamedStackLeavesTheVolumesOfOthers(t *testing.T) {
 		"left by a deleted stack, named by hand": func(s *testServer) {
 			s.save("films", file)
 			s.deploy("films")
-			s.must(s.m.Down(s.t.Context(), "films", false))
+			s.down("films", false)
 			delete(s.stacks, "films")
 			s.save("movies", named)
 			s.deploy("movies")
@@ -166,7 +172,7 @@ func TestDeletingARenamedStackLeavesTheVolumesOfOthers(t *testing.T) {
 		"the same, then renamed": func(s *testServer) {
 			s.save("films", file)
 			s.deploy("films")
-			s.must(s.m.Down(s.t.Context(), "films", false))
+			s.down("films", false)
 			delete(s.stacks, "films")
 			s.save("series", named)
 			s.deploy("series")
@@ -209,7 +215,7 @@ func TestDeletingARenamedStackLeavesTheVolumesOfOthers(t *testing.T) {
 		"a new stack took the former name": func(s *testServer) {
 			renamed(s)
 			s.save("films", file)
-			s.deploy("films")
+			s.deployShared("films")
 			stop(s.t, s.m, "films")
 		},
 		"another stack is going to use it": func(s *testServer) { renamed(s); s.save("series", external) },
@@ -233,7 +239,7 @@ func TestDeletingARenamedStackLeavesTheVolumesOfOthers(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := newTestServer(t)
 			prepare(s)
-			s.must(s.m.Down(t.Context(), "movies", true))
+			s.down("movies", true)
 			if got := s.left(); !slices.Contains(got, "films_data") {
 				t.Errorf("left: %v", got)
 			}
@@ -257,11 +263,11 @@ func TestAVolumeDockerRefusesToRemoveIsReported(t *testing.T) {
 			s.deploy(name)
 		}
 		s.e.refuse(func(method, path string) bool { return method == http.MethodDelete && path == "volumes/films_data" })
-		if err := s.m.Down(t.Context(), name, true); err == nil || !strings.Contains(err.Error(), "the disk is full") {
+		if _, err := s.m.Down(t.Context(), name, true); err == nil || !strings.Contains(err.Error(), "the disk is full") {
 			t.Errorf("renamed %v: %v", renamed, err)
 		}
 		s.e.refuse(nil)
-		s.must(s.m.Down(t.Context(), name, true))
+		s.down(name, true)
 		if got := s.left(); len(got) != 0 {
 			t.Errorf("renamed %v, deleted again: left %v", renamed, got)
 		}
@@ -274,11 +280,11 @@ func TestAStackIsNotDeletedWithoutKnowingTheOthers(t *testing.T) {
 	s.save("films", filmsCompose)
 	s.deploy("films")
 	s.m.SetStored(func(context.Context) ([]StoredStack, error) { return nil, errors.New("disk") })
-	if err := s.m.Down(t.Context(), "films", true); err == nil {
+	if _, err := s.m.Down(t.Context(), "films", true); err == nil {
 		t.Error("no error")
 	}
 	if held, running := s.e.mounted("films"); len(held) == 0 || !running {
 		t.Errorf("the stack is down: %v", held)
 	}
-	s.must(s.m.Down(t.Context(), "films", false))
+	s.down("films", false)
 }

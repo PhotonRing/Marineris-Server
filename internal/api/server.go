@@ -90,7 +90,8 @@ type StacksAPI interface {
 	ReplaceContainers(ctx context.Context, d stacks.Definition, services []string) error
 	// ReplaceStoppedContainers does not start the new ones.
 	ReplaceStoppedContainers(ctx context.Context, d stacks.Definition, services []string) error
-	Down(ctx context.Context, name string, removeVolumes bool) error
+	// Down returns the volumes that stay although removeVolumes is set.
+	Down(ctx context.Context, name string, removeVolumes bool) ([]stacks.KeptVolume, error)
 	// Stop takes a stack down until its next deployment; Down, for good.
 	Stop(ctx context.Context, name string) error
 	// PinVolumes names, in the file of a stack about to be renamed, the volumes
