@@ -3,6 +3,7 @@
 // to the full Hub through Authelia.
 import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
+import { watchEverything } from '../tests/helpers.js';
 import { DOMAIN, PASSWORD, PORTAL, UI, autheliaSignIn, freshCode, openSignIn, owner, ownerAPI, waitServed } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -15,6 +16,10 @@ const VERA_PASSWORD = 'Ius-Chasma-E2E-2026!';
 // What Authelia lets through without a sign-in, as it is given it.
 const visitorsPaths = [...fs.readFileSync(new URL('../../../internal/authelia/authelia.go', import.meta.url), 'utf8')
   .match(/^var visitorsPaths = \[\]string\{\n([^}]*)^\}/m)[1].matchAll(/`(.+)`/g)].map((m) => new RegExp(m[1]));
+
+// Opens the web interface until it is the Visitors' Hub.
+const visitorsHubServed = (page) => waitServed(page, UI, (p) =>
+  p.getByRole('link', { name: 'Sign in' }).waitFor({ timeout: 10_000 }).then(() => true, () => false));
 
 // Saves the general settings with the Hub open to Visitors, or not.
 async function setHub(call, open, change = {}) {
@@ -37,7 +42,7 @@ test.beforeAll(async ({ browser }) => {
   await setHub(call, true);
   await ctx.dispose();
   const page = await (await browser.newContext()).newPage();
-  await waitServed(page, UI, (p) => p.getByRole('link', { name: 'Sign in' }).waitFor({ timeout: 10_000 }).then(() => true, () => false));
+  await visitorsHubServed(page);
   await page.context().close();
 });
 
@@ -56,9 +61,7 @@ test.afterAll(async () => {
 test('someone who is not signed in sees the apps shown to everyone, then signs in to their full Hub', async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
-  const problems = [];
-  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
-  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(m.text()); });
+  const problems = watchEverything(page);
   const asked = [];
   page.on('request', (r) => asked.push(new URL(r.url()).pathname));
 
@@ -105,15 +108,13 @@ test('the page asks only for what Authelia lets through, with the default brand 
   await setHub(call, true, { hub_background: true });
   const context = await browser.newContext();
   const page = await context.newPage();
-  const problems = [];
-  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
-  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(m.text()); });
+  const problems = watchEverything(page);
   const answers = [];
   page.on('response', (r) => { const u = new URL(r.url()); if (u.origin === UI) answers.push([u.pathname + u.search, r.status()]); });
 
   // Opens the page and gives the images of the brand it asked for.
   const visit = async (title) => {
-    await waitServed(page, UI, (p) => p.getByRole('link', { name: 'Sign in' }).waitFor({ timeout: 10_000 }).then(() => true, () => false));
+    await visitorsHubServed(page);
     await expect(async () => {
       problems.length = answers.length = 0;
       await page.goto(UI);
@@ -166,9 +167,7 @@ test("a link ends on the sign-in then the full Hub, and logging out on the Visit
 
   const context = await browser.newContext();
   const page = await context.newPage();
-  const problems = [];
-  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
-  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(m.text()); });
+  const problems = watchEverything(page);
   const asked = [];
   page.on('request', (r) => asked.push(new URL(r.url()).pathname));
   const signedIn = () => expect(page.getByRole('button', { name: 'Log out', exact: true })).toBeVisible();

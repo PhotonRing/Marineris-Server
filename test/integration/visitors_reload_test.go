@@ -36,15 +36,6 @@ func aLargeHubIsReloaded(t *testing.T, a *api, secret string) {
 		network, visitor, caddyIP = "it-reloads", "192.0.2.1", "192.0.2.2"
 	)
 	freshStepUp(t, a, secret)
-	set := func(change map[string]any) {
-		t.Helper()
-		settings := a.must("GET", "/api/settings", nil)
-		delete(settings, "setup_complete")
-		for k, v := range change {
-			settings[k] = v
-		}
-		a.must("PUT", "/api/settings", settings)
-	}
 	const icon = "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4="
 	for i := range tiles {
 		rt := a.must("POST", "/api/routes", map[string]any{"name": fmt.Sprintf("tile-%d", i), "host": "tiles." + zone, "path_prefix": fmt.Sprintf("/app-%d", i),
@@ -58,8 +49,8 @@ func aLargeHubIsReloaded(t *testing.T, a *api, secret string) {
 		a.must("PUT", "/api/branding/"+image, map[string]any{"data": icon})
 		defer a.must("DELETE", "/api/branding/"+image, nil)
 	}
-	set(map[string]any{"ui_host": host, "ui_protect_with_authelia": true, "hub_open_to_visitors": true})
-	defer set(map[string]any{"ui_host": "", "hub_open_to_visitors": false})
+	changeSettings(t, a, map[string]any{"ui_host": host, "ui_protect_with_authelia": true, "hub_open_to_visitors": true})
+	defer changeSettings(t, a, map[string]any{"ui_host": "", "hub_open_to_visitors": false})
 
 	remove := func() {
 		_ = exec.Command("docker", "network", "disconnect", "-f", network, "marineris-caddy").Run()

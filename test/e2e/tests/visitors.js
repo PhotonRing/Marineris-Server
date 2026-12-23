@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect } from '@playwright/test';
-import { totp } from './helpers.js';
+import { totp, watchEverything } from './helpers.js';
 
 const UI = 'https://home.example.com';
 const PORTAL = 'https://auth.example.com';
@@ -12,7 +12,7 @@ const DAVE_PASSWORD = 'Noctis-Labyrinthus-E2E-2026!';
 
 // Saving these settings needs Caddy, which these tests do without: they are
 // written to the database, which the server reads on every request.
-export function serveUI(open) {
+export function setHubOpen(open) {
   const db = new DatabaseSync(path.join(process.cwd(), '.data', 'marineris.db'));
   try {
     db.exec('PRAGMA busy_timeout = 5000');
@@ -34,10 +34,8 @@ async function visitor(browser, edge) {
     await route.fulfill({ response });
   });
   const page = await context.newPage();
-  const problems = [];
+  const problems = watchEverything(page);
   const asked = [];
-  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
-  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(m.text()); });
   page.on('request', (r) => asked.push(new URL(r.url()).pathname));
   return { context, page, problems, asked };
 }
@@ -51,7 +49,7 @@ const fullHub = (page) => expect(page.getByRole('button', { name: 'Log out', exa
 
 // owner is a page signed in as the Owner on the local listener.
 export async function visitorsWithoutAuthelia(browser, owner, edge) {
-  serveUI(true);
+  setHubOpen(true);
   const { csrf_token: csrf } = await (await owner.request.get('/api/auth/session')).json();
   const invited = await owner.request.post('/api/invites', {
     data: { username: NAME }, headers: { 'X-CSRF-Token': csrf, Origin: new URL(owner.url()).origin },
@@ -144,7 +142,7 @@ export async function visitorsWithoutAuthelia(browser, owner, edge) {
   await local.close();
 
   // Closed: "/" is the sign-in, as before.
-  serveUI(false);
+  setHubOpen(false);
   await page.goto(`${UI}/`);
   await signInPage(page);
   await context.close();

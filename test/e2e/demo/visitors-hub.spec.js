@@ -1,6 +1,6 @@
 // The Hub of someone who is not signed in, as the demo shows it after "Log out".
 import { test, expect } from '@playwright/test';
-import { changeSettings, shot, watch } from './helpers.js';
+import { call, changeSettings, shot, watch } from './helpers.js';
 
 const NONE = 'No apps to show here. Sign in to see yours.';
 const NO_MATCH = 'No app matches your search.';
@@ -9,14 +9,6 @@ const LONG = 'The apps of the Valles Marineris observatory and of all its crew';
 const signIn = (page) => page.getByRole('link', { name: 'Sign in', exact: true });
 const tiles = (page) => page.locator('a.tile');
 const search = (page) => page.getByRole('searchbox', { name: 'Search apps' });
-
-// Calls the demo's own backend, which the page holds (see changeSettings).
-const call = (page, ...args) => page.evaluate(async (args) => {
-  const file = performance.getEntriesByType('resource').find((r) => /\/assets\/backend-[^/]+\.js$/.test(r.name)).name;
-  const { status, data } = await (await import(file)).handle(...args);
-  if (status !== 200) throw new Error(`${args.slice(0, 2).join(' ')}: ${status} ${data.error}`);
-  return data;
-}, args);
 
 // Opens the demo, signed in, changes what the test needs, then logs out.
 async function visit(page, prepare = async () => {}) {

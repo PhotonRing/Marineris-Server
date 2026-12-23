@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { newestVersion } from '../../../web/scripts/changelog-version.js';
-import { watch } from './helpers.js';
+import { call, watch } from './helpers.js';
 
 test('every page of the demo renders, signed in, with sample data', async ({ page }) => {
   const problems = watch(page);
@@ -851,17 +851,11 @@ test('the Owner accepts an Unsafe stack, then deploys it', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-// Somebody else changes a stack while this page is open: the answers of the
-// demo come from a module of the page.
-const elsewhere = (page, name, from, to) =>
-  page.evaluate(
-    async ([name, from, to]) => {
-      const { handle } = await import(performance.getEntriesByType('resource').find((r) => /\/backend-[^/]*\.js$/.test(r.name)).name);
-      const { data: s } = await handle('GET', `/api/stacks/${name}`);
-      await handle('PUT', `/api/stacks/${name}`, { compose: s.compose.replace(from, to), env: s.env });
-    },
-    [name, from, to],
-  );
+// Somebody else changes a stack while this page is open.
+async function elsewhere(page, name, from, to) {
+  const s = await call(page, 'GET', `/api/stacks/${name}`);
+  await call(page, 'PUT', `/api/stacks/${name}`, { compose: s.compose.replace(from, to), env: s.env });
+}
 
 test('the Owner accepts the file the page shows, not one saved since', async ({ page }) => {
   const problems = watch(page);

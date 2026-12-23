@@ -7,7 +7,7 @@
   let { form, groups, users, error } = $props();
   const uid = $props.id();
 
-  // Each says what happens to someone without an account.
+  // Each says what happens to a Visitor.
   const choices = [
     { auth: 'none', name: 'Public', help: 'Anyone with the address opens the app, without signing in to Marineris. The app must have its own login, or be meant for everyone.' },
     { auth: 'authelia', name: 'Signed-in', help: 'Marineris asks for a sign-in first. Any User gets in.' },

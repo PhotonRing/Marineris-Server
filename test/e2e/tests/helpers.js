@@ -28,6 +28,14 @@ export function totp(secret, offset = 0) {
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
 }
 
+// Every page error, and every error or warning of the console.
+export function watchEverything(page) {
+  const problems = [];
+  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(m.text()); });
+  return problems;
+}
+
 // Fails the test on any page error or CSP violation.
 export function watchConsole(page) {
   const problems = [];

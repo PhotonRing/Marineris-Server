@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"os"
@@ -18,6 +19,16 @@ import (
 	"github.com/photonring/marineris-server/internal/auth"
 )
 
+// changeSettings saves the general settings with these changes. It needs a fresh
+// step-up.
+func changeSettings(t *testing.T, a *api, change map[string]any) {
+	t.Helper()
+	settings := a.must("GET", "/api/settings", nil)
+	delete(settings, "setup_complete")
+	maps.Copy(settings, change)
+	a.must("PUT", "/api/settings", settings)
+}
+
 // hubIsOpenedToVisitors puts the web interface behind Authelia, then opens its
 // Hub: people who are not signed in get the home page and the apps shown to
 // everyone, and so does someone who gave only their password; everything else
@@ -26,19 +37,10 @@ func hubIsOpenedToVisitors(t *testing.T, a *api, secret string) {
 	t.Helper()
 	const host = "home." + zone
 	freshStepUp(t, a, secret)
-	set := func(change map[string]any) {
-		t.Helper()
-		settings := a.must("GET", "/api/settings", nil)
-		delete(settings, "setup_complete")
-		for k, v := range change {
-			settings[k] = v
-		}
-		a.must("PUT", "/api/settings", settings)
-	}
 	// The requests below are more than the sign-in's rate limit allows.
 	limit := a.must("GET", "/api/settings", nil)["login_rate_limit"]
-	set(map[string]any{"ui_host": host, "ui_protect_with_authelia": true, "login_rate_limit": map[string]any{"events": 1000, "window": "1m"}})
-	defer set(map[string]any{"ui_host": "", "hub_open_to_visitors": false, "login_rate_limit": limit})
+	changeSettings(t, a, map[string]any{"ui_host": host, "ui_protect_with_authelia": true, "login_rate_limit": map[string]any{"events": 1000, "window": "1m"}})
+	defer changeSettings(t, a, map[string]any{"ui_host": "", "hub_open_to_visitors": false, "login_rate_limit": limit})
 	shown := a.must("POST", "/api/routes", map[string]any{"name": "shown", "host": "shown." + zone, "kind": "container",
 		"target": map[string]any{"container": "it-web", "port": 8000}, "auth": "none", "enabled": true,
 		"hub": map[string]any{"visibility": "everyone", "title": "Shown app"}})
@@ -89,7 +91,7 @@ func hubIsOpenedToVisitors(t *testing.T, a *api, secret string) {
 	})
 	toPortal(visitor, "closed", "GET", hub)
 
-	set(map[string]any{"hub_open_to_visitors": true})
+	changeSettings(t, a, map[string]any{"hub_open_to_visitors": true})
 	page := ""
 	served("the home page for a Visitor", func() error {
 		status, body, h := do(visitor, "GET", "/")
@@ -136,7 +138,7 @@ func hubIsOpenedToVisitors(t *testing.T, a *api, secret string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	refusedToBoth := func(c *http.Client, who string) {
+	allElseToPortal := func(c *http.Client, who string) {
 		t.Helper()
 		for _, line := range strings.Split(strings.TrimSpace(string(table)), "\n") {
 			f := strings.Fields(line)
@@ -155,7 +157,7 @@ func hubIsOpenedToVisitors(t *testing.T, a *api, secret string) {
 			toPortal(c, who, method, hub)
 		}
 	}
-	refusedToBoth(visitor, "a Visitor")
+	allElseToPortal(visitor, "a Visitor")
 
 	// Only the password: Authelia gives Marineris the name, which counts for
 	// nothing.
@@ -192,9 +194,9 @@ func hubIsOpenedToVisitors(t *testing.T, a *api, secret string) {
 	}
 	nobody(icon(shown), 200)
 	nobody(icon(unseen), 404)
-	refusedToBoth(halfway, "after the password alone")
+	allElseToPortal(halfway, "after the password alone")
 
-	set(map[string]any{"hub_open_to_visitors": false})
+	changeSettings(t, a, map[string]any{"hub_open_to_visitors": false})
 	served("the closed Hub", func() error {
 		for _, p := range []string{"/", hub} {
 			if status, body, h := do(visitor, "GET", p); status != 302 || !strings.HasPrefix(h.Get("Location"), "https://auth."+zone) {

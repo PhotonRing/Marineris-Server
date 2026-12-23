@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'vite';
 
 // The type check and the build pass on a module that throws while loading (a
@@ -81,4 +82,13 @@ test("the Visitors' Hub follows the rules of the server", async (t) => {
   await settings({ hub_open_to_visitors: false });
   assert.equal((await handle('GET', '/api/visitors/hub')).status, 404);
   assert.equal((await handle('GET', '/api/meta')).data.hub_open_to_visitors, false);
+});
+
+test('Visitors reach the paths the server gives Authelia, and no other', async (t) => {
+  const source = readFileSync(new URL('../../../internal/authelia/authelia.go', import.meta.url), 'utf8');
+  const paths = [...source.match(/^var visitorsPaths = \[\]string\{\n([^}]*)^\}/m)[1].matchAll(/`(.+)`/g)].map((m) => m[1]);
+  assert.ok(paths.length > 0);
+  const handle = await demo(t);
+  const { rules } = (await handle('GET', '/api/config/summary')).data.authelia;
+  assert.deepEqual(rules.filter((r) => r.policy === 'bypass').map((r) => r.resources), [paths]);
 });

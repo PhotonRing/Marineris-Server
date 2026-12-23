@@ -81,6 +81,8 @@ One line per behaviour: a new test adds its own line, next to its subject.
   signed in.
 - The Hub opened to Visitors: the apps shown to everyone, Sign in through
   Authelia to the full Hub, `/settings` straight to the sign-in.
+- The Visitors' Hub asking only for what Authelia lets through, with the default
+  brand and a custom one.
 - With the Hub opened to Visitors: an Invite that ends on the full Hub, logging
   out that ends on the Visitors' Hub, a sign-in through another app, a session
   that ends while a page is open.

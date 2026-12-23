@@ -406,7 +406,7 @@ function saveAuthelia(b) {
   return ok({ settings: db.authelia, limits: AUTHELIA_LIMITS });
 }
 
-// visitorsPaths of internal/authelia/authelia.go.
+// visitorsPaths of internal/authelia/authelia.go (backend.test.js compares them).
 const VISITORS_PATHS = [
   String.raw`^/(\?.*)?$`,
   String.raw`^/assets/[A-Za-z0-9_-]+\.(css|js)$`,
