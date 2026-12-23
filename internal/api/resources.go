@@ -17,6 +17,7 @@ import (
 	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/dnsprofiles"
 	"github.com/photonring/marineris-server/internal/store"
+	"github.com/photonring/marineris-server/internal/updatecheck"
 	"github.com/photonring/marineris-server/internal/validate"
 )
 
@@ -217,6 +218,10 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, rc *r
 		HubBackground         bool            `json:"hub_background"`
 		// Left as it is when absent.
 		HubOpenToVisitors *bool `json:"hub_open_to_visitors"`
+		// The daily check for Updates. Left as it is when absent.
+		UpdateCheckEnabled *bool   `json:"update_check_enabled"`
+		UpdateCheckTime    *string `json:"update_check_time"`
+		UpdateCheckZone    *string `json:"update_check_zone"`
 		// Round-tripped from GET but changed on the CrowdSec page.
 		CrowdSecEnabled *bool `json:"crowdsec_enabled"`
 		// Round-tripped from GET but changed through PUT /api/branding.
@@ -274,6 +279,21 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, rc *r
 	if req.HubOpenToVisitors != nil {
 		next.HubOpenToVisitors = *req.HubOpenToVisitors
 	}
+	if req.UpdateCheckEnabled != nil {
+		next.UpdateCheckEnabled = *req.UpdateCheckEnabled
+	}
+	if req.UpdateCheckTime != nil {
+		if !updatecheck.ValidTime(*req.UpdateCheckTime) {
+			return fieldError("update_check_time", "must be a time of day between 00:00 and 23:59")
+		}
+		next.UpdateCheckTime = *req.UpdateCheckTime
+	}
+	if req.UpdateCheckZone != nil {
+		if !updatecheck.ValidZone(*req.UpdateCheckZone) {
+			return fieldError("update_check_zone", "must be a time zone, like Europe/Paris")
+		}
+		next.UpdateCheckZone = *req.UpdateCheckZone
+	}
 	ctx := r.Context()
 	if next.UIProtectWithAuthelia != rc.settings.UIProtectWithAuthelia || next.AuthSubdomain != rc.settings.AuthSubdomain {
 		// How Authelia protects the UI is the Owner's or a Proxy & SSO
@@ -306,6 +326,13 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	prev := rc.settings
+	if dailyCheckText(prev) != dailyCheckText(next) {
+		// Before the new time is stored: it counts from now on, and one that is
+		// already past today is not a missed check.
+		if err := s.moveDailyCheck(ctx); err != nil {
+			return err
+		}
+	}
 	if err := s.putSettings(ctx, next); err != nil {
 		return err
 	}
@@ -339,6 +366,9 @@ func settingsDiff(a, b store.Settings) string {
 		} else {
 			out = append(out, "Hub: closed to Visitors")
 		}
+	}
+	if text := dailyCheckText(b); text != dailyCheckText(a) {
+		out = append(out, "Updates: "+text)
 	}
 	return strings.Join(out, "; ")
 }

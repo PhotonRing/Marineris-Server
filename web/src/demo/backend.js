@@ -12,7 +12,7 @@ import { overrides } from './override.js';
 import { parseServices, editService, topVolumes } from './compose.js';
 import { checkStack, imagesOf, isReadable, lockedVolumes, volumesOf } from './policy.js';
 import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from './acceptance.js';
-import { askRegistry, checkState, imageToRun } from './updatecheck.js';
+import { askRegistry, checkState, imageToRun, refusedSchedule, scheduleText } from './updatecheck.js';
 import { isUpdating } from '../lib/stackupdate.js';
 import { sharedText, titleError, visibleTextError } from '../lib/titles.js';
 
@@ -772,11 +772,17 @@ const routes = [
     const title = sharedText(b.hub_title);
     const why = [...title].length > 64 ? 'is limited to 64 characters' : titleError(title);
     if (why) return fail(400, 'invalid', `hub_title: ${why}`, { field: 'hub_title' });
+    const wrong = refusedSchedule(b);
+    if (wrong) return fail(400, 'invalid', `${wrong.field}: ${wrong.why}`, { field: wrong.field });
     const was = db.settings.hub_open_to_visitors;
+    const checked = scheduleText(db.settings);
     db.settings = { ...db.settings, ...b, hub_title: title, setup_complete: true };
     db.meta.ui_host = db.settings.ui_host;
     applied('settings updated', ['caddy', 'authelia']);
-    audit('settings.update', 'settings', b.hub_open_to_visitors === undefined || b.hub_open_to_visitors === was ? '' : `Hub: ${b.hub_open_to_visitors ? 'open' : 'closed'} to Visitors`);
+    const changes = [];
+    if (db.settings.hub_open_to_visitors !== was) changes.push(`Hub: ${b.hub_open_to_visitors ? 'open' : 'closed'} to Visitors`);
+    if (scheduleText(db.settings) !== checked) changes.push(`Updates: ${scheduleText(db.settings)}`);
+    audit('settings.update', 'settings', changes.join('; '));
     return ok(db.settings);
   }],
   ['GET', '/api/audit', () => ok(db.audit.slice(0, 200))],

@@ -213,6 +213,10 @@ type Server struct {
 	// checks tells which services have an Update available; nil without Docker.
 	checks *updatecheck.Checker
 
+	// daily makes the check that runs by itself, then what follows it; nil
+	// without Docker.
+	daily *updatecheck.Daily
+
 	// detections holds what CrowdSec noticed lately (detections.go).
 	detections *detectionCache
 
@@ -266,6 +270,7 @@ func New(d Deps) *Server {
 		d.Stacks.SetPortalHosts(s.currentPortalHosts)
 		if d.Docker != nil {
 			s.checks = updatecheck.New(updatecheck.Deps{Store: d.Store, Docker: d.Docker, Registry: d.Registry, Images: s.storedImages, Log: d.Log})
+			s.daily = &updatecheck.Daily{Checker: s.checks, Started: time.Now()}
 			s.updates = updates.New(updates.Deps{Store: d.Store, Docker: d.Docker, Stacks: d.Stacks, Definition: s.stackDefinition, Checks: s.checks, Attach: s.attachAgain, Clock: d.UpdateClock, Log: d.Log})
 		}
 	}

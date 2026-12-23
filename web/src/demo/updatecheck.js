@@ -42,3 +42,21 @@ export function checkState(im, name, containers) {
   if (a.digest) out.state = containers.every((c) => c.runs === a.digest) ? 'up_to_date' : 'update_available';
   return out;
 }
+
+const isZone = (name) => {
+  try {
+    return !!new Intl.DateTimeFormat('en', { timeZone: name });
+  } catch {
+    return false;
+  }
+};
+
+// What the general settings refuse of the daily check: { field, why }, or null.
+export function refusedSchedule({ update_check_time: time, update_check_zone: zone }) {
+  if (time !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { field: 'update_check_time', why: 'must be a time of day between 00:00 and 23:59' };
+  if (zone && !isZone(zone)) return { field: 'update_check_zone', why: 'must be a time zone, like Europe/Paris' };
+  return null;
+}
+
+// When the daily check runs, for the audit log.
+export const scheduleText = (st) => (st.update_check_enabled ? `checked every day at ${st.update_check_time} (${st.update_check_zone || 'UTC'})` : 'no daily check');

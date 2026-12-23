@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"time"
@@ -92,4 +93,30 @@ func (s *Server) handleUpdateCheckStart(w http.ResponseWriter, r *http.Request, 
 	v.Running = true
 	writeJSON(w, http.StatusAccepted, v)
 	return nil
+}
+
+// KeepImagesChecked makes the daily check for Updates, and what follows it,
+// until ctx ends.
+func (s *Server) KeepImagesChecked(ctx context.Context) {
+	if s.daily != nil {
+		s.daily.Run(ctx)
+	}
+}
+
+// moveDailyCheck makes a new time for the daily check count from now on. The
+// first check ever stays due: nothing is known yet.
+func (s *Server) moveDailyCheck(ctx context.Context) error {
+	last, err := s.Store.DailyCheck(ctx)
+	if err != nil || last == nil {
+		return err
+	}
+	return s.Store.EndDailyCheck(ctx)
+}
+
+// dailyCheckText is when the daily check runs, for the audit log.
+func dailyCheckText(st store.Settings) string {
+	if !st.UpdateCheckEnabled {
+		return "no daily check"
+	}
+	return "checked every day at " + st.UpdateCheckTime + " (" + cmp.Or(st.UpdateCheckZone, "UTC") + ")"
 }

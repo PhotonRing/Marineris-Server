@@ -57,8 +57,14 @@ type Checker struct {
 	runs sync.WaitGroup
 
 	mu sync.Mutex
-	// running is closed at the end of the check that runs; nil without one.
-	running chan struct{}
+	// running is the check that runs; nil without one.
+	running *run
+}
+
+// run is one check. err is read once done is closed.
+type run struct {
+	done chan struct{}
+	err  error
 }
 
 // New returns a Checker.
@@ -70,28 +76,38 @@ func New(d Deps) *Checker {
 
 // Start begins a check of every deployed stack, or joins the one that runs. The
 // channel is closed once it is over.
-func (c *Checker) Start() <-chan struct{} {
+func (c *Checker) Start() <-chan struct{} { return c.start().done }
+
+// Check is Start, and waits for the end.
+func (c *Checker) Check() error {
+	r := c.start()
+	<-r.done
+	return r.err
+}
+
+func (c *Checker) start() *run {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.running != nil {
 		return c.running
 	}
-	done := make(chan struct{})
-	if c.life.Err() != nil {
-		close(done)
-		return done
+	r := &run{done: make(chan struct{})}
+	if r.err = c.life.Err(); r.err != nil {
+		close(r.done)
+		return r
 	}
-	c.running = done
+	c.running = r
 	c.runs.Go(func() {
-		if err := c.check(c.life); err != nil && c.life.Err() == nil {
-			c.Log.Error("checking the images of the stacks failed", "err", err)
+		r.err = c.check(c.life)
+		if r.err != nil && c.life.Err() == nil {
+			c.Log.Error("checking the images of the stacks failed", "err", r.err)
 		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		c.running = nil
-		close(done)
+		close(r.done)
 	})
-	return done
+	return r
 }
 
 // Running tells whether a check runs.
