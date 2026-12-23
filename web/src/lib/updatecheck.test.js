@@ -14,7 +14,7 @@ test('a state that says enough has no note', () => {
 test('an image that cannot be checked says why', () => {
   assert.equal(describe({ state: 'uncheckable', reason: 'sign_in_required' }).note,
     'The registry asks for a sign-in, because the image is private or does not exist.');
-  assert.match(describe({ state: 'pinned' }).note, /digest or “pull_policy: never”: it never has an update\.$/);
+  assert.match(describe({ state: 'pinned' }).note, /digest, or .*pull_policy: never.*: it never has an update\.$/);
   assert.match(describe({ state: 'not_checked', reason: 'not_applied' }).note, /apply the changes/);
 });
 
