@@ -359,13 +359,13 @@ func TestStackChangesDoNotCross(t *testing.T) {
 	mustAccept(t, owner, "home")
 	next := *read
 	next.Compose = namedCompose
-	if err := e.store.UpdateStack(t.Context(), read, &next); !errors.Is(err, store.ErrStackChanged) {
+	if _, err := e.store.UpdateStack(t.Context(), read, &next, nil, store.SafetyUnknown); !errors.Is(err, store.ErrStackChanged) {
 		t.Errorf("written over an acceptance: %v", err)
 	}
 	read, _ = e.store.GetStack(t.Context(), "home")
 	mustSaveStack(t, owner, usbCompose, "DEVICE=/dev/sda")
 	next = *read
-	if err := e.store.UpdateStack(t.Context(), read, &next); !errors.Is(err, store.ErrStackChanged) {
+	if _, err := e.store.UpdateStack(t.Context(), read, &next, nil, store.SafetyUnknown); !errors.Is(err, store.ErrStackChanged) {
 		t.Errorf("written over an edit: %v", err)
 	}
 	next.Name = "house"

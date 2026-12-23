@@ -56,6 +56,7 @@ var whileUpdating = []struct {
 	{"POST /api/stacks/{name}/services/{service}/recreate", refusedMeanwhile, nil},
 	{"POST /api/stacks/{name}/services/{service}/update", refusedMeanwhile, nil},
 	{"POST /api/stacks/{name}/services/{service}/return", refusedMeanwhile, nil},
+	{"PUT /api/stacks/{name}/services/{service}/automatic", refusedMeanwhile, map[string]any{"automatic": true}},
 
 	{"PUT /api/stacks/{name}/icons/{service}", allowedMeanwhile, map[string]any{"data": base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\n0000"))}},
 	{"GET /api/stacks/{name}/icons/{service}/image", allowedMeanwhile, nil},

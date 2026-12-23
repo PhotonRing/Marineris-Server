@@ -3,6 +3,8 @@ package api
 import (
 	"net/http"
 	"testing"
+
+	"github.com/photonring/marineris-server/internal/store"
 	"time"
 )
 
@@ -60,7 +62,7 @@ func TestADeploymentDecidesOnTheStackReadInItsTurn(t *testing.T) {
 			}
 			next := *read
 			next.Compose = "services: {other: {image: x, privileged: true}}\n"
-			if err := e.store.UpdateStack(t.Context(), read, &next); err != nil {
+			if _, err := e.store.UpdateStack(t.Context(), read, &next, nil, store.SafetyUnknown); err != nil {
 				t.Error(err)
 			}
 			end()

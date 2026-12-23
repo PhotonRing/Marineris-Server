@@ -67,8 +67,14 @@ func (s *Server) ownerOnly(r *http.Request, rc *reqCtx, target, why string) erro
 	if owner, err := s.allowed(r.Context(), rc.user, Owner); err != nil || owner {
 		return err
 	}
-	s.audit(r, rc, codeStackLocked, target, false, r.Method+" "+r.URL.Path)
-	return &Error{Status: http.StatusForbidden, Code: codeStackLocked, Message: why}
+	return s.refuseToNonOwner(r, rc, codeStackLocked, target, why)
+}
+
+// refuseToNonOwner is the refusal, in the audit log too, of what only the Owner
+// does with a stack.
+func (s *Server) refuseToNonOwner(r *http.Request, rc *reqCtx, code, target, why string) error {
+	s.audit(r, rc, code, target, false, r.Method+" "+r.URL.Path)
+	return &Error{Status: http.StatusForbidden, Code: code, Message: why}
 }
 
 // lockedStacks gives package stacks the locked stacks, whose volumes are the

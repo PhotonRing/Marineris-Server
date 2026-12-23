@@ -169,6 +169,13 @@ func followed(names []string) map[string]registry.Image {
 
 func neverDownloaded(i stacks.ServiceImage) bool { return i.PullPolicy == "never" }
 
+// IsPinned tells whether a service never has an Update: its file asks for an
+// exact image, or for none to be downloaded.
+func IsPinned(i stacks.ServiceImage) bool {
+	img, _ := registry.ParseName(i.Image)
+	return img.Digest != "" || neverDownloaded(i)
+}
+
 // Ask asks the registries for the images of these names, each once, and keeps
 // their answers. A registry that gives none is no error: its reason is kept.
 func (c *Checker) Ask(ctx context.Context, names []string) error {

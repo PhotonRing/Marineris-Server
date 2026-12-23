@@ -198,6 +198,9 @@ type stackView struct {
 	Locked bool `json:"locked"`
 	// Images are shown with the settings to accept.
 	Images []stacks.ServiceImage `json:"images"`
+	// AutomaticOff, in the answer of a change: the services that are no longer
+	// updated automatically, because the stack has an unsafe setting.
+	AutomaticOff []string `json:"automatic_off,omitempty"`
 	stacks.Review
 }
 
@@ -479,11 +482,14 @@ func (s *Server) handleStackUpdate(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return err
 	}
-	if st, err = s.saveStack(ctx, st, req.Compose, env, review); err != nil {
+	st, automaticOff, err := s.saveStack(ctx, st, req.Compose, env, review)
+	if err != nil {
 		return err
 	}
 	s.audit(r, rc, "stack.update", st.Name, true, "")
-	return ok(w, s.stackView(ctx, st, req.Env, review))
+	view := s.stackView(ctx, st, req.Env, review)
+	view.AutomaticOff = automaticOff
+	return ok(w, view)
 }
 
 func (s *Server) handleStackDeploy(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {

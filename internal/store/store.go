@@ -374,8 +374,8 @@ UPDATE routes SET hub_visibility = 'hidden' WHERE hub_visible = 0;
 ALTER TABLE routes DROP COLUMN hub_visible;
 `,
 	// 19 (0.2.8): the volumes a stack made under its former names. Updates: the operation of a stack that runs, or its last
-	// result, and what is remembered of each service. Both follow a renamed
-	// stack and go with a deleted one.
+	// result, what is remembered of each service, and those chosen for Automatic
+	// updates. All follow a renamed stack and go with a deleted one.
 	`
 CREATE TABLE stack_updates (
 	stack   TEXT PRIMARY KEY REFERENCES stacks(name) ON UPDATE CASCADE ON DELETE CASCADE,
@@ -391,6 +391,12 @@ CREATE TABLE stack_service_images (
 	left_name      TEXT NOT NULL DEFAULT '',
 	left_digests   TEXT NOT NULL DEFAULT '',
 	left_why       TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (stack, service)
+);
+CREATE TABLE stack_automatic_services (
+	stack     TEXT NOT NULL REFERENCES stacks(name) ON UPDATE CASCADE ON DELETE CASCADE,
+	service   TEXT NOT NULL,
+	knowingly INTEGER NOT NULL,
 	PRIMARY KEY (stack, service)
 );
 -- What the registries last answered, by full image name: stacks share it.

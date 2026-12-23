@@ -100,6 +100,15 @@ func policyError(vs []Violation, blocks func(Violation) bool) error {
 	return &PolicyError{Violations: out}
 }
 
+// Unsafe tells whether the stack has an unsafe setting, accepted or not. It is
+// not known when the check found none and did not go to its end.
+func (r Review) Unsafe() (unsafe, known bool) {
+	if slices.ContainsFunc(r.Findings, func(v Violation) bool { return v.Level == Unsafe }) {
+		return true, true
+	}
+	return false, !slices.ContainsFunc(r.Findings, func(v Violation) bool { return v.Partial })
+}
+
 // Key is what accepting the finding is about.
 func (v Violation) Key() Setting { return Setting{v.Service, v.Setting, v.Value} }
 

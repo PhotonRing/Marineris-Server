@@ -350,13 +350,20 @@ func updateAsRead(ctx context.Context, tx *sql.Tx, read *Stack, set string, args
 }
 
 // UpdateStack replaces the compose file, env and acceptances of a stack, unless
-// it is no longer read (ErrStackChanged).
-func (s *Store) UpdateStack(ctx context.Context, read, st *Stack) error {
+// it is no longer read (ErrStackChanged). services and safety are those of the
+// new file: the choices of Automatic updates that no longer hold end with it
+// (SettleAutomatic).
+func (s *Store) UpdateStack(ctx context.Context, read, st *Stack, services []string, safety Safety) (off AutomaticOff, err error) {
 	st.UpdatedAt = s.now()
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		return updateAsRead(ctx, tx, read, `compose = ?, env = ?, acceptances = ?, updated_at = ?`,
-			st.Compose, st.Env, st.Acceptances, st.UpdatedAt)
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		if err := updateAsRead(ctx, tx, read, `compose = ?, env = ?, acceptances = ?, updated_at = ?`,
+			st.Compose, st.Env, st.Acceptances, st.UpdatedAt); err != nil {
+			return err
+		}
+		off, err = settleAutomatic(ctx, tx, st.Name, services, safety)
+		return err
 	})
+	return off, err
 }
 
 // AcceptStack replaces the acceptances of a stack, unless it is no longer read

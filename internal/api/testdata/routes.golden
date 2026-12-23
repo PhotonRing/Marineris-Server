@@ -159,5 +159,6 @@ PUT    /api/settings                              stepup  admin  both
 PUT    /api/stacks/{name}                         authed  admin  both
 PUT    /api/stacks/{name}/icons/{service}         authed  admin  both
 PUT    /api/stacks/{name}/services/{service}      authed  admin  both
+PUT    /api/stacks/{name}/services/{service}/automatic authed  admin  both
 PUT    /api/users/{id}                            authed  admin  both
 PUT    /api/users/{id}/groups                     authed  admin  both

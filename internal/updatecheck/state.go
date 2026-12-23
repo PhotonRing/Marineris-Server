@@ -109,7 +109,7 @@ func (r *reader) state(ctx context.Context, i stacks.ServiceImage, runs []docker
 	img, err := registry.ParseName(i.Image)
 	var why *registry.Error
 	switch {
-	case img.Digest != "", neverDownloaded(i):
+	case IsPinned(i):
 		return State{State: Pinned}, nil
 	case errors.As(err, &why):
 		return State{State: Uncheckable, Reason: string(why.Reason)}, nil

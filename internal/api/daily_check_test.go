@@ -258,7 +258,7 @@ func TestACheckMadeInTheFutureDoesNotStopTheNextOnes(t *testing.T) {
 	d.want("2027-01-10T12:00:00Z", "2027-01-11T12:00:00Z", 2, "2027-01-10T12:10:00Z")
 }
 
-func TestUpgradeFrom027ChecksEveryDay(t *testing.T) {
+func TestUpgradeFrom027ChecksEveryDayAndUpdatesNothing(t *testing.T) {
 	t.Parallel()
 	e := newEnvWith(t, func(path string) {
 		schema, err := os.ReadFile("testdata/schema-0.2.7.sql")
@@ -276,6 +276,9 @@ func TestUpgradeFrom027ChecksEveryDay(t *testing.T) {
 		if _, err := db.Exec(`INSERT INTO settings(key, value) VALUES ('global', '{"setup_complete":true,"hub_title":"Olympus"}')`); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := db.Exec(`INSERT INTO stacks(name, compose, env, created_at, updated_at) VALUES ('blog', 'services: {app: {image: x}}', '', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`); err != nil {
+			t.Fatal(err)
+		}
 	})
 	st, err := e.store.GetSettings(t.Context())
 	if err != nil {
@@ -283,5 +286,8 @@ func TestUpgradeFrom027ChecksEveryDay(t *testing.T) {
 	}
 	if st.HubTitle != "Olympus" || !st.UpdateCheckEnabled || st.UpdateCheckTime != "04:00" || st.UpdateCheckZone != "" {
 		t.Errorf("after the upgrade: %+v", st)
+	}
+	if chosen, err := e.store.AutomaticServices(t.Context(), "blog", store.Safe); err != nil || len(chosen) != 0 {
+		t.Errorf("updated automatically after the upgrade: %v %v", chosen, err)
 	}
 }

@@ -72,18 +72,24 @@ func (s *Server) reviewStack(ctx context.Context, name, compose, env string, acc
 // saveStack stores a new file and sealed .env for the stack that was read, and
 // drops the acceptances that match no finding any more. Every edit of a stack
 // ends here. When the file could not be fully checked they all stay: the next
-// save that can be checked drops them.
-func (s *Server) saveStack(ctx context.Context, read *store.Stack, compose, env string, review stacks.Review) (*store.Stack, error) {
+// save that can be checked drops them. It also returns the services that are no
+// longer updated automatically because the stack has an unsafe setting.
+func (s *Server) saveStack(ctx context.Context, read *store.Stack, compose, env string, review stacks.Review) (st *store.Stack, automaticOff []string, err error) {
 	accepted, err := s.acceptances(read)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	next := *read
 	next.Compose, next.Env = compose, env
 	if next.Acceptances, err = s.sealAcceptances(read.Name, stacks.KeepAccepted(review.Findings, accepted)); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return &next, s.Store.UpdateStack(ctx, read, &next)
+	off, err := s.Store.UpdateStack(ctx, read, &next, serviceNames(compose), safetyOf(&next, review))
+	if err != nil {
+		return nil, nil, err
+	}
+	s.auditAutomaticOff(ctx, next.Name, off)
+	return &next, off.Unsafe, nil
 }
 
 // handleStackAccept accepts every unsafe setting of a stack, for the Owner. The
@@ -146,7 +152,13 @@ func (s *Server) handleStackAccept(w http.ResponseWriter, r *http.Request, rc *r
 	}
 	st.Acceptances = sealed
 	s.audit(r, rc, "stack.accept", st.Name, true, acceptedText(current, s.Stacks.WrittenInFile(ctx, st.Name, []byte(st.Compose))))
-	return ok(w, s.stackView(ctx, st, env, stacks.NewReview(review.Findings, accepted)))
+	view := s.stackView(ctx, st, env, stacks.NewReview(review.Findings, accepted))
+	// Most went off when the setting was saved. It can also have become unsafe
+	// since, with what the server has.
+	if view.AutomaticOff, err = s.settleAutomatic(ctx, st, store.Unsafe); err != nil {
+		return err
+	}
+	return ok(w, view)
 }
 
 // acceptedText lists settings for the audit log, which is neither encrypted nor

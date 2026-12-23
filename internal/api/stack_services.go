@@ -68,6 +68,9 @@ type serviceView struct {
 	Check *updatecheck.State `json:"update_check"`
 	// Previous is the image it can return to; null without one.
 	Previous *updates.PreviousImage `json:"previous_image"`
+	// Automatic: it is chosen for Automatic updates, which a Pinned one never is.
+	Automatic bool `json:"automatic"`
+	Pinned    bool `json:"pinned"`
 }
 
 type stackSummary struct {
@@ -88,6 +91,8 @@ type stackSummary struct {
 	LastCheck       checkView `json:"last_check"`
 	// UpdateProblem is what keeps every stack from being updated (updateProblem).
 	UpdateProblem string `json:"update_problem,omitempty"`
+	// MayChooseAutomatic: the caller may change which services are Automatic.
+	MayChooseAutomatic bool `json:"may_choose_automatic"`
 }
 
 // stackServices describes the services of a stack: definition, containers,
@@ -227,6 +232,9 @@ func (s *Server) handleStackServices(w http.ResponseWriter, r *http.Request, rc 
 		return err
 	}
 	sum.UpdateProblem = s.updateProblem(ctx)
+	if err := s.showAutomatic(ctx, rc, st, &sum); err != nil {
+		return err
+	}
 	return ok(w, sum)
 }
 
@@ -305,7 +313,8 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 		return err
 	}
 	pending := s.pendingChanges(ctx, st) // besides this one
-	if st, err = s.saveStack(ctx, st, string(compose), st.Env, review); err != nil {
+	st, automaticOff, err := s.saveStack(ctx, st, string(compose), st.Env, review)
+	if err != nil {
 		return err
 	}
 	s.audit(r, rc, "stack.service.update", st.Name+"/"+svc, true, "")
@@ -316,10 +325,12 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 			return err
 		}
 	}
+	view := s.stackView(ctx, st, env, review)
+	view.AutomaticOff = automaticOff
 	return ok(w, struct {
 		stackView
 		Deployed bool `json:"deployed"`
-	}{s.stackView(ctx, st, env, review), deploy})
+	}{view, deploy})
 }
 
 // pendingChanges tells whether a stack was changed after its last deployment.
