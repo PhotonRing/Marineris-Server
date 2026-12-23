@@ -104,6 +104,12 @@ changes: the images the containers run, and where their names point.
    later "Recreate" keeps it, and the service is recreated and watched once more
    ([ADR 0008](adr/0008-a-failed-update-moves-the-tag-back.md)).
 
+From the moment it is recorded until it is over, everything else that would change the
+stack or its containers is refused (`update_running`). An Update is itself refused
+(`internal/updates/refusal.go`) for a stack that is not deployed, may not be deployed as
+it is, or has a saved file that was not applied: an Update never applies one. Changes and
+the start of an Update take turns, per stack.
+
 ## Listeners
 
 | Listener | Reachable from | Serves |
