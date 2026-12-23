@@ -249,6 +249,25 @@ const clientOf = (r) => db.oidcClients.find((c) => c.route_id === r.id);
 // Whether a route is a tile on u's Hub: like store.Route.OnUsersHub.
 const onUsersHub = (r, u) => r.enabled && r.hub.visibility !== 'hidden' && admits(r, u);
 
+// Whether a route is a tile on the Visitors' Hub: like store.Route.OnVisitorsHub.
+const onVisitorsHub = (r) => r.enabled && r.hub.visibility === 'everyone' && r.auth === 'none';
+
+const tileURL = (r) => `https://${r.host}${r.path_prefix || ''}/`;
+const byTitle = (a, b) => a.title.localeCompare(b.title);
+
+// Like internal/api/visitors.go: all that people who are not signed in are told.
+function visitorsHub() {
+  if (!db.settings.hub_open_to_visitors) return notFound();
+  const { name, accent, images } = db.brand;
+  return ok({
+    title: db.settings.hub_title, background: db.settings.hub_background,
+    brand: { name: name || 'Marineris', accent, ...images },
+    tiles: db.routes.filter(onVisitorsHub)
+      .map((r) => ({ id: r.id, title: r.hub.title || r.name, subtitle: r.hub.subtitle, url: tileURL(r), icon: routeIcon(r) }))
+      .sort(byTitle),
+  });
+}
+
 // Like internal/api/hub.go: the User's tiles, and the widgets only for
 // Administrators.
 function hub() {
@@ -258,8 +277,8 @@ function hub() {
     title: db.settings.hub_title, widgets: admin ? db.settings.hub_widgets : [], background: db.settings.hub_background,
     tiles: db.routes
       .filter((r) => me && onUsersHub(r, me))
-      .map((r) => ({ id: r.id, title: r.hub.title || r.name, subtitle: r.hub.subtitle, url: `https://${r.host}${r.path_prefix || ''}/`, auth: r.auth, ...(routeIcon(r) ? { icon: routeIcon(r) } : {}) }))
-      .sort((a, b) => a.title.localeCompare(b.title)),
+      .map((r) => ({ id: r.id, title: r.hub.title || r.name, subtitle: r.hub.subtitle, url: tileURL(r), auth: r.auth, ...(routeIcon(r) ? { icon: routeIcon(r) } : {}) }))
+      .sort(byTitle),
   };
 }
 
@@ -577,7 +596,7 @@ const code = () => Array.from({ length: 2 }, () => Math.random().toString(36).sl
 // [method, pattern, handler(params, body, query)]
 const routes = [
   ['GET', '/api/health', () => ok({ status: 'ok' })],
-  ['GET', '/api/meta', () => ok({ ...db.meta, setup_complete: true, signed_in: !!db.session, brand: brand() })],
+  ['GET', '/api/meta', () => ok({ ...db.meta, setup_complete: true, signed_in: !!db.session, hub_open_to_visitors: db.settings.hub_open_to_visitors, brand: brand() })],
   ['PUT', '/api/branding', (p, b) => {
     const name = sharedText(b.name);
     const why = [...name].length > 40 ? 'is limited to 40 characters' : titleError(name);
@@ -624,6 +643,7 @@ const routes = [
   ['POST', '/api/account/sessions/revoke-others', () => ok({ ok: true })],
 
   ['GET', '/api/hub', () => ok(hub())],
+  ['GET', '/api/visitors/hub', visitorsHub],
   ['GET', '/api/system/stats', () => ok(stats())],
   ['PUT', '/api/routes/{id}/icon', (p, b) => {
     const r = db.routes.find((x) => x.id === +p.id);
@@ -1248,7 +1268,7 @@ export async function handle(method, url, body) {
     const m = path.match(r.re);
     if (!m) continue;
     const params = Object.fromEntries(r.names.map((n, i) => [n, decodeURIComponent(m[i + 1])]));
-    const open = path === '/api/meta' || path.startsWith('/api/branding/') && method === 'GET' || path === '/api/health' || path.startsWith('/api/auth/login') || path === '/api/auth/passkey/begin';
+    const open = path === '/api/meta' || path === '/api/visitors/hub' || path.startsWith('/api/branding/') && method === 'GET' || path === '/api/health' || path.startsWith('/api/auth/login') || path === '/api/auth/passkey/begin';
     if (!open && !db.session) return unauthenticated();
     return r.fn(params, body || {}, new URLSearchParams(qs));
   }

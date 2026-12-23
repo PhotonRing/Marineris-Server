@@ -1,27 +1,26 @@
 <script>
-  // The Hub of someone who is not signed in: the apps shown to everyone.
+  // The Hub of someone who is not signed in: the apps shown to everyone. What it
+  // loads must be on Authelia's list (visitorsPaths, internal/authelia/authelia.go).
+  import Brand from '../components/Brand.svelte';
+  import HubHead from '../components/HubHead.svelte';
+  import HubTiles from '../components/HubTiles.svelte';
+  import { address } from '../lib/router.js';
+
   let { hub } = $props();
 </script>
 
-<main class="main">
-  <div class="spread hub-head">
-    <h1 class="hub-title">{hub.title || 'Marineris'}</h1>
+<div class="visitors" class:hub-bg={hub.background}>
+  <header class="visitors-bar">
+    <Brand />
     <!-- A full page load, not use:link: Authelia sends /hub to the sign-in, then back to the full Hub. -->
-    <a class="btn primary" href="/hub">Sign in</a>
-  </div>
-  {#if !hub.tiles.length}
-    <div class="alert">No apps to show here. Sign in to see yours.</div>
-  {:else}
-    <div class="tiles">
-      {#each hub.tiles as t (t.id)}
-        <a class="tile" href={t.url} target="_blank" rel="noopener noreferrer">
-          {#if t.icon}<img class="tile-icon" src={t.icon} alt="" loading="lazy" />{/if}
-          <span class="tile-text">
-            <span class="tile-title">{t.title}</span>
-            {#if t.subtitle}<span class="tile-sub muted">{t.subtitle}</span>{/if}
-          </span>
-        </a>
-      {/each}
-    </div>
-  {/if}
-</main>
+    <a class="btn primary" href={address('/hub')}>Sign in</a>
+  </header>
+  <main class="main">
+    <HubHead title={hub.title} level={1} />
+    {#if hub.tiles.length}
+      <HubTiles tiles={hub.tiles} noMatch="No app matches your search." />
+    {:else}
+      <div class="alert">No apps to show here. Sign in to see yours.</div>
+    {/if}
+  </main>
+</div>

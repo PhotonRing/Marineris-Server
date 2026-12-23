@@ -26,6 +26,7 @@ const svg = (body) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="ht
 const MEDIA_ICON = svg('<rect width="64" height="64" rx="14" fill="#5b3fd1"/><path d="M25 19v26l21-13z" fill="#fff"/>');
 const REQUESTS_ICON = svg('<rect width="64" height="64" rx="14" fill="#c2410c"/><circle cx="28" cy="28" r="12" fill="none" stroke="#fff" stroke-width="5"/><path d="M37 37l12 12" stroke="#fff" stroke-width="6" stroke-linecap="round"/>');
 const MONITOR_ICON = svg('<rect width="64" height="64" rx="14" fill="#1f9d63"/><path d="M10 34h11l5-12 8 22 6-14 4 4h10" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>');
+const BLOG_ICON = svg('<rect width="64" height="64" rx="14" fill="#2563a8"/><path d="M18 20h28M18 32h28M18 44h16" stroke="#fff" stroke-width="5" stroke-linecap="round"/>');
 
 function container(n, name, image, extra = {}) {
   return {
@@ -72,6 +73,9 @@ export function seed() {
     route(2, 'status', 'status.mars.example', 'container', { container: 'uptime-kuma', port: 3001 }, 'authelia', { visibility: 'users', title: 'Uptime Kuma', subtitle: 'Service monitoring' }, 2800),
     route(3, 'nas', 'nas.mars.example', 'external', { url: 'http://192.168.1.20:5000' }, 'restricted', { visibility: 'users', title: 'NAS', subtitle: 'Synology DSM on the LAN' }, 2000, { ...allow('admins'), users: [lea] }),
     route(4, 'docs', 'docs.valles.example', 'static', { folder: 'docs' }, 'none', { visibility: 'everyone', title: 'Documentation', subtitle: 'Static site' }, 1500),
+    route(5, 'blog', 'blog.mars.example', 'static', { folder: 'blog' }, 'none', { visibility: 'everyone', title: 'Blog', subtitle: 'News of the family', has_icon: true }, 1000),
+    // Open to anyone who has its address, and not announced to them.
+    route(6, 'share', 'share.mars.example', 'external', { url: 'http://192.168.1.20:5001' }, 'none', { visibility: 'users', title: 'File sharing', subtitle: 'Links sent to friends' }, 950),
   ];
   return {
     meta: { listener: 'edge', name: 'Marineris', setup_complete: true, ui_host: 'mars.example' },
@@ -132,14 +136,14 @@ export function seed() {
       },
     ],
     routes,
-    sampleRoutes: routes.map(({ host, path_prefix }) => ({ host, path_prefix })), // those of configs.caddy
+    sampleRoutes: routes.filter((r) => r.id <= 4).map(({ host, path_prefix }) => ({ host, path_prefix })), // those of configs.caddy
     // Services own their icons; the routes to them follow (no copy).
     serviceIcons: new Map([
       ['media/jellyfin', MEDIA_ICON],
       ['media/jellyseerr', REQUESTS_ICON],
       ['monitoring/uptime-kuma', MONITOR_ICON],
     ]),
-    icons: new Map(), // routes' own icons
+    icons: new Map([[5, BLOG_ICON]]), // routes' own icons
     containers,
     stacks: [
       {
@@ -201,6 +205,8 @@ export function seed() {
       ['override.suspend', 'authelia', 'after: startup', 60, 'system'],
       ['override.save', 'authelia', '', 1300],
       ['override.save', 'caddy', '', 1400],
+      ['route.create', 'share', 'share.mars.example', 950],
+      ['route.create', 'blog', 'blog.mars.example', 1000],
       ['route.create', 'docs', 'docs.valles.example', 1500],
       ['domain.create', 'valles.example', '', 1600],
       ['route.create', 'nas', 'nas.mars.example', 2000],

@@ -302,6 +302,7 @@ test("Allow-lists on Group and User pages; a Group's deletion can leave a route'
 test('sign out and sign in again (any password, any code)', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('button', { name: 'Log out' }).click();
+  await page.getByRole('link', { name: 'Sign in', exact: true }).click();
   // Passkeys need a real server: the demo says so.
   await page.getByRole('button', { name: /Sign in with a passkey/ }).click();
   await expect(page.getByText(/not available in the demo/)).toBeVisible();

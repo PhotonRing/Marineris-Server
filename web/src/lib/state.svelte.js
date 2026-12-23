@@ -38,7 +38,8 @@ export async function loadHomeMeta() {
     if (err.code === SIGNED_OUT) return false;
     throw err;
   }
-  applyBrand(app.meta.brand);
+  // The Visitors' Hub brings its own brand, whose images have other addresses.
+  if (app.meta.signed_in || !app.meta.hub_open_to_visitors) applyBrand(app.meta.brand);
   return true;
 }
 
@@ -47,7 +48,7 @@ export async function loadHomeMeta() {
 export async function loadVisitorsHub() {
   try {
     const hub = await get('/api/visitors/hub');
-    applyBrand(hub.brand);
+    applyBrand({ ...hub.brand, custom_name: hub.brand.name !== 'Marineris' });
     app.visitorsHub = hub;
     return true;
   } catch {

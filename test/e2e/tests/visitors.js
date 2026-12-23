@@ -84,6 +84,19 @@ export async function visitorsWithoutAuthelia(browser, owner, edge) {
   }
   expect([...new Set(asked.filter((p) => p.startsWith('/api/')))]).toEqual(['/api/meta', '/api/visitors/hub']);
 
+  // A custom brand comes from the Visitors' addresses only.
+  const logo = '/api/branding/logo';
+  const headers = { 'X-CSRF-Token': csrf, Origin: new URL(owner.url()).origin };
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64"/></svg>').toString('base64');
+  expect((await owner.request.put(logo, { data: { data: svg }, headers })).status()).toBe(200);
+  asked.length = 0;
+  await page.reload();
+  await visitorsHub(page);
+  await expect(page.locator('.brand img')).toHaveAttribute('src', /^\/api\/visitors\/brand\/logo\?v=/);
+  await page.waitForLoadState('networkidle');
+  expect([...new Set(asked.filter((p) => p.startsWith('/api/')))].sort()).toEqual(['/api/meta', '/api/visitors/brand/logo', '/api/visitors/hub']);
+  expect((await owner.request.delete(logo, { headers })).status()).toBe(200);
+
   // Sign in: Marineris's own page, then the full Hub.
   await page.getByRole('link', { name: 'Sign in', exact: true }).click();
   await page.waitForURL(`${UI}/hub`);

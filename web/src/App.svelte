@@ -1,10 +1,11 @@
 <script>
   import { onMount, untrack } from 'svelte';
-  import { app, loadMeta, loadHomeMeta, loadSession, loadTheme, loadVisitorsHub, logout, applyTheme, refreshSession } from './lib/state.svelte.js';
+  import { app, loadMeta, loadHomeMeta, loadSession, loadTheme, loadVisitorsHub, logout, applyBrand, applyTheme, refreshSession } from './lib/state.svelte.js';
   import { onChanged, onSignedOut, onSlow, onStepUp, onUnauthenticated } from './lib/api.js';
   import { path, link, navigate } from './lib/router.js';
   import SuspendedBanner from './components/SuspendedBanner.svelte';
   import StepUp from './components/StepUp.svelte';
+  import Brand from './components/Brand.svelte';
   import BrandLogo from './components/BrandLogo.svelte';
   import Setup from './pages/Setup.svelte';
   import Login from './pages/Login.svelte';
@@ -132,7 +133,10 @@
           if (!(await loadVisitorsHub())) toPortal();
           return;
         }
-        if (!app.meta.signed_in && app.meta.hub_open_to_visitors && (await loadVisitorsHub())) return;
+        if (!app.meta.signed_in && app.meta.hub_open_to_visitors) {
+          if (await loadVisitorsHub()) return;
+          applyBrand(app.meta.brand); // closed meanwhile: the sign-in
+        }
       } else {
         await loadMeta();
       }
@@ -199,10 +203,7 @@
 {:else}
   <div class="shell">
     <aside class="sidebar">
-      <div class="brand">
-        <img src={app.meta.brand?.logo || '/branding/icon-192.png'} alt="" />
-        {#if app.meta.brand?.custom_name}<span class="brand-name">{app.meta.brand.name}</span>{:else}<span class="wordmark" role="img" aria-label="Marineris"></span>{/if}
-      </div>
+      <Brand />
       <nav class="nav">
         {#each navPages as p (p.path || p.section)}
           {#if p.section}
