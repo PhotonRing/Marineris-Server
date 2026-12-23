@@ -61,8 +61,9 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - The Hub opened to Visitors: the home page, its files and the Visitors' API
   without a sign-in, the same and nothing more after the password alone, every
   other page and endpoint sent to the portal, and all of it once closed.
-- With CrowdSec on, a Hub of fifty tiles with icons reloaded twenty times by a
-  Visitor from a public address: every request answered, nothing detected.
+- With CrowdSec on, a Hub of fifty tiles with icons reloaded twenty times from a
+  public address, by a Visitor then by a signed-in User: every request
+  answered, nothing detected.
 - The socket proxy's deny list.
 - Runtime hardening of every container.
 

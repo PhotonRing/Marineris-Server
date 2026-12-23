@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -20,9 +21,9 @@ import (
 
 // aLargeHubIsReloaded opens the Hub to people who are not signed in with fifty
 // tiles, each with its icon, and reloads the page twenty times without a
-// browser's cache: every request is answered, by the rate limits a new server
-// has, and CrowdSec notices nothing. Part of TestStack, with CrowdSec on and
-// the route "web" served.
+// browser's cache, not signed in then signed in: every request is answered, by
+// the rate limits a new server has, and CrowdSec notices nothing. Part of
+// TestStack, with CrowdSec on and the route "web" served.
 func aLargeHubIsReloaded(t *testing.T, a *api, secret string) {
 	t.Helper()
 	const (
@@ -80,14 +81,16 @@ func aLargeHubIsReloaded(t *testing.T, a *api, secret string) {
 			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // test against Pebble
 		},
 	}
-	get := func(host, path string) (int, string, error) {
+	signedIn := &http.Client{Timeout: browser.Timeout, CheckRedirect: browser.CheckRedirect, Transport: browser.Transport}
+	signedIn.Jar, _ = cookiejar.New(nil)
+	get := func(c *http.Client, host, path string) (int, string, error) {
 		req, err := http.NewRequest("GET", "https://"+host+path, nil)
 		if err != nil {
 			return 0, "", err
 		}
 		req.Header.Set("Accept", "*/*")
 		req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0")
-		res, err := browser.Do(req)
+		res, err := c.Do(req)
 		if err != nil {
 			return 0, "", err
 		}
@@ -96,64 +99,96 @@ func aLargeHubIsReloaded(t *testing.T, a *api, secret string) {
 		return res.StatusCode, string(b), err
 	}
 	waitFor(t, "the home page for a Visitor", 3*time.Minute, func() error {
-		status, body, err := get(host, "/")
+		status, body, err := get(browser, host, "/")
 		if err == nil && (status != 200 || !strings.Contains(body, `<div id="app">`)) {
 			err = fmt.Errorf("%d %q", status, body)
 		}
 		return err
 	})
 
-	want := func(path string, status int) string {
-		t.Helper()
-		got, body, err := get(host, path)
-		if err != nil || got != status {
-			t.Errorf("GET %s: %d %.100q %v, want %d", path, got, body, err, status)
-		}
-		return body
-	}
 	files := regexp.MustCompile(`(?:src|href)="(/[^"]+)"`)
-	for n := range reloads {
-		var paths []string
-		for _, f := range files.FindAllStringSubmatch(want("/", 200), -1) {
-			paths = append(paths, f[1])
+	type image struct{ Icon string }
+	// reload loads the page as c, twenty times. ask asks for what the page needs
+	// first, and gives the addresses of the brand's images and the tiles.
+	reload := func(who string, c *http.Client, ask func(want func(path string, status int) string) (map[string]string, []image)) {
+		t.Helper()
+		want := func(path string, status int) string {
+			t.Helper()
+			got, body, err := get(c, host, path)
+			if err != nil || got != status {
+				t.Errorf("%s, GET %s: %d %.100q %v, want %d", who, path, got, body, err, status)
+			}
+			return body
 		}
-		paths = append(paths, "/branding/theme.json")
+		for n := range reloads {
+			paths := []string{"/branding/theme.json"}
+			for _, f := range files.FindAllStringSubmatch(want("/", 200), -1) {
+				paths = append(paths, f[1])
+			}
+			brand, shown := ask(want)
+			for _, name := range []string{"favicon", "logo", "background"} {
+				paths = append(paths, brand[name])
+			}
+			icons := 0
+			for _, tile := range shown {
+				if tile.Icon != "" {
+					icons++
+					paths = append(paths, tile.Icon)
+				}
+			}
+			if icons < tiles {
+				t.Errorf("%s, reload %d: %d icons, want %d", who, n, icons, tiles)
+			}
+			var wg sync.WaitGroup
+			for _, p := range paths {
+				wg.Go(func() { want(p, 200) })
+			}
+			wg.Wait()
+			if t.Failed() {
+				crowdsecDiagnostics(t)
+				t.Fatalf("%s: stopped at reload %d", who, n)
+			}
+		}
+	}
+	read := func(body string, v any) {
+		t.Helper()
+		if err := json.Unmarshal([]byte(body), v); err != nil {
+			t.Fatalf("%v: %.200q", err, body)
+		}
+	}
+	reload("a Visitor", browser, func(want func(string, int) string) (map[string]string, []image) {
 		want("/api/meta", 302) // the page asks whether someone is signed in
 		var hub struct {
 			Brand map[string]string
-			Tiles []struct{ Icon string }
+			Tiles []image
 		}
-		if err := json.Unmarshal([]byte(want("/api/visitors/hub", 200)), &hub); err != nil {
-			t.Fatal(err)
+		read(want("/api/visitors/hub", 200), &hub)
+		return hub.Brand, hub.Tiles
+	})
+
+	signInAtPortal(t, signedIn, secret, "https://"+host+"/hub", func() error {
+		status, body, err := get(signedIn, host, "/hub")
+		if err == nil && status != 200 {
+			err = fmt.Errorf("%d %q", status, body)
 		}
-		for _, image := range []string{"favicon", "logo", "background"} {
-			paths = append(paths, hub.Brand[image])
-		}
-		icons := 0
-		for _, tile := range hub.Tiles {
-			if tile.Icon != "" {
-				icons++
-			}
-			paths = append(paths, tile.Icon)
-		}
-		if icons != tiles {
-			t.Fatalf("reload %d: %d icons, want %d", n, icons, tiles)
-		}
-		var wg sync.WaitGroup
-		for _, p := range paths {
-			wg.Go(func() { want(p, 200) })
-		}
-		wg.Wait()
-		if t.Failed() {
-			crowdsecDiagnostics(t)
-			t.Fatalf("stopped at reload %d", n)
-		}
-	}
+		return err
+	})
+	reload("a signed-in User", signedIn, func(want func(string, int) string) (map[string]string, []image) {
+		var meta struct{ Brand map[string]string }
+		read(want("/api/meta", 200), &meta)
+		// Once a reload: twenty a minute is the rate limit of the sign-ins.
+		want("/api/auth/session", 200)
+		want("/api/settings", 200) // an Administrator's home page
+		var hub struct{ Tiles []image }
+		read(want("/api/hub", 200), &hub)
+		want("/api/system/stats", 200)
+		return meta.Brand, hub.Tiles
+	})
 
 	// The same address then goes through many pages of an app: CrowdSec has
 	// read the requests above once it has noticed these.
 	for i := range 60 {
-		_, _, _ = get("web."+zone, fmt.Sprintf("/page-%d", i))
+		_, _, _ = get(browser, "web."+zone, fmt.Sprintf("/page-%d", i))
 	}
 	defer a.must("POST", "/api/crowdsec/bans/lift", map[string]string{"address": visitor})
 	waitFor(t, "the Detection of the scan that follows", time.Minute, func() error {

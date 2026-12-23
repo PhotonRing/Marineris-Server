@@ -49,7 +49,7 @@ GET    /api/domains                               authed  admin  both
 GET    /api/groups                                authed  admin  both
 GET    /api/health                                public  anyone both
 GET    /api/hub                                   authed  user   both
-GET    /api/hub/icons/{id}                        authed  user   both
+GET    /api/hub/icons/{id}/image                  authed  user   both
 GET    /api/links                                 authed  admin  both
 GET    /api/meta                                  public  anyone both
 GET    /api/networks                              authed  admin  both
@@ -62,7 +62,7 @@ GET    /api/settings                              authed  admin  both
 GET    /api/stack-icons                           authed  admin  both
 GET    /api/stacks                                authed  admin  both
 GET    /api/stacks/{name}                         authed  admin  both
-GET    /api/stacks/{name}/icons/{service}         authed  admin  both
+GET    /api/stacks/{name}/icons/{service}/image   authed  admin  both
 GET    /api/stacks/{name}/services                authed  admin  both
 GET    /api/system/stats                          authed  admin  both
 GET    /api/users                                 authed  admin  both

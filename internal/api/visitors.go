@@ -18,9 +18,7 @@ import (
 // visitorsPrefix is the prefix of the Visitors routes, and of nothing else.
 const visitorsPrefix = "/api/visitors/"
 
-// visitorsIcon is the address of an icon, %d being the route's id. They all end
-// with the same name: CrowdSec takes 40 names without a file extension, asked
-// for within seconds, for a crawl, and a large Hub has more tiles than that.
+// visitorsIcon is the address of an icon, as hubIcon is for Users.
 const visitorsIcon = visitorsPrefix + "icons/%d/image"
 
 // serveVisitors guards a Visitors route. The setting is read on every request:

@@ -117,7 +117,7 @@ func TestMembershipChangesTakeEffectOnTheNextRequest(t *testing.T) {
 	// dave's session stays open throughout.
 	dave := e.autheliaClient("dave")
 	opens := func() (tile bool, icon int) {
-		return slices.Contains(hubTitles(dave.do("GET", "/api/hub", nil)), "media"), dave.do("GET", "/api/hub/icons/"+id, nil).Status
+		return slices.Contains(hubTitles(dave.do("GET", "/api/hub", nil)), "media"), dave.do("GET", "/api/hub/icons/"+id+"/image", nil).Status
 	}
 	if tile, icon := opens(); tile || icon != 404 {
 		t.Fatalf("before: tile %v, icon %d", tile, icon)

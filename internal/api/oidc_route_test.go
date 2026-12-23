@@ -172,7 +172,7 @@ func TestAnOIDCClientDoesNotChangeWhoSeesItsRouteOnTheHub(t *testing.T) {
 	t.Parallel()
 	e, owner, domain := oidcAccessEnv(t)
 	id := mustDo(t, owner, "POST", "/api/routes", routeBody("cloud", store.AuthRestricted, "family")).Body["id"]
-	icon := fmt.Sprintf("/api/hub/icons/%v", id)
+	icon := fmt.Sprintf("/api/hub/icons/%v/image", id)
 	mustDo(t, owner, "PUT", fmt.Sprintf("/api/routes/%v/icon", id), map[string]any{"data": svgIcon})
 	carol, dave := e.signedIn("carol"), e.signedIn("dave")
 	check := func(step string) {
