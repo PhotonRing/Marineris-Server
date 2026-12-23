@@ -394,7 +394,7 @@ const VISITORS_PATHS = [
   // In two parts: the demo's build moves the paths of the branding folder.
   '^/branding' + String.raw`/(theme\.json|favicon-32\.png|icon-192\.png|background\.webp|wordmark\.svg)$`,
   String.raw`^/api/visitors/hub$`,
-  String.raw`^/api/visitors/icons/[0-9]+(\?.*)?$`,
+  String.raw`^/api/visitors/icons/[0-9]+/image(\?.*)?$`,
   String.raw`^/api/visitors/brand/(favicon|logo|background)(\?.*)?$`,
 ];
 
