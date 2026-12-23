@@ -4,6 +4,7 @@
   import { get, describe } from '../lib/api.js';
   import { isOldCompose } from '../lib/oldcompose.js';
   import { link } from '../lib/router.js';
+  import NewVersionNotice from '../components/NewVersionNotice.svelte';
   import OldComposeNotice from '../components/OldComposeNotice.svelte';
 
   let data = $state(null);
@@ -29,6 +30,7 @@
   <p class="muted">Loading…</p>
 {:else}
   <div class="stack">
+    <NewVersionNotice />
     {#if data.alerts.length}
       <div class="stack">
         {#each data.alerts as a}

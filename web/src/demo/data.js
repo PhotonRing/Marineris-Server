@@ -10,6 +10,14 @@ import { images } from './updatecheck.js';
 // The newest released version (CHANGELOG.md), set by vite.config.js.
 const VERSION = __MARINERIS_DEMO_VERSION__;
 
+// The version after it, which the demo announces. It may not exist yet: the links
+// lead to the list of releases and to the present runbook.
+const PROJECT = 'https://github.com/PhotonRing/Marineris-Server';
+const NEW_VERSION = {
+  installed: VERSION, version: VERSION.replace(/\d+$/, (patch) => +patch + 1),
+  release_notes: `${PROJECT}/releases`, upgrade_runbook: `${PROJECT}/blob/main/docs/runbooks/upgrade.md`,
+};
+
 const AUTHELIA = {
   inactivity: 1800, expiration: 43200, remember_me: 0, ban_retries: 5, ban_window: 600, ban_time: 1800,
   password_min_length: 12, password_min_score: 0,
@@ -87,6 +95,7 @@ export function seed() {
   return {
     meta: { listener: 'edge', name: 'Marineris', setup_complete: true, ui_host: 'mars.example' },
     version: `${VERSION} (demo)`,
+    newVersion: NEW_VERSION, // null once hidden
     user: admin,
     // The Users page (admin is the Owner).
     // Marc has Léa's e-mail: both are flagged.

@@ -172,6 +172,8 @@ type Deps struct {
 	Stats    StatsSource
 	// Registry is asked whether the images of the stacks have changed.
 	Registry updatecheck.Registry
+	// Releases is asked for the latest version of Marineris.
+	Releases Releases
 	// UpdateClock is what the Updates wait by: the system's clock when nil.
 	UpdateClock updates.Clock
 	Log         *slog.Logger
@@ -271,6 +273,7 @@ func New(d Deps) *Server {
 		if d.Docker != nil {
 			s.checks = updatecheck.New(updatecheck.Deps{Store: d.Store, Docker: d.Docker, Registry: d.Registry, Images: s.storedImages, Log: d.Log})
 			s.daily = &updatecheck.Daily{Checker: s.checks, Started: time.Now()}
+			s.daily.Follow = append(s.daily.Follow, s.askLatestRelease)
 			s.updates = updates.New(updates.Deps{Store: d.Store, Docker: d.Docker, Stacks: d.Stacks, Definition: s.stackDefinition, Downloads: s.checks.Downloads, Clock: d.UpdateClock, Log: d.Log})
 		}
 	}

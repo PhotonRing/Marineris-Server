@@ -172,6 +172,9 @@ pre {
   background: color-mix(in srgb, var(--accent) 13%, transparent);
   color: var(--text);
 }
+.nav .news {
+  background: var(--accent);
+}
 .nav .section {
   font-size: 0.7rem;
   text-transform: uppercase;
