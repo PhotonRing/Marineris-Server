@@ -14,7 +14,7 @@ below runs in GitHub Actions (see [When the CI runs](#when-the-ci-runs)).
 | Browser e2e, whole stack | Against `deploy/demo/demo.sh up` (Caddy, Authelia, Valkey): [the list](#in-the-browser-on-the-whole-stack) | `test/e2e/stack` | `npx playwright test -c playwright.stack.config.js` in `test/e2e`, on a fresh demo (CI job *e2e-stack*) |
 | Integration | The real compose stack with a test ACME CA (Pebble + DNS): [the list](#in-the-integration-suite) | `test/integration` | `make integration` |
 | Presets with the real apps | Grafana, Paperless-ngx, Forgejo, Gitea and Vaultwarden, set up only with what the OIDC clients page shows, then signed in to with a browser: a User admitted, one off the Allow-list, one without an e-mail, one who already has an account in the app | `test/presets` | `test/presets/run.sh`, by hand before a release that changes a preset (not in the CI) |
-| Upgrade | The stack of a published version, with its own compose file, upgraded to this checkout: first the images alone, with the old compose file, then the new file. Routes, settings and an open session kept, an app still served, the daily check on, nothing automatic, Updates refused while the compose file is older than 0.2.8, then made | `test/upgrade` | `test/upgrade/run.sh`, by hand before a release (not in the CI) |
+| Upgrade | The stack of a published version, with its own compose file, upgraded to this checkout: first the images alone, with the old compose file, then the new file. Routes, settings and an open session kept, the measurements started with the images alone, an app still served, the daily check on, nothing automatic, Updates refused while the compose file is older than 0.2.8, then made | `test/upgrade` | `test/upgrade/run.sh`, by hand before a release (not in the CI) |
 | Static analysis | golangci-lint (gosec, errorlint, staticcheck…), svelte-check, shellcheck, hadolint, actionlint-clean workflows | `.golangci.yml` | `make lint` |
 | Supply chain & secrets | gitleaks (full history), govulncheck, npm audit, Trivy (images and IaC), CodeQL (Go, JS) | `ci.yml` | CI |
 | Dynamic scan | OWASP ZAP baseline on both listeners, failing on missing security headers, cookie flags, information leaks | `ci.yml`, `.zap/rules.tsv` | CI |
@@ -103,7 +103,7 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - An address refused by a captcha decision, found by the search.
 - A scan that gives a Detection with its route, which opens on its requests.
 - A Ban that lets the visitor through while CrowdSec is turned off.
-- What holds while CrowdSec is stopped: the status, the Dashboard's warning.
+- What holds while CrowdSec is stopped: the status, the Alert of the Status dashboard.
 - The new password of CrowdSec's account taken.
 - A Ban made through the API that refuses one visitor or range and no other.
 - A Trusted address applied by CrowdSec's container: its Ban lifted, no new one

@@ -35,7 +35,7 @@
   and their Account.
 - **Hub.** A home page listing your apps as tiles (icon, name, subtitle — all
   customisable) with live widgets: server time, CPU, memory, disk, network and
-  uptime. The status dashboard can be the home page instead. If you choose to,
+  uptime. The Status dashboard can be the home page instead. If you choose to,
   people who are not signed in see it too, with only the public apps you decide
   to show to everyone and a **Sign in** button.
 - **Your branding.** Name, accent colour, favicon, header icon and background,
@@ -68,6 +68,10 @@
   of its main service (`io.marineris.main: "true"`, else the one published by
   a route, else the first one). Routes follow the icon of their service (or
   of any other stack or service), unless you give them one of their own.
+- **Monitoring.** Graphs of the server (processor, memory, network, disks) and of every
+  container, over 1 hour to 90 days, without anything to install. The **Status
+  dashboard** shows first what is wrong, then which services use the most, the
+  certificates and CrowdSec. See [Monitoring](docs/monitoring.md).
 - **Updates of your apps.** Once a day, Marineris looks for newer images and shows
   "Update available". One button updates a service or a whole stack, recreating
   only what changed. If the new version does not start properly, **the previous
@@ -170,6 +174,7 @@ Full guide: [docs/install.md](docs/install.md).
 - [Installation](docs/install.md)
 - [Single sign-on for your apps](docs/oidc-clients.md) (OIDC clients)
 - [Updates of your apps](docs/updates.md) (what is checked, what comes back, Automatic updates)
+- [Monitoring](docs/monitoring.md) (what is measured, how to read it, other disks)
 - [The shield](docs/crowdsec.md) (CrowdSec: Bans, Detections, Trusted addresses)
 - [Architecture](docs/architecture.md) and [threat model](docs/threat-model.md)
 - [Testing strategy](docs/testing.md)

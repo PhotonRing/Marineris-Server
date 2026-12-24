@@ -1,9 +1,89 @@
 # Monitoring
 
-The **Status dashboard** shows graphs of your server: processor, memory, network and
-disks.
+Every 10 seconds, Marineris measures your server and every container on it, and keeps the
+history for 90 days. There is nothing to install or to turn on. Only Administrators see
+the measurements.
 
+- [Where to look](#where-to-look)
+- [What is measured, and how to read it](#what-is-measured-and-how-to-read-it)
+- [How long it is kept](#how-long-it-is-kept)
+- [What it costs](#what-it-costs)
 - [Following other disks](#following-other-disks)
+- [Troubleshooting](#troubleshooting)
+
+## Where to look
+
+- **Status dashboard**: the whole server. From top to bottom:
+  - the open **Alerts** (something is wrong, the critical ones first), or "Nothing is
+    wrong";
+  - the **Suggestions**: advice about your setup, when there is any. Nothing is broken;
+  - the graphs of the processor, the memory, the network and the disks;
+  - the five services that used the most processor or memory over the period you chose;
+  - the certificates to look at, CrowdSec, and the counters.
+- **The page of a stack**: what the whole stack uses now, under its name, and a **Metrics**
+  tab with the graphs of each service.
+- **Containers**: a **Metrics** button on every container. For one that is in a stack, it
+  opens the tab above. The others, Marineris's own included, show their graphs there.
+
+Choose **1 hour**, **24 hours**, **7 days** or **90 days** above the graphs. The choice
+holds for every graph, and your browser remembers it. To read one value and its time, point
+at the graph, touch it, or reach it with Tab and use the arrow keys. Times are in your own
+time zone.
+
+The Status dashboard can be your home page: **Settings** → **Home page**.
+
+Nothing is sent when an Alert opens: there is no e-mail yet.
+
+## What is measured, and how to read it
+
+| Figure | Of the server | Of a service or a container |
+|---|---|---|
+| Processor | The share of all the processors that was busy | Its share of **the whole server**, so you can add and compare services. 100 % is every processor: on a server with 4 of them, a service that keeps one busy shows 25 %, where `docker stats` shows 100 % |
+| Memory | The memory in use, without what the system can take back at once | The figure of `docker stats`: the memory in use, without the inactive file cache. The **limit** is shown if the service has one |
+| Network | What goes in and out of the server, per second | What goes in and out of its own networks, per second |
+| Disk | The space used, and the size | Not measured |
+
+- **A service, not a container.** The history goes on after an Update, "Recreate" or "Apply
+  changes", and while the service is stopped. If a service has several containers, their
+  figures are added up.
+- **An empty space** in a graph is a time when nothing was measured: the service or
+  Marineris was stopped, or Docker did not answer. It never means zero.
+- **Average** covers only the time that was measured. A backup that runs for ten minutes
+  each night can therefore be high in the list of the services using the most.
+- **Highest average**: over 7 and 90 days, only averages are left (see below). A peak of
+  a few seconds was higher than the figure shown.
+- **A network of its own.** A service that uses the network of the server, or of another
+  service, has no figures of its own. The page says where to look instead.
+
+## How long it is kept
+
+| Period | One point every | Made from |
+|---|---|---|
+| 1 hour | 10 seconds | the measurements themselves, kept for 24 hours |
+| 24 hours | 5 minutes | the same |
+| 7 days | 30 minutes | averages of 1 minute, kept for 7 days |
+| 90 days | 6 hours | averages of 15 minutes, kept for 90 days |
+
+The history of a stack follows it when you rename it, and is deleted with it. That of
+anything else, such as a service you remove from its file or a container that is in no
+stack, goes once it is 90 days old.
+
+## What it costs
+
+Measured on a server with 24 processors that runs 33 containers doing nothing, with 90 days
+of history:
+
+| | Cost |
+|---|---|
+| Processor, Marineris | 0.3 % of **one** processor, everything Marineris does included. With the page open: 0.4 % |
+| Processor, Docker answering | 1 % of one processor |
+| Memory, Marineris | 35 MB, and 42 MB at most while the graphs are read |
+| One round of measurements | less than 0.05 seconds, every 10 seconds |
+| Disk | **about 60 MB for 30 services**, or 2 MB for each one. It stops growing after 90 days |
+
+The history is in a file of its own, `measurements.db`, in Marineris's data folder
+(`/opt/marineris/data`). It holds nothing else, and losing it is harmless: **you may leave
+it out of your backups** ([how](runbooks/backup-restore.md#backup)).
 
 ## Following other disks
 
@@ -83,3 +163,17 @@ other graphs go on.
 Delete its line from `compose.override.yml`, then run `sudo docker compose up -d` in the
 same folder. Do this before you unplug the disk: Marineris's container keeps it in use.
 The history of a disk comes back if you add it again under the same name within 90 days.
+
+## Troubleshooting
+
+| What you see | Why, and what to do |
+|---|---|
+| "Nothing was measured during this time" | The service did not run then, or Marineris started a moment ago: the first figures take 20 seconds. Choose a longer period |
+| A gap in every graph | Marineris, or the server, was stopped |
+| A gap for the containers only | Docker did not answer. The log of Marineris says so: `sudo docker logs marineris` |
+| No memory for any container, but the rest is there | The system does not count the memory of containers. On a Raspberry Pi, for example, this has to be turned on in the start options of the system |
+| "Only what goes through Marineris's own container" | The `compose.yml` in use does not give Marineris the network counters of the server. Install the one of your version: [Upgrade](runbooks/upgrade.md), step 4 |
+| The history starts again from nothing | The file was damaged, or was made by a version of Marineris with another format, also when you go back to an older version. The former one is kept as `measurements.db.old`, one at most: you can delete it. If there is none, look at the clock (next line) |
+| The history disappeared after a change of the clock | A clock set far ahead makes everything look too old, and Marineris deletes it. It cannot come back. Set the clock right: the history starts again |
+| New figures are missing, on every graph | The file cannot be written, often because the disk is full. The log of Marineris says so once: `sudo docker logs marineris`. The measurements start again by themselves once there is room |
+| You stay signed in while the page is open | The Status dashboard asks for new figures by itself, which counts as activity, as the widgets of the Hub do. Your session does not end after its usual time without activity. Close the page, or log out, when you leave |

@@ -93,8 +93,9 @@ codes**.
 
 ## 5. Day-to-day
 
+- How the server and your apps are doing: [Monitoring](monitoring.md).
 - New versions of your apps: [Updates of your apps](updates.md).
-- New versions of Marineris, which the Dashboard announces:
+- New versions of Marineris, which the Status dashboard announces:
   [upgrade runbook](runbooks/upgrade.md).
 - Backups (until Phase 3 automates them): [backup and restore](runbooks/backup-restore.md).
 - If anything goes wrong: [rollback](runbooks/rollback.md),
