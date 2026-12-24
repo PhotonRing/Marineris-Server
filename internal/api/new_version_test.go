@@ -162,7 +162,7 @@ func TestAFailureKeepsTheVersionKnown(t *testing.T) {
 		d.want(fmt.Sprintf("HTTP %d %.30s", c.status, c.answer), "0.2.7 → 0.2.8")
 	}
 	if alerts := string(mustDo(t, d.admin, "GET", "/api/overview", nil).Raw); strings.Contains(alerts, "GitHub") {
-		t.Errorf("the Dashboard shows the failure: %s", alerts)
+		t.Errorf("the Status dashboard shows the failure: %s", alerts)
 	}
 }
 

@@ -84,7 +84,7 @@ test('an upgrade keeps the routes, the settings and the open sessions', async ({
   if (!readFileSync(`${OLD_DEPLOY}/compose.yml`, 'utf8').includes('images/sha256:')) {
     expect((await app()).problem).toBe('old_compose');
     await expect(call('POST', `/api/stacks/${STACK}/update`)).rejects.toThrow(/HTTP 409.*old_compose/);
-    expect((await call('GET', '/api/overview')).alerts.map((a) => a.code)).toContain('old_compose');
+    expect((await call('GET', '/api/overview')).suggestions.map((a) => a.code)).toContain('old_compose');
   }
   expect((await app()).update).toBeNull();
   expect(runs()).toBe(older);

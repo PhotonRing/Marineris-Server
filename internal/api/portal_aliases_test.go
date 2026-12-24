@@ -42,16 +42,11 @@ func (e *env) checkAliases(step, calls string) {
 	}
 }
 
-// networkAlerts are the alerts of the Dashboard about the apps network.
+// networkAlerts are the alerts of the Status dashboard about the apps network.
 func networkAlerts(t *testing.T, c *client) string {
 	t.Helper()
-	r := c.do("GET", "/api/overview", nil)
-	if r.Status != 200 {
-		t.Fatalf("overview: %d %s", r.Status, r.Raw)
-	}
 	var out []string
-	for _, x := range r.Body["alerts"].([]any) {
-		a := x.(map[string]any)
+	for _, a := range noticesIn(t, c, "alerts") {
 		if m := a["message"].(string); strings.Contains(m, "apps network") {
 			out = append(out, a["level"].(string)+": "+m)
 		}
@@ -118,7 +113,7 @@ func TestAFailedJoinIsShownAndRetried(t *testing.T) {
 	e.docker.failJoins = -1
 	e.checkAliases("joins that fail", rejoined+"\n"+joined+"\n"+joined)
 	for _, c := range []*client{owner, bob} {
-		if got := networkAlerts(t, c); !strings.HasPrefix(got, "error: ") || !strings.Contains(got, "no route to a container works") || !strings.Contains(got, "the daemon is busy") {
+		if got := networkAlerts(t, c); !strings.HasPrefix(got, "warning: ") || !strings.Contains(got, "no route to a container works") || !strings.Contains(got, "the daemon is busy") {
 			t.Errorf("alert: %q", got)
 		}
 	}
@@ -158,7 +153,7 @@ func TestAFailedLeaveIsShownAndRetried(t *testing.T) {
 	e.caddyHas(recreated)
 	e.docker.failLeaves = 1
 	e.checkAliases("a leave that fails", "leave marineris-caddy")
-	if got := networkAlerts(t, owner); !strings.HasPrefix(got, "error: ") || !strings.Contains(got, "could not leave the apps network") || strings.Contains(got, "no route") {
+	if got := networkAlerts(t, owner); !strings.HasPrefix(got, "warning: ") || !strings.Contains(got, "could not leave the apps network") || strings.Contains(got, "no route") {
 		t.Errorf("alert: %q", got)
 	}
 	e.checkAliases("the next check", rejoined)
@@ -180,7 +175,7 @@ func TestAliasesThatCannotBeReadAreShown(t *testing.T) {
 	e, owner, _ := aliasEnv(t)
 	e.docker.endpointErr = errors.New("no such container")
 	e.checkAliases("unknown", "")
-	if got := networkAlerts(t, owner); !strings.HasPrefix(got, "error: ") || !strings.Contains(got, "no such container") {
+	if got := networkAlerts(t, owner); !strings.HasPrefix(got, "warning: ") || !strings.Contains(got, "no such container") {
 		t.Errorf("alert: %q", got)
 	}
 	e.docker.endpointErr = nil
