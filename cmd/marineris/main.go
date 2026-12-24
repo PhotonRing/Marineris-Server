@@ -32,6 +32,7 @@ import (
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/icons"
+	"github.com/photonring/marineris-server/internal/measurements"
 	"github.com/photonring/marineris-server/internal/netguard"
 	"github.com/photonring/marineris-server/internal/registry"
 	"github.com/photonring/marineris-server/internal/release"
@@ -245,6 +246,15 @@ func serve() error {
 	}
 	go sampler.Start(ctx)
 
+	history, err := measurements.Open(ctx, a.cfg.MeasurementsPath(), &sysinfo.Meter{Proc: "/proc"}, log)
+	if err != nil {
+		// Marineris does its work without them.
+		log.Error("nothing is measured: the file of the measurements cannot be opened", "err", err)
+	} else {
+		defer history.Close()
+		history.Start()
+	}
+
 	// CrowdSec is asked only when the listeners refuse its network: the names
 	// that go together in compose.yml.
 	var crowdsecAPI api.CrowdSecAPI
@@ -281,6 +291,7 @@ func serve() error {
 		Certs:            certs.NewChecker(a.cfg.CaddyTLSAddr),
 		Icons:            icons.NewFetcher(),
 		Stats:            sampler,
+		Measurements:     history,
 		Log:              log,
 		Version:          version,
 		UI:               webui.Handler(a.cfg.BrandingDir),

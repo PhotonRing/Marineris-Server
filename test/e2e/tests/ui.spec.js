@@ -55,6 +55,9 @@ test('setup wizard', async ({ page }) => {
   await expect(page.getByText('No apps yet')).toBeVisible();
   await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
   await expect(page.getByText(/staging CA/)).toBeVisible();
+  // This computer, measured since the server started.
+  await expect(page.getByRole('img', { name: /^Processor from / })).toBeVisible();
+  await expect(page.getByRole('img', { name: /^Memory from .* Now: [\d.]+ [KMGT]B\.$/ })).toBeVisible();
   expect(problems).toEqual([]);
 });
 

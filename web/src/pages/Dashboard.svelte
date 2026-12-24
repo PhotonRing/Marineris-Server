@@ -7,6 +7,7 @@
   import AutomaticFailure from '../components/AutomaticFailure.svelte';
   import NewVersionNotice from '../components/NewVersionNotice.svelte';
   import OldComposeNotice from '../components/OldComposeNotice.svelte';
+  import ServerGraphs from '../components/ServerGraphs.svelte';
 
   let data = $state(null);
   let error = $state('');
@@ -49,6 +50,7 @@
         {/each}
       </div>
     {/if}
+    <ServerGraphs />
     <div class="grid">
       <a class="card stat" href="/containers" use:link>
         <span class="value">{data.containers.running}<span class="muted small"> / {data.containers.total}</span></span>

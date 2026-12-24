@@ -51,6 +51,7 @@ GET    /api/health                                public  anyone both
 GET    /api/hub                                   authed  user   both
 GET    /api/hub/icons/{id}/image                  authed  user   both
 GET    /api/links                                 authed  admin  both
+GET    /api/measurements/server                   authed  admin  both
 GET    /api/meta                                  public  anyone both
 GET    /api/networks                              authed  admin  both
 GET    /api/oidc-clients                          authed  admin  both

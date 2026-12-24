@@ -1,5 +1,6 @@
-// Package sysinfo samples host metrics for the hub widgets: CPU, memory,
-// disk, network throughput, uptime and load.
+// Package sysinfo samples host metrics: CPU, memory, disk, network throughput,
+// uptime and load for the hub widgets (Sampler), and what the measurements keep
+// (Meter).
 //
 // /proc/stat, /proc/meminfo, /proc/uptime and /proc/loadavg are not
 // namespaced, so inside the container they describe the host. Network
@@ -55,7 +56,7 @@ type Sampler struct {
 
 	mu       sync.Mutex
 	last     Stats
-	prevCPU  [2]uint64 // idle, total
+	prevCPU  cpuTime
 	prevNet  [2]uint64 // rx, tx
 	prevTime time.Time
 	host     string
@@ -105,7 +106,7 @@ func (s *Sampler) sample() {
 	var st Stats
 	st.Hostname = s.host
 
-	idle, total, cpus := readCPU(filepath.Join(s.Proc, "stat"))
+	cpu, cpus := readCPU(filepath.Join(s.Proc, "stat"))
 	st.CPUs = cpus
 	st.MemTotal, st.MemUsed = readMem(filepath.Join(s.Proc, "meminfo"))
 	st.UptimeSeconds = firstFloat(filepath.Join(s.Proc, "uptime"))
@@ -130,9 +131,8 @@ func (s *Sampler) sample() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.prevTime.IsZero() {
-		if dt := total - s.prevCPU[1]; dt > 0 && total >= s.prevCPU[1] {
-			busy := float64(dt-(idle-s.prevCPU[0])) / float64(dt) * 100
-			st.CPUPercent = clamp(busy)
+		if cpu.total > s.prevCPU.total {
+			st.CPUPercent = cpu.busySince(s.prevCPU)
 		}
 		if secs := now.Sub(s.prevTime).Seconds(); secs > 0 {
 			if rx >= s.prevNet[0] {
@@ -143,7 +143,7 @@ func (s *Sampler) sample() {
 			}
 		}
 	}
-	s.prevCPU = [2]uint64{idle, total}
+	s.prevCPU = cpu
 	s.prevNet = [2]uint64{rx, tx}
 	s.prevTime = now
 	s.last = st
@@ -159,12 +159,21 @@ func clamp(v float64) float64 {
 	return v
 }
 
-// readCPU returns the idle and total jiffies of the aggregate "cpu" line and
-// the number of CPUs.
-func readCPU(path string) (idle, total uint64, cpus int) {
+// cpuTime is what the processors have spent since the host started, in jiffies.
+type cpuTime struct{ idle, total uint64 }
+
+// busySince is the share of the time since prev, an earlier reading, that was
+// not idle, in percent.
+func (c cpuTime) busySince(prev cpuTime) float64 {
+	dt := c.total - prev.total
+	return clamp(float64(dt-(c.idle-prev.idle)) / float64(dt) * 100)
+}
+
+// readCPU returns the times of the aggregate "cpu" line and the number of CPUs.
+func readCPU(path string) (t cpuTime, cpus int) {
 	b, err := os.ReadFile(path) //nolint:gosec // fixed /proc path
 	if err != nil {
-		return 0, 0, 0
+		return cpuTime{}, 0
 	}
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	for sc.Scan() {
@@ -180,14 +189,14 @@ func readCPU(path string) (idle, total uint64, cpus int) {
 			n, _ := strconv.ParseUint(v, 10, 64)
 			// guest and guest_nice (fields 9-10) are already counted in user/nice.
 			if i < 8 {
-				total += n
+				t.total += n
 			}
 			if i == 3 || i == 4 { // idle, iowait
-				idle += n
+				t.idle += n
 			}
 		}
 	}
-	return idle, total, cpus
+	return t, cpus
 }
 
 func readMem(path string) (total, used uint64) {

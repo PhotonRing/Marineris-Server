@@ -25,10 +25,12 @@ import (
 	"github.com/photonring/marineris-server/internal/crowdsec"
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/email"
+	"github.com/photonring/marineris-server/internal/measurements"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/setup"
 	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
+	"github.com/photonring/marineris-server/internal/sysinfo"
 )
 
 const (
@@ -453,6 +455,8 @@ type env struct {
 	autheliaKeys   *fakeAutheliaPasskeys
 	configs        *configmgr.Manager
 	log            *serverLog
+	// procDir stands for /proc in the measurements; empty until a test fills it.
+	procDir string
 }
 
 func init() { auth.CheapHashesForTests() }
@@ -535,6 +539,13 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	cm.JoinGap = 0
 	cm.AutheliaHealth = func(context.Context) error { return nil }
 	sv := setup.New(st, box, cfg.SetupTokenPath())
+	procDir := t.TempDir()
+	// Never started: the tests make the rounds.
+	history, err := measurements.Open(ctx, cfg.MeasurementsPath(), &sysinfo.Meter{Proc: procDir}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { history.Close() })
 	srv := New(Deps{
 		Config: cfg, Store: st, Box: box, Setup: sv,
 		Sessions:         auth.NewSessions(st, 30*time.Minute, 12*time.Hour),
@@ -546,10 +557,12 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		Registry:    freg.client(),
 		Releases:    fgh.client(),
 		UpdateClock: fd.engine.clock,
-		Log:         log, Version: "test",
+
+		Measurements: history,
+		Log:          log, Version: "test",
 		UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>ui</html>")) }),
 	})
-	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out}
+	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out, procDir: procDir}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)
 	e.edge = httptest.NewServer(srv.Handler(Edge))

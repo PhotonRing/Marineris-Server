@@ -36,6 +36,7 @@ import (
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/icons"
+	"github.com/photonring/marineris-server/internal/measurements"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/setup"
 	"github.com/photonring/marineris-server/internal/stacks"
@@ -177,6 +178,8 @@ type Deps struct {
 	Certs    *certs.Checker
 	Icons    *icons.Fetcher
 	Stats    StatsSource
+	// Measurements is nil when their file cannot be opened.
+	Measurements *measurements.History
 	// Registry is asked whether the images of the stacks have changed.
 	Registry updatecheck.Registry
 	// Releases is asked for the latest version of Marineris.

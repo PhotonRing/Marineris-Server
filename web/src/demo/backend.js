@@ -7,6 +7,7 @@ import { seed } from './data.js';
 import { emailRoutes } from './email.js';
 import { emailError, emailShared } from './emails.js';
 import { crowdsec } from './crowdsec/index.js';
+import { serverMeasurements } from './measurements.js';
 import { oidcClients } from './oidc.js';
 import { overrides } from './override.js';
 import { parseYaml } from './yaml.js';
@@ -879,6 +880,10 @@ const routes = [
   ['DELETE', '/api/routes/{id}/icon', (p) => { db.icons.delete(+p.id); const r = db.routes.find((x) => x.id === +p.id); if (r) Object.assign(r.hub, { has_icon: false, icon_link: '' }); return ok({ ok: true }); }],
 
   ['GET', '/api/overview', () => ok(overview())],
+  ['GET', '/api/measurements/server', (p, b, q) => {
+    const server = serverMeasurements(q.get('period'));
+    return server ? ok(server) : fail(400, 'invalid', 'period: must be 1h', { field: 'period' });
+  }],
   ['GET', '/api/settings', () => ok(db.settings)],
   ['PUT', '/api/settings', (p, b) => {
     const elsewhere = shield.refusedInSettings(b.crowdsec_enabled);
