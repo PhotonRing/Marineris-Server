@@ -125,8 +125,13 @@ deployed() {
 remove_deployed() {
   docker rm -f -v it-oidc-app >/dev/null 2>&1 || true
   docker ps -aq --filter 'name=^it-takes-address-' | xargs -r docker rm -f >/dev/null 2>&1 || true
-  for p in $(deployed); do
+  projects=$(deployed)
+  # Every container first: a renamed stack uses the volumes and networks of
+  # another project, its first name.
+  for p in $projects; do
     docker ps -aq --filter "label=com.docker.compose.project=$p" | xargs -r docker rm -f -v >/dev/null 2>&1 || true
+  done
+  for p in $projects; do
     docker network ls -q --filter "label=com.docker.compose.project=$p" | xargs -r docker network rm >/dev/null 2>&1 || true
     docker volume ls -q --filter "label=com.docker.compose.project=$p" | xargs -r docker volume rm >/dev/null 2>&1 || true
   done

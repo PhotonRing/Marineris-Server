@@ -203,7 +203,9 @@ To keep the answer on a pull request quick:
 A high or critical CodeQL alert left open fails **CI result** (job
 *codeql-alerts*): fix it, or dismiss it on GitHub with the reason.
 
-Before pushing, `scripts/check.sh` catches most failures locally.
+Before pushing, `scripts/check.sh` catches most failures locally, and
+`scripts/check-browser.sh` those of the web UI: run it too when the change touches
+`web/`, `test/e2e/` or an answer of the API.
 
 The tests of what Marineris deletes in Authelia's database use the tables of a
 real one, `internal/authelia/testdata/database-4.39.28.sql`: when Authelia is
@@ -216,7 +218,7 @@ The demo on GitHub Pages is the real web UI built with `VITE_DEMO=1`
 (`npm run build:demo` in `web/`): its API calls are answered in the browser
 by `web/src/demo/backend.js`, from sample data shaped like real responses
 (`web/src/demo/data.js`). None of it is in the normal build. The browser
-tests in `test/e2e/demo` (`npx playwright test -c playwright.demo.config.js`)
+tests in `test/e2e/demo` (`scripts/check-browser.sh demo`)
 run in the CI with the other end-to-end tests.
 
 The demo must refuse the Overrides the server refuses, in the same words. The
