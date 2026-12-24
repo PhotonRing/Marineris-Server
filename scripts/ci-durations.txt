@@ -10,7 +10,7 @@ stack-update-whole 90
 stack-update-cut-short 65
 stack-update-cleaning 27
 old-compose-file 39
-other-disks 25
+other-disks 7
 unnamed-volumes 7
 routes-follow-rename 9
 crowdsec-command-line-bans 128
