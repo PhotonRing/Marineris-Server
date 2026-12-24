@@ -254,11 +254,12 @@ test('the periods agree on the time they share', async (t) => {
     return sum(values) / values.length;
   };
   const now = Date.now();
+  const noon = Date.UTC(2026, 5, 18, 12); // between two points of every period
   for (const [name, of] of [['cpu', (s) => s.cpu], ['memory', (s) => s.memory], ['received', (s) => s.network.in], ['sent', (s) => s.network.out], ['backup', (s) => s.disks[1].used]]) {
     for (const s of [day, week, quarter]) assert.equal(of(s).current, of(hour).current, name);
     near(mean(of(day), now - 3000_000, now), mean(of(hour), now - 3000_000, now), 0.03, `${name}, the last 50 minutes`);
     near(mean(of(week), now - 20 * 3600_000, now), mean(of(day), now - 20 * 3600_000, now), 0.05, `${name}, the last 20 hours`);
-    near(mean(of(quarter), now - 6 * 86400_000, now), mean(of(week), now - 6 * 86400_000, now), 0.05, `${name}, the last 6 days`);
+    near(mean(of(quarter), noon - 6 * 86400_000, noon), mean(of(week), noon - 6 * 86400_000, noon), 0.05, `${name}, 6 days`);
   }
 });
 
