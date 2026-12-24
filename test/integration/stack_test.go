@@ -502,6 +502,9 @@ networks:
 		})
 	})
 
+	// --- What a service uses, before and after "Recreate" ------------------
+	part("service-metrics", func(t *testing.T) { servicesAreMeasured(t, a) })
+
 	// --- An Update, and one whose Previous image comes back ----------------
 	part("stack-update", func(t *testing.T) { imagesAreUpdatedAndReturned(t, a) })
 
