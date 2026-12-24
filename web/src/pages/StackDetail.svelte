@@ -36,6 +36,7 @@
   import UpdateProblem from '../components/UpdateProblem.svelte';
   import UpdateDialog from '../components/UpdateDialog.svelte';
   import ServiceGraphs from '../components/ServiceGraphs.svelte';
+  import StackUse from '../components/StackUse.svelte';
   import UpdateProgress from '../components/UpdateProgress.svelte';
 
   // metricsOf: the address leads to the graphs of this service.
@@ -511,6 +512,7 @@
             {#if summary.update_available}<span class="badge info" title="The registry has a newer image under the tag a service follows">Update available</span>{/if}
           </div>
           {#if deployed && !stack.reserved}
+            <StackUse stack={name} />
             <div class="row small last-check">
               <span class="muted">{summary.last_check.finished_at ? `Last check for updates: ${fromNow(summary.last_check.finished_at)}` : 'Never checked for updates'}</span>
               <button class="small" disabled={checking || summary.last_check.running} onclick={checkNow} title="Ask the registries whether they have a newer image for the services of every stack. Nothing is downloaded">{checking || summary.last_check.running ? 'Checking…' : 'Check now'}</button>

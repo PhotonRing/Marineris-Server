@@ -173,3 +173,23 @@ test('a stack deleted with its volumes leaves those another stack uses, and tell
   assert.deepEqual(await volumes(), ['media_config']);
   assert.deepEqual((await handle('DELETE', '/api/stacks/player?volumes=false')).data, { ok: true, kept_volumes: [] });
 });
+
+test('what the services use agrees with their graphs', async (t) => {
+  const handle = await demo(t);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const list = async (period) => (await handle('GET', `/api/measurements/services?period=${period}`)).data.services;
+  for (const period of ['1h', '24h', '7d', '90d']) {
+    const services = await list(period);
+    assert.equal(new Set(services.map((s) => `${s.stack}/${s.name}`)).size, services.length);
+    await Promise.all(services.filter((v) => v.container).map(async (s) => {
+      const graph = (await handle('GET', s.service_page ? `/api/stacks/${s.stack}/services/${s.name}/measurements?period=${period}` : `/api/containers/${s.container}/measurements?period=${period}`)).data;
+      for (const figure of ['cpu', 'memory']) for (const of of ['current', 'average', 'highest']) assert.equal(s[figure][of], graph[figure][of], `${s.name}, ${figure}, ${of}, ${period}`);
+      assert.deepEqual(s.network, { in: graph.network.in.current, out: graph.network.out.current, elsewhere: graph.network.elsewhere }, s.name);
+    }));
+    // Removed three days ago.
+    const plex = services.find((s) => s.name === 'plex');
+    assert.equal(!!plex, ['7d', '90d'].includes(period), period);
+    if (plex) assert.deepEqual([plex.cpu.current, plex.container, plex.service_page], [null, '', false]);
+  }
+  assert.equal((await handle('GET', '/api/measurements/services?period=2h')).status, 400);
+});

@@ -27,16 +27,17 @@ export function choosePeriod(value) {
 
 // measurementsOf follows what the API answers at a path over the period chosen,
 // for as long as the component that calls it is there. path is a function: when
-// its result changes, what was read before is forgotten.
+// its result changes, what was read before is forgotten. always is a period that
+// takes the place of the one chosen, for what only shows the current values.
 //   data    the answer, null until the first one
 //   period  the one data is over: the one chosen before, until the new answer
 //   error   why the last reading failed; data is then the one before
-export function measurementsOf(path) {
+export function measurementsOf(path, always = '') {
   let answer = $state.raw(null);
   let error = $state('');
   $effect(() => {
     const from = path();
-    const over = period.value;
+    const over = always || period.value;
     let gone = false;
     let reading = false;
     error = '';
@@ -65,7 +66,7 @@ export function measurementsOf(path) {
       return current?.data ?? null;
     },
     get period() {
-      return current?.over ?? period.value;
+      return current?.over ?? (always || period.value);
     },
     get error() {
       return error;

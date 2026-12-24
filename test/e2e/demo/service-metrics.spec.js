@@ -126,6 +126,11 @@ test('each service without a network of its own leads to where its traffic is', 
   await page.getByRole('button', { name: 'Accept and deploy' }).click();
   await confirmIdentity(page);
   await expect(page.getByText('unsafe, accepted')).toBeVisible();
+  // No zero for what is counted elsewhere.
+  const total = page.getByRole('group', { name: 'What the stack uses now' });
+  await expect(total).toContainText('Network no figures of its own');
+  await expect(total).toContainText('Without the traffic of on-the-server, through-jellyfin, through-nothing, through-whoami: no network of their own');
+  await shot(page, 'stack-total-elsewhere');
   const at = async (service, sentence) => {
     await page.goto(`./#/stacks/borrowers/services/${service}/metrics`);
     await expect(graph(page, 'Network')).toContainText(sentence);

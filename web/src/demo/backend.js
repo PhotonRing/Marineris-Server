@@ -7,7 +7,7 @@ import { seed } from './data.js';
 import { emailRoutes } from './email.js';
 import { emailError, emailShared } from './emails.js';
 import { crowdsec } from './crowdsec/index.js';
-import { serverMeasurements, serviceMeasurements } from './measurements.js';
+import { serverMeasurements, serviceMeasurements, serviceUse } from './measurements.js';
 import { oidcClients } from './oidc.js';
 import { overrides } from './override.js';
 import { parseYaml } from './yaml.js';
@@ -632,6 +632,28 @@ function networkElsewhere(s, service) {
   return null;
 }
 
+// What every service used: those of the containers that run, once each, then those
+// removed from their stack. Same answer as internal/measurements/services.go.
+function servicesUse(period) {
+  const out = new Map();
+  for (const c of [...db.containers].sort((a, b) => a.name.localeCompare(b.name))) {
+    const [stack, name] = c.stack && c.service ? [c.stack, c.service] : ['', c.name];
+    if (c.state !== 'running' || out.has(`${stack}/${name}`)) continue;
+    const s = db.stacks.find((x) => x.name === stack);
+    const elsewhere = s ? networkElsewhere(s, name) : c.network_mode === 'host' ? { uses: 'server' } : null;
+    const use = serviceUse(stack ? `${s?.measured_as ?? stack}/${name}` : name, elsewhere, period, s?.measured_since);
+    if (!use) return null;
+    out.set(`${stack}/${name}`, { stack, name, container: c.name, running: true, system: !!c.system, service_page: servicePage(c), ...use });
+  }
+  for (const s of db.stacks) {
+    for (const { name, until } of s.removed ?? []) {
+      const use = serviceUse(`${s.measured_as ?? s.name}/${name}`, null, period, s.measured_since, until);
+      if (use.cpu.average !== null && !out.has(`${s.name}/${name}`)) out.set(`${s.name}/${name}`, { stack: s.name, name, container: '', running: false, system: false, service_page: false, ...use });
+    }
+  }
+  return [...out.values()];
+}
+
 const unknownPeriod = () => fail(400, 'invalid', 'period: must be 1h, 24h, 7d or 90d', { field: 'period' });
 
 function stackServices(s) {
@@ -941,6 +963,10 @@ const routes = [
   ['GET', '/api/measurements/server', (p, b, q) => {
     const server = serverMeasurements(q.get('period'));
     return server ? ok(server) : unknownPeriod();
+  }],
+  ['GET', '/api/measurements/services', (p, b, q) => {
+    const services = servicesUse(q.get('period'));
+    return services ? ok({ services }) : unknownPeriod();
   }],
   ['GET', '/api/settings', () => ok(db.settings)],
   ['PUT', '/api/settings', (p, b) => {

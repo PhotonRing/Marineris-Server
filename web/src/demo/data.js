@@ -174,7 +174,8 @@ export function seed() {
     containers,
     stacks: [
       {
-        name: 'media', acceptances: [], created_at: ago(3100), updated_at: ago(3100), deployed_at: ago(2950), env: 'TZ=Europe/Paris\n',
+        // Jellyfin took the place of another service three days ago.
+        name: 'media', removed: [{ name: 'plex', until: now - 3 * 24 * 3600000 }], acceptances: [], created_at: ago(3100), updated_at: ago(3100), deployed_at: ago(2950), env: 'TZ=Europe/Paris\n',
         compose: '# Films and series, and a request page for the family.\nservices:\n  jellyfin:\n    image: jellyfin/jellyfin:10.11\n    container_name: jellyfin\n    restart: unless-stopped\n    environment:\n      TZ: ${TZ}\n      JELLYFIN_PublishedServerUrl: "https://media.mars.example"\n    volumes:\n      - config:/config\n      - /srv/media:/media:ro\n    networks:\n      - default\n      - apps\n    labels:\n      io.marineris.main: "true"\n  jellyseerr:\n    image: fallenbagel/jellyseerr:2\n    container_name: jellyseerr\n    restart: unless-stopped\n    environment:\n      TZ: ${TZ}\n      LOG_LEVEL: info\n    volumes:\n      - requests:/app/config\nvolumes:\n  config: {}\n  requests: {}\nnetworks:\n  apps:\n    external: true\n    name: marineris-apps\n',
       },
       {

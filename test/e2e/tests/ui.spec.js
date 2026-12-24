@@ -70,6 +70,8 @@ test('setup wizard', async ({ page }) => {
     expect((await answer).status()).toBe(200);
   }
   await expect(page.getByRole('img', { name: /^Memory from / })).toBeVisible();
+  // No Docker here: no service is measured.
+  await expect(page.getByRole('region', { name: 'Services using the most' })).toContainText('No service was measured during this time.');
   await otherDisks(page);
   expect(problems).toEqual([]);
 });

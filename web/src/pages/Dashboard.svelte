@@ -4,6 +4,7 @@
   import CertificatesCard from '../components/CertificatesCard.svelte';
   import Counters from '../components/Counters.svelte';
   import CrowdSecCard from '../components/CrowdSecCard.svelte';
+  import MostUsed from '../components/MostUsed.svelte';
   import Notices from '../components/Notices.svelte';
   import Part from '../components/Part.svelte';
   import ServerGraphs from '../components/ServerGraphs.svelte';
@@ -15,6 +16,7 @@
 <div class="stack">
   <Notices {overview} />
   <ServerGraphs />
+  <MostUsed />
   <div class="cards">
     <CertificatesCard />
     <CrowdSecCard />
