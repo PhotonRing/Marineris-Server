@@ -103,7 +103,7 @@ func (h *History) readContainers(ctx context.Context, serverMemory *uint64) map[
 			running = append(running, c)
 		}
 	}
-	h.keepNetworks(networksElsewhere(all))
+	h.keepSeen(look(all))
 	now := h.usages(ctx, running)
 
 	out := map[subject]used{}

@@ -33,7 +33,7 @@ func (h *History) move(ctx context.Context, from, to string, f func(*sql.Tx) err
 	if to != "" {
 		h.moved[to] = true
 	}
-	h.moveNetworks(from, to)
+	h.moveSeen(from, to)
 	h.mu.Unlock()
 	return h.use(ctx, func(db *sql.DB) error { return transaction(ctx, db, f) })
 }

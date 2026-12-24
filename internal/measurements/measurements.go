@@ -121,9 +121,9 @@ type History struct {
 	containerNet atomic.Bool
 	// disks are the other disks of the last round; nil before the first.
 	disks atomic.Pointer[[]sysinfo.Disk]
-	// elsewhere is about the subjects without a network of their own, as of the
-	// last round where Docker answered; nil before. Written under mu.
-	elsewhere atomic.Pointer[map[subject]Elsewhere]
+	// seen is about the containers there were at the last round where Docker
+	// answered; nil before. Written under mu.
+	seen atomic.Pointer[map[subject]seen]
 
 	stop    context.CancelFunc
 	stopped chan struct{}

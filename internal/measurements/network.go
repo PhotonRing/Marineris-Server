@@ -29,55 +29,84 @@ const (
 	usesNone      NetworkUsed = "none" // it has no network at all
 )
 
-// networkElsewhere is nil for a subject with a network of its own, or not known.
-func (h *History) networkElsewhere(s subject) *Elsewhere {
-	all := h.elsewhere.Load()
-	if all == nil {
-		return nil
-	}
-	if e, ok := (*all)[s]; ok {
-		return &e
-	}
-	return nil
+// seen is what a round found out about the containers of a subject.
+type seen struct {
+	// container is the name of one of them, the first of those that count.
+	container string
+	system    bool // part of Marineris
+	running   bool
+	elsewhere *Elsewhere // nil with a network of its own; never changed in place
 }
 
-// keepNetworks keeps what a round found out. Of the projects renamed or deleted
-// since it began, what was known stays: moveNetworks has corrected it.
-func (h *History) keepNetworks(found map[subject]Elsewhere) {
+// lastSeen is what is known of the containers of a subject, false when it has none.
+func (h *History) lastSeen(s subject) (seen, bool) {
+	all := h.seen.Load()
+	if all == nil {
+		return seen{}, false
+	}
+	one, ok := (*all)[s]
+	return one, ok
+}
+
+// networkElsewhere is nil for a subject with a network of its own, or not known.
+func (h *History) networkElsewhere(s subject) *Elsewhere {
+	one, _ := h.lastSeen(s)
+	if one.elsewhere == nil {
+		return nil
+	}
+	e := *one.elsewhere
+	return &e
+}
+
+// of gives the network of a container to another project, "" when that one is not
+// known any more.
+func (e Elsewhere) of(project string) *Elsewhere {
+	e.Stack = project
+	if project == "" {
+		e.Service = ""
+	}
+	return &e
+}
+
+// keepSeen keeps what a round found out. Of the projects renamed or deleted
+// since it began, what was known stays: moveSeen has corrected it.
+func (h *History) keepSeen(found map[subject]seen) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for s, e := range found {
+	for s, one := range found {
 		if h.moved[s.project] {
 			delete(found, s)
-		} else if h.moved[e.Stack] {
-			e.Stack, e.Service = "", ""
-			found[s] = e
+		} else if e := one.elsewhere; e != nil && h.moved[e.Stack] {
+			one.elsewhere = e.of("")
+			found[s] = one
 		}
 	}
-	if before := h.elsewhere.Load(); before != nil {
-		for s, e := range *before {
+	if before := h.seen.Load(); before != nil {
+		for s, one := range *before {
 			if h.moved[s.project] {
-				found[s] = e
+				found[s] = one
 			}
 		}
 	}
-	h.elsewhere.Store(&found)
+	h.seen.Store(&found)
 }
 
-// moveNetworks gives what is known of a project to its new name, "" when it is
+// moveSeen gives what is known of a project to its new name, "" when it is
 // deleted. The caller holds h.mu.
-func (h *History) moveNetworks(from, to string) {
-	before := h.elsewhere.Load()
+func (h *History) moveSeen(from, to string) {
+	before := h.seen.Load()
 	if before == nil {
 		return
 	}
-	after := map[subject]Elsewhere{}
-	for s, e := range *before {
-		switch {
-		case e.Stack == from && to != "":
-			e.Stack = to
-		case e.Stack != "" && (e.Stack == from || e.Stack == to):
-			e.Stack, e.Service = "", "" // of a project that is gone
+	after := map[subject]seen{}
+	for s, one := range *before {
+		if e := one.elsewhere; e != nil {
+			switch {
+			case e.Stack == from && to != "":
+				one.elsewhere = e.of(to)
+			case e.Stack != "" && (e.Stack == from || e.Stack == to):
+				one.elsewhere = e.of("") // of a project that is gone
+			}
 		}
 		if s.kind == kindService {
 			if s.project == to || (s.project == from && to == "") {
@@ -87,30 +116,34 @@ func (h *History) moveNetworks(from, to string) {
 				s.project = to
 			}
 		}
-		after[s] = e
+		after[s] = one
 	}
-	h.elsewhere.Store(&after)
+	h.seen.Store(&after)
 }
 
-// networksElsewhere finds the subjects of which no container has a network of its
-// own. Those that run decide, or all of them when none does. When they differ,
-// the first one by name is told.
-func networksElsewhere(all []docker.Container) map[subject]Elsewhere {
+// look finds the containers of each subject. Those that run count, or all of them
+// when none does: a subject has no network of its own when none of these has one.
+// When they differ, the first one by name is told.
+func look(all []docker.Container) map[subject]seen {
 	bySubject := map[subject][]docker.Container{}
 	for _, c := range all {
 		if !c.Helper {
 			bySubject[subjectOf(c)] = append(bySubject[subjectOf(c)], c)
 		}
 	}
-	out := map[subject]Elsewhere{}
+	out := map[subject]seen{}
 	for s, containers := range bySubject {
-		if slices.ContainsFunc(containers, runs) {
+		running := slices.ContainsFunc(containers, runs)
+		if running {
 			containers = slices.DeleteFunc(containers, func(c docker.Container) bool { return !runs(c) })
 		}
+		first := slices.MinFunc(containers, func(a, b docker.Container) int { return cmp.Compare(a.Name, b.Name) })
+		one := seen{container: first.Name, system: first.System, running: running}
 		if !slices.ContainsFunc(containers, hasOwnNetwork) {
-			first := slices.MinFunc(containers, func(a, b docker.Container) int { return cmp.Compare(a.Name, b.Name) })
-			out[s] = elsewhereOf(first, all)
+			e := elsewhereOf(first, all)
+			one.elsewhere = &e
 		}
+		out[s] = one
 	}
 	return out
 }
