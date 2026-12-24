@@ -52,6 +52,7 @@ Nothing is sent when an Alert opens: there is no e-mail yet.
   each night can therefore be high in the list of the services using the most.
 - **Highest average**: over 7 and 90 days, only averages are left (see below). A peak of
   a few seconds was higher than the figure shown.
+  This figure can be above the line itself, whose points cover a longer time.
 - **A network of its own.** A service that uses the network of the server, or of another
   service, has no figures of its own. The page says where to look instead.
 
