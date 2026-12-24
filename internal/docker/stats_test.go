@@ -3,6 +3,7 @@ package docker
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestWhatAContainerUsesIsRead(t *testing.T) {
@@ -32,6 +33,10 @@ func TestWhatAContainerUsesIsRead(t *testing.T) {
 		"a kernel that does not count the memory": {
 			`{` + cpu + `, "memory_stats": {}}`,
 			Usage{CPU: 5000, SystemCPU: 90000},
+		},
+		"two networks": {
+			`{"read": "2026-12-24T10:00:00.5Z", ` + cpu + `, "networks": {"eth0": {"rx_bytes": 10, "tx_bytes": 1}, "eth1": {"rx_bytes": 200, "tx_bytes": 20}}}`,
+			Usage{At: time.Date(2026, 12, 24, 10, 0, 0, 500_000_000, time.UTC), CPU: 5000, SystemCPU: 90000, HasNetwork: true, NetIn: 210, NetOut: 21},
 		},
 	} {
 		got, err := daemon(t, map[string]string{"/containers/f00d/stats": c.body}).Usage(t.Context(), "f00d")

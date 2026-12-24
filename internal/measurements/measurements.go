@@ -77,7 +77,18 @@ type Service struct {
 	CPU    Series `json:"cpu"`    // percent of all the server's processors
 	Memory Series `json:"memory"` // bytes, as `docker stats`
 	// MemoryLimit is the last one known, whatever the Period; nil without one.
-	MemoryLimit *float64 `json:"memory_limit"`
+	MemoryLimit *float64       `json:"memory_limit"`
+	Network     ServiceNetwork `json:"network"`
+}
+
+// ServiceNetwork is what goes in and out of the networks of a service, in bytes
+// per second.
+type ServiceNetwork struct {
+	In  Series `json:"in"`
+	Out Series `json:"out"`
+	// Elsewhere is nil for a service with a network of its own, as of the last
+	// round.
+	Elsewhere *Elsewhere `json:"elsewhere"`
 }
 
 // History measures, keeps and gives back.
@@ -107,6 +118,9 @@ type History struct {
 	containerNet atomic.Bool
 	// disks are the other disks of the last round; nil before the first.
 	disks atomic.Pointer[[]sysinfo.Disk]
+	// elsewhere is about the subjects without a network of their own, as of the
+	// last round where Docker answered; nil before.
+	elsewhere atomic.Pointer[map[subject]Elsewhere]
 
 	stop    context.CancelFunc
 	stopped chan struct{}
@@ -315,7 +329,10 @@ func (h *History) subject(ctx context.Context, s subject, p Period) (Service, er
 		if err != nil {
 			return err
 		}
-		out = Service{CPU: *all[cpu], Memory: *all[memory], MemoryLimit: limit}
+		out = Service{
+			CPU: *all[cpu], Memory: *all[memory], MemoryLimit: limit,
+			Network: ServiceNetwork{In: *all[netIn], Out: *all[netOut], Elsewhere: h.networkElsewhere(s)},
+		}
 		return nil
 	})
 	return out, err
