@@ -1,6 +1,8 @@
 #!/bin/sh
 # Runs the integration suite against a real Marineris stack with a test ACME
-# CA. Needs Docker with its compose plugin, and Go; no sudo.
+# CA. Needs Docker; no sudo. Outside the CI, everything below happens in a Docker
+# of its own (test/isolated/run.sh); DIRECT=1 uses this computer's, and then needs
+# Go and Docker's compose plugin.
 #
 #   test/integration/run.sh                  # build images, start, test, stop
 #   test/integration/run.sh visitors-hub ... # these parts only
@@ -55,6 +57,12 @@ IT_CROWDSEC="${IT_CROWDSEC:-$crowdsec}"
 # TestStack fails on a part this script did not find: no job of the CI would run it.
 IT_PARTS=$(echo "$parts" | tr '\n' ' ')
 export IT_CROWDSEC IT_PARTS
+
+# --- In a Docker of its own ----------------------------------------------------
+if [ -z "${CI:-}${ISOLATED:-}${DIRECT:-}" ]; then
+  [ "$mode" = once ] || set -- "--$mode" "$@"
+  ISOLATED_OUT=test/integration/logs exec test/isolated/run.sh test/integration/run.sh "$@"
+fi
 
 # --- Where ------------------------------------------------------------------
 IT_TAG="${IT_TAG:-dev}"
@@ -171,6 +179,7 @@ fi
 cleanup() {
   status=$?
   if [ $status -ne 0 ]; then
+    rm -rf "$ROOT/test/integration/logs"
     mkdir -p "$ROOT/test/integration/logs"
     for c in marineris marineris-caddy marineris-authelia marineris-valkey marineris-crowdsec marineris-socket-proxy marineris-it-pebble; do
       docker logs "$c" > "$ROOT/test/integration/logs/$c.log" 2>&1 || true

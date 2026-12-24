@@ -4,9 +4,15 @@
 #   run.sh             # build, start, try, remove
 #   run.sh gitea ...   # these trials only (the names are at the end)
 #   KEEP=1 run.sh      # leave the stack and the apps running afterwards
+# In a Docker of its own (test/isolated/run.sh), unless DIRECT=1.
 set -eu
+if [ -z "${CI:-}${ISOLATED:-}${DIRECT:-}" ]; then
+  cd "$(dirname "$0")/../.."
+  ISOLATED_OUT=test/presets/out exec test/isolated/run.sh test/presets/run.sh "$@"
+fi
 cd "$(dirname "$0")"
 mkdir -p out/logs
+(cd ../e2e && node ../../scripts/npm-ci-if-needed.mjs)
 rm -f out/state.json
 [ "${KEEP:-0}" = 1 ] || trap './stack.sh down >out/logs/down.log 2>&1 || echo "not everything was removed: see out/logs/down.log" >&2' EXIT
 ./stack.sh up >out/logs/up.log 2>&1 || { tail -5 out/logs/up.log; exit 1; }

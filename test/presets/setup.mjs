@@ -1,5 +1,5 @@
 // First-run setup, the domain, and the Users of the trials.
-import { api, code, context, docker, DOMAIN, keep, launch, served, state } from './lib.mjs';
+import { api, code, context, docker, DOMAIN, expect, keep, launch, served, state } from './lib.mjs';
 const again = process.argv[2] === 'users'; // the setup went through, the Users did not
 if (!again) { state.users = {}; state.used = {}; }
 const { call, ctx } = await api();
@@ -40,8 +40,13 @@ for (const [username, display_name, email, groups] of [
   const s = (await page.locator('#secret').textContent()).trim();
   await page.getByLabel('Code').fill(await code(s));
   await page.getByRole('button', { name: /^Join / }).click();
-  await page.waitForURL((u) => !u.pathname.startsWith('/marineris-link'), { timeout: 60_000 })
-    .catch(async (e) => { console.log(await page.locator('body').innerText()); throw e; });
+  const joined = page.waitForURL((u) => !u.pathname.startsWith('/marineris-link'), { timeout: 60_000 });
+  // As in test/e2e/stack/helpers.js: Chromium drops the answer when a container
+  // starts or stops meanwhile. The Owner's API knows whether the User joined.
+  const lost = page.getByRole('status').getByText('Failed to fetch').waitFor({ timeout: 60_000 }).then(() =>
+    expect.poll(async () => (await call('GET', '/api/users')).map((u) => u.username), { message: 'the request to join was lost' }).toContain(username));
+  await Promise.any([joined, lost])
+    .catch(async (e) => { console.log(await page.locator('body').innerText()); throw e.errors[0]; });
   state.users[username] = { password: pw, secret: s, email, display_name }; keep();
   await c.close();
   console.log('joined', username);

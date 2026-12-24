@@ -541,7 +541,7 @@ jobs:
             trivy image --input "$RUNNER_TEMP/images/$img.tar" --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL --scanners vuln
           done
       - name: Scan Dockerfiles and compose for misconfigurations
-        run: trivy config --exit-code 1 --severity HIGH,CRITICAL .
+        run: trivy config --ignorefile .trivyignore.yaml --exit-code 1 --severity HIGH,CRITICAL .
 
   # The one check the main branch ruleset requires: it fails when any job
   # failed or was cancelled; a job skipped by the changes job counts as passed.

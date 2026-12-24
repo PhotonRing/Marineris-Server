@@ -1,0 +1,6 @@
+# Findings of the configuration scan that are accepted, each for one file.
+misconfigurations:
+  - id: DS-0002
+    paths:
+      - test/isolated/Dockerfile
+    statement: It runs dockerd, which needs root. Test infrastructure, never published.
