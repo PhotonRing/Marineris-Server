@@ -317,6 +317,12 @@ func (h *History) Service(ctx context.Context, project, service string, p Period
 	return h.subject(ctx, subject{kindService, project, service}, p)
 }
 
+// Container gives the history a container adds to, up to the last round: that of
+// its service, or its own when Compose did not make it.
+func (h *History) Container(ctx context.Context, c docker.Container, p Period) (Service, error) {
+	return h.subject(ctx, subjectOf(c), p)
+}
+
 func (h *History) subject(ctx context.Context, s subject, p Period) (Service, error) {
 	end := h.end()
 	var out Service

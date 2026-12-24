@@ -13,7 +13,8 @@ import (
 type Elsewhere struct {
 	Uses NetworkUsed `json:"uses"`
 	// Container is the name of the container whose network is used, and Stack and
-	// Service are its Compose project and service. All are empty when it is gone.
+	// Service are its Compose project and service, empty for one of Marineris's.
+	// All are empty when it is gone.
 	Container string `json:"container,omitempty"`
 	Stack     string `json:"stack,omitempty"`
 	Service   string `json:"service,omitempty"`
@@ -83,6 +84,8 @@ func elsewhereOf(c docker.Container, all []docker.Container) Elsewhere {
 			return Elsewhere{Uses: usesServer}
 		case c.NetworkMode == modeNone:
 			return Elsewhere{Uses: usesNone}
+		case !shared && c.System: // no stack, whatever its project is called
+			return Elsewhere{Uses: usesContainer, Container: c.Name}
 		case !shared:
 			return Elsewhere{Uses: usesContainer, Container: c.Name, Stack: c.Stack, Service: c.Service}
 		}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/measurements"
 	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
@@ -38,6 +39,52 @@ func (s *Server) handleServiceMeasurements(w http.ResponseWriter, r *http.Reques
 	return answerMeasurements(w, out, err)
 }
 
+// handleContainerMeasurements answers for a container known by its name, with the
+// history of its service when it has one: that of all its containers.
+func (s *Server) handleContainerMeasurements(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
+	if err := s.requireDocker(); err != nil {
+		return err
+	}
+	name, err := containerRef(r)
+	if err != nil {
+		return err
+	}
+	period, err := measurements.ParsePeriod(r.URL.Query().Get("period"))
+	if err != nil {
+		return fieldError("period", err.Error())
+	}
+	// As the rounds see it: an inspection also takes IDs, and has less.
+	list, err := s.Docker.List(r.Context())
+	if err != nil {
+		return dockerErr(err)
+	}
+	n := slices.IndexFunc(list, func(c docker.Container) bool { return c.Name == name })
+	if n < 0 {
+		return &Error{Status: http.StatusNotFound, Code: "not_found", Message: "there is no container with this name"}
+	}
+	out, err := s.Measurements.Container(r.Context(), list[n], period)
+	if err == nil {
+		err = s.keepLinkable(r.Context(), out.Network.Elsewhere)
+	}
+	return answerMeasurements(w, out, err)
+}
+
+type stackService struct{ stack, service string }
+
+// servicesWithPage are the services in the files of these stacks: each has a
+// page. Marineris's own containers never have one, whatever a stack is called.
+func servicesWithPage(list []*store.Stack) map[stackService]bool {
+	out := map[stackService]bool{}
+	for _, st := range list {
+		// A file that cannot be read has no service to show.
+		defs, _ := stacks.Services([]byte(st.Compose))
+		for _, d := range defs {
+			out[stackService{st.Name, d.Name}] = true
+		}
+	}
+	return out
+}
+
 // keepLinkable leaves the stack and the service of a network only when they have
 // a page: a stack of Marineris, whose file has this service. Otherwise the
 // container alone is named.
@@ -49,11 +96,8 @@ func (s *Server) keepLinkable(ctx context.Context, e *measurements.Elsewhere) er
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
-	if err == nil {
-		// A file that cannot be read has no service to show.
-		if defs, err := stacks.Services([]byte(st.Compose)); err == nil && slices.ContainsFunc(defs, func(d stacks.Service) bool { return d.Name == e.Service }) {
-			return nil
-		}
+	if err == nil && servicesWithPage([]*store.Stack{st})[stackService{e.Stack, e.Service}] {
+		return nil
 	}
 	e.Stack, e.Service = "", ""
 	return nil

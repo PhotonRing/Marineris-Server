@@ -41,14 +41,21 @@ func (s *Server) handleContainerList(w http.ResponseWriter, r *http.Request, rc 
 		LogsHidden bool `json:"logs_hidden,omitempty"`
 		// UpdateRunning: its stack is being updated, and cannot be changed.
 		UpdateRunning bool `json:"update_running,omitempty"`
+		// ServicePage: its service has a page, which has its measurements.
+		ServicePage bool `json:"service_page,omitempty"`
 	}
 	updating, err := s.Store.RunningUpdates(r.Context())
 	if err != nil {
 		return err
 	}
+	stored, err := s.Store.ListStacks(r.Context())
+	if err != nil {
+		return err
+	}
+	pages := servicesWithPage(stored)
 	out := make([]view, len(list))
 	for i, c := range list {
-		out[i] = view{c, !seesAll && s.logMayQuoteOverride(c), updating[c.Stack]}
+		out[i] = view{c, !seesAll && s.logMayQuoteOverride(c), updating[c.Stack], !c.System && pages[stackService{c.Stack, c.Service}]}
 	}
 	return ok(w, out)
 }

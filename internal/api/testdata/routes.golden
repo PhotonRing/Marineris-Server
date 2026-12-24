@@ -35,6 +35,7 @@ GET    /api/config/versions/{id}                  authed  admin  both
 GET    /api/containers                            authed  admin  both
 GET    /api/containers/{id}                       authed  admin  both
 GET    /api/containers/{id}/logs                  authed  admin  both
+GET    /api/containers/{id}/measurements          authed  admin  both
 GET    /api/crowdsec/bans                         authed  admin  both
 GET    /api/crowdsec/bans/search                  authed  admin  both
 GET    /api/crowdsec/detections                   authed  admin  both

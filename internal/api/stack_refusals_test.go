@@ -28,6 +28,7 @@ var whileUpdating = []struct {
 	{"GET /api/containers", allowedMeanwhile, nil},
 	{"GET /api/containers/{id}", allowedMeanwhile, nil},
 	{"GET /api/containers/{id}/logs", allowedMeanwhile, nil},
+	{"GET /api/containers/{id}/measurements", allowedMeanwhile, nil},
 	{"POST /api/containers/{id}/start", refusedMeanwhile, nil},
 	{"POST /api/containers/{id}/stop", refusedMeanwhile, nil},
 	{"POST /api/containers/{id}/restart", refusedMeanwhile, nil},
