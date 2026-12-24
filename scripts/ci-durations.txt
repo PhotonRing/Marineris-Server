@@ -19,7 +19,7 @@ crowdsec-trusted 90
 crowdsec-stopped 18
 crowdsec-sharing 49
 crowdsec-banned-page 34
-crowdsec-detections 3
+crowdsec-detections 11
 crowdsec-switch 28
 rejected-configuration 1
 server-email 3

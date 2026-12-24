@@ -21,7 +21,7 @@ const certificates = [
 // Each part of the page: its path, what it shows, what it says when it fails.
 const region = (page, name) => page.getByRole('region', { name, exact: true });
 const parts = [
-  { path: '**/api/overview', shown: [(p) => region(p, 'Alerts').getByText('Nothing is wrong'), (p) => region(p, 'Counters').getByText('Docker reachable')],
+  { path: '**/api/overview', shown: [(p) => region(p, 'Alerts').getByText('Nothing is wrong'), (p) => region(p, 'Counters').getByText('Docker OK')],
     failed: [(p) => region(p, 'Alerts').getByText('The Alerts cannot be read'), (p) => region(p, 'Counters').getByText('The counters cannot be read')] },
   { path: '**/api/measurements/server?*', shown: [(p) => region(p, 'Server').getByText('Processor', { exact: true })], failed: [(p) => region(p, 'Server').getByRole('alert')], follows: true },
   { path: '**/api/measurements/services?*', shown: [(p) => region(p, 'Services using the most').getByRole('link', { name: 'Metrics of jellyfin in media' })], failed: [(p) => region(p, 'Services using the most').getByRole('alert')], follows: true },
