@@ -227,7 +227,7 @@ test('the services add up to no more than the server, at any time of the day', a
   t.mock.timers.enable({ apis: ['Date'], now: start });
   for (const hour of [0, 4, 14, 21]) {
     t.mock.timers.setTime(start + hour * 3600_000);
-    for (const period of ['1h', '24h', '7d', '90d']) {
+    await Promise.all(['1h', '24h', '7d', '90d'].map(async (period) => {
       const server = (await handle('GET', `/api/measurements/server?period=${period}`)).data;
       const { services } = (await handle('GET', `/api/measurements/services?period=${period}`)).data;
       const now = (of) => sum(services.filter((s) => s.running).map(of));
@@ -240,7 +240,7 @@ test('the services add up to no more than the server, at any time of the day', a
       // Point by point, with all their graphs.
       const graphs = await Promise.all(services.filter((s) => s.container).map(async (s) => (await handle('GET', `/api/containers/${s.container}/measurements?period=${period}`)).data));
       server.cpu.values.forEach((value, i) => value !== null && assert.ok(sum(graphs.map((g) => g.cpu.values[i])) < value, `point ${i}, ${period}`));
-    }
+    }));
   }
 });
 
