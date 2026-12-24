@@ -114,6 +114,15 @@ func TestALabelAloneDoesNotMakeAContainerMarineriss(t *testing.T) {
 	}
 }
 
+// What tells whether a container has a network of its own.
+func TestTheNetworkModeIsRead(t *testing.T) {
+	c := daemon(t, map[string]string{"/containers/json": `[{"Id": "f00d", "Names": ["/browser"], "HostConfig": {"NetworkMode": "container:beef"}}]`})
+	cs, err := c.List(t.Context())
+	if err != nil || len(cs) != 1 || cs[0].NetworkMode != "container:beef" {
+		t.Errorf("containers %+v %v", cs, err)
+	}
+}
+
 // The stack policy keeps stacks out of the folders these name.
 func TestTheFilesOfAComposeProjectAreRead(t *testing.T) {
 	c := daemon(t, map[string]string{"/containers/json": `[{"Id": "f00d", "Names": ["/marineris"], "Labels": {

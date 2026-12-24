@@ -17,6 +17,7 @@
   import { get, post, put, del, describe } from '../lib/api.js';
   import { deletedToast } from '../lib/keptvolumes.js';
   import { path, navigate, link } from '../lib/router.js';
+  import { readStackAddress } from '../lib/stackaddress.js';
   import { app, toast } from '../lib/state.svelte.js';
   import { fromNow } from '../lib/fromnow.js';
   import { isPassing, isUpdating, returnOff, sayFollowers, stackUpdateOff, updateOff } from '../lib/stackupdate.js';
@@ -37,7 +38,8 @@
   import ServiceGraphs from '../components/ServiceGraphs.svelte';
   import UpdateProgress from '../components/UpdateProgress.svelte';
 
-  const name = decodeURIComponent($path.split('/')[2] || '');
+  // metricsOf: the address leads to the graphs of this service.
+  const { stack: name, metricsOf } = readStackAddress($path);
   const base = `/api/stacks/${encodeURIComponent(name)}`;
   const restartPolicies = ['', 'no', 'always', 'unless-stopped', 'on-failure'];
   const tabs = [
@@ -149,7 +151,10 @@
     }
     await loadSummary();
     // Under a reserved name there is only the file to read.
-    if (summary) pick(stack.reserved ? '' : summary.main || summary.services[0]?.name || '');
+    if (summary && !stack.reserved && summary.services.some((s) => s.name === metricsOf)) {
+      pick(metricsOf);
+      openTab('metrics');
+    } else if (summary) pick(stack.reserved ? '' : summary.main || summary.services[0]?.name || '');
     get('/api/networks')
       .then((ns) => (networkNames = ns.map((n) => n.name)))
       .catch(() => {});
@@ -354,9 +359,11 @@
 
   let unsafe = $derived(!!stack && isUnsafe(stack));
 
-  async function showLogs(service) {
+  const showLogs = (service) => showTab(service, 'logs');
+
+  async function showTab(service, tab) {
     if (selected !== service) pick(service);
-    openTab('logs');
+    openTab(tab);
     await tick();
     panel?.querySelector('[role=tab][aria-selected=true]')?.focus();
   }
@@ -723,7 +730,7 @@
             </div>
             <pre class="logs mt">{logs || 'Loading…'}</pre>
           {:else if tab === 'metrics'}
-            <ServiceGraphs path={`${base}/services/${encodeURIComponent(selected)}/measurements`} />
+            <ServiceGraphs path={`${base}/services/${encodeURIComponent(selected)}/measurements`} stack={name} onservice={(service) => showTab(service, 'metrics')} />
           {:else if tab === 'env'}
             {#if long.has('environment')}
               <div class="alert warning">The environment is written in a form this editor cannot change: edit it in compose.yaml.</div>

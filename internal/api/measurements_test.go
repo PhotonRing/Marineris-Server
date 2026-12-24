@@ -66,6 +66,9 @@ func (e *env) proc(name, content string) {
 func (m *measured) round(after time.Duration) {
 	m.t.Helper()
 	m.at = m.at.Add(after)
+	m.docker.counters.mu.Lock()
+	m.docker.counters.now = m.at
+	m.docker.counters.mu.Unlock()
 	m.srv.Measurements.Round(m.t.Context(), m.at)
 }
 

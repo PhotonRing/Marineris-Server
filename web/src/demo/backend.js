@@ -598,6 +598,37 @@ function automaticSkipped(s, services) {
   return pendingChanges(s) ? 'changes_not_applied' : undefined;
 }
 
+// Whose network a service uses instead of its own: same answer as
+// internal/measurements/network.go, for what a file can say.
+function networkElsewhere(s, service) {
+  let services;
+  try {
+    services = parseYaml(s.compose).services;
+  } catch {
+    return null;
+  }
+  const others = Object.keys(services).length;
+  for (let name = service, n = 0; n <= others; n++) {
+    const mode = String(services[name]?.network_mode ?? '');
+    if (mode === 'host') return { uses: 'server' };
+    if (mode === 'none') return { uses: 'none' };
+    if (mode.startsWith('service:')) {
+      name = mode.slice('service:'.length);
+      continue;
+    }
+    if (mode.startsWith('container:')) {
+      const c = db.containers.find((x) => x.name === mode.slice('container:'.length));
+      if (!c) return { uses: 'container' };
+      const paged = db.stacks.some((x) => x.name === c.stack && parseServices(x.compose).some((d) => d.name === c.service));
+      return { uses: 'container', container: c.name, ...(paged && { stack: c.stack, service: c.service }) };
+    }
+    if (name === service) return null;
+    const c = db.containers.find((x) => x.stack === s.name && x.service === name);
+    return c ? { uses: 'container', container: c.name, stack: s.name, service: name } : { uses: 'container' };
+  }
+  return null;
+}
+
 const unknownPeriod = () => fail(400, 'invalid', 'period: must be 1h, 24h, 7d or 90d', { field: 'period' });
 
 function stackServices(s) {
@@ -1182,7 +1213,7 @@ const routes = [
     if (!s) return notFound();
     if (!parseServices(s.compose).some((d) => d.name === p.service)) return fail(404, 'not_found', 'no such service in this stack');
     const measured = db.containers.some((c) => c.stack === p.name && c.service === p.service);
-    const service = serviceMeasurements(`${p.name}/${p.service}`, measured, q.get('period'));
+    const service = serviceMeasurements(`${p.name}/${p.service}`, measured, measured ? networkElsewhere(s, p.service) : null, q.get('period'));
     return service ? ok(service) : unknownPeriod();
   }],
   ['PUT', '/api/stacks/{name}/services/{service}', (p, b) => {
