@@ -195,8 +195,10 @@ Only one of the workflows tests code:
 
 To keep the answer on a pull request quick:
 
-- A newer push cancels the run of the older one, and documentation-only
-  changes (`*.md`, `docs/`) only run lint and secret scanning.
+- A newer push cancels the run of the older one, except on a release branch,
+  where it waits for the run under way (only the newest push waits).
+  Documentation-only changes (`*.md`, `docs/`) only run lint and secret
+  scanning.
 - The `main` ruleset requires two checks: **CI result** (the last job of
   `ci.yml`, which fails when any job failed and passes when the others
   passed or were skipped) and **Conventional Commits title**. Auto-merge
@@ -219,15 +221,16 @@ To keep the answer on a pull request quick:
 - Merges to `main` start nothing but the housekeeping (and the release when
   the changelog changes): what was merged was already tested on the pull
   request. Weekly, every job runs on `main` with 4 minutes of fuzzing per
-  target and the race tests of the busiest packages repeated five times. This is
+  target, the race tests of the busiest packages repeated five times and the demo
+  tests twenty times. This is
   also the code-scanning baseline.
 
 A high or critical CodeQL alert left open fails **CI result** (job
 *codeql-alerts*): fix it, or dismiss it on GitHub with the reason.
 
-Before pushing, `scripts/check.sh` catches most failures locally, and
-`scripts/check-browser.sh` those of the web UI: run it too when the change touches
-`web/`, `test/e2e/` or an answer of the API.
+Before pushing, `scripts/check.sh` catches most failures locally. When the change
+touches `web/`, `test/e2e/` or an answer of the API, run `scripts/check.sh --browser`:
+the browser tests at the same time as the rest, in little more than a minute.
 
 The tests of what Marineris deletes in Authelia's database use the tables of a
 real one, `internal/authelia/testdata/database-4.39.28.sql`: when Authelia is

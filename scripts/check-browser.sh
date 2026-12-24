@@ -7,6 +7,8 @@
 #   scripts/check-browser.sh demo [ARG...]    # the static demo (test/e2e/demo)
 #   scripts/check-browser.sh ui               # a real binary (test/e2e/tests)
 #
+# BUILT_FILE, when set, is created once the builds are over (scripts/check.sh --browser).
+#
 # ARGs go to Playwright: a file, --repeat-each=5, -g "a title". The tests of
 # "ui" follow one another, from the first setup on: run them all.
 # A demo (deploy/demo) that starts or stops on this computer makes Chromium drop what it
@@ -52,6 +54,8 @@ if [ "$suite" != demo ]; then
   quiet "Go build" env CGO_ENABLED=0 go build -o "$tmp/marineris" ./cmd/marineris
   export MARINERIS_BIN="$tmp/marineris"
 fi
+
+[ -z "${BUILT_FILE:-}" ] || touch "$BUILT_FILE"
 
 case "$suite" in
   demo) playwright -c playwright.demo.config.js "$@" ;;

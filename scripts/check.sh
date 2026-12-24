@@ -3,12 +3,13 @@
 # formatting, vet; tests with the race detector and the coverage gate;
 # golangci-lint), shell scripts, forbidden files and, when npm is there, the
 # web build, type check and tests. Prints one line per part, and the whole
-# output of a part that fails.
-# Only the CI runs the browser and real-stack tests, the image, dependency and
+# output of a part that fails. With --browser, the browser tests too, at the
+# same time (scripts/check-browser.sh).
+# Only the CI runs the real-stack tests, the image, dependency and
 # secret scans, and CodeQL.
 # Without a Go toolchain (e.g. on Windows), the Go part runs in the same
 # pinned image the Dockerfile builds with.
-# Usage: scripts/check.sh
+# Usage: scripts/check.sh [--browser]
 set -eu
 cd "$(dirname "$0")/.."
 # mise refuses the mise.toml of a new clone or worktree until it is trusted:
@@ -86,11 +87,32 @@ web_checks() {
   npm run test:scripts
 }
 
-if [ "${1:-}" = "--go-only" ]; then
-  go_checks
-  finish
-  exit 0
-fi
+# The end of the builds is told by a file, also when they fail.
+browser_checks() {
+  trap 'touch "$tmp/built"' EXIT
+  BUILT_FILE="$tmp/built" scripts/check-browser.sh
+}
+
+case "${1:-}" in
+  --go-only)
+    go_checks
+    finish
+    exit 0
+    ;;
+  --browser)
+    # All of it fills the processor: worktrees take turns, or tests time out.
+    if command -v flock >/dev/null 2>&1; then
+      exec 9>"${TMPDIR:-/tmp}/marineris-check-$(id -u).lock"
+      flock -n 9 || { echo "== waiting for the checks of another worktree"; flock 9; }
+    fi
+    # Its builds first: they replace internal/webui/dist, which the Go checks
+    # embed, and Vite refuses two builds of web/ at the same time.
+    start browser browser_checks
+    while [ ! -e "$tmp/built" ]; do sleep 0.2; done
+    ;;
+  "") ;;
+  *) echo "usage: scripts/check.sh [--browser]" >&2; exit 2 ;;
+esac
 
 # golangci-lint runs with GOTOOLCHAIN=local, so the Go on PATH must be the
 # version go.mod names. A shell started before mise installed it keeps the
@@ -114,6 +136,7 @@ else
 fi
 start forbidden-files scripts/check-forbidden-files.sh
 start shell shell_checks
+if command -v node >/dev/null 2>&1; then start doc-links node scripts/check-links.mjs; fi
 if command -v npm >/dev/null 2>&1; then
   start web web_checks
 else

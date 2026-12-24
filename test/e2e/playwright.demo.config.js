@@ -1,6 +1,7 @@
 // Tests of the static demo (web/dist-demo, published on GitHub Pages), served
 // under the same sub-path as on Pages. Build it first: npm run build:demo
 // in web/.
+import os from 'node:os';
 import { defineConfig } from '@playwright/test';
 
 // CI picks a free port (scripts/ci-free-ports.mjs): runners share a machine.
@@ -12,7 +13,7 @@ export default defineConfig({
   outputDir: './test-results-demo',
   // Each test has its own browser, and the demo keeps its data in the page.
   fullyParallel: true,
-  workers: process.env.CI ? 4 : 6,
+  workers: process.env.CI ? 4 : Math.max(1, Math.floor(os.availableParallelism() / 2)),
   retries: 0,
   timeout: 60_000,
   reporter: [['list']],
