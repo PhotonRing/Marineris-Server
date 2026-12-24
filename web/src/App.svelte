@@ -78,7 +78,8 @@
 
   // "/" shows the page chosen in Settings → Home page (always the Hub for
   // non-Administrators). /stacks/<name> is the page of one stack
-  // (highlighted as Stacks in the menu), and
+  // (highlighted as Stacks in the menu; lib/stackaddress.js has the rest of
+  // the address), and
   // /oidc-clients/new/<route> the OIDC clients page with a new one. An admin page opened by someone
   // else shows that they may not open it.
   let current = $derived.by(() => {

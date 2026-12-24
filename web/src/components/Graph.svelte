@@ -11,7 +11,8 @@
   //   limit     { name, value }: written with the figures, and drawn as a line
   //             when it is not above the axis
   //   note      a sentence under the figures
-  //   instead   a sentence that takes the place of the graph
+  //   instead   a sentence that takes the place of the graph, or a snippet for
+  //             one with a link
   import { heightOf, highestDrawn, indexAt, indexOfTime, isAveraged, keyIndex, linePath, summary, timeOf, writeAxisTime, writeFigure, writeTime } from '../lib/graph.js';
   import { short } from '../lib/figures.js';
 
@@ -83,7 +84,7 @@
     {#if note}<p class="muted small no-margin">{note}</p>{/if}
   </figcaption>
   {#if sentence}
-    <p class="muted no-margin">{sentence}</p>
+    <p class="muted no-margin">{#if typeof sentence === 'function'}{@render sentence()}{:else}{sentence}{/if}</p>
   {:else}
     <div class="graph-area">
       <div class="graph-scale muted small" aria-hidden="true">
