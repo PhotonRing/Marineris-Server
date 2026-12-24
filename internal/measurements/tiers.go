@@ -75,9 +75,10 @@ var schema = func() string {
 	var b strings.Builder
 	// Whose history it is. A subject that is not here has no averages, and its
 	// samples are never deleted.
-	// disk is the name of one of the other disks.
-	b.WriteString("CREATE TABLE subjects (id INTEGER PRIMARY KEY, disk TEXT UNIQUE);\n")
-	fmt.Fprintf(&b, "INSERT INTO subjects (id) VALUES (%d), (%d);\n", theServer, dataDisk)
+	b.WriteString("CREATE TABLE subjects (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, project TEXT NOT NULL, name TEXT NOT NULL,\n" +
+		"  memory_limit REAL,\n" + // the last one known of a service or a container
+		"  UNIQUE (kind, project, name));\n")
+	fmt.Fprintf(&b, "INSERT INTO subjects (id, kind, project, name) VALUES (%d, '%s', '', ''), (%d, '%s', '', '');\n", theServer, kindServer, dataDisk, kindData)
 	// Up to when the averages of a tier are worked out.
 	b.WriteString("CREATE TABLE averaged (tier TEXT PRIMARY KEY, until INTEGER NOT NULL) WITHOUT ROWID;\n")
 	for _, t := range append([]tier{samples}, averages...) {
@@ -95,6 +96,26 @@ var schema = func() string {
 	}
 	return b.String()
 }()
+
+// subjectID is the id of a subject in the round under way, which adds it if it is
+// new.
+func subjectID(ctx context.Context, tx *sql.Tx, s subject) (id int64, err error) {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO subjects (kind, project, name) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, s.kind, s.project, s.name); err != nil {
+		return 0, err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT id FROM subjects WHERE kind = ? AND project = ? AND name = ?`, s.kind, s.project, s.name).Scan(&id)
+	return id, err
+}
+
+// findSubject is the id of a subject and its memory limit, noSubject when it has
+// no history.
+func findSubject(ctx context.Context, db *sql.DB, s subject) (id int64, limit *float64, err error) {
+	err = db.QueryRowContext(ctx, `SELECT id, memory_limit FROM subjects WHERE kind = ? AND project = ? AND name = ?`, s.kind, s.project, s.name).Scan(&id, &limit)
+	if errors.Is(err, sql.ErrNoRows) {
+		return noSubject, nil, nil
+	}
+	return id, limit, err
+}
 
 // columns writes a list of columns, from what each figure gives.
 func columns(format string) string {
@@ -167,7 +188,12 @@ func tidy(ctx context.Context, tx *sql.Tx, slot int64) error {
 			return err
 		}
 	}
-	return nil
+	// Those that have nothing left. The quarters under way are in the samples.
+	_, err := tx.ExecContext(ctx, `DELETE FROM subjects WHERE id NOT IN (?, ?)
+		AND NOT EXISTS (SELECT 1 FROM samples WHERE subject = id)
+		AND NOT EXISTS (SELECT 1 FROM minutes WHERE subject = id)
+		AND NOT EXISTS (SELECT 1 FROM quarters WHERE subject = id)`, theServer, dataDisk)
+	return err
 }
 
 // rows is the query of the rows of a tier for :subject between :start and :end,

@@ -1,0 +1,128 @@
+//go:build integration
+
+package integration
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+type measuredSeries struct {
+	Start   time.Time  `json:"start"`
+	Step    int        `json:"step"`
+	Values  []*float64 `json:"values"`
+	Current *float64   `json:"current"`
+}
+
+// known is how many points there are before a time.
+func (s measuredSeries) known(before time.Time) int {
+	n := 0
+	for i, v := range s.Values {
+		if v != nil && s.Start.Add(time.Duration(i*s.Step)*time.Second).Before(before) {
+			n++
+		}
+	}
+	return n
+}
+
+type measuredService struct {
+	CPU         measuredSeries `json:"cpu"`
+	Memory      measuredSeries `json:"memory"`
+	MemoryLimit *float64       `json:"memory_limit"`
+}
+
+func lastHourOf(t *testing.T, a *api, stack, service string) measuredService {
+	t.Helper()
+	path := "/api/stacks/" + stack + "/services/" + service + "/measurements?period=1h"
+	code, _, raw := a.do("GET", path, nil)
+	var out measuredService
+	if err := json.Unmarshal(raw, &out); err != nil || code != 200 {
+		t.Fatalf("%s: HTTP %d %v: %s", path, code, err, raw)
+	}
+	return out
+}
+
+// servicesAreMeasured reads the measurements of a service that keeps half a
+// processor busy, holds 20 MiB and has a memory limit, then recreates it.
+func servicesAreMeasured(t *testing.T, a *api) {
+	const mib = 1 << 20
+	const stack = "it-metrics"
+	t.Cleanup(func() { _, _, _ = a.do("DELETE", "/api/stacks/"+stack+"?volumes=true", nil) })
+	// The file it writes stays in the kernel's cache, which is not its memory.
+	a.must("POST", "/api/stacks", map[string]any{"name": stack, "compose": `services:
+  busy:
+    image: busybox:1.37.0
+    command: ["sh", "-c", "dd if=/dev/zero of=/dev/shm/held bs=1M count=20; dd if=/dev/zero of=/tmp/cached bs=1M count=20; while :; do :; done"]
+    cpus: 0.5
+    mem_limit: 64m
+    stop_grace_period: 1s
+  idle:
+    image: busybox:1.37.0
+    command: [sleep, infinity]
+    stop_grace_period: 1s
+`})
+	a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
+
+	processors, err := strconv.ParseFloat(strings.TrimSpace(docker(t, "info", "--format", "{{.NCPU}}")), 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	measured := func(what string) measuredService {
+		t.Helper()
+		var got measuredService
+		// Two rounds, ten seconds apart, and the first share may hold its start.
+		waitFor(t, what, time.Minute, func() error {
+			got = lastHourOf(t, a, stack, "busy")
+			if got.CPU.Current == nil || got.Memory.Current == nil {
+				return fmt.Errorf("processor %v, memory %v", got.CPU.Current, got.Memory.Current)
+			}
+			if cores := *got.CPU.Current / 100 * processors; cores < 0.3 || cores > 0.6 {
+				return fmt.Errorf("%.2f processors busy, want 0.5", cores)
+			}
+			return nil
+		})
+		return got
+	}
+	got := measured("the measurements of the busy service")
+	if got.MemoryLimit == nil || *got.MemoryLimit != 64*mib {
+		t.Errorf("memory limit: %v", got.MemoryLimit)
+	}
+	id := strings.TrimSpace(docker(t, "ps", "-q", "--filter", "label=com.docker.compose.project="+stack, "--filter", "label=com.docker.compose.service=busy"))
+	used, _, _ := strings.Cut(docker(t, "stats", "--no-stream", "--format", "{{.MemUsage}}", id), "MiB")
+	theirs, err := strconv.ParseFloat(used, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ours := *got.Memory.Current / mib; ours < 20 || ours > 30 || math.Abs(ours-theirs) > 2 {
+		t.Errorf("memory: %.1f MiB, docker stats says %.1f", ours, theirs)
+	}
+	if idle := lastHourOf(t, a, stack, "idle"); idle.Memory.Current == nil || idle.MemoryLimit != nil {
+		t.Errorf("a service without a limit: memory %v, limit %v", idle.Memory.Current, idle.MemoryLimit)
+	}
+
+	recreated := time.Now()
+	before := lastHourOf(t, a, stack, "busy").CPU.known(recreated)
+	a.must("POST", "/api/stacks/"+stack+"/services/busy/recreate", nil)
+	if now := strings.TrimSpace(docker(t, "ps", "-q", "--filter", "label=com.docker.compose.project="+stack, "--filter", "label=com.docker.compose.service=busy")); now == id || now == "" {
+		t.Fatalf("the container was not replaced: %q", now)
+	}
+	waitFor(t, "a measurement of the new container", time.Minute, func() error {
+		after := lastHourOf(t, a, stack, "busy").CPU
+		if n := after.known(time.Now()); n < before+2 {
+			return fmt.Errorf("%d points, %d before", n, before)
+		}
+		return nil
+	})
+	after := measured(`the measurements after "Recreate"`)
+	if n := after.CPU.known(recreated); n < before {
+		t.Errorf("%d points from before, there were %d", n, before)
+	}
+	if after.MemoryLimit == nil || *after.MemoryLimit != 64*mib {
+		t.Errorf("memory limit after: %v", after.MemoryLimit)
+	}
+}

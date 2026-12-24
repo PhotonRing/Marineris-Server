@@ -26,3 +26,11 @@ export function bytesTop(highest) {
   // 1024 KB rather than 1000: it is written 1 MB.
   return (round === 1000 ? 1024 : round) * unit;
 }
+
+// limitTop is bytesTop for what has a limit: the axis ends at the limit once half
+// of it is reached, so that what is left can be seen.
+export const limitTop = (highest, limit) => (highest !== null && highest <= limit && highest * 2 >= limit ? limit : bytesTop(highest));
+
+// percentTop is where an axis of percentages ends when its line would be flat
+// under 100 %: a round figure, at or above the highest value, and never under 1 %.
+export const percentTop = (highest) => [1, 2, 5, 10, 20, 50, 100].find((n) => n >= highest) ?? 100;

@@ -81,6 +81,8 @@ type fakeDocker struct {
 	onRun func()
 	// system are the containers of Marineris itself, when a test has them.
 	system []docker.Container
+	// counters is what the containers use, and has more of them (runs, uses).
+	counters fakeCounters
 	// lastRun is the last helper container started.
 	lastRun docker.RunSpec
 	// listed counts the lists of containers asked for; listErr fails them.
@@ -231,7 +233,7 @@ func (f *fakeDocker) List(ctx context.Context) ([]docker.Container, error) {
 		{ID: "def", Name: "media-jellyfin-1", Stack: "media", Service: "jellyfin", State: "running", Health: "healthy", Ports: []int{8096}, Networks: []string{}},
 		{ID: "ghi", Name: "media-helper-1", Stack: "media", Service: "helper", State: "exited", Ports: []int{}, Networks: []string{}},
 		{ID: "jkl", Name: "tools-app-1", Stack: "tools", Service: "app", State: "running", Ports: []int{80}, Networks: []string{}},
-	}, f.system...), f.engine.list()...), nil
+	}, f.system...), append(f.engine.list(), f.counters.list()...)...), nil
 }
 func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, error) {
 	if f.inspectErr != nil {
@@ -548,7 +550,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	sv := setup.New(st, box, cfg.SetupTokenPath())
 	procDir := t.TempDir()
 	// Never started: the tests make the rounds.
-	history := measurements.New(ctx, cfg.MeasurementsPath(), testMeter(procDir, cfg.DataDir), log)
+	history := measurements.New(ctx, cfg.MeasurementsPath(), testMeter(procDir, cfg.DataDir), fd, log)
 	t.Cleanup(func() { history.Close() })
 	srv := New(Deps{
 		Config: cfg, Store: st, Box: box, Setup: sv,

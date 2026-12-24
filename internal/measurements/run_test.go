@@ -1,14 +1,17 @@
 package measurements
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/sysinfo"
 )
 
@@ -35,7 +38,7 @@ func TestARoundEveryTenSecondsUntilItIsClosed(t *testing.T) {
 			}
 			return 50 * time.Millisecond
 		}}
-		h := New(t.Context(), filepath.Join(t.TempDir(), "m.db"), host, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		h := New(t.Context(), filepath.Join(t.TempDir(), "m.db"), host, noContainers{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		time.Sleep(3 * time.Second) // Marineris starts between two rounds
 		from := time.Now().Add(-3 * time.Second)
 		h.Start()
@@ -78,5 +81,87 @@ func TestTheNextRound(t *testing.T) {
 		if got := nextRound(at(c.slot), at(c.now)); !got.Equal(at(c.want)) {
 			t.Errorf("%s: %s, want %s", c.what, got, at(c.want))
 		}
+	}
+}
+
+type noContainers struct{}
+
+func (noContainers) List(context.Context) ([]docker.Container, error) { return nil, nil }
+func (noContainers) Usage(context.Context, string) (docker.Usage, error) {
+	return docker.Usage{}, docker.ErrNotRunning
+}
+
+// slowDocker has containers that never answer.
+type slowDocker struct {
+	listHangs bool
+	hang      int
+	asked     atomic.Int64
+	atOnce    atomic.Int64
+	most      atomic.Int64
+}
+
+func (d *slowDocker) List(ctx context.Context) ([]docker.Container, error) {
+	if d.listHangs {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	var out []docker.Container
+	for n := range d.hang + 1 {
+		out = append(out, docker.Container{ID: strconv.Itoa(n), Name: "c" + strconv.Itoa(n), Stack: "media", Service: "s" + strconv.Itoa(n), State: "running"})
+	}
+	return out, nil
+}
+
+func (d *slowDocker) Usage(ctx context.Context, id string) (docker.Usage, error) {
+	d.asked.Add(1)
+	d.most.Store(max(d.most.Load(), d.atOnce.Add(1)))
+	defer d.atOnce.Add(-1)
+	if id == "0" {
+		return docker.Usage{CPU: 1, SystemCPU: 1, Memory: 1000}, nil
+	}
+	<-ctx.Done()
+	return docker.Usage{}, ctx.Err()
+}
+
+type fixedHost struct{}
+
+func (fixedHost) Read(time.Time) sysinfo.Reading {
+	cpu := 50.0
+	return sysinfo.Reading{CPUPercent: &cpu}
+}
+
+// Whatever Docker does, the server is measured, and in time for the next round.
+func TestContainersThatDoNotAnswerDoNotHoldTheRest(t *testing.T) {
+	for what, c := range map[string]struct {
+		docker *slowDocker
+		takes  time.Duration
+		memory bool // of the container that answers
+	}{
+		"no list":                     {&slowDocker{listHangs: true}, 3 * time.Second, false},
+		"one container":               {&slowDocker{hang: 1}, 2 * time.Second, true},
+		"more than there is time for": {&slowDocker{hang: 60}, 7 * time.Second, true},
+	} {
+		t.Run(what, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := New(t.Context(), filepath.Join(t.TempDir(), "m.db"), fixedHost{}, c.docker, slog.New(slog.NewTextHandler(io.Discard, nil)))
+				defer h.Close()
+				start := time.Now()
+				h.Round(t.Context(), start)
+				if took := time.Since(start); took != c.takes {
+					t.Errorf("the round took %s, want %s", took, c.takes)
+				}
+				server, err := h.Server(t.Context(), "1h")
+				if err != nil || server.CPU.Current == nil {
+					t.Errorf("the server is not measured: %v", err)
+				}
+				service, err := h.Service(t.Context(), "media", "s0", "1h")
+				if err != nil || (service.Memory.Current != nil) != c.memory {
+					t.Errorf("the container that answers: %v %v", service.Memory.Current, err)
+				}
+				if most := c.docker.most.Load(); most > 4 {
+					t.Errorf("%d containers asked at the same time", most)
+				}
+			})
+		})
 	}
 }

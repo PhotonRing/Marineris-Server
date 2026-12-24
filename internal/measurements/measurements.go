@@ -6,12 +6,12 @@ package measurements
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/sysinfo"
 )
 
@@ -72,21 +72,35 @@ type Host interface {
 	Read(at time.Time) sysinfo.Reading
 }
 
+// Service is the history of a service, or of a container that has none.
+type Service struct {
+	CPU    Series `json:"cpu"`    // percent of all the server's processors
+	Memory Series `json:"memory"` // bytes, as `docker stats`
+	// MemoryLimit is the last one known, whatever the Period; nil without one.
+	MemoryLimit *float64 `json:"memory_limit"`
+}
+
 // History measures, keeps and gives back.
 type History struct {
-	path string
-	host Host
-	log  *slog.Logger
+	path       string
+	host       Host
+	containers Containers
+	log        *slog.Logger
 
 	// mu guards what follows, and the file.
 	mu     sync.Mutex
 	db     *sql.DB // nil when it is not open
 	closed bool
 
-	// round orders the rounds, and guards failing.
+	// round orders the rounds, and guards what follows.
 	round sync.Mutex
 	// failing: the last round could not be written.
 	failing bool
+	// dockerFailing: at the last round, the containers could not be listed.
+	dockerFailing bool
+	// counters are the last ones of each container that runs, by ID.
+	counters map[string]docker.Usage
+
 	// last is the slot of the last round, in Unix seconds; 0 before the first.
 	last atomic.Int64
 	// containerNet: at the last round, the network was the container's alone.
@@ -109,8 +123,8 @@ const (
 // New keeps the history in the file at path, created if needed. Nothing that is
 // wrong with this file is an error here: it is logged, and tried again at each
 // round. Nothing is measured before Start or Round.
-func New(ctx context.Context, path string, host Host, log *slog.Logger) *History {
-	h := &History{path: path, host: host, log: log}
+func New(ctx context.Context, path string, host Host, containers Containers, log *slog.Logger) *History {
+	h := &History{path: path, host: host, containers: containers, log: log}
 	h.round.Lock()
 	defer h.round.Unlock()
 	h.report(ctx, h.use(ctx, func(*sql.DB) error { return nil }))
@@ -185,6 +199,7 @@ func (h *History) Round(ctx context.Context, at time.Time) {
 	r := h.host.Read(at)
 	h.containerNet.Store(!r.NetHost)
 	h.disks.Store(&r.Disks)
+	containers := h.readContainers(ctx, r.MemTotal)
 	h.report(ctx, h.use(ctx, func(db *sql.DB) error {
 		return transaction(ctx, db, func(tx *sql.Tx) error {
 			if err := record(ctx, tx, theServer, slot, map[figure]*float64{
@@ -199,11 +214,16 @@ func (h *History) Round(ctx context.Context, at time.Time) {
 				if d.WithData {
 					continue
 				}
-				subject, err := diskSubject(ctx, tx, d.Name)
+				id, err := subjectID(ctx, tx, subject{kind: kindDisk, name: d.Name})
 				if err != nil {
 					return err
 				}
-				if err := recordDisk(ctx, tx, subject, slot, d.Space); err != nil {
+				if err := recordDisk(ctx, tx, id, slot, d.Space); err != nil {
+					return err
+				}
+			}
+			for s, u := range containers {
+				if err := recordUse(ctx, tx, s, slot, u); err != nil {
 					return err
 				}
 			}
@@ -216,15 +236,6 @@ func (h *History) Round(ctx context.Context, at time.Time) {
 
 func recordDisk(ctx context.Context, tx *sql.Tx, subject, slot int64, s sysinfo.Space) error {
 	return record(ctx, tx, subject, slot, map[figure]*float64{diskUsed: number(s.Used), diskTotal: number(s.Total)})
-}
-
-// diskSubject is the subject of another disk, by its name: made when it is new.
-func diskSubject(ctx context.Context, tx *sql.Tx, name string) (subject int64, err error) {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO subjects (disk) VALUES (?) ON CONFLICT DO NOTHING`, name); err != nil {
-		return 0, err
-	}
-	err = tx.QueryRowContext(ctx, `SELECT id FROM subjects WHERE disk = ?`, name).Scan(&subject)
-	return subject, err
 }
 
 func number(n *uint64) *float64 {
@@ -270,18 +281,41 @@ func (h *History) Server(ctx context.Context, p Period) (Server, error) {
 			return nil
 		}
 		for _, d := range *others {
-			subject := int64(noSubject) // until a round is written
-			err := db.QueryRowContext(ctx, `SELECT id FROM subjects WHERE disk = ?`, d.Name).Scan(&subject)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			id, _, err := findSubject(ctx, db, subject{kind: kindDisk, name: d.Name})
+			if err != nil {
 				return err
 			}
-			other, err := disk(ctx, db, subject, p, end)
+			other, err := disk(ctx, db, id, p, end)
 			if err != nil {
 				return err
 			}
 			other.Name, other.WithData = d.Name, d.WithData
 			out.Disks = append(out.Disks, other)
 		}
+		return nil
+	})
+	return out, err
+}
+
+// Service gives the history of a service of a Compose project, up to the last
+// round. Its series are empty when it was never measured.
+func (h *History) Service(ctx context.Context, project, service string, p Period) (Service, error) {
+	return h.subject(ctx, subject{kindService, project, service}, p)
+}
+
+func (h *History) subject(ctx context.Context, s subject, p Period) (Service, error) {
+	end := h.end()
+	var out Service
+	err := h.use(ctx, func(db *sql.DB) error {
+		id, limit, err := findSubject(ctx, db, s)
+		if err != nil {
+			return err
+		}
+		all, err := series(ctx, db, id, p, end)
+		if err != nil {
+			return err
+		}
+		out = Service{CPU: *all[cpu], Memory: *all[memory], MemoryLimit: limit}
 		return nil
 	})
 	return out, err

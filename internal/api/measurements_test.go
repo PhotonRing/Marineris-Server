@@ -128,7 +128,7 @@ func (m *measured) restart(meanwhile func(path string)) {
 	if meanwhile != nil {
 		meanwhile(path)
 	}
-	m.srv.Measurements = measurements.New(m.t.Context(), path, testMeter(m.procDir, m.srv.Config.DataDir), slog.New(slog.NewTextHandler(m.log, nil)))
+	m.srv.Measurements = measurements.New(m.t.Context(), path, testMeter(m.procDir, m.srv.Config.DataDir), m.docker, slog.New(slog.NewTextHandler(m.log, nil)))
 	m.t.Cleanup(func() { m.srv.Measurements.Close() })
 }
 
