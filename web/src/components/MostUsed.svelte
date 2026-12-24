@@ -20,9 +20,8 @@
   let figure = $state('cpu');
   let format = $derived(figure === 'cpu' ? percent : bytes);
   let services = $derived(measured.data && mostUsed(measured.data.services, figure));
-  let over = $derived(PERIODS.find((p) => p.value === measured.period).last);
-  // Only averages are kept that far back (lib/graph.js, isAveraged).
-  let highest = $derived(['7d', '90d'].includes(measured.period) ? 'Highest average' : 'Highest');
+  let period = $derived(PERIODS.find((p) => p.value === measured.period));
+  let highest = $derived(period.averaged ? 'Highest average' : 'Highest');
 
   // Where the graphs of a service are, '' once it is gone.
   function address(s) {
@@ -41,7 +40,7 @@
   {/if}
   {#if services?.length}
     <p class="muted small">
-      Sorted by their average over the last {over}, while they ran.{#if figure === 'cpu'}{' '}100 % is the whole server, every processor included.{/if}
+      Sorted by their average over the last {period.last}, while they ran.{#if figure === 'cpu'}{' '}100 % is the whole server, every processor included.{/if}
     </p>
     <table class="stacked">
       <thead>

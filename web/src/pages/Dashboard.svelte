@@ -10,7 +10,8 @@
   import ServerGraphs from '../components/ServerGraphs.svelte';
   import { partOf } from '../lib/part.svelte.js';
 
-  const overview = partOf('/api/overview');
+  // An Alert opens and closes while the page is there.
+  const overview = partOf('/api/overview', 60);
 </script>
 
 <div class="stack">

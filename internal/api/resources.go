@@ -59,6 +59,9 @@ func (s *Server) commit(ctx context.Context, rc *reqCtx, reason string, a affect
 
 // --- Overview, settings, audit ---------------------------------------------
 
+// overviewDockerWait: a Docker that hangs is an Alert, which must not wait for it.
+const overviewDockerWait = 3 * time.Second
+
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	ctx := r.Context()
 	routes, err := s.Store.ListRoutes(ctx)
@@ -80,7 +83,10 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 	containers := map[string]int{"total": 0, "running": 0}
 	dockerOK := false
 	if s.Docker != nil {
-		if list, err := s.Docker.List(ctx); err == nil {
+		listing, cancel := context.WithTimeout(ctx, overviewDockerWait)
+		list, err := s.Docker.List(listing)
+		cancel()
+		if err == nil {
 			dockerOK = true
 			for _, c := range list {
 				containers["total"]++

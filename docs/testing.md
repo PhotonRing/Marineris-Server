@@ -85,6 +85,10 @@ One line per behaviour: a new test adds its own line, next to its subject.
   processor, the memory `docker stats` gives, its memory limit, none for a service
   without one, and a history that goes on after "Recreate" and follows a renamed stack,
   while a new stack of the former name starts without one.
+- A service that uses the network of another: no figures of its own, and the name of the
+  service to look at.
+- The measurements of the containers outside the stacks: every one of Marineris's own, one on
+  the network of the server, and the two of an outside project's service, added up.
 - An Unsafe stack that waits for the Owner, is accepted, then deploys.
 - A file written in a volume without a name, still there after "Recreate", after
   "Apply changes", after a rename, and after "Stop" then "Deploy"; the same for a named volume,
@@ -101,7 +105,8 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - A Ban listed, found by the search through its range too, enforced at the edge
   with its page (also while Marineris is stopped) and lifted through the API.
 - An address refused by a captcha decision, found by the search.
-- A scan that gives a Detection with its route, which opens on its requests.
+- A scan that gives a Detection with its route, which opens on its requests, also when
+  CrowdSec started before Caddy's log existed, as on a new installation.
 - A Ban that lets the visitor through while CrowdSec is turned off.
 - What holds while CrowdSec is stopped: the status, the Alert of the Status dashboard.
 - The new password of CrowdSec's account taken.

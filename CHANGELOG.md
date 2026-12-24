@@ -56,7 +56,7 @@ On start:
   keyboard. A time without measurements stays empty.
 - **A "Metrics" tab for each service of a stack**, with its processor, memory and network. A
   service that uses the network of another one says so and leads there. The page of the stack
-  shows what the whole app uses now.
+  shows what the whole stack uses now.
 - **A "Metrics" button on every container**, those outside your stacks and Marineris's own
   included.
 - **The services using the most** processor or memory over the period you choose.

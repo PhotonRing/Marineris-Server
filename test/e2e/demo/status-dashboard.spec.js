@@ -109,3 +109,23 @@ test('whoever chose it as home page lands on it', async ({ page }) => {
   await page.goto('./#/');
   await expect(page.getByRole('heading', { level: 1, name: 'Status dashboard' })).toBeVisible();
 });
+
+test('an Alert that ends goes by itself, without opening the page again', async ({ page }) => {
+  // call() finds the backend of the demo through the clock that is replaced here.
+  let backend;
+  page.on('request', (r) => { if (/\/assets\/backend-[^/]+\.js$/.test(r.url())) backend = r.url(); });
+  await page.clock.install();
+  await page.goto('./#/dashboard');
+  await expect(alerts(page).getByRole('listitem')).toHaveCount(1);
+  // Someone else closes it.
+  expect(await page.evaluate(async (file) => {
+    const { handle } = await import(file);
+    const { data } = await handle('GET', '/api/overview');
+    return (await handle('POST', '/api/stacks/documents/automatic-failure/close', { started_at: data.alerts[0].update.started_at })).status;
+  }, backend)).toBe(200);
+  await expect(alerts(page).getByRole('listitem')).toHaveCount(1);
+  await page.clock.runFor(60_000);
+  await page.clock.runFor(1000); // the demo answers after a short while
+  await expect(alerts(page).getByRole('listitem')).toHaveCount(0);
+  await expect(alerts(page)).toContainText('Nothing else is wrong');
+});

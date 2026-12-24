@@ -8,7 +8,7 @@
   import CrowdSecFigures from './CrowdSecFigures.svelte';
   import Part from './Part.svelte';
 
-  const status = partOf('/api/crowdsec/status');
+  const status = partOf('/api/crowdsec/status', 60);
 </script>
 
 <section class="card" aria-labelledby="crowdsec-title">

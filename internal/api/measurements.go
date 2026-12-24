@@ -12,10 +12,18 @@ import (
 	"github.com/photonring/marineris-server/internal/store"
 )
 
-func (s *Server) handleServerMeasurements(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
+func periodOf(r *http.Request) (measurements.Period, error) {
 	period, err := measurements.ParsePeriod(r.URL.Query().Get("period"))
 	if err != nil {
-		return fieldError("period", err.Error())
+		return "", fieldError("period", err.Error())
+	}
+	return period, nil
+}
+
+func (s *Server) handleServerMeasurements(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
+	period, err := periodOf(r)
+	if err != nil {
+		return err
 	}
 	out, err := s.Measurements.Server(r.Context(), period)
 	return answerMeasurements(w, out, err)
@@ -24,9 +32,9 @@ func (s *Server) handleServerMeasurements(w http.ResponseWriter, r *http.Request
 // handleServicesMeasurements sums up what every service of the server used,
 // those outside the stacks and Marineris's own included.
 func (s *Server) handleServicesMeasurements(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
-	period, err := measurements.ParsePeriod(r.URL.Query().Get("period"))
+	period, err := periodOf(r)
 	if err != nil {
-		return fieldError("period", err.Error())
+		return err
 	}
 	list, err := s.Measurements.Services(r.Context(), period)
 	if err != nil {
@@ -50,9 +58,9 @@ func (s *Server) handleServiceMeasurements(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		return err
 	}
-	period, err := measurements.ParsePeriod(r.URL.Query().Get("period"))
+	period, err := periodOf(r)
 	if err != nil {
-		return fieldError("period", err.Error())
+		return err
 	}
 	out, err := s.Measurements.Service(r.Context(), st.Name, svc, period)
 	if err == nil {
@@ -71,9 +79,9 @@ func (s *Server) handleContainerMeasurements(w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		return err
 	}
-	period, err := measurements.ParsePeriod(r.URL.Query().Get("period"))
+	period, err := periodOf(r)
 	if err != nil {
-		return fieldError("period", err.Error())
+		return err
 	}
 	// As the rounds see it: an inspection also takes IDs, and has less.
 	list, err := s.Docker.List(r.Context())

@@ -76,6 +76,8 @@ func TestEachNoticeIsAnAlertOrASuggestion(t *testing.T) {
 	}{
 		"Docker": {func(e *env, _ *client) { e.docker.listErr = errors.New("the daemon does not answer") },
 			"Docker", "alerts critical /containers : Docker is not reachable"},
+		"Docker, hanging": {func(e *env, _ *client) { e.docker.listHangs.Store(true) },
+			"Docker", "alerts critical /containers : Docker is not reachable"},
 		"CrowdSec": {func(e *env, _ *client) { e.crowdsec.set(func(f *fakeCrowdSec) { f.down = true }) },
 			"CrowdSec", "alerts critical /crowdsec : CrowdSec does not answer. Your routes still work"},
 		"Caddy's configuration": {func(e *env, c *client) {
