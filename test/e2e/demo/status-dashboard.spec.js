@@ -69,7 +69,14 @@ for (const width of [1280, 390]) {
     expect(last.y).toBeGreaterThanOrEqual(Math.max(left.y + left.height, right.y + right.height));
     if (width === 1280) {
       expect(right.y).toBe(left.y);
-      expect(last.height).toBeLessThan(30); // one line
+      // One line, also with a font that is a tenth wider than this computer's.
+      const height = await counters.getByRole('list').evaluate((list) => {
+        list.style.fontSize = `${parseFloat(getComputedStyle(list).fontSize) * 1.1}px`;
+        const { height } = list.getBoundingClientRect();
+        list.style.fontSize = '';
+        return height;
+      });
+      expect(height).toBeLessThan(30);
     } else expect(right.y).toBeGreaterThan(left.y);
     await fits(page);
 
@@ -78,7 +85,7 @@ for (const width of [1280, 390]) {
       await page.getByRole('button', { name: 'Toggle theme' }).click();
     }
 
-    for (const [link, title] of [['Open Domains & certificates', 'Domains & certificates'], ['Open CrowdSec', 'CrowdSec'], [/containers running$/, 'Containers'], [/ stacks$/, 'Stacks'], [/routes enabled$/, 'Routes'], [/ domains$/, 'Domains & certificates'], [/DNS profiles?$/, 'DNS profiles']]) {
+    for (const [link, title] of [['Open Domains & certificates', 'Domains & certificates'], ['Open CrowdSec', 'CrowdSec'], [/containers up$/, 'Containers'], [/ stacks$/, 'Stacks'], [/routes on$/, 'Routes'], [/ domains$/, 'Domains & certificates'], [/DNS profiles?$/, 'DNS profiles']]) {
       await page.goto('./#/dashboard');
       await page.getByRole('main').getByRole('link', { name: link }).click();
       await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
