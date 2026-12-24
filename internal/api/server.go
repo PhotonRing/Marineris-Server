@@ -174,11 +174,10 @@ type Deps struct {
 	Docker DockerAPI
 	Stacks StacksAPI
 	// CrowdSec is nil when Marineris is not on its network.
-	CrowdSec CrowdSecAPI
-	Certs    *certs.Checker
-	Icons    *icons.Fetcher
-	Stats    StatsSource
-	// Measurements is nil when their file cannot be opened.
+	CrowdSec     CrowdSecAPI
+	Certs        *certs.Checker
+	Icons        *icons.Fetcher
+	Stats        StatsSource
 	Measurements *measurements.History
 	// Registry is asked whether the images of the stacks have changed.
 	Registry updatecheck.Registry

@@ -1,17 +1,23 @@
 package api
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/photonring/marineris-server/internal/measurements"
+	"github.com/photonring/marineris-server/internal/sysinfo"
 )
 
 // measured is a server whose /proc and rounds of measurement the test gives.
@@ -64,22 +70,93 @@ func (m *measured) round(after time.Duration) {
 	m.srv.Measurements.Round(m.t.Context(), m.at)
 }
 
-func (m *measured) lastHour() measurements.Server {
+// spans is what each period is drawn from: the seconds between two points, and
+// how many there are.
+var spans = map[string][2]int64{"1h": {10, 360}, "24h": {300, 288}, "7d": {1800, 336}, "90d": {21600, 360}}
+
+func (m *measured) over(period string) measurements.Server {
 	m.t.Helper()
 	var out measurements.Server
-	if err := json.Unmarshal(mustDo(m.t, m.admin, "GET", "/api/measurements/server?period=1h", nil).Raw, &out); err != nil {
+	if err := json.Unmarshal(mustDo(m.t, m.admin, "GET", "/api/measurements/server?period="+period, nil).Raw, &out); err != nil {
 		m.t.Fatal(err)
 	}
+	step, points := spans[period][0], spans[period][1]
 	all := []measurements.Series{out.CPU, out.Memory, out.Network.In, out.Network.Out}
 	for _, d := range out.Disks {
 		all = append(all, d.Used)
 	}
 	for _, s := range all {
-		if end := s.Start.Add(359 * 10 * time.Second); s.Step != 10 || len(s.Values) != 360 || !end.Equal(m.at.Round(10*time.Second)) {
-			m.t.Fatalf("%d points %d seconds apart, up to %s; the last round was at %s", len(s.Values), s.Step, end, m.at)
+		// The last point is the one the last round falls in.
+		last := s.Start.Unix() + (points-1)*step
+		if at := m.at.Round(10 * time.Second).Unix(); int64(s.Step) != step || int64(len(s.Values)) != points || last%step != 0 || at < last || at >= last+step {
+			m.t.Fatalf("%s: %d points %d seconds apart, from %s; the last round was at %s", period, len(s.Values), s.Step, s.Start, m.at)
 		}
 	}
 	return out
+}
+
+func (m *measured) lastHour() measurements.Server {
+	m.t.Helper()
+	return m.over("1h")
+}
+
+// memory makes a round where this much is used, in GiB.
+func (m *measured) memory(after time.Duration, used float64) {
+	m.t.Helper()
+	m.server(1000, 1000, uint64(used*gib), 8*gib)
+	m.round(after)
+}
+
+// nothing makes a round where nothing can be read.
+func (m *measured) nothing(after time.Duration) {
+	m.t.Helper()
+	for _, name := range []string{"stat", "meminfo"} {
+		if err := os.Remove(filepath.Join(m.procDir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			m.t.Fatal(err)
+		}
+	}
+	m.round(after)
+}
+
+// restart stops the measurements, lets the test touch their file, and starts
+// them again.
+func (m *measured) restart(meanwhile func(path string)) {
+	m.t.Helper()
+	if err := m.srv.Measurements.Close(); err != nil {
+		m.t.Fatal(err)
+	}
+	path := m.srv.Config.MeasurementsPath()
+	if meanwhile != nil {
+		meanwhile(path)
+	}
+	m.srv.Measurements = measurements.New(m.t.Context(), path, &sysinfo.Meter{Proc: m.procDir, NetDev: filepath.Join(m.procDir, "host-net-dev"), DataDir: m.srv.Config.DataDir}, slog.New(slog.NewTextHandler(m.log, nil)))
+	m.t.Cleanup(func() { m.srv.Measurements.Close() })
+}
+
+// inGiB writes the points of a series that are not gaps, by their time, then
+// its current, average and highest values.
+func inGiB(s measurements.Series) string {
+	var out []string
+	for i, v := range s.Values {
+		if v != nil {
+			out = append(out, fmt.Sprintf("%s %.3f", s.Start.Add(time.Duration(i*s.Step)*time.Second).Format("02T15:04:05"), *v/gib))
+		}
+	}
+	for _, v := range []*float64{s.Current, s.Average, s.Highest} {
+		if v == nil {
+			out = append(out, "-")
+		} else {
+			out = append(out, fmt.Sprintf("%.3f", *v/gib))
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
+func (m *measured) wantMemory(period, want string) {
+	m.t.Helper()
+	if got := inGiB(m.over(period).Memory); got != want {
+		m.t.Errorf("memory over %s, %s:\n got %s\nwant %s", period, m.at.Format("02T15:04:05"), got, want)
+	}
 }
 
 // lastPoints writes the n last points of a series, a gap as "-".
@@ -115,7 +192,7 @@ func TestTheServerIsMeasured(t *testing.T) {
 	got := m.lastHour()
 	wantPoints(t, "processor", got.CPU, "-", "-", "25.0", "100.0")
 	wantPoints(t, "memory", got.Memory, "-", "2147483648.0", "3221225472.0", "4294967296.0")
-	if got.MemoryTotal == nil || *got.MemoryTotal != 8*gib {
+	if got.MemoryTotal == nil || *got.MemoryTotal != float64(8*gib) {
 		t.Errorf("total memory: %v", got.MemoryTotal)
 	}
 }
@@ -236,7 +313,7 @@ func TestTheDiskOfTheDataIsMeasured(t *testing.T) {
 	}
 	for _, used := range disks[0].Used.Values[358:] {
 		if used == nil || *used <= 0 || *used > float64(*disks[0].Total) {
-			t.Errorf("used: %v of %d", used, *disks[0].Total)
+			t.Errorf("used: %v of %.0f", used, *disks[0].Total)
 		}
 	}
 	if disks[0].Used.Values[357] != nil {
@@ -283,7 +360,7 @@ func TestTheMeasurementsAreInAFileOfTheirOwn(t *testing.T) {
 func TestThePeriodOfTheMeasurements(t *testing.T) {
 	t.Parallel()
 	m := newMeasured(t)
-	for _, period := range []string{"", "?period=", "?period=2h", "?period=60m"} {
+	for _, period := range []string{"", "?period=", "?period=2h", "?period=60m", "?period=7D", "?period=90d%20"} {
 		r := m.admin.do("GET", "/api/measurements/server"+period, nil)
 		details, _ := r.Body["details"].(map[string]any)
 		if r.Status != http.StatusBadRequest || details["field"] != "period" {
@@ -304,5 +381,269 @@ func TestTheMeasurementsAreForAdministrators(t *testing.T) {
 	mustDo(t, owner, "GET", path, nil)
 	if r := e.autheliaClient("carol").do("GET", path, nil); r.Status != http.StatusForbidden || r.code() != "not_allowed" {
 		t.Errorf("carol: %d %s", r.Status, r.Raw)
+	}
+}
+
+func TestThePointsOfEachPeriod(t *testing.T) {
+	t.Parallel()
+	m := newMeasured(t)
+	m.memory(0, 1) // the 24th at 10:00
+	m.memory(10*time.Second, 3)
+	m.memory(6*time.Minute, 5)
+	m.memory(10*time.Second, 7)
+	m.memory(50*time.Minute, 2)
+	m.wantMemory("1h", "24T10:00:00 1.000, 24T10:00:10 3.000, 24T10:06:10 5.000, 24T10:06:20 7.000, 24T10:56:20 2.000, 2.000, 3.600, 7.000")
+	m.wantMemory("24h", "24T10:00:00 2.000, 24T10:05:00 6.000, 24T10:55:00 2.000, 2.000, 3.600, 7.000")
+	// The highest is an average of 1 minute, then of 15.
+	m.wantMemory("7d", "24T10:00:00 4.000, 24T10:30:00 2.000, 2.000, 3.600, 6.000")
+	m.wantMemory("90d", "24T06:00:00 3.600, 2.000, 3.600, 4.000")
+
+	// The last round found nothing.
+	m.nothing(10 * time.Second)
+	m.wantMemory("7d", "24T10:00:00 4.000, 24T10:30:00 2.000, -, 3.600, 6.000")
+	if got := m.over("90d"); got.MemoryTotal == nil || *got.MemoryTotal != 8*gib {
+		t.Errorf("total memory: %v", got.MemoryTotal)
+	}
+}
+
+// A value is the same while it comes from the samples and once these are gone.
+func TestValuesAgreeOnceTheSamplesAreAverages(t *testing.T) {
+	t.Parallel()
+	m := newMeasured(t)
+	m.memory(0, 1)
+	// A minute with one sample does not weigh as much as one with three.
+	m.memory(time.Minute, 3)
+	m.memory(10*time.Second, 5)
+	m.memory(10*time.Second, 7)
+	const week = "24T10:00:00 4.000, "
+	const quarter = "24T06:00:00 4.000, "
+	m.wantMemory("7d", week+"7.000, 4.000, 5.000")
+	m.wantMemory("90d", quarter+"7.000, 4.000, 4.000")
+	m.nothing(20 * time.Second)
+	m.wantMemory("7d", week+"-, 4.000, 5.000")
+	m.nothing(20 * time.Minute)
+	m.wantMemory("7d", week+"-, 4.000, 5.000")
+	m.wantMemory("90d", quarter+"-, 4.000, 4.000")
+	m.nothing(25 * time.Hour)
+	m.wantMemory("24h", "-, -, -")
+	m.wantMemory("7d", week+"-, 4.000, 5.000")
+	m.wantMemory("90d", quarter+"-, 4.000, 4.000")
+	m.nothing(7 * 24 * time.Hour)
+	m.wantMemory("7d", "-, -, -")
+	m.wantMemory("90d", quarter+"-, 4.000, 4.000")
+	m.nothing(90 * 24 * time.Hour)
+	m.wantMemory("90d", "-, -, -")
+}
+
+func TestAveragesMissedWhileStopped(t *testing.T) {
+	t.Parallel()
+	m := newMeasured(t)
+	m.memory(0, 2)
+	m.memory(10*time.Second, 4)
+	m.restart(nil)
+	// The samples are too old by now: their averages are not.
+	m.memory(48*time.Hour, 1)
+	m.wantMemory("24h", "26T10:00:00 1.000, 1.000, 1.000, 1.000")
+	m.wantMemory("7d", "24T10:00:00 3.000, 26T10:00:00 1.000, 1.000, 2.333, 3.000")
+	m.wantMemory("90d", "24T06:00:00 3.000, 26T06:00:00 1.000, 1.000, 2.333, 3.000")
+}
+
+// What is too old is deleted, and does not come back when the clock is set back.
+func TestWhatIsTooOldIsDeleted(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		period string
+		kept   time.Duration
+	}{{"1h", 24 * time.Hour}, {"7d", 7 * 24 * time.Hour}, {"90d", 90 * 24 * time.Hour}} {
+		t.Run(c.period, func(t *testing.T) {
+			t.Parallel()
+			m := newMeasured(t)
+			m.memory(0, 2)
+			m.nothing(c.kept - time.Hour)
+			m.nothing(30*time.Minute - m.at.Sub(time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)))
+			if got := m.over(c.period).Memory.Average; got == nil {
+				t.Errorf("deleted before its time")
+			}
+			m.nothing(c.kept + time.Hour)
+			m.nothing(-c.kept - time.Hour)
+			if got := m.over(c.period).Memory.Average; got != nil {
+				t.Errorf("still there: %v", *got/gib)
+			}
+		})
+	}
+}
+
+// After the clock was set back, the averages follow it.
+func TestAveragesAfterTheClockIsSetBack(t *testing.T) {
+	t.Parallel()
+	m := newMeasured(t)
+	m.memory(0, 2)
+	m.memory(2*time.Hour, 4)
+	m.nothing(20 * time.Minute)
+	m.memory(-80*time.Minute, 6) // 11:00
+	m.wantMemory("7d", "24T10:00:00 2.000, 24T11:00:00 6.000, 6.000, 4.000, 6.000")
+	m.nothing(20 * time.Minute)
+	m.wantMemory("7d", "24T10:00:00 2.000, 24T11:00:00 6.000, -, 4.000, 6.000")
+}
+
+func TestAnUnusableFileIsSetAside(t *testing.T) {
+	t.Parallel()
+	write := func(content string) func(string) {
+		return func(path string) {
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	for what, spoil := range map[string]func(path string){
+		"not a database": write(strings.Repeat("not a database ", 1000)),
+		"cut": func(path string) {
+			if err := os.Truncate(path, 5000); err != nil {
+				t.Error(err)
+			}
+		},
+		"damaged after its first page": func(path string) {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Error(err)
+			}
+			copy(b[4096:], strings.Repeat("\xff", len(b)-4096))
+			write(string(b))(path)
+		},
+		"another format": func(path string) {
+			os.Remove(path)
+			db, err := sql.Open("sqlite", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			if _, err := db.Exec(`CREATE TABLE samples (subject INTEGER, time INTEGER, cpu REAL)`); err != nil {
+				t.Error(err)
+			}
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			m := newMeasured(t)
+			m.memory(0, 2)
+			var spoilt []byte
+			m.restart(func(path string) {
+				write("the one set aside before")(path + ".old")
+				spoil(path)
+				spoilt, _ = os.ReadFile(path)
+			})
+			m.memory(10*time.Second, 3)
+			m.memory(10*time.Second, 4)
+			m.wantMemory("1h", "24T10:00:10 3.000, 24T10:00:20 4.000, 4.000, 3.500, 4.000")
+			m.wantMemory("90d", "24T06:00:00 3.500, 4.000, 3.500, 3.500")
+			path := m.srv.Config.MeasurementsPath()
+			aside, err := os.ReadFile(path + ".old")
+			// Opening it may have changed its header.
+			if err != nil || len(aside) != len(spoilt) || !slices.Equal(aside[100:], spoilt[100:]) {
+				t.Errorf("what is set aside is not the file: %d bytes, %v", len(aside), err)
+			}
+			if got := strings.Count(m.log.String(), "set_aside="+path+".old"); got != 1 {
+				t.Errorf("said %d times:\n%s", got, m.log.String())
+			}
+			// The empty one is kept from then on.
+			m.restart(nil)
+			m.memory(10*time.Second, 5)
+			m.wantMemory("90d", "24T06:00:00 4.000, 5.000, 4.000, 4.000")
+		})
+	}
+}
+
+func TestAWriteThatFailsIsLoggedOnce(t *testing.T) {
+	t.Parallel()
+	m := newMeasured(t)
+	m.memory(0, 1)
+	other, err := sql.Open("sqlite", m.srv.Config.MeasurementsPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	exec := func(q string) {
+		t.Helper()
+		if _, err := other.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const failed, works = "the measurements cannot be written", "the measurements are written again"
+	for n := 1; n <= 2; n++ {
+		exec(`CREATE TRIGGER full BEFORE INSERT ON samples BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`)
+		for range 3 {
+			m.memory(10*time.Second, 2)
+			mustDo(t, m.admin, "GET", "/api/overview", nil)
+			m.over("1h")
+		}
+		if log := m.log.String(); strings.Count(log, failed) != n || strings.Count(log, works) != n-1 {
+			t.Errorf("failure %d:\n%s", n, log)
+		}
+		exec(`DROP TRIGGER full`)
+		m.memory(10*time.Second, 3)
+		m.memory(10*time.Second, 3)
+		wantPoints(t, "after the failure", m.lastHour().Memory, "-", "-", "-", "3221225472.0", "3221225472.0")
+		if log := m.log.String(); strings.Count(log, failed) != n || strings.Count(log, works) != n {
+			t.Errorf("after failure %d:\n%s", n, log)
+		}
+	}
+}
+
+func TestAFileThatCannotBeOpenedIsTriedAgain(t *testing.T) {
+	t.Parallel()
+	m := newMeasured(t)
+	m.restart(func(path string) {
+		if err := errors.Join(os.Remove(path), os.Mkdir(path, 0o700)); err != nil {
+			t.Fatal(err)
+		}
+	})
+	m.memory(0, 1)
+	m.memory(10*time.Second, 1)
+	if r := m.admin.do("GET", "/api/measurements/server?period=1h", nil); r.Status != http.StatusServiceUnavailable {
+		t.Errorf("%d %s", r.Status, r.Raw)
+	}
+	if n := strings.Count(m.log.String(), "the measurements cannot be written"); n != 1 {
+		t.Errorf("logged %d times", n)
+	}
+	if err := os.Remove(m.srv.Config.MeasurementsPath()); err != nil {
+		t.Fatal(err)
+	}
+	m.memory(10*time.Second, 2)
+	m.wantMemory("1h", "24T10:00:20 2.000, 2.000, 2.000, 2.000")
+}
+
+// The network and the disk go through the same averages as the rest.
+func TestTheNetworkAndTheDiskAreKeptAsLong(t *testing.T) {
+	t.Parallel()
+	m := newMeasured(t)
+	for _, carried := range []uint64{0, 1000, 4000} {
+		m.network("host-net-dev", carried, 2*carried)
+		m.memory(10*time.Second, 1)
+	}
+	disk := m.lastHour().Disks[0]
+	if disk.Used.Current == nil || disk.Total == nil {
+		t.Fatalf("the disk of the data: %+v", disk)
+	}
+	m.restart(nil)
+	m.nothing(48 * time.Hour)
+	if got := m.over("24h"); got.Network.In.Average != nil {
+		t.Errorf("samples kept: %v", *got.Network.In.Average)
+	}
+	for _, period := range []string{"7d", "90d"} {
+		got := m.over(period)
+		for what, c := range map[string]struct {
+			got  *float64
+			want float64
+		}{
+			"in":  {got.Network.In.Average, 200}, // 100, then 300 bytes per second
+			"out": {got.Network.Out.Average, 400},
+		} {
+			if c.got == nil || math.Abs(*c.got-c.want) > 0.001 {
+				t.Errorf("%s over %s: %v, want %v", what, period, c.got, c.want)
+			}
+		}
+		if d := got.Disks[0]; d.Used.Average == nil || d.Used.Highest == nil || d.Total == nil || *d.Total != *disk.Total {
+			t.Errorf("the disk over %s: %+v", period, d)
+		}
 	}
 }

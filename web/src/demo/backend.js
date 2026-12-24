@@ -904,7 +904,7 @@ const routes = [
   ['GET', '/api/overview', () => ok(overview())],
   ['GET', '/api/measurements/server', (p, b, q) => {
     const server = serverMeasurements(q.get('period'));
-    return server ? ok(server) : fail(400, 'invalid', 'period: must be 1h', { field: 'period' });
+    return server ? ok(server) : fail(400, 'invalid', 'period: must be 1h, 24h, 7d or 90d', { field: 'period' });
   }],
   ['GET', '/api/settings', () => ok(db.settings)],
   ['PUT', '/api/settings', (p, b) => {

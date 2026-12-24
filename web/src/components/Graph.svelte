@@ -12,7 +12,7 @@
   //             when it is not above the axis
   //   note      a sentence under the figures
   //   instead   a sentence that takes the place of the graph
-  import { figuresOf, heightOf, highestDrawn, indexAt, indexOfTime, isAveraged, keyIndex, linePath, summary, timeOf, writeAxisTime, writeFigure, writeTime } from '../lib/graph.js';
+  import { heightOf, highestDrawn, indexAt, indexOfTime, isAveraged, keyIndex, linePath, summary, timeOf, writeAxisTime, writeFigure, writeTime } from '../lib/graph.js';
   import { short } from '../lib/figures.js';
 
   let { title, lines, format, max, limit = null, note = '', instead = '' } = $props();
@@ -26,7 +26,6 @@
   let highest = $derived(highestDrawn(lines.map((l) => l.series)));
   let top = $derived(typeof max === 'function' ? max(highest) : max);
   let averaged = $derived(!!series && isAveraged(series));
-  let told = $derived(lines.map((l) => ({ ...l, figures: figuresOf(l.series) })));
   let sentence = $derived(instead || (highest === null ? 'Nothing was measured during this time.' : ''));
   let ends = $derived(sentence ? [] : [0, count - 1].map((i) => writeAxisTime(timeOf(series, i), series.step)));
   let limitDrawn = $derived(limit && limit.value <= top);
@@ -69,13 +68,13 @@
   <figcaption>
     <span class="graph-title">{title}</span>
     {#if !sentence}
-      {#each told as { name, figures }, i (i)}
+      {#each lines as { name, series: s }, i (i)}
         <div class="graph-figures">
           {#if name}{@render lineKey(i)}<span class="graph-name">{name}</span>{/if}
-          <span class="graph-now">{writeFigure(figures.current, format)}</span>
+          <span class="graph-now">{writeFigure(s.current, format)}</span>
           <span class="graph-others muted small">
-            <span>Average {writeFigure(figures.average, format)}</span>
-            <span>{averaged ? 'Highest average' : 'Highest'} {writeFigure(figures.highest, format)}</span>
+            <span>Average {writeFigure(s.average, format)}</span>
+            <span>{averaged ? 'Highest average' : 'Highest'} {writeFigure(s.highest, format)}</span>
             {#if limit && i === 0}<span>{limit.name} {format(limit.value)}</span>{/if}
           </span>
         </div>
@@ -95,7 +94,7 @@
           viewBox="0 0 {WIDTH} {HEIGHT}"
           preserveAspectRatio="none"
           role="img"
-          aria-label="{summary(title, `from ${ends[0]} to ${ends[1]}`, told, format, averaged)}{limit ? ` ${limit.name}: ${format(limit.value)}.` : ''}"
+          aria-label="{summary(title, `from ${ends[0]} to ${ends[1]}`, lines, format, averaged)}{limit ? ` ${limit.name}: ${format(limit.value)}.` : ''}"
         >
           {#each [0, HEIGHT / 2, HEIGHT] as y (y)}
             <line class="graph-grid" x1="0" x2={WIDTH} y1={y} y2={y} />

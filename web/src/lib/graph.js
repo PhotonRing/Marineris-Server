@@ -1,6 +1,6 @@
 // The arithmetic of a graph (components/Graph.svelte), and its words. A series
-// is what the API gives: a start, a step in seconds, and values where null is a
-// gap.
+// is what the API gives: a start, a step in seconds, values where null is a gap,
+// and the current, average and highest values (null when not known).
 
 // linePath is the SVG path of values in a box of this size, whose bottom is zero
 // and whose top is max. It breaks at each gap; a value between two gaps is a dot,
@@ -27,19 +27,6 @@ export const heightOf = (value, max) => (max > 0 ? Math.min(Math.max(value / max
 export function highestDrawn(series) {
   const known = series.flatMap((s) => s.values).filter((v) => v !== null);
   return known.length ? Math.max(...known) : null;
-}
-
-// figuresOf gives the current value, the average and the highest value of a
-// series; null is what is not known. The API's own come from every measurement,
-// not only from the points of the graph.
-export function figuresOf(series) {
-  if ('highest' in series) return { current: series.current, average: series.average, highest: series.highest };
-  const known = series.values.filter((v) => v !== null);
-  return {
-    current: series.values.at(-1) ?? null,
-    average: known.length ? known.reduce((sum, v) => sum + v, 0) / known.length : null,
-    highest: highestDrawn([series]),
-  };
 }
 
 // isAveraged: over 7 and 90 days, whose points are 30 minutes apart or more,
@@ -88,14 +75,14 @@ export const writeAxisTime = (date, step, locale, timeZone) =>
 export const writeFigure = (value, format, none = 'Not measured') => (value === null ? none : format(value));
 
 // summary says what a graph shows, for who does not see it. lines have a name
-// when there are two, and their figures (figuresOf).
+// when there are two, and the series itself.
 export function summary(title, when, lines, format, averaged = false) {
   const highest = averaged ? 'highest average' : 'highest';
   const say = (value) => writeFigure(value, format, 'not measured');
-  const said = lines.map(({ name, figures: f }) =>
+  const said = lines.map(({ name, series: s }) =>
     name
-      ? `${name}: now ${say(f.current)}, average ${say(f.average)}, ${highest} ${say(f.highest)}.`
-      : `Now: ${say(f.current)}. Average: ${say(f.average)}. ${highest[0].toUpperCase()}${highest.slice(1)}: ${say(f.highest)}.`,
+      ? `${name}: now ${say(s.current)}, average ${say(s.average)}, ${highest} ${say(s.highest)}.`
+      : `Now: ${say(s.current)}. Average: ${say(s.average)}. ${highest[0].toUpperCase()}${highest.slice(1)}: ${say(s.highest)}.`,
   );
   return `${title} ${when}. ${said.join(' ')}`;
 }

@@ -247,14 +247,9 @@ func serve() error {
 	}
 	go sampler.Start(ctx)
 
-	history, err := measurements.Open(ctx, a.cfg.MeasurementsPath(), &sysinfo.Meter{Proc: "/proc", NetDev: netDev, DataDir: a.cfg.DataDir}, log)
-	if err != nil {
-		// Marineris does its work without them.
-		log.Error("nothing is measured: the file of the measurements cannot be opened", "err", err)
-	} else {
-		defer history.Close()
-		history.Start()
-	}
+	history := measurements.New(ctx, a.cfg.MeasurementsPath(), &sysinfo.Meter{Proc: "/proc", NetDev: netDev, DataDir: a.cfg.DataDir}, log)
+	defer history.Close()
+	history.Start()
 
 	// CrowdSec is asked only when the listeners refuse its network: the names
 	// that go together in compose.yml.

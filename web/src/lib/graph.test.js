@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { figuresOf, highestDrawn, indexAt, indexOfTime, isAveraged, keyIndex, linePath, summary, timeOf, writeAxisTime, writeTime } from './graph.js';
+import { highestDrawn, indexAt, indexOfTime, isAveraged, keyIndex, linePath, summary, timeOf, writeAxisTime, writeTime } from './graph.js';
 import { bytes, bytesTop, percent, rate, short } from './figures.js';
 
 const HOUR = { start: '2026-12-24T10:00:00Z', step: 10, values: [1, null, 0] };
@@ -61,15 +61,15 @@ test('times are written in the time zone asked for, with the seconds only where 
 });
 
 test('a graph is told in a sentence', () => {
-  const cpu = { figures: { current: 12, average: 8.25, highest: 60 } };
+  const cpu = { series: { current: 12, average: 8.25, highest: 60 } };
   assert.equal(
     summary('Processor', 'from 10:00 to 11:00', [cpu], percent),
     'Processor from 10:00 to 11:00. Now: 12.0 %. Average: 8.3 %. Highest: 60.0 %.',
   );
   assert.equal(
     summary('Network', 'from 10:00 to 11:00', [
-      { name: 'In', figures: { current: 2048, average: 1024, highest: 4096 } },
-      { name: 'Out', figures: { current: null, average: 0, highest: 512 } },
+      { name: 'In', series: { current: 2048, average: 1024, highest: 4096 } },
+      { name: 'Out', series: { current: null, average: 0, highest: 512 } },
     ], rate, true),
     'Network from 10:00 to 11:00. In: now 2.0 KB/s, average 1.0 KB/s, highest average 4.0 KB/s. Out: now not measured, average 0 B/s, highest average 512 B/s.',
   );
@@ -89,16 +89,6 @@ test('an axis of bytes ends on a round figure, at or above the highest value', (
   const KB = 1024;
   assert.deepEqual([null, 0, 700, KB, 1.2 * KB, 3 * KB, 70 * KB, 600 * KB, 5 * KB * KB, 5.1 * KB * KB].map(bytesTop),
     [KB, KB, KB, KB, 2 * KB, 5 * KB, 100 * KB, KB * KB, 5 * KB * KB, 10 * KB * KB]);
-});
-
-test('the current value, the average and the highest of a series', () => {
-  assert.deepEqual(figuresOf(HOUR), { current: 0, average: 0.5, highest: 1 });
-  assert.deepEqual(figuresOf({ ...HOUR, values: [4, null] }), { current: null, average: 4, highest: 4 });
-  assert.deepEqual(figuresOf({ ...HOUR, values: [null] }), { current: null, average: null, highest: null });
-});
-
-test('the figures the API gives are preferred to those of the points', () => {
-  assert.deepEqual(figuresOf({ ...HOUR, current: 2, average: 3, highest: 40 }), { current: 2, average: 3, highest: 40 });
 });
 
 test('the highest value is that of averages over 7 and 90 days', () => {

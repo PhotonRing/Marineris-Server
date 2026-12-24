@@ -44,6 +44,64 @@ for (const width of [1280, 390]) {
   }
 }
 
+const period = (page, name) => page.getByRole('radiogroup', { name: 'Period of the graphs' }).getByRole('radio', { name, exact: true });
+const line = (page) => page.getByRole('img', { name: /^Processor from / }).locator('path').getAttribute('d');
+
+for (const width of [1280, 390]) {
+  for (const theme of ['dark', 'light']) {
+    test(`the period of the graphs, ${theme}, at ${width} px`, async ({ page }) => {
+      const problems = watch(page);
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript((mode) => localStorage.setItem('marineris-theme', mode), theme);
+      await page.goto('./#/dashboard');
+      await expect(period(page, '1 hour')).toBeChecked();
+      for (const name of ['24 hours', '7 days', '90 days']) {
+        const before = await line(page);
+        await period(page, name).check();
+        await expect.poll(() => line(page)).not.toBe(before);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        await shot(page, `period-${name.replace(' ', '-')}-${theme}`);
+      }
+      expect(problems).toEqual([]);
+    });
+  }
+}
+
+test('the period is remembered, and changes with the keyboard', async ({ page }) => {
+  await page.goto('./#/dashboard');
+  await period(page, '1 hour').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(period(page, '24 hours')).toBeChecked();
+  await page.keyboard.press('ArrowRight');
+  await page.reload();
+  await expect(period(page, '7 days')).toBeChecked();
+  await expect(period(page, '1 hour')).not.toBeChecked();
+});
+
+test('the graphs follow by themselves, but not while the page is hidden', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('./#/dashboard');
+  await expect(page.getByRole('img', { name: /^Processor from / })).toBeVisible();
+  // The demo answers after a short while, on the same clock.
+  const after = async (ms) => {
+    await page.clock.runFor(ms);
+    await page.clock.runFor(1000);
+    return line(page);
+  };
+  const first = await line(page);
+  const second = await after(11_000);
+  expect(second).not.toBe(first);
+
+  const show = (visible) => page.evaluate((hidden) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, !visible);
+  await show(false);
+  expect(await after(120_000)).toBe(second);
+  await show(true);
+  expect(await after(1000)).not.toBe(second);
+});
+
 test('a value and its time are read under the pointer, in the time zone of the browser', async ({ browser }) => {
   // Half an hour off every server's zone.
   const context = await browser.newContext({ timezoneId: 'Asia/Kolkata', locale: 'en-GB' });
@@ -105,7 +163,50 @@ test('a graph is read by touch, until something else is touched', async ({ brows
   await graph(page, 'Processor').getByRole('slider').tap({ position: { x: 200, y: 60 } });
   await expect(readout(page, 'Processor')).toBeVisible();
   await expect(readout(page, 'Memory')).toHaveCount(0);
-  await page.getByRole('heading', { name: 'Server, last hour' }).tap();
+  await page.getByRole('heading', { name: 'Server', exact: true }).tap();
   await expect(readout(page, 'Processor')).toHaveCount(0);
   await context.close();
+});
+
+// The demo answers after a short while, on the clock of the page.
+async function refresh(page) {
+  await page.clock.runFor(10_000);
+  await page.clock.runFor(1000);
+}
+
+test('a refresh does not disturb a reading with the pointer', async ({ page }) => {
+  await page.clock.install();
+  await open(page);
+  const box = await graph(page, 'Processor').getByRole('slider').boundingBox();
+  await page.mouse.move(box.x + box.width / 4, box.y + 20);
+  const cross = graph(page, 'Processor').locator('.graph-cross');
+  const place = await cross.getAttribute('style');
+  const [read, drawn] = [await readout(page, 'Processor').innerText(), await line(page)];
+  await refresh(page);
+  // The curve moved on under a pointer that did not move.
+  expect(await line(page)).not.toBe(drawn);
+  expect(await cross.getAttribute('style')).toBe(place);
+  await expect(readout(page, 'Processor')).toHaveText(/[\d.]+ %/);
+  expect(await readout(page, 'Processor').innerText()).not.toBe(read);
+});
+
+test('a refresh does not disturb a reading with the keyboard', async ({ page }) => {
+  await page.clock.install();
+  await open(page);
+  const slider = page.getByRole('slider', { name: 'Processor, value by value' });
+  await page.getByRole('radio', { name: '1 hour', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(slider).toBeFocused();
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
+  await expect(slider).toHaveAttribute('aria-valuenow', '354');
+  const [read, drawn] = [await slider.getAttribute('aria-valuetext'), await line(page)];
+  await refresh(page);
+  // The moment chosen is followed: same time, same value, one point earlier.
+  expect(await line(page)).not.toBe(drawn);
+  await expect(slider).toBeFocused();
+  await expect(slider).toHaveAttribute('aria-valuenow', '353');
+  await expect(slider).toHaveAttribute('aria-valuetext', read);
+  await expect(readout(page, 'Processor')).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(slider).toHaveAttribute('aria-valuenow', '354');
 });
