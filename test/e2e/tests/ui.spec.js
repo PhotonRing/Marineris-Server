@@ -56,7 +56,8 @@ test('setup wizard', async ({ page }) => {
   await page.getByRole('link', { name: 'Status dashboard', exact: true }).click();
   await expect(page.getByText(/staging CA/)).toBeVisible();
   // This computer, measured since the server started.
-  await expect(page.getByRole('img', { name: /^Processor from / })).toBeVisible();
+  // The processor and the network take two measurements, ten seconds apart.
+  await expect(page.getByText('Processor', { exact: true })).toBeVisible();
   await expect(page.getByRole('img', { name: /^Memory from .* Now: [\d.]+ [KMGT]B\./ })).toBeVisible();
   await expect(page.getByRole('img', { name: /^Disk: Data from .* Now: [\d.]+ [KMGT]B\./ })).toBeVisible();
   // The host's counters are not mounted here, as they are by compose.yml.
