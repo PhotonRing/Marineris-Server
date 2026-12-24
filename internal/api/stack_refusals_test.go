@@ -50,6 +50,7 @@ var whileUpdating = []struct {
 	{"POST /api/stacks/{name}/update", refusedMeanwhile, nil},
 	{"DELETE /api/stacks/{name}", refusedMeanwhile, nil},
 
+	{"GET /api/stacks/{name}/services/{service}/measurements", allowedMeanwhile, nil},
 	{"PUT /api/stacks/{name}/services/{service}", refusedMeanwhile, map[string]any{"image": "y"}},
 	{"POST /api/stacks/{name}/services/{service}/start", refusedMeanwhile, nil},
 	{"POST /api/stacks/{name}/services/{service}/stop", refusedMeanwhile, nil},
@@ -107,6 +108,9 @@ func TestNothingChangesAStackDuringItsUpdate(t *testing.T) {
 	fill := strings.NewReplacer("{name}", "home", "{service}", "app", "{id}", "home-app-1")
 	ask := func(route string, body any) resp {
 		method, path, _ := strings.Cut(fill.Replace(route), " ")
+		if strings.HasSuffix(path, "/measurements") {
+			path += "?period=1h"
+		}
 		return owner.do(method, path, body)
 	}
 	before, err := e.store.GetStack(t.Context(), "home")
