@@ -21,6 +21,28 @@ func (s *Server) handleServerMeasurements(w http.ResponseWriter, r *http.Request
 	return answerMeasurements(w, out, err)
 }
 
+// handleServicesMeasurements sums up what every service of the server used,
+// those outside the stacks and Marineris's own included.
+func (s *Server) handleServicesMeasurements(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
+	period, err := measurements.ParsePeriod(r.URL.Query().Get("period"))
+	if err != nil {
+		return fieldError("period", err.Error())
+	}
+	list, err := s.Measurements.Services(r.Context(), period)
+	if err != nil {
+		return answerMeasurements(w, nil, err)
+	}
+	stored, err := s.Store.ListStacks(r.Context())
+	if err != nil {
+		return err
+	}
+	pages := servicesWithPage(stored)
+	for i, u := range list {
+		list[i].ServicePage = !u.System && pages[stackService{u.Stack, u.Name}]
+	}
+	return ok(w, map[string]any{"services": list})
+}
+
 // handleServiceMeasurements answers with empty series for a service that was
 // never measured.
 func (s *Server) handleServiceMeasurements(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {

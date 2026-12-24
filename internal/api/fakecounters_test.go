@@ -86,3 +86,10 @@ func (m *measured) silent(name string) {
 	defer f.mu.Unlock()
 	delete(f.uses, name)
 }
+
+// gone: a container of the test's own is removed.
+func (f *fakeCounters) gone(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.more = slices.DeleteFunc(f.more, func(c docker.Container) bool { return c.Name == name })
+}

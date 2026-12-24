@@ -164,6 +164,7 @@ func (s *Server) table() []Route {
 		// Overview, settings, audit
 		{G, "/api/overview", Authed, Administrator, false, s.handleOverview},
 		{G, "/api/measurements/server", Authed, Administrator, false, s.handleServerMeasurements},
+		{G, "/api/measurements/services", Authed, Administrator, false, s.handleServicesMeasurements},
 		{G, "/api/settings", Authed, Administrator, false, s.handleSettingsGet},
 		{U, "/api/settings", StepUp, Administrator, false, s.handleSettingsPut},
 		{G, "/api/audit", Authed, Administrator, false, s.handleAudit},

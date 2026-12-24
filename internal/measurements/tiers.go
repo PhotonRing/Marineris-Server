@@ -54,6 +54,9 @@ type span struct {
 	points int64
 }
 
+// start is the time of the first point of a series that goes up to slot end.
+func (s span) start(end int64) int64 { return end - end%s.step - (s.points-1)*s.step }
+
 var spans = map[Period]span{
 	"1h":  {samples, 10, 360},
 	"24h": {samples, 5 * 60, 288},
@@ -117,10 +120,10 @@ func findSubject(ctx context.Context, db *sql.DB, s subject) (id int64, limit *f
 	return id, limit, err
 }
 
-// columns writes a list of columns, from what each figure gives.
-func columns(format string) string {
+// columns writes a list of columns, from what each of these figures gives.
+func columns(format string, of ...figure) string {
 	var b strings.Builder
-	for _, f := range figures {
+	for _, f := range of {
 		b.WriteString(", " + strings.ReplaceAll(format, "?", string(f)))
 	}
 	return b.String()
@@ -168,7 +171,7 @@ func tidy(ctx context.Context, tx *sql.Tx, slot int64) error {
 				`INSERT OR REPLACE INTO %s (subject, time%s)
 				SELECT subject, time - time %% %d%s FROM samples
 				WHERE subject IN (SELECT id FROM subjects) AND time >= ? AND time < ? GROUP BY 1, 2`,
-				t.table, columns("?, ?_n"), t.width, columns("avg(?), count(?)")), until, end); err != nil {
+				t.table, columns("?, ?_n", figures...), t.width, columns("avg(?), count(?)", figures...)), until, end); err != nil {
 				return err
 			}
 		}
@@ -196,28 +199,36 @@ func tidy(ctx context.Context, tx *sql.Tx, slot int64) error {
 	return err
 }
 
+// ofSubject is the condition on the rows of one subject, :subject.
+const ofSubject = "subject = :subject"
+
 // rows is the query of the rows of a tier for :subject between :start and :end,
-// each with the number of samples behind each figure. What is not averaged yet
-// comes from the samples: a value does not depend on when it is asked for.
+// each with the number of samples behind each figure.
 func (t tier) rows() string {
+	return strings.Join(t.halves(ofSubject, figures...), " UNION ALL ")
+}
+
+// halves are the queries of the rows of a tier between :start and :end, for the
+// subjects of a condition: those of its table, then those that are not averaged
+// yet, from the samples. A value does not depend on when it is asked for.
+func (t tier) halves(condition string, of ...figure) []string {
+	condition += ` AND time BETWEEN :start AND :end`
 	if t == samples {
-		return `SELECT time` + columns("?, ? IS NOT NULL AS ?_n") + ` FROM samples
-			WHERE subject = :subject AND time BETWEEN :start AND :end`
+		return []string{`SELECT subject, time` + columns("?, ? IS NOT NULL AS ?_n", of...) + ` FROM samples WHERE ` + condition}
 	}
 	until := fmt.Sprintf(`(SELECT until FROM averaged WHERE tier = '%s')`, t.table)
-	return fmt.Sprintf(`SELECT time%s FROM %s
-			WHERE subject = :subject AND time BETWEEN :start AND :end AND time < %s
-		UNION ALL SELECT time - time %% %d%s FROM samples
-			WHERE subject = :subject AND time BETWEEN :start AND :end AND time >= %s GROUP BY 1`,
-		columns("?, ?_n"), t.table, until, t.width, columns("avg(?), count(?)"), until)
+	return []string{
+		fmt.Sprintf(`SELECT subject, time%s FROM %s WHERE %s AND time < %s`, columns("?, ?_n", of...), t.table, condition, until),
+		fmt.Sprintf(`SELECT subject, time - time %% %d AS time%s FROM samples WHERE %s AND time >= %s GROUP BY 1, 2`,
+			t.width, columns("avg(?) AS ?, count(?) AS ?_n", of...), condition, until),
+	}
 }
 
 // series reads the history of a subject over a Period, up to the round of slot
 // end. Every figure has its series, empty when nothing is known.
 func series(ctx context.Context, db *sql.DB, subject int64, p Period, end int64) (map[figure]*Series, error) {
 	s := spans[p]
-	last := end - end%s.step
-	start := last - (s.points-1)*s.step
+	start := s.start(end)
 	out := map[figure]*Series{}
 	for _, f := range figures {
 		out[f] = &Series{Start: time.Unix(start, 0).UTC(), Step: int(s.step), Values: make([]*float64, s.points)}
@@ -226,7 +237,7 @@ func series(ctx context.Context, db *sql.DB, subject int64, p Period, end int64)
 
 	rows, err := db.QueryContext(ctx, fmt.Sprintf( //nolint:gosec // names from the constants above
 		`SELECT (time - :start) / %d%s FROM (%s) GROUP BY 1`,
-		s.step, columns("sum(? * ?_n), sum(?_n), max(?)"), s.tier.rows()), period...)
+		s.step, columns("sum(? * ?_n), sum(?_n), max(?)", figures...), s.tier.rows()), period...)
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +289,7 @@ func series(ctx context.Context, db *sql.DB, subject int64, p Period, end int64)
 	for _, f := range figures {
 		current = append(current, &out[f].Current)
 	}
-	err = db.QueryRowContext(ctx, `SELECT `+strings.TrimPrefix(columns("?"), ", ")+` FROM samples WHERE subject = ? AND time = ?`, subject, end).Scan(current...) //nolint:gosec // names from the constants above
+	err = db.QueryRowContext(ctx, `SELECT `+strings.TrimPrefix(columns("?", figures...), ", ")+` FROM samples WHERE subject = ? AND time = ?`, subject, end).Scan(current...) //nolint:gosec // names from the constants above
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -291,7 +302,7 @@ func lastKnown(ctx context.Context, db *sql.DB, subject int64, f figure, p Perio
 	var v float64
 	err := db.QueryRowContext(ctx, fmt.Sprintf( //nolint:gosec // names from the constants above
 		`SELECT %s FROM (%s) WHERE %s IS NOT NULL ORDER BY time DESC LIMIT 1`, f, s.tier.rows(), f),
-		sql.Named("subject", subject), sql.Named("start", end-end%s.step-(s.points-1)*s.step), sql.Named("end", end)).Scan(&v)
+		sql.Named("subject", subject), sql.Named("start", s.start(end)), sql.Named("end", end)).Scan(&v)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
