@@ -34,6 +34,13 @@ type measuredService struct {
 	CPU         measuredSeries `json:"cpu"`
 	Memory      measuredSeries `json:"memory"`
 	MemoryLimit *float64       `json:"memory_limit"`
+	Network     struct {
+		In        measuredSeries `json:"in"`
+		Out       measuredSeries `json:"out"`
+		Elsewhere *struct {
+			Uses, Container, Stack, Service string
+		} `json:"elsewhere"`
+	} `json:"network"`
 }
 
 func lastHourOf(t *testing.T, a *api, stack, service string) measuredService {
@@ -48,8 +55,8 @@ func lastHourOf(t *testing.T, a *api, stack, service string) measuredService {
 }
 
 // servicesAreMeasured reads the measurements of a service that keeps half a
-// processor busy, holds 20 MiB and has a memory limit, then recreates it
-// and renames its stack.
+// processor busy, holds 20 MiB and has a memory limit, then recreates it and renames
+// its stack. Another one uses its network.
 func servicesAreMeasured(t *testing.T, a *api) {
 	const mib = 1 << 20
 	const stack = "it-metrics"
@@ -70,6 +77,11 @@ func servicesAreMeasured(t *testing.T, a *api) {
   idle:
     image: busybox:1.37.0
     command: [sleep, infinity]
+    stop_grace_period: 1s
+  follower:
+    image: busybox:1.37.0
+    command: [sleep, infinity]
+    network_mode: service:busy
     stop_grace_period: 1s
 `})
 	a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
@@ -109,6 +121,17 @@ func servicesAreMeasured(t *testing.T, a *api) {
 	}
 	if idle := lastHourOf(t, a, stack, "idle"); idle.Memory.Current == nil || idle.MemoryLimit != nil {
 		t.Errorf("a service without a limit: memory %v, limit %v", idle.Memory.Current, idle.MemoryLimit)
+	}
+
+	if got.Network.In.Current == nil || got.Network.Out.Current == nil || got.Network.Elsewhere != nil {
+		t.Errorf("the network of a service that has its own: %+v", got.Network)
+	}
+	follower := lastHourOf(t, a, stack, "follower")
+	if e := follower.Network.Elsewhere; e == nil || e.Uses != "container" || e.Container != stack+"-busy-1" || e.Stack != stack || e.Service != "busy" {
+		t.Errorf("the network of a service that uses another's: %+v", e)
+	}
+	if follower.Memory.Current == nil || follower.Network.In.known(time.Now()) != 0 || follower.Network.Out.known(time.Now()) != 0 {
+		t.Errorf("the figures of a service that uses another's network: memory %v, network %+v", follower.Memory.Current, follower.Network)
 	}
 
 	recreated := time.Now()

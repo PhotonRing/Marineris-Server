@@ -7,9 +7,9 @@
 
   const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
   const counters = $derived([
-    ['/containers', overview.docker_ok ? `${overview.containers.running} / ${overview.containers.total} containers running` : 'containers unknown'],
+    ['/containers', overview.docker_ok ? `${overview.containers.running} / ${overview.containers.total} containers up` : 'containers unknown'],
     ['/stacks', many(overview.stacks, 'stack')],
-    ['/routes', `${overview.routes.enabled} / ${overview.routes.total} routes enabled`],
+    ['/routes', `${overview.routes.enabled} / ${overview.routes.total} routes on`],
     ['/domains', many(overview.domains, 'domain')],
     ['/dns', many(overview.dns_profiles, 'DNS profile')],
   ]);
@@ -26,7 +26,7 @@
   ul {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.3rem 1.2rem;
+    gap: 0.3rem 0.8rem;
     list-style: none;
     margin: 0;
     padding: 0;

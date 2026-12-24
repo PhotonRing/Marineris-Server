@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/photonring/marineris-server/internal/docker"
 )
@@ -19,6 +20,8 @@ type fakeCounters struct {
 	// more are containers of the test's own.
 	more []docker.Container
 	uses map[string]docker.Usage
+	// now is the time of the round under way, which the answers have.
+	now time.Time
 	// onAsk, when set, is called each time a container is asked, by the round
 	// itself.
 	onAsk func(name string)
@@ -43,6 +46,7 @@ func (f *fakeDocker) Usage(ctx context.Context, id string) (docker.Usage, error)
 	f.counters.mu.Lock()
 	hook := f.counters.onAsk
 	u, ok := f.counters.uses[name]
+	u.At = f.counters.now
 	f.counters.mu.Unlock()
 	if hook != nil {
 		hook(name)

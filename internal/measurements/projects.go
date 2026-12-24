@@ -9,7 +9,7 @@ import (
 // RenameProject gives the history of a Compose project to its new name, in place
 // of the one that name may have. A round under way keeps nothing of either.
 func (h *History) RenameProject(ctx context.Context, from, to string) error {
-	return h.move(ctx, []string{from, to}, func(tx *sql.Tx) error {
+	return h.move(ctx, from, to, func(tx *sql.Tx) error {
 		if err := deleteProject(ctx, tx, to); err != nil {
 			return err
 		}
@@ -21,15 +21,19 @@ func (h *History) RenameProject(ctx context.Context, from, to string) error {
 // DeleteProject deletes the history of a Compose project. A round under way
 // keeps nothing of it.
 func (h *History) DeleteProject(ctx context.Context, project string) error {
-	return h.move(ctx, []string{project}, func(tx *sql.Tx) error { return deleteProject(ctx, tx, project) })
+	return h.move(ctx, project, "", func(tx *sql.Tx) error { return deleteProject(ctx, tx, project) })
 }
 
-func (h *History) move(ctx context.Context, projects []string, f func(*sql.Tx) error) error {
+// move forgets what is known of a project, or gives it to another name, then
+// changes the file with f.
+func (h *History) move(ctx context.Context, from, to string, f func(*sql.Tx) error) error {
 	// Even if the file fails now: it may work again when the round is written.
 	h.mu.Lock()
-	for _, p := range projects {
-		h.moved[p] = true
+	h.moved[from] = true
+	if to != "" {
+		h.moved[to] = true
 	}
+	h.moveNetworks(from, to)
 	h.mu.Unlock()
 	return h.use(ctx, func(db *sql.DB) error { return transaction(ctx, db, f) })
 }

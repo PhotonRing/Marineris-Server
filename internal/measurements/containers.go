@@ -58,6 +58,9 @@ func subjectOf(c docker.Container) subject {
 	return subject{kindContainer, "", c.Name}
 }
 
+// runs: a paused one still holds its memory. Of a stopped one, Docker gives zeros.
+func runs(c docker.Container) bool { return c.State == "running" || c.State == "paused" }
+
 // used is what the containers of a subject used, added up. A figure that is not
 // known for one of them is not known for all: a sum without it would look like a
 // drop.
@@ -65,6 +68,23 @@ type used struct {
 	cpu, memory *float64
 	// limit is nil when one of them has no limit; it is known with memory.
 	limit *float64
+	// ownNetwork: one of them has a network of its own. Those that have none are
+	// left out of netIn and netOut, in bytes per second.
+	ownNetwork    bool
+	netIn, netOut *float64
+}
+
+func (u used) and(o used) used {
+	sum := used{cpu: plus(u.cpu, o.cpu), memory: plus(u.memory, o.memory), limit: plus(u.limit, o.limit)}
+	switch {
+	case !o.ownNetwork:
+		sum.ownNetwork, sum.netIn, sum.netOut = u.ownNetwork, u.netIn, u.netOut
+	case !u.ownNetwork:
+		sum.ownNetwork, sum.netIn, sum.netOut = true, o.netIn, o.netOut
+	default:
+		sum.ownNetwork, sum.netIn, sum.netOut = true, plus(u.netIn, o.netIn), plus(u.netOut, o.netOut)
+	}
+	return sum
 }
 
 // readContainers measures the containers that run. It keeps the counters of each
@@ -79,11 +99,11 @@ func (h *History) readContainers(ctx context.Context, serverMemory *uint64) map[
 	}
 	var running []docker.Container
 	for _, c := range all {
-		// A paused one still holds its memory. Of a stopped one, Docker gives zeros.
-		if !c.Helper && (c.State == "running" || c.State == "paused") {
+		if !c.Helper && runs(c) {
 			running = append(running, c)
 		}
 	}
+	h.keepNetworks(networksElsewhere(all))
 	now := h.usages(ctx, running)
 
 	out := map[subject]used{}
@@ -97,13 +117,15 @@ func (h *History) readContainers(ctx context.Context, serverMemory *uint64) map[
 			one = useOf(u, serverMemory)
 			if known {
 				one.cpu = cpuShare(before, u)
+				one.netIn, one.netOut = netRates(before, u)
 			}
 		} else if known {
 			counters[c.ID] = before // its next answer covers the time since then
 		}
+		one.ownNetwork = hasOwnNetwork(c)
 		s := subjectOf(c)
 		if others, more := out[s]; more {
-			one = used{plus(others.cpu, one.cpu), plus(others.memory, one.memory), plus(others.limit, one.limit)}
+			one = others.and(one)
 		}
 		out[s] = one
 	}
@@ -114,7 +136,7 @@ func (h *History) readContainers(ctx context.Context, serverMemory *uint64) map[
 // recordUse keeps what the containers of a subject used. Of their memory limit,
 // only the last one matters: it is with the subject.
 func recordUse(ctx context.Context, tx *sql.Tx, s subject, slot int64, u used) error {
-	if u.cpu == nil && u.memory == nil {
+	if u.cpu == nil && u.memory == nil && u.netIn == nil {
 		return nil
 	}
 	id, err := subjectID(ctx, tx, s)
@@ -127,7 +149,7 @@ func recordUse(ctx context.Context, tx *sql.Tx, s subject, slot int64, u used) e
 			return err
 		}
 	}
-	return record(ctx, tx, id, slot, map[figure]*float64{cpu: u.cpu, memory: u.memory})
+	return record(ctx, tx, id, slot, map[figure]*float64{cpu: u.cpu, memory: u.memory, netIn: u.netIn, netOut: u.netOut})
 }
 
 func (h *History) listContainers(ctx context.Context) ([]docker.Container, error) {
@@ -183,8 +205,8 @@ func (h *History) reportDocker(ctx context.Context, err error) {
 	}
 }
 
-// useOf is what a container uses now, without its processor: that takes two
-// samples.
+// useOf is what a container uses now, without its processor and its network:
+// they take two samples.
 func useOf(u docker.Usage, serverMemory *uint64) used {
 	var out used
 	if u.Memory == 0 {

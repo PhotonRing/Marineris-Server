@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/photonring/marineris-server/internal/docker"
+	"github.com/photonring/marineris-server/internal/measurements"
 	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
 )
@@ -246,4 +247,38 @@ func TestAServiceRemovedFromItsFileKeepsItsHistory(t *testing.T) {
 	m.round(2 * 24 * time.Hour)
 	m.round(-2 * 24 * time.Hour) // what a period of 90 days would show
 	m.wantNoHistory("blog")
+}
+
+// Whose network a service uses is known as of the last round: it follows at once.
+func TestWhereToLookFollowsItsStack(t *testing.T) {
+	t.Parallel()
+	m := newMeasuredBlog(t)
+	const compose = "services:\n  app:\n    image: nginx\n  vpn:\n    image: nginx\n"
+	m.create("shows", compose)
+	m.create("others", compose)
+	m.runs(docker.Container{Name: "shows-vpn-1", Stack: "shows", Service: "vpn"})
+	m.runs(docker.Container{Name: "shows-app-1", Stack: "shows", Service: "app", NetworkMode: "container:shows-vpn-1"})
+	m.runs(docker.Container{Name: "others-app-1", Stack: "others", Service: "app", NetworkMode: "container:shows-vpn-1"})
+	// Outside projects of the new name.
+	m.runs(docker.Container{Name: "films-vpn-1", Stack: "films", Service: "vpn", NetworkMode: "host"})
+	m.round(10 * time.Second)
+
+	m.rename("shows", "films")
+	vpn := measurements.Elsewhere{Uses: "container", Container: "shows-vpn-1", Stack: "films", Service: "vpn"}
+	wantElsewhere(t, "renamed", m.service("films", "app").Network.Elsewhere, vpn)
+	wantElsewhere(t, "another stack that uses it", m.service("others", "app").Network.Elsewhere, vpn)
+	if e := m.service("films", "vpn").Network.Elsewhere; e != nil {
+		t.Errorf("left by the outside project: %+v", e)
+	}
+	m.create("shows", compose)
+	if e := m.service("shows", "app").Network.Elsewhere; e != nil {
+		t.Errorf("a new stack of the former name: %+v", e)
+	}
+
+	mustDo(t, m.admin, "DELETE", "/api/stacks/films", nil)
+	m.create("films", compose)
+	if e := m.service("films", "app").Network.Elsewhere; e != nil {
+		t.Errorf("a new stack of a deleted one's name: %+v", e)
+	}
+	wantElsewhere(t, "of a deleted stack", m.service("others", "app").Network.Elsewhere, measurements.Elsewhere{Uses: "container", Container: "shows-vpn-1"})
 }

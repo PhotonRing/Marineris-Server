@@ -165,3 +165,49 @@ func TestContainersThatDoNotAnswerDoNotHoldTheRest(t *testing.T) {
 		})
 	}
 }
+
+// lateDocker answers with the list of before a change made meanwhile.
+type lateDocker struct {
+	noContainers
+	list      []docker.Container
+	meanwhile func()
+}
+
+func (d *lateDocker) List(context.Context) ([]docker.Container, error) {
+	if d.meanwhile != nil {
+		d.meanwhile()
+	}
+	return d.list, nil
+}
+
+func TestAListOfBeforeARenameBringsNoNetworkBack(t *testing.T) {
+	d := &lateDocker{list: []docker.Container{{ID: "1", Name: "blog-app-1", Stack: "blog", Service: "app", State: "running", NetworkMode: "host"}}}
+	h := New(t.Context(), filepath.Join(t.TempDir(), "m.db"), fixedHost{}, d, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	defer h.Close()
+	at := time.Now()
+	h.Round(t.Context(), at)
+	want := func(what, project string, known bool) {
+		t.Helper()
+		got, err := h.Service(t.Context(), project, "app", "1h")
+		if err != nil || (got.Network.Elsewhere != nil) != known {
+			t.Errorf("%s: %s uses the network of %+v, %v", what, project, got.Network.Elsewhere, err)
+		}
+	}
+	want("before", "blog", true)
+	d.meanwhile = func() {
+		if err := h.RenameProject(t.Context(), "blog", "journal"); err != nil {
+			t.Error(err)
+		}
+	}
+	h.Round(t.Context(), at.Add(step))
+	want("renamed", "blog", false)
+	want("renamed", "journal", true)
+	d.meanwhile = func() {
+		if err := h.DeleteProject(t.Context(), "journal"); err != nil {
+			t.Error(err)
+		}
+	}
+	d.list[0].Stack = "journal"
+	h.Round(t.Context(), at.Add(2*step))
+	want("deleted", "journal", false)
+}

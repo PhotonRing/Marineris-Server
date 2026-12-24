@@ -450,7 +450,7 @@ const slowBy = (page, seconds) => page.evaluate((r) => { Math.random = () => r; 
 
 test('proxy & SSO: switching tabs before the first answer shows the file of the open tab', async ({ page }) => {
   await page.goto('./#/dashboard');
-  await expect(page.getByText('containers running')).toBeVisible();
+  await expect(page.getByText('containers up')).toBeVisible();
   await slowBy(page, 2);
   await page.getByRole('link', { name: 'Proxy & SSO', exact: true }).click();
   await slowBy(page, 0);

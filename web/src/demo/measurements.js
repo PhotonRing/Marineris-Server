@@ -80,16 +80,19 @@ function usual(service) {
 }
 
 // serviceMeasurements are those of a service, by "stack/service"; empty when it
-// was never measured. A stack made in the demo has a history since then only.
-export function serviceMeasurements(service, measured, period, since, now = Date.now()) {
+// was never measured. elsewhere tells whose network it uses instead of its own. A
+// stack made in the demo has a history since then only.
+export function serviceMeasurements(service, measured, elsewhere, period, since, now = Date.now()) {
   const series = over(period, now, since);
   if (!series) return null;
-  if (!measured) return { cpu: series(null), memory: series(null), memory_limit: null };
+  const network = (at) => ({ in: series(at && ((t) => 4 * at(t))), out: series(at), elsewhere });
+  if (!measured) return { cpu: series(null), memory: series(null), memory_limit: null, network: network(null) };
   const { cpu, memory, limit = null } = SERVICES[service] ?? usual(service);
   const shift = (cpu * 7) % 1;
   return {
     cpu: series((t) => cpu * (1 + 0.3 * wave(t, 19, shift) + 0.2 * wave(t, 4.1) + 0.1 * wave(t, 1.3, shift))),
     memory: series((t) => memory * (1 + 0.06 * wave(t, DAY, shift) + 0.04 * wave(t, 37, shift) + 0.01 * wave(t, 3))),
     memory_limit: limit,
+    network: network(elsewhere ? null : (t) => cpu * 40 * 1024 * (1 + 0.4 * wave(t, 11, shift) + 0.3 * wave(t, 2.7) + 0.1 * wave(t, 0.9, shift))),
   };
 }
