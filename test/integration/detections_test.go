@@ -24,6 +24,7 @@ func scanIsDetected(t *testing.T, a *api) {
 	}
 	remove()
 	defer remove()
+	crowdSecStartsBeforeTheLog(t, a)
 	docker(t, "network", "create", "--internal", "--subnet", "198.51.100.0/24", network)
 	docker(t, "network", "connect", network, "marineris-caddy")
 	const scan = `for part in 1 2 3 4; do
@@ -66,4 +67,21 @@ func scanIsDetected(t *testing.T, a *api) {
 		t.Errorf("a Detection that does not exist: %d %s", status, raw)
 	}
 	a.must("POST", "/api/crowdsec/bans/lift", map[string]string{"address": scanner})
+}
+
+// crowdSecStartsBeforeTheLog is a new installation: CrowdSec is there before
+// Caddy has written its first line, and must read the file once it comes.
+func crowdSecStartsBeforeTheLog(t *testing.T, a *api) {
+	t.Helper()
+	docker(t, "exec", "marineris-caddy", "rm", "-f", "/var/log/caddy/access.log")
+	docker(t, "stop", "marineris-caddy")
+	docker(t, "restart", "marineris-crowdsec")
+	expectCrowdSec(t, a, "")
+	docker(t, "start", "marineris-caddy")
+	if err := poll(time.Minute, func() error {
+		_, err := servedIssuer("web." + zone)
+		return err
+	}); err != nil {
+		t.Fatalf("Caddy after its restart: %v", err)
+	}
 }
