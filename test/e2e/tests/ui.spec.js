@@ -56,14 +56,18 @@ test('setup wizard', async ({ page }) => {
   await page.getByRole('link', { name: 'Status dashboard', exact: true }).click();
   await expect(page.getByText(/staging CA/)).toBeVisible();
   // This computer, measured since the server started.
-  await expect(page.getByRole('img', { name: /^Processor from / })).toBeVisible();
-  await expect(page.getByRole('img', { name: /^Memory from .* Now: [\d.]+ [KMGT]B\.$/ })).toBeVisible();
+  // The processor and the network take two measurements, ten seconds apart.
+  await expect(page.getByText('Processor', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: /^Memory from .* Now: [\d.]+ [KMGT]B\./ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /^Disk: Data from .* Now: [\d.]+ [KMGT]B\./ })).toBeVisible();
+  // The host's counters are not mounted here, as they are by compose.yml.
+  await expect(page.getByText("Only what goes through Marineris's own container")).toBeVisible();
   for (const [name, asked] of [['90 days', '90d'], ['1 hour', '1h']]) {
     const answer = page.waitForResponse((r) => r.url().endsWith(`/api/measurements/server?period=${asked}`));
     await page.getByRole('radio', { name, exact: true }).check();
     expect((await answer).status()).toBe(200);
   }
-  await expect(page.getByRole('img', { name: /^Processor from / })).toBeVisible();
+  await expect(page.getByRole('img', { name: /^Memory from / })).toBeVisible();
   expect(problems).toEqual([]);
 });
 

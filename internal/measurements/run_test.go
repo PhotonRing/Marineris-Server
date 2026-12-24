@@ -19,7 +19,7 @@ type slowHost struct {
 	at       []time.Time
 }
 
-func (h *slowHost) Read() sysinfo.Reading {
+func (h *slowHost) Read(time.Time) sysinfo.Reading {
 	n := h.readings.Add(1)
 	h.at = append(h.at, time.Now())
 	time.Sleep(h.takes(n))

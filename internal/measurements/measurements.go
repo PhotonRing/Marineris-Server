@@ -39,11 +39,32 @@ type Server struct {
 	Memory Series `json:"memory"` // bytes used
 	// MemoryTotal is the last one known of the Period.
 	MemoryTotal *float64 `json:"memory_total"`
+	Network     Network  `json:"network"`
+	// Disks has the disk of Marineris's data first.
+	Disks []Disk `json:"disks"`
 }
 
-// Host gives the server's figures since it was last asked.
+// Network is what goes in and out, in bytes per second.
+type Network struct {
+	In  Series `json:"in"`
+	Out Series `json:"out"`
+	// ContainerOnly: only what goes through Marineris's own container is known,
+	// as of the last round.
+	ContainerOnly bool `json:"container_only"`
+}
+
+// Disk is the space of one disk.
+type Disk struct {
+	Name string `json:"name"`
+	Used Series `json:"used"` // bytes
+	// Total is the last size known of the Period.
+	Total *float64 `json:"total"`
+}
+
+// Host gives the server's figures as of the time given, and its rates since it
+// was last asked.
 type Host interface {
-	Read() sysinfo.Reading
+	Read(at time.Time) sysinfo.Reading
 }
 
 // History measures, keeps and gives back.
@@ -63,13 +84,18 @@ type History struct {
 	failing bool
 	// last is the slot of the last round, in Unix seconds; 0 before the first.
 	last atomic.Int64
+	// containerNet: at the last round, the network was the container's alone.
+	containerNet atomic.Bool
 
 	stop    context.CancelFunc
 	stopped chan struct{}
 }
 
-// theServer is the subject that stands for the whole server.
-const theServer = 0
+// The subjects there are from the start: the server, and the disk of the data.
+const (
+	theServer = 0
+	dataDisk  = 1
+)
 
 // New keeps the history in the file at path, created if needed. Nothing that is
 // wrong with this file is an error here: it is logged, and tried again at each
@@ -147,11 +173,17 @@ func (h *History) Round(ctx context.Context, at time.Time) {
 	h.round.Lock()
 	defer h.round.Unlock()
 	slot := at.Round(step).Unix()
-	r := h.host.Read()
+	r := h.host.Read(at)
+	h.containerNet.Store(!r.NetHost)
 	h.report(ctx, h.use(ctx, func(db *sql.DB) error {
 		return transaction(ctx, db, func(tx *sql.Tx) error {
 			if err := record(ctx, tx, theServer, slot, map[figure]*float64{
-				cpu: r.CPUPercent, memory: number(r.MemUsed), memoryTotal: number(r.MemTotal),
+				cpu: r.CPUPercent, memory: number(r.MemUsed), memoryTotal: number(r.MemTotal), netIn: r.NetIn, netOut: r.NetOut,
+			}); err != nil {
+				return err
+			}
+			if err := record(ctx, tx, dataDisk, slot, map[figure]*float64{
+				diskUsed: number(r.DataUsed), diskTotal: number(r.DataTotal),
 			}); err != nil {
 				return err
 			}
@@ -183,12 +215,23 @@ func (h *History) Server(ctx context.Context, p Period) (Server, error) {
 	end := h.end()
 	var out Server
 	err := h.use(ctx, func(db *sql.DB) error {
-		s, err := series(ctx, db, theServer, p, end)
+		server, err := series(ctx, db, theServer, p, end)
 		if err != nil {
 			return err
 		}
-		total, err := lastKnown(ctx, db, theServer, memoryTotal, p, end)
-		out = Server{CPU: *s[cpu], Memory: *s[memory], MemoryTotal: total}
+		disk, err := series(ctx, db, dataDisk, p, end)
+		if err != nil {
+			return err
+		}
+		out = Server{
+			CPU: *server[cpu], Memory: *server[memory],
+			Network: Network{In: *server[netIn], Out: *server[netOut], ContainerOnly: h.containerNet.Load()},
+			Disks:   []Disk{{Name: "Data", Used: *disk[diskUsed]}},
+		}
+		if out.MemoryTotal, err = lastKnown(ctx, db, theServer, memoryTotal, p, end); err != nil {
+			return err
+		}
+		out.Disks[0].Total, err = lastKnown(ctx, db, dataDisk, diskTotal, p, end)
 		return err
 	})
 	return out, err

@@ -238,15 +238,16 @@ func serve() error {
 			"setup_token", tok, "local_listener", a.cfg.LocalAddr)
 	}
 
+	netDev := envOr("MARINERIS_HOST_NET_DEV", "/host/net-dev")
 	sampler := &sysinfo.Sampler{
 		Proc:     "/proc",
-		NetDev:   envOr("MARINERIS_HOST_NET_DEV", "/host/net-dev"),
+		NetDev:   netDev,
 		DiskPath: a.cfg.DataDir,
 		Hostname: dk.Hostname,
 	}
 	go sampler.Start(ctx)
 
-	history := measurements.New(ctx, a.cfg.MeasurementsPath(), &sysinfo.Meter{Proc: "/proc"}, log)
+	history := measurements.New(ctx, a.cfg.MeasurementsPath(), &sysinfo.Meter{Proc: "/proc", NetDev: netDev, DataDir: a.cfg.DataDir}, log)
 	defer history.Close()
 	history.Start()
 

@@ -17,9 +17,13 @@ const (
 	cpu         figure = "cpu"          // percent of all the processors
 	memory      figure = "memory"       // bytes used
 	memoryTotal figure = "memory_total" // bytes
+	netIn       figure = "net_in"       // bytes per second
+	netOut      figure = "net_out"
+	diskUsed    figure = "disk_used" // bytes
+	diskTotal   figure = "disk_total"
 )
 
-var figures = []figure{cpu, memory, memoryTotal}
+var figures = []figure{cpu, memory, memoryTotal, netIn, netOut, diskUsed, diskTotal}
 
 // tier is a table holding the history of every subject at one resolution.
 type tier struct {
@@ -69,9 +73,10 @@ func ParsePeriod(s string) (Period, error) {
 // change to it sets the files of before aside, so it needs no migration.
 var schema = func() string {
 	var b strings.Builder
-	// Whose history it is; the server is there from the start.
+	// Whose history it is. A subject that is not here has no averages, and its
+	// samples are never deleted.
 	b.WriteString("CREATE TABLE subjects (id INTEGER PRIMARY KEY);\n")
-	fmt.Fprintf(&b, "INSERT INTO subjects (id) VALUES (%d);\n", theServer)
+	fmt.Fprintf(&b, "INSERT INTO subjects (id) VALUES (%d), (%d);\n", theServer, dataDisk)
 	// Up to when the averages of a tier are worked out.
 	b.WriteString("CREATE TABLE averaged (tier TEXT PRIMARY KEY, until INTEGER NOT NULL) WITHOUT ROWID;\n")
 	for _, t := range append([]tier{samples}, averages...) {

@@ -1,7 +1,7 @@
 <script>
   // The server's history, on the Status dashboard. It loads by itself, with its
   // own error.
-  import { bytes, percent } from '../lib/figures.js';
+  import { bytes, bytesTop, percent, rate } from '../lib/figures.js';
   import { measurementsOf } from '../lib/measurements.svelte.js';
   import Graph from './Graph.svelte';
   import PeriodChoice from './PeriodChoice.svelte';
@@ -19,8 +19,18 @@
   {/if}
   {#if server.data}
     <div class="graphs">
-      <Graph title="Processor" series={server.data.cpu} max={100} format={percent} />
-      <Graph title="Memory" series={server.data.memory} max={server.data.memory_total ?? 0} format={bytes} />
+      <Graph title="Processor" lines={[{ series: server.data.cpu }]} max={100} format={percent} />
+      <Graph title="Memory" lines={[{ series: server.data.memory }]} max={server.data.memory_total ?? bytesTop} format={bytes} />
+      <Graph
+        title="Network"
+        lines={[{ name: 'In', series: server.data.network.in }, { name: 'Out', series: server.data.network.out }]}
+        max={bytesTop}
+        format={rate}
+        note={server.data.network.container_only ? "Only what goes through Marineris's own container: the server's counters are not mounted in it." : ''}
+      />
+      {#each server.data.disks as disk (disk.name)}
+        <Graph title="Disk: {disk.name}" lines={[{ series: disk.used }]} max={disk.total ?? bytesTop} format={bytes} />
+      {/each}
     </div>
   {:else if !server.error}
     <p class="muted">Loading…</p>

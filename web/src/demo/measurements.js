@@ -1,5 +1,6 @@
 // Made-up measurements, with the shape of the server's (internal/measurements).
 const GIB = 1024 ** 3;
+const MIB = 1024 ** 2;
 const ROUND = 10; // seconds
 const DAY = 24 * 60; // minutes
 
@@ -16,6 +17,9 @@ const PERIODS = {
 const wave = (t, minutes, shift = 0) => Math.sin((t / (minutes * 60) + shift) * 2 * Math.PI);
 const cpuAt = (t) => 12 + 3 * wave(t, DAY, 0.7) + 3 * wave(t, 23) + 2 * wave(t, 5.3, 0.2) + 1.2 * wave(t, 1.1, 0.7);
 const memoryAt = (t) => (9.6 + 0.5 * wave(t, DAY, 0.6) + 0.3 * wave(t, 47) + 0.1 * wave(t, 7, 0.4)) * GIB;
+const inAt = (t) => (1.9 + 0.9 * wave(t, 17) + 0.5 * wave(t, 3.1, 0.3)) * MIB;
+const outAt = (t) => (0.7 + 0.3 * wave(t, 13, 0.5) + 0.2 * wave(t, 2.3)) * MIB;
+const diskAt = (t) => (212 + 0.4 * wave(t, 180)) * GIB;
 
 const mean = (values) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
 const range = (from, to, step) => Array.from({ length: Math.max(Math.ceil((to - from) / step), 0) }, (_, i) => from + i * step);
@@ -40,5 +44,11 @@ export function serverMeasurements(period, now = Date.now()) {
       highest: rows.flat().reduce((a, b) => Math.max(a, b)),
     };
   };
-  return { cpu: series(cpuAt), memory: series(memoryAt), memory_total: 32 * GIB };
+  return {
+    cpu: series(cpuAt),
+    memory: series(memoryAt),
+    memory_total: 32 * GIB,
+    network: { in: series(inAt), out: series(outAt), container_only: false },
+    disks: [{ name: 'Data', used: series(diskAt), total: 480 * GIB }],
+  };
 }
