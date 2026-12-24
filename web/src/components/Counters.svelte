@@ -17,9 +17,9 @@
 
 <ul class="small muted">
   {#each counters as [href, words] (href)}<li><a {href} use:link>{words}</a></li>{/each}
-  <li>Let's Encrypt CA: {overview.acme_staging ? 'Staging' : 'Production'}</li>
+  <li>Let's Encrypt: {overview.acme_staging ? 'Staging' : 'Production'}</li>
   <li>Marineris {overview.version}</li>
-  <li>Docker {overview.docker_ok ? 'reachable' : 'unreachable'}</li>
+  <li>Docker {overview.docker_ok ? 'OK' : 'unreachable'}</li>
 </ul>
 
 <style>

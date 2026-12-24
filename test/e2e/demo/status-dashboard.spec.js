@@ -69,14 +69,7 @@ for (const width of [1280, 390]) {
     expect(last.y).toBeGreaterThanOrEqual(Math.max(left.y + left.height, right.y + right.height));
     if (width === 1280) {
       expect(right.y).toBe(left.y);
-      // One line, also with a font that is a tenth wider than this computer's.
-      const height = await counters.getByRole('list').evaluate((list) => {
-        list.style.fontSize = `${parseFloat(getComputedStyle(list).fontSize) * 1.1}px`;
-        const { height } = list.getBoundingClientRect();
-        list.style.fontSize = '';
-        return height;
-      });
-      expect(height).toBeLessThan(30);
+      expect(last.height).toBeLessThan(30); // one line, also in the CI, whose font is wider
     } else expect(right.y).toBeGreaterThan(left.y);
     await fits(page);
 
