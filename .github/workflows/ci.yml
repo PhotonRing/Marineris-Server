@@ -5,7 +5,7 @@ name: CI
 #   documentation-only changes only run lint and secret scanning;
 # - from the release workflow, before images are published, unless the pull
 #   request already tested the same files (scripts/tested-tree.sh);
-# - weekly, with long fuzzing and repeated race tests (and the code-scanning baseline of main).
+# - weekly, with long fuzzing, repeated race and demo tests (and the code-scanning baseline of main).
 #
 # Jobs only run when the files they test changed (scripts/changed-areas.sh).
 # "CI result" sums them up: it is the check the main branch ruleset requires
@@ -32,7 +32,9 @@ permissions:
 concurrency:
   # github.workflow is the caller's name when the release workflow calls this one.
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # On a release branch, pushed to every few minutes, the run under way ends and
+  # only the newest push waits: cancelled each time, no run would tell anything.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-') }}
 
 env:
   NODE_VERSION: "26"
@@ -124,6 +126,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - name: The links of the documentation lead somewhere
+        run: node scripts/check-links.mjs
       - name: Web UI type check and build scripts' tests
         working-directory: web
         run: |
@@ -586,6 +590,39 @@ jobs:
       - env:
           TEST: ${{ matrix.test }}
         run: $TEST -count=5 -timeout 50m ./internal/api ./internal/configmgr ./internal/stacks ./internal/store
+
+  # A test that fails now and then passes most single runs: repeat them all.
+  repeated-demo:
+    name: "Weekly: repeated demo tests (${{ matrix.shard }}/3)"
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Build the demo
+        run: cd web && npm ci --no-audit --no-fund && npm run build:demo
+      - name: Run each test 20 times
+        working-directory: test/e2e
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          npx playwright test -c playwright.demo.config.js --repeat-each=20 --shard="$SHARD/3" --reporter=dot
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: repeated-demo-${{ matrix.shard }}
+          path: test/e2e/test-results-demo
 
   fuzz:
     name: "Weekly: extended fuzzing"
