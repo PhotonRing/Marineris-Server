@@ -7,7 +7,7 @@ import { seed } from './data.js';
 import { emailRoutes } from './email.js';
 import { emailError, emailShared } from './emails.js';
 import { crowdsec } from './crowdsec/index.js';
-import { serverMeasurements, serviceMeasurements, serviceUse } from './measurements.js';
+import { knownPeriod, measurements } from './measurements.js';
 import { oidcClients } from './oidc.js';
 import { overrides } from './override.js';
 import { parseYaml } from './yaml.js';
@@ -15,6 +15,7 @@ import { parseServices, editService, topVolumes } from './compose.js';
 import { checkStack, imagesOf, isReadable, lockedVolumes, volumesOf } from './policy.js';
 import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from './acceptance.js';
 import { askRegistry, checkState, imageToRun, isPinned, refusedSchedule, scheduleText } from './updatecheck.js';
+import { MEMORY_TOTAL, DISKS, PROCESSORS } from './usage.js';
 import { isUpdating } from '../lib/stackupdate.js';
 import { sharedText, titleError, visibleTextError } from '../lib/titles.js';
 
@@ -51,6 +52,7 @@ function applied(reason, components = ['caddy'], hasInputs = true) {
 
 const override = overrides({ db, ok, fail, notFound, audit, applied });
 const oidc = oidcClients({ db, ok, fail, notFound, audit, applied, unconfirmed, newID: () => nextId++, resolveAccess, admits, accessText });
+const history = measurements(db);
 const shield = crowdsec({ db, ok, fail, audit, applied, unconfirmed });
 
 const HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
@@ -221,17 +223,15 @@ function overview() {
   };
 }
 
-// Host metrics that move a little, like a real server.
-let cpu = 7;
+// The Hub's widgets: the same server as on the graphs of the Status dashboard.
 function stats() {
-  cpu = Math.min(95, Math.max(2, cpu + (Math.random() - 0.5) * 6));
-  const gib = 1024 ** 3;
+  const now = history.present();
   return {
     time: iso(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', utc_offset: -new Date().getTimezoneOffset() * 60,
-    hostname: 'homelab', cpu_percent: cpu, cpus: 8, load1: +(cpu / 12).toFixed(2),
-    mem_total: 32 * gib, mem_used: (9.4 + Math.random() * 0.3) * gib,
-    disk_total: 1800 * gib, disk_used: 1135 * gib,
-    net_rx_rate: 180000 + Math.random() * 220000, net_tx_rate: 40000 + Math.random() * 60000, net_host: true,
+    hostname: 'homelab', cpu_percent: now.cpu, cpus: PROCESSORS, load1: +((now.cpu * PROCESSORS) / 100).toFixed(2),
+    mem_total: MEMORY_TOTAL, mem_used: now.memory,
+    disk_total: DISKS.data, disk_used: now.disk,
+    net_rx_rate: now.in, net_tx_rate: now.out, net_host: true,
     uptime_seconds: (Date.now() - db.started) / 1000,
   };
 }
@@ -598,9 +598,10 @@ function automaticSkipped(s, services) {
   return pendingChanges(s) ? 'changes_not_applied' : undefined;
 }
 
-// Whether the service of a container has a page: same rule as servicesWithPage in
+// Whether a service has a page: same rule as servicesWithPage in
 // internal/api/measurements.go.
-const servicePage = (c) => !c.system && db.stacks.some((s) => s.name === c.stack && parseServices(s.compose).some((d) => d.name === c.service));
+const hasPage = (stack, service) => db.stacks.some((s) => s.name === stack && parseServices(s.compose).some((d) => d.name === service));
+const servicePage = (c) => !c.system && hasPage(c.stack, c.service);
 
 // Whose network a service uses instead of its own: same answer as
 // internal/measurements/network.go, for what a file can say.
@@ -632,26 +633,11 @@ function networkElsewhere(s, service) {
   return null;
 }
 
-// What every service used: those of the containers that run, once each, then those
-// removed from their stack. Same answer as internal/measurements/services.go.
-function servicesUse(period) {
-  const out = new Map();
-  for (const c of [...db.containers].sort((a, b) => a.name.localeCompare(b.name))) {
-    const [stack, name] = c.stack && c.service ? [c.stack, c.service] : ['', c.name];
-    if (c.state !== 'running' || out.has(`${stack}/${name}`)) continue;
-    const s = db.stacks.find((x) => x.name === stack);
-    const elsewhere = s ? networkElsewhere(s, name) : c.network_mode === 'host' ? { uses: 'server' } : null;
-    const use = serviceUse(stack ? `${s?.measured_as ?? stack}/${name}` : name, elsewhere, period, s?.measured_since);
-    if (!use) return null;
-    out.set(`${stack}/${name}`, { stack, name, container: c.name, running: true, system: !!c.system, service_page: servicePage(c), ...use });
-  }
-  for (const s of db.stacks) {
-    for (const { name, until } of s.removed ?? []) {
-      const use = serviceUse(`${s.measured_as ?? s.name}/${name}`, null, period, s.measured_since, until);
-      if (use.cpu.average !== null && !out.has(`${s.name}/${name}`)) out.set(`${s.name}/${name}`, { stack: s.name, name, container: '', running: false, system: false, service_page: false, ...use });
-    }
-  }
-  return [...out.values()];
+// Whose network a container uses instead of its own.
+function elsewhereOf(c) {
+  const s = db.stacks.find((x) => x.name === c.stack);
+  if (s && c.service) return networkElsewhere(s, c.service);
+  return c.network_mode === 'host' ? { uses: 'server' } : null;
 }
 
 const unknownPeriod = () => fail(400, 'invalid', 'period: must be 1h, 24h, 7d or 90d', { field: 'period' });
@@ -842,8 +828,8 @@ function logs(c) {
   const t = (s) => new Date(Date.now() - s * 1000).toISOString();
   if (c.name === 'marineris') {
     return [
-      `${t(900)} {"level":"INFO","msg":"listening","addr":":8080"}`,
-      `${t(600)} {"level":"INFO","msg":"configuration applied","component":"caddy","version":${db.history[0]?.id ?? 1}}`,
+      `${t(2270)} {"level":"INFO","msg":"listening","addr":":8080"}`,
+      `${t(2265)} {"level":"INFO","msg":"configuration applied","component":"caddy","version":${db.history[0]?.id ?? 1}}`,
       `${t(300)} {"level":"INFO","msg":"certificate status checked","hosts":${certificates().length}}`,
       `${t(5)} {"level":"INFO","msg":"login","user":"admin","method":"passkey"}`,
     ].join('\n');
@@ -960,13 +946,10 @@ const routes = [
   ['DELETE', '/api/routes/{id}/icon', (p) => { db.icons.delete(+p.id); const r = db.routes.find((x) => x.id === +p.id); if (r) Object.assign(r.hub, { has_icon: false, icon_link: '' }); return ok({ ok: true }); }],
 
   ['GET', '/api/overview', () => ok(overview())],
-  ['GET', '/api/measurements/server', (p, b, q) => {
-    const server = serverMeasurements(q.get('period'));
-    return server ? ok(server) : unknownPeriod();
-  }],
+  ['GET', '/api/measurements/server', (p, b, q) => (knownPeriod(q.get('period')) ? ok(history.server(q.get('period'))) : unknownPeriod())],
   ['GET', '/api/measurements/services', (p, b, q) => {
-    const services = servicesUse(q.get('period'));
-    return services ? ok({ services }) : unknownPeriod();
+    if (!knownPeriod(q.get('period'))) return unknownPeriod();
+    return ok({ services: history.services(q.get('period'), elsewhereOf).map((v) => ({ ...v, service_page: !v.system && hasPage(v.stack, v.name) })) });
   }],
   ['GET', '/api/settings', () => ok(db.settings)],
   ['PUT', '/api/settings', (p, b) => {
@@ -1124,9 +1107,7 @@ const routes = [
   ['GET', '/api/containers/{id}/measurements', (p, b, q) => {
     const c = db.containers.find((x) => x.name === p.id);
     if (!c) return fail(404, 'not_found', 'there is no container with this name');
-    const of = c.stack && c.service ? `${c.stack}/${c.service}` : c.name;
-    const service = serviceMeasurements(of, c.state === 'running', c.network_mode === 'host' ? { uses: 'server' } : null, q.get('period'));
-    return service ? ok(service) : unknownPeriod();
+    return knownPeriod(q.get('period')) ? ok(history.service(c, elsewhereOf(c), q.get('period'))) : unknownPeriod();
   }],
   ['POST', '/api/containers/{id}/{action}', (p) => {
     const c = db.containers.find((x) => x.name === p.id);
@@ -1156,7 +1137,7 @@ const routes = [
     if (b.name === OWN_PROJECT) return reservedName();
     if (db.stacks.some((s) => s.name === b.name)) return fail(409, 'conflict', `a stack named "${b.name}" already exists`);
     if (!/^services:/m.test(b.compose || '')) return fail(400, 'bad_request', 'compose: the file must define services');
-    const s = { name: b.name, compose: b.compose, env: b.env || '', acceptances: [], created_at: iso(), updated_at: iso(), deployed_at: null, measured_since: Date.now() };
+    const s = { name: b.name, compose: b.compose, env: b.env || '', acceptances: [], created_at: iso(), updated_at: iso(), deployed_at: null };
     db.stacks.push(s);
     audit('stack.create', s.name);
     return ok(stackDetail(s));
@@ -1213,7 +1194,7 @@ const routes = [
     }
     for (const [k, v] of [...db.serviceIcons]) if (k.startsWith(`${from}/`)) { db.serviceIcons.delete(k); db.serviceIcons.set(to + k.slice(from.length), v); }
     for (const v of db.volumes) if (v.stack === from) v.stack = to;
-    s.measured_as ??= from; // its history follows it
+    history.rename(from, to);
     s.name = to;
     for (const r of db.routes) if (r.hub.icon_link === from || r.hub.icon_link?.startsWith(`${from}/`)) r.hub.icon_link = to + r.hub.icon_link.slice(from.length);
     audit('stack.rename', from, `renamed to ${to}`);
@@ -1249,9 +1230,9 @@ const routes = [
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s) return notFound();
     if (!parseServices(s.compose).some((d) => d.name === p.service)) return fail(404, 'not_found', 'no such service in this stack');
-    const measured = db.containers.some((c) => c.stack === p.name && c.service === p.service);
-    const service = serviceMeasurements(`${s.measured_as ?? p.name}/${p.service}`, measured, measured ? networkElsewhere(s, p.service) : null, q.get('period'), s.measured_since);
-    return service ? ok(service) : unknownPeriod();
+    if (!knownPeriod(q.get('period'))) return unknownPeriod();
+    const deployed = db.containers.some((c) => c.stack === s.name && c.service === p.service);
+    return ok(history.service({ stack: s.name, service: p.service }, deployed ? networkElsewhere(s, p.service) : null, q.get('period')));
   }],
   ['PUT', '/api/stacks/{name}/services/{service}', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
@@ -1339,6 +1320,7 @@ const routes = [
     const locked = lockedOut(s);
     if (locked) return locked;
     db.stacks = db.stacks.filter((x) => x.name !== p.name);
+    history.forget(p.name);
     db.containers = db.containers.filter((c) => c.stack !== p.name);
     const kept = q.get('volumes') === 'true' ? removeVolumesOf(p.name) : [];
     audit('stack.delete', p.name);
@@ -1623,7 +1605,9 @@ export async function handle(method, url, body) {
     const params = Object.fromEntries(r.names.map((n, i) => [n, decodeURIComponent(m[i + 1])]));
     const open = path === '/api/meta' || path === '/api/visitors/hub' || path.startsWith('/api/branding/') && method === 'GET' || path === '/api/health' || path.startsWith('/api/auth/login') || path === '/api/auth/passkey/begin';
     if (!open && !db.session) return unauthenticated();
-    return crossesUpdate(method, r.pattern, params) || r.fn(params, body || {}, new URLSearchParams(qs));
+    const answer = crossesUpdate(method, r.pattern, params) || r.fn(params, body || {}, new URLSearchParams(qs));
+    history.observe();
+    return answer;
   }
   return notFound();
 }

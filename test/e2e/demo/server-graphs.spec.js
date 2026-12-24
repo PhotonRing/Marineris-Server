@@ -7,6 +7,8 @@ const readout = (page, title) => graph(page, title).locator('.graph-readout');
 async function open(page) {
   await page.goto('./#/dashboard');
   await expect(page.getByRole('slider', { name: 'Processor, value by value' })).toBeVisible();
+  // The notices push the graphs down when they come.
+  await expect(page.getByRole('region', { name: 'Suggestions' })).toBeVisible();
 }
 
 for (const width of [1280, 390]) {
@@ -29,9 +31,9 @@ for (const width of [1280, 390]) {
         for (const path of await paths.all()) expect((await path.getAttribute('d')).match(/M/g)).toHaveLength(2);
       }
       await expect(graph(page, 'Processor').locator('.graph-scale')).toHaveText('100 %50 %0 %');
-      await expect(graph(page, 'Memory').locator('.graph-scale')).toHaveText('32 GB16 GB0 B');
-      await expect(graph(page, 'Disk: Data').locator('.graph-scale')).toHaveText('480 GB240 GB0 B');
-      await expect(graph(page, 'Disk: Backup').locator('.graph-scale')).toHaveText('1.8 TB931.5 GB0 B');
+      await expect(graph(page, 'Memory').locator('.graph-scale')).toHaveText('32 GB16 GB0 GB');
+      await expect(graph(page, 'Disk: Data').locator('.graph-scale')).toHaveText('480 GB240 GB0 GB');
+      await expect(graph(page, 'Disk: Backup').locator('.graph-scale')).toHaveText('1.8 TB0.9 TB0 TB');
       // The two lines differ by more than their colour.
       const dashes = await graph(page, 'Network').getByRole('img').locator('path').evaluateAll((l) => l.map((p) => getComputedStyle(p).strokeDasharray));
       expect(dashes[0]).toBe('none');
@@ -110,6 +112,7 @@ test('a value and its time are read under the pointer, in the time zone of the b
   const page = await context.newPage();
   await open(page);
   const slider = graph(page, 'Processor').getByRole('slider');
+  await slider.scrollIntoViewIfNeeded();
   const box = await slider.boundingBox();
   await expect(readout(page, 'Processor')).toHaveCount(0);
   await page.mouse.move(box.x + box.width - 1, box.y + 20);
@@ -179,6 +182,7 @@ async function refresh(page) {
 test('a refresh does not disturb a reading with the pointer', async ({ page }) => {
   await page.clock.install();
   await open(page);
+  await graph(page, 'Processor').getByRole('slider').scrollIntoViewIfNeeded();
   const box = await graph(page, 'Processor').getByRole('slider').boundingBox();
   await page.mouse.move(box.x + box.width / 4, box.y + 20);
   const cross = graph(page, 'Processor').locator('.graph-cross');

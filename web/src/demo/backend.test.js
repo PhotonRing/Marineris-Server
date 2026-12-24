@@ -144,25 +144,49 @@ test('the services that share a network follow', async (t) => {
 
 test('the measurements follow a renamed stack, and a new one of its former name starts clean', async (t) => {
   const handle = await demo(t);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 5, 18, 14) });
   const jellyfin = async (stack) => (await handle('GET', `/api/stacks/${stack}/services/jellyfin/measurements?period=90d`)).data;
+  const server = async () => (await handle('GET', '/api/measurements/server?period=90d')).data.memory;
   const known = (s) => s.values.filter((v) => v !== null).length;
   const before = await jellyfin('media');
+  const whole = await server();
   assert.ok(known(before.memory) > 300);
-  const { compose } = (await handle('GET', '/api/stacks/media')).data;
+  const compose = 'services:\n  jellyfin:\n    image: jellyfin/jellyfin:10.11\n';
   await handle('POST', '/api/stacks/media/rename', { name: 'films' });
-  const after = await jellyfin('films');
-  assert.equal(after.memory_limit, before.memory_limit);
-  assert.deepEqual(after.memory.values.slice(0, 300), before.memory.values.slice(0, 300));
+  assert.deepEqual(await jellyfin('films'), before);
 
   assert.equal((await handle('POST', '/api/stacks', { name: 'media', compose })).status, 200);
   assert.equal(known((await jellyfin('media')).memory), 0);
   await handle('POST', '/api/stacks/media/deploy');
-  assert.ok(known((await jellyfin('media')).memory) <= 1);
+  assert.equal(known((await jellyfin('media')).memory), 1);
 
   assert.equal((await handle('DELETE', '/api/stacks/films')).status, 200);
+  // What it used was used: the server's history stays.
+  assert.deepEqual((await server()).values.slice(0, 350), whole.values.slice(0, 350));
   assert.equal((await handle('POST', '/api/stacks', { name: 'films', compose })).status, 200);
   await handle('POST', '/api/stacks/films/deploy');
-  assert.ok(known((await jellyfin('films')).memory) <= 1);
+  assert.equal(known((await jellyfin('films')).memory), 1);
+});
+
+test('a service that is stopped keeps its history, and goes on once started', async (t) => {
+  const handle = await demo(t);
+  const start = Date.UTC(2026, 5, 18, 14);
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  const graph = async () => (await handle('GET', '/api/stacks/media/services/jellyfin/measurements?period=1h')).data.cpu;
+  const use = async () => (await handle('GET', '/api/measurements/services?period=1h')).data.services.find((s) => s.name === 'jellyfin');
+  await handle('POST', '/api/stacks/media/services/jellyfin/stop');
+  t.mock.timers.setTime(start + 60_000);
+  const stopped = await graph();
+  assert.equal(stopped.current, null);
+  assert.deepEqual(stopped.values.slice(-6), Array(6).fill(null));
+  assert.ok(stopped.average > 0);
+  const listed = await use();
+  assert.deepEqual([listed.running, listed.cpu.current, listed.container, listed.service_page], [false, null, 'jellyfin', true]);
+  await handle('POST', '/api/stacks/media/services/jellyfin/start');
+  t.mock.timers.setTime(start + 120_000);
+  const again = await graph();
+  assert.ok(again.current > 0);
+  assert.equal(again.values.slice(-12).filter((v) => v === null).length, 5);
 });
 
 test('a stack deleted with its volumes leaves those another stack uses, and tells', async (t) => {
@@ -192,4 +216,80 @@ test('what the services use agrees with their graphs', async (t) => {
     if (plex) assert.deepEqual([plex.cpu.current, plex.container, plex.service_page], [null, '', false]);
   }
   assert.equal((await handle('GET', '/api/measurements/services?period=2h')).status, 400);
+});
+
+const sum = (values) => values.reduce((a, b) => a + b, 0);
+const near = (a, b, share, what) => assert.ok(Math.abs(a - b) <= Math.abs(b) * share, `${what}: ${a}, ${b}`);
+
+test('the services add up to no more than the server, at any time of the day', async (t) => {
+  const handle = await demo(t);
+  const start = Date.UTC(2026, 5, 18);
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  for (const hour of [0, 4, 14, 21]) {
+    t.mock.timers.setTime(start + hour * 3600_000);
+    for (const period of ['1h', '24h', '7d', '90d']) {
+      const server = (await handle('GET', `/api/measurements/server?period=${period}`)).data;
+      const { services } = (await handle('GET', `/api/measurements/services?period=${period}`)).data;
+      const now = (of) => sum(services.filter((s) => s.running).map(of));
+      for (const [figure, most] of [['cpu', 100], ['memory', server.memory_total]]) {
+        const total = now((s) => s[figure].current);
+        assert.ok(total > 0 && total < server[figure].current, `${figure}, ${period}, ${hour} h`);
+        assert.ok(server[figure].highest < most);
+      }
+      for (const way of ['in', 'out']) assert.ok(now((s) => s.network[way] ?? 0) < server.network[way].current, `${way}, ${period}, ${hour} h`);
+      // Point by point, with all their graphs.
+      const graphs = await Promise.all(services.filter((s) => s.container).map(async (s) => (await handle('GET', `/api/containers/${s.container}/measurements?period=${period}`)).data));
+      server.cpu.values.forEach((value, i) => value !== null && assert.ok(sum(graphs.map((g) => g.cpu.values[i])) < value, `point ${i}, ${period}`));
+    }
+  }
+});
+
+test('the periods agree on the time they share', async (t) => {
+  const handle = await demo(t);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 5, 18, 14) });
+  const server = async (period) => (await handle('GET', `/api/measurements/server?period=${period}`)).data;
+  const [hour, day, week, quarter] = await Promise.all(['1h', '24h', '7d', '90d'].map(server));
+  const mean = (s, from, to) => {
+    const values = s.values.filter((v, i) => v !== null && Date.parse(s.start) + i * s.step * 1000 >= from && Date.parse(s.start) + i * s.step * 1000 < to);
+    return sum(values) / values.length;
+  };
+  const now = Date.now();
+  for (const [name, of] of [['cpu', (s) => s.cpu], ['memory', (s) => s.memory], ['received', (s) => s.network.in], ['sent', (s) => s.network.out], ['backup', (s) => s.disks[1].used]]) {
+    for (const s of [day, week, quarter]) assert.equal(of(s).current, of(hour).current, name);
+    near(mean(of(day), now - 3000_000, now), mean(of(hour), now - 3000_000, now), 0.03, `${name}, the last 50 minutes`);
+    near(mean(of(week), now - 20 * 3600_000, now), mean(of(day), now - 20 * 3600_000, now), 0.05, `${name}, the last 20 hours`);
+    near(mean(of(quarter), now - 6 * 86400_000, now), mean(of(week), now - 6 * 86400_000, now), 0.05, `${name}, the last 6 days`);
+  }
+});
+
+test('the history tells the same story at each load', async (t) => {
+  // A Thursday, at 14:00 where the visitor is.
+  const now = new Date(2026, 5, 18, 14).getTime();
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const [handle, other] = [await demo(t), await demo(t)];
+  const server = async (period) => (await handle('GET', `/api/measurements/server?period=${period}`)).data;
+  for (const period of ['1h', '24h', '7d', '90d']) assert.deepEqual((await other('GET', `/api/measurements/server?period=${period}`)).data, await server(period));
+  const at = (s, date) => s.values[Math.round((date - Date.parse(s.start)) / 1000 / s.step)];
+  const gaps = (s) => s.values.filter((v) => v === null).length;
+
+  const [hour, day, week, quarter] = [await server('1h'), await server('24h'), await server('7d'), await server('90d')];
+  // Marineris restarted within the hour, the whole server three days ago.
+  assert.equal(gaps(hour.cpu), 12);
+  assert.ok(gaps(week.cpu) >= 2 && gaps(week.cpu) <= 4);
+  // The backup of last night, then a disk that fills up night after night.
+  const night = (h, m = 0) => new Date(2026, 5, 18, h, m);
+  assert.ok(at(day.cpu, night(3, 45)) > 2 * at(day.cpu, night(2, 45)));
+  assert.ok(at(day.disks[1].used, night(5)) > at(day.disks[1].used, night(3)));
+  const [first, last] = [quarter.disks[1].used.values[0], quarter.disks[1].used.current];
+  assert.ok(first < 0.6 * quarter.disks[1].total && last > 0.85 * quarter.disks[1].total && last < quarter.disks[1].total);
+  // The memory on Sunday, and busier evenings than nights.
+  assert.ok(at(week.memory, new Date(2026, 5, 14, 17)) > 1.8 * at(week.memory, new Date(2026, 5, 14, 11)));
+  const daily = (h) => sum([12, 13, 14, 16, 17].map((d) => at(week.cpu, new Date(2026, 5, d, h, 30))));
+  assert.ok(daily(21) > 1.3 * daily(6));
+});
+
+test('the first page of the demo has one Alert, next to Suggestions', async (t) => {
+  const { alerts, suggestions } = (await (await demo(t))('GET', '/api/overview')).data;
+  assert.equal(alerts.length, 1);
+  assert.equal(suggestions.length, 2);
 });

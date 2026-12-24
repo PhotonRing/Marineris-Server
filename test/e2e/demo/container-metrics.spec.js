@@ -25,7 +25,7 @@ for (const width of [1280, 390]) {
       await expect(dialog(page).getByRole('heading', { name: 'Metrics · marineris' })).toBeVisible();
       await expect(img(page, /^Processor from .* Now: [\d.]+ %\. Average: [\d.]+ %\. Highest: [\d.]+ %\.$/)).toBeVisible();
       await expect(img(page, /^Memory from .* Limit: 512\.0 MB\.$/)).toBeVisible();
-      await expect(img(page, /^Network from .* In: now [\d.]+ KB\/s/)).toBeVisible();
+      await expect(img(page, /^Network from .* In: now [\d.]+ [KM]?B\/s/)).toBeVisible();
       await expect(dialog(page)).not.toContainText('added up');
       expect(page.url()).toMatch(/#\/containers\/marineris\/metrics$/);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -42,6 +42,13 @@ for (const width of [1280, 390]) {
     await expect(dialog(page)).toContainText('The 2 containers of the service worker, in the Compose project photos, added up: photos-worker-1, photos-worker-2.');
     await expect(img(page, /^Memory from /)).toBeVisible();
     await shot(page, 'container-metrics-project');
+    // The two ends of the axis stay side by side, dates included.
+    await dialog(page).getByRole('radio', { name: '24 hours', exact: true }).check();
+    const ends = graph(page, 'Memory').locator('.graph-times span');
+    await expect(ends.first()).toContainText(/\d+, /);
+    const [from, to] = await Promise.all([ends.first(), ends.last()].map((end) => end.boundingBox()));
+    expect(to.y).toBe(from.y);
+    expect(to.x).toBeGreaterThan(from.x + from.width);
     await page.goto('./#/containers/home-assistant/metrics');
     await expect(graph(page, 'Network')).toContainText("No figures of its own: it uses the server's network.");
     await expect(img(page, /^Processor from /)).toBeVisible();
