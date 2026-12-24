@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 import { changeSettings, shot, watch } from './helpers.js';
 
 const notice = (page) => page.getByRole('region', { name: 'New version of Marineris' });
-const dashboard = (page) => page.getByRole('navigation').getByRole('link', { name: 'Dashboard', exact: true });
+const dashboard = (page) => page.getByRole('navigation').getByRole('link', { name: 'Status dashboard', exact: true });
 const TOLD = 'A new version of Marineris is available';
 
 for (const width of [1280, 390]) {

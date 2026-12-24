@@ -53,7 +53,7 @@ test('setup wizard', async ({ page }) => {
   // The hub is the default home page.
   await expect(page.getByRole('heading', { level: 2, name: 'Marineris' })).toBeVisible();
   await expect(page.getByText('No apps yet')).toBeVisible();
-  await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await page.getByRole('link', { name: 'Status dashboard', exact: true }).click();
   await expect(page.getByText(/staging CA/)).toBeVisible();
   expect(problems).toEqual([]);
 });
@@ -61,7 +61,7 @@ test('setup wizard', async ({ page }) => {
 test('every page renders without errors or CSP violations', async ({ page }) => {
   const problems = watchConsole(page);
   await login(page);
-  for (const name of ['Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'CrowdSec', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
+  for (const name of ['Status dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'CrowdSec', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
     await page.getByRole('link', { name, exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   }
@@ -409,7 +409,7 @@ test('Trusted addresses while CrowdSec does not answer: nothing is guessed, and 
   expect(problems).toEqual([]);
 });
 
-test('the Dashboard and the CrowdSec page say why CrowdSec cannot be asked, or that compose.yml is old', async ({ page }) => {
+test('the Status dashboard and the CrowdSec page say why CrowdSec cannot be asked, or that compose.yml is old', async ({ page }) => {
   const problems = watchConsole(page);
   await login(page);
   await failuresOnThePage(page);
@@ -417,7 +417,7 @@ test('the Dashboard and the CrowdSec page say why CrowdSec cannot be asked, or t
   expect(problems).toEqual([]);
 });
 
-test('with an old compose.yml, the Dashboard and the Stacks pages say what Updates need', async ({ page }) => {
+test('with an old compose.yml, the Status dashboard and the Stacks pages say what Updates need', async ({ page }) => {
   const problems = watchConsole(page);
   await login(page);
   await updatesNeedTheNewCompose(page);

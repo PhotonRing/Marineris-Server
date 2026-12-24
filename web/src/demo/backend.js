@@ -184,13 +184,35 @@ function certificates() {
   });
 }
 
+// What is wrong, then what could be better (internal/api/notices.go).
+function notices() {
+  const { settings: st, domains, profiles } = db;
+  const alerts = db.stacks.filter((s) => s.automatic_failure).map((s) => ({
+    level: 'warning', message: `The last Automatic update of the stack ${s.name} failed.`, link: `/stacks/${s.name}`,
+    code: 'automatic_update_failed', stack: s.name, update: s.automatic_failure,
+  }));
+  const suggestions = [];
+  const suggest = (message, link, more) => suggestions.push({ level: 'info', message, link, ...more });
+  const news = newVersion();
+  if (news) suggest(`Marineris ${news.version} is available. This server runs ${news.installed}.`, news.upgrade_runbook, { code: 'new_version', new_version: news });
+  if (st.acme_staging && !st.acme_directory) suggest("Certificates come from the Let's Encrypt staging CA (not trusted by browsers). Switch to production in Settings once everything works.", '/settings');
+  if (!domains.length) suggest('Add your first domain to start serving routes.', '/domains');
+  if (!st.ui_host) suggest('The Marineris web interface is only reachable through the SSH tunnel. Set a public UI host in Settings.', '/settings');
+  else if (!domains.some((d) => st.ui_host === d.name || st.ui_host.endsWith(`.${d.name}`))) suggest(`The public UI host ${st.ui_host} is not served yet: add its domain.`, '/domains');
+  if (!st.ui_protect_with_authelia) suggest('The public Marineris web interface is not protected by Authelia.', '/settings');
+  for (const p of profiles) {
+    if (!p.last_test_at) suggest(`DNS profile "${p.name}" has never been tested.`, '/dns');
+    else if (!p.last_test_ok) alerts.push({ level: 'warning', message: `DNS profile "${p.name}" failed its last test.`, link: '/dns' });
+  }
+  return { alerts, suggestions };
+}
+
+// The version to announce, or null.
+const newVersion = () => (db.settings.update_check_enabled ? db.newVersion : null);
+
 function overview() {
-  const alerts = [];
-  if (db.settings.acme_staging) alerts.push({ level: 'warning', message: "Certificates come from the Let's Encrypt staging CA (not trusted by browsers). Switch to production in Settings once everything works.", link: '/settings' });
-  for (const p of db.profiles) if (p.last_test_at && !p.last_test_ok) alerts.push({ level: 'error', message: `DNS profile "${p.name}" failed its last test.`, link: '/dns' });
   return {
-    acme_staging: db.settings.acme_staging, alerts,
-    automatic_failures: db.stacks.filter((s) => s.automatic_failure).map((s) => ({ stack: s.name, update: s.automatic_failure })),
+    ...notices(), acme_staging: db.settings.acme_staging,
     containers: { running: db.containers.filter((c) => c.state === 'running').length, total: db.containers.length },
     dns_profiles: db.profiles.length, docker_ok: true, domains: db.domains.length,
     routes: { enabled: db.routes.filter((r) => r.enabled).length, total: db.routes.length },
@@ -831,7 +853,7 @@ const routes = [
     return ok({ user: db.user, csrf_token: 'demo', method: 'totp' });
   }],
   ['POST', '/api/auth/passkey/begin', () => notInDemo('Signing in with a passkey')],
-  ['GET', '/api/auth/session', () => (db.session ? ok({ ...db.session, ...override.suspended(), new_version: db.settings.update_check_enabled ? db.newVersion : null }) : unauthenticated())],
+  ['GET', '/api/auth/session', () => (db.session ? ok({ ...db.session, ...override.suspended(), new_version: newVersion() }) : unauthenticated())],
   ['POST', '/api/auth/logout', () => { db.session = null; return ok({ ok: true }); }],
   ['POST', '/api/auth/reauth', () => { confirmedAt = Date.now(); return ok({ ok: true }); }],
 

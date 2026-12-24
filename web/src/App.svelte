@@ -53,7 +53,7 @@
   // admin are for Administrators only (the API refuses everyone else too).
   const pages = [
     { path: '/hub', label: 'Hub', icon: House, component: Hub },
-    { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, component: Dashboard, admin: true },
+    { path: '/dashboard', label: 'Status dashboard', icon: LayoutDashboard, component: Dashboard, admin: true },
     { section: 'Workloads', admin: true },
     { path: '/containers', label: 'Containers', icon: Box, component: Containers, admin: true },
     { path: '/stacks', label: 'Stacks', icon: Layers, component: Stacks, admin: true },
