@@ -103,8 +103,7 @@ func (h *History) readContainers(ctx context.Context, serverMemory *uint64) map[
 			running = append(running, c)
 		}
 	}
-	elsewhere := networksElsewhere(all)
-	h.elsewhere.Store(&elsewhere)
+	h.keepNetworks(networksElsewhere(all))
 	now := h.usages(ctx, running)
 
 	out := map[subject]used{}
@@ -118,6 +117,9 @@ func (h *History) readContainers(ctx context.Context, serverMemory *uint64) map[
 			one = useOf(u, serverMemory)
 			if known {
 				one.cpu = cpuShare(before, u)
+			}
+			// In the namespace of another container, Docker gives the counters of that one.
+			if known && hasOwnNetwork(c) {
 				one.netIn, one.netOut = netRates(before, u)
 			}
 		} else if known {

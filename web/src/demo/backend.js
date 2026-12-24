@@ -1130,7 +1130,7 @@ const routes = [
     if (b.name === OWN_PROJECT) return reservedName();
     if (db.stacks.some((s) => s.name === b.name)) return fail(409, 'conflict', `a stack named "${b.name}" already exists`);
     if (!/^services:/m.test(b.compose || '')) return fail(400, 'bad_request', 'compose: the file must define services');
-    const s = { name: b.name, compose: b.compose, env: b.env || '', acceptances: [], created_at: iso(), updated_at: iso(), deployed_at: null };
+    const s = { name: b.name, compose: b.compose, env: b.env || '', acceptances: [], created_at: iso(), updated_at: iso(), deployed_at: null, measured_since: Date.now() };
     db.stacks.push(s);
     audit('stack.create', s.name);
     return ok(stackDetail(s));
@@ -1187,6 +1187,7 @@ const routes = [
     }
     for (const [k, v] of [...db.serviceIcons]) if (k.startsWith(`${from}/`)) { db.serviceIcons.delete(k); db.serviceIcons.set(to + k.slice(from.length), v); }
     for (const v of db.volumes) if (v.stack === from) v.stack = to;
+    s.measured_as ??= from; // its history follows it
     s.name = to;
     for (const r of db.routes) if (r.hub.icon_link === from || r.hub.icon_link?.startsWith(`${from}/`)) r.hub.icon_link = to + r.hub.icon_link.slice(from.length);
     audit('stack.rename', from, `renamed to ${to}`);
@@ -1223,7 +1224,7 @@ const routes = [
     if (!s) return notFound();
     if (!parseServices(s.compose).some((d) => d.name === p.service)) return fail(404, 'not_found', 'no such service in this stack');
     const measured = db.containers.some((c) => c.stack === p.name && c.service === p.service);
-    const service = serviceMeasurements(`${p.name}/${p.service}`, measured, measured ? networkElsewhere(s, p.service) : null, q.get('period'));
+    const service = serviceMeasurements(`${s.measured_as ?? p.name}/${p.service}`, measured, measured ? networkElsewhere(s, p.service) : null, q.get('period'), s.measured_since);
     return service ? ok(service) : unknownPeriod();
   }],
   ['PUT', '/api/stacks/{name}/services/{service}', (p, b) => {

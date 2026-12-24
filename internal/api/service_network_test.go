@@ -49,6 +49,23 @@ func TestTheNetworkOfAService(t *testing.T) {
 	}
 }
 
+// Docker gives a container in the namespace of another the counters of that one:
+// its traffic would be counted twice.
+func TestTheTrafficOfAnotherIsNotCountedTwice(t *testing.T) {
+	t.Parallel()
+	m := newMeasuredStacks(t)
+	mustDo(t, m.admin, "POST", "/api/stacks", map[string]any{"name": "shows", "compose": "services:\n  browser:\n    image: nginx\n"})
+	m.runs(docker.Container{Name: "browser", Stack: "shows", Service: "browser", NetworkMode: "container:" + jellyfin})
+	for _, in := range []uint64{1000, 3000} {
+		m.carried("browser", in, in)
+		m.carries(jellyfin, in, in)
+	}
+	wantPoints(t, "its own", m.service("media", "jellyfin").Network.In, "-", "200.0")
+	got := m.service("shows", "browser").Network
+	wantPoints(t, "in", got.In, "-", "-")
+	wantPoints(t, "out", got.Out, "-", "-")
+}
+
 // The network's counters may already be above those of before the restart.
 func TestARestartGivesNoNetworkPoint(t *testing.T) {
 	t.Parallel()
