@@ -24,7 +24,8 @@ type Usage struct {
 	Memory uint64
 	// MemoryLimit is the server's memory for a container without a limit.
 	MemoryLimit uint64
-	// HasNetwork: the container has a network of its own. NetIn and NetOut are
+	// HasNetwork: Docker gives figures, those of the other container for one
+	// in its namespace. NetIn and NetOut are
 	// the bytes that went through all its networks since its start.
 	HasNetwork    bool
 	NetIn, NetOut uint64

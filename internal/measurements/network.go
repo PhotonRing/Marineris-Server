@@ -9,7 +9,7 @@ import (
 )
 
 // Elsewhere tells where the traffic of a service without a network of its own is
-// counted: Docker gives no figure for it.
+// counted: Docker gives no figure for it, or those of the other container.
 type Elsewhere struct {
 	Uses NetworkUsed `json:"uses"`
 	// Container is the name of the container whose network is used, and Stack and

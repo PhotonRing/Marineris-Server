@@ -118,6 +118,9 @@ func (h *History) readContainers(ctx context.Context, serverMemory *uint64) map[
 			one = useOf(u, serverMemory)
 			if known {
 				one.cpu = cpuShare(before, u)
+			}
+			// In the namespace of another container, Docker gives the counters of that one.
+			if known && hasOwnNetwork(c) {
 				one.netIn, one.netOut = netRates(before, u)
 			}
 		} else if known {
