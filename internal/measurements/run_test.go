@@ -35,10 +35,7 @@ func TestARoundEveryTenSecondsUntilItIsClosed(t *testing.T) {
 			}
 			return 50 * time.Millisecond
 		}}
-		h, err := Open(t.Context(), filepath.Join(t.TempDir(), "m.db"), host, slog.New(slog.NewTextHandler(io.Discard, nil)))
-		if err != nil {
-			t.Fatal(err)
-		}
+		h := New(t.Context(), filepath.Join(t.TempDir(), "m.db"), host, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		time.Sleep(3 * time.Second) // Marineris starts between two rounds
 		from := time.Now().Add(-3 * time.Second)
 		h.Start()

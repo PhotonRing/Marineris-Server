@@ -6,14 +6,10 @@ package measurements
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"log/slog"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
-
-	_ "modernc.org/sqlite" // database/sql driver
 
 	"github.com/photonring/marineris-server/internal/sysinfo"
 )
@@ -22,25 +18,19 @@ import (
 // the multiple of step nearest to its round.
 const step = 10 * time.Second
 
-// Period is how far back a series goes.
-type Period string
-
-const Hour Period = "1h"
-
-// ParsePeriod reads the name of a Period.
-func ParsePeriod(s string) (Period, error) {
-	if s != string(Hour) {
-		return "", fmt.Errorf("must be %s", Hour)
-	}
-	return Period(s), nil
-}
-
 // Series is one figure over a Period, up to the last round.
 type Series struct {
 	Start time.Time `json:"start"`
 	Step  int       `json:"step"` // seconds between two values
-	// Values has nil where nothing was measured.
+	// Values has nil where nothing was measured. Each is the average of the
+	// step that begins at its time; the last step may still be under way.
 	Values []*float64 `json:"values"`
+
+	Current *float64 `json:"current"` // at the last round
+	Average *float64 `json:"average"`
+	// Highest is that of the rows the Period is read from: over 7 or 90 days, it
+	// is an average of 1 or 15 minutes.
+	Highest *float64 `json:"highest"`
 }
 
 // Server is the history of the whole server.
@@ -48,7 +38,7 @@ type Server struct {
 	CPU    Series `json:"cpu"`    // percent of all the processors
 	Memory Series `json:"memory"` // bytes used
 	// MemoryTotal is the last one known of the Period.
-	MemoryTotal *uint64 `json:"memory_total"`
+	MemoryTotal *float64 `json:"memory_total"`
 }
 
 // Host gives the server's figures since it was last asked.
@@ -58,12 +48,19 @@ type Host interface {
 
 // History measures, keeps and gives back.
 type History struct {
-	db   *sql.DB
+	path string
 	host Host
 	log  *slog.Logger
 
-	// round orders the rounds.
+	// mu guards what follows, and the file.
+	mu     sync.Mutex
+	db     *sql.DB // nil when it is not open
+	closed bool
+
+	// round orders the rounds, and guards failing.
 	round sync.Mutex
+	// failing: the last round could not be written.
+	failing bool
 	// last is the slot of the last round, in Unix seconds; 0 before the first.
 	last atomic.Int64
 
@@ -71,43 +68,31 @@ type History struct {
 	stopped chan struct{}
 }
 
-// Each subject has its samples; the server is the only one so far.
-const (
-	schema = `
-CREATE TABLE IF NOT EXISTS samples (
-	subject      INTEGER NOT NULL,
-	time         INTEGER NOT NULL, -- Unix seconds
-	cpu          REAL,
-	memory       INTEGER,
-	memory_total INTEGER,
-	PRIMARY KEY (subject, time)
-) WITHOUT ROWID;`
+// theServer is the subject that stands for the whole server.
+const theServer = 0
 
-	theServer = 0
-)
+// New keeps the history in the file at path, created if needed. Nothing that is
+// wrong with this file is an error here: it is logged, and tried again at each
+// round. Nothing is measured before Start or Round.
+func New(ctx context.Context, path string, host Host, log *slog.Logger) *History {
+	h := &History{path: path, host: host, log: log}
+	h.round.Lock()
+	defer h.round.Unlock()
+	h.report(ctx, h.use(ctx, func(*sql.DB) error { return nil }))
+	return h
+}
 
-// Open opens the file at path, and creates it if needed. Nothing is measured
-// before Start or Round.
-func Open(ctx context.Context, path string, host Host, log *slog.Logger) (*History, error) {
-	// Before SQLite does it: the files it puts next to this one have its mode.
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600) //nolint:gosec // path from process configuration
-	if err != nil {
-		return nil, err
+// report logs a failure once, until the file works again.
+func (h *History) report(ctx context.Context, err error) {
+	switch {
+	case ctx.Err() != nil: // Marineris is stopping
+	case err != nil && !h.failing:
+		h.failing = true
+		h.log.Error("the measurements cannot be written: they are missing until it works again", "err", err)
+	case err == nil && h.failing:
+		h.failing = false
+		h.log.Info("the measurements are written again")
 	}
-	f.Close()
-	if err := os.Chmod(path, 0o600); err != nil {
-		return nil, err
-	}
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(1) // as the main database (internal/store)
-	if _, err := db.ExecContext(ctx, schema); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return &History{db: db, host: host, log: log}, nil
 }
 
 // Start makes a round now, then one every ten seconds until Close.
@@ -147,6 +132,12 @@ func (h *History) Close() error {
 		h.stop()
 		<-h.stopped
 	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.closed = true
+	if h.db == nil {
+		return nil
+	}
 	return h.db.Close()
 }
 
@@ -157,49 +148,48 @@ func (h *History) Round(ctx context.Context, at time.Time) {
 	defer h.round.Unlock()
 	slot := at.Round(step).Unix()
 	r := h.host.Read()
-	// A second round of the same slot, after a restart, only completes the first.
-	if _, err := h.db.ExecContext(ctx, `
-INSERT INTO samples (subject, time, cpu, memory, memory_total) VALUES (?, ?, ?, ?, ?)
-ON CONFLICT DO UPDATE SET cpu = coalesce(excluded.cpu, cpu), memory = coalesce(excluded.memory, memory),
-	memory_total = coalesce(excluded.memory_total, memory_total)`,
-		theServer, slot, r.CPUPercent, r.MemUsed, r.MemTotal); err != nil && ctx.Err() == nil {
-		h.log.Warn("the measurements could not be written", "err", err)
-	}
+	h.report(ctx, h.use(ctx, func(db *sql.DB) error {
+		return transaction(ctx, db, func(tx *sql.Tx) error {
+			if err := record(ctx, tx, theServer, slot, map[figure]*float64{
+				cpu: r.CPUPercent, memory: number(r.MemUsed), memoryTotal: number(r.MemTotal),
+			}); err != nil {
+				return err
+			}
+			return tidy(ctx, tx, slot)
+		})
+	}))
 	// Last: until then, a series ends with the round before.
 	h.last.Store(slot)
 }
 
+func number(n *uint64) *float64 {
+	if n == nil {
+		return nil
+	}
+	f := float64(*n)
+	return &f
+}
+
+// end is the slot a series goes up to: the last round's.
+func (h *History) end() int64 {
+	if end := h.last.Load(); end != 0 {
+		return end
+	}
+	return time.Now().Round(step).Unix()
+}
+
 // Server gives the history of the whole server, up to the last round.
-func (h *History) Server(ctx context.Context, _ Period) (Server, error) {
-	const points = int64(time.Hour / step)
-	const seconds = int64(step / time.Second)
-	end := h.last.Load()
-	if end == 0 {
-		end = time.Now().Round(step).Unix()
-	}
-	start := end - (points-1)*seconds
-	series := func() Series {
-		return Series{Start: time.Unix(start, 0).UTC(), Step: int(seconds), Values: make([]*float64, points)}
-	}
-	out := Server{CPU: series(), Memory: series()}
-	rows, err := h.db.QueryContext(ctx, `
-SELECT time, cpu, memory, memory_total FROM samples WHERE subject = ? AND time BETWEEN ? AND ? ORDER BY time`, theServer, start, end)
-	if err != nil {
-		return Server{}, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var at int64
-		var cpu, memory *float64
-		var total *uint64
-		if err := rows.Scan(&at, &cpu, &memory, &total); err != nil {
-			return Server{}, err
+func (h *History) Server(ctx context.Context, p Period) (Server, error) {
+	end := h.end()
+	var out Server
+	err := h.use(ctx, func(db *sql.DB) error {
+		s, err := series(ctx, db, theServer, p, end)
+		if err != nil {
+			return err
 		}
-		i := (at - start) / seconds
-		out.CPU.Values[i], out.Memory.Values[i] = cpu, memory
-		if total != nil {
-			out.MemoryTotal = total
-		}
-	}
-	return out, rows.Err()
+		total, err := lastKnown(ctx, db, theServer, memoryTotal, p, end)
+		out = Server{CPU: *s[cpu], Memory: *s[memory], MemoryTotal: total}
+		return err
+	})
+	return out, err
 }

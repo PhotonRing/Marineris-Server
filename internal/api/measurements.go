@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/photonring/marineris-server/internal/measurements"
@@ -11,10 +12,10 @@ func (s *Server) handleServerMeasurements(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		return fieldError("period", err.Error())
 	}
-	if s.Measurements == nil {
+	out, err := s.Measurements.Server(r.Context(), period)
+	if errors.Is(err, measurements.ErrUnavailable) {
 		return &Error{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "the measurements are not available: Marineris's log says why"}
 	}
-	out, err := s.Measurements.Server(r.Context(), period)
 	if err != nil {
 		return err
 	}

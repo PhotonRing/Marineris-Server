@@ -541,10 +541,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	sv := setup.New(st, box, cfg.SetupTokenPath())
 	procDir := t.TempDir()
 	// Never started: the tests make the rounds.
-	history, err := measurements.Open(ctx, cfg.MeasurementsPath(), &sysinfo.Meter{Proc: procDir}, log)
-	if err != nil {
-		t.Fatal(err)
-	}
+	history := measurements.New(ctx, cfg.MeasurementsPath(), &sysinfo.Meter{Proc: procDir}, log)
 	t.Cleanup(func() { history.Close() })
 	srv := New(Deps{
 		Config: cfg, Store: st, Box: box, Setup: sv,
