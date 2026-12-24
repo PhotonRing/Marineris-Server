@@ -260,7 +260,7 @@ func TestAStackThatIsSkippedSaysWhyUntilTheReasonIsGone(t *testing.T) {
 			}
 			// Nothing else tells of it.
 			if raw := string(mustDo(t, n.admin, "GET", "/api/overview", nil).Raw); strings.Contains(raw, "blog") {
-				t.Errorf("the Dashboard: %s", raw)
+				t.Errorf("the Status dashboard: %s", raw)
 			}
 
 			tc.ends(n)
@@ -480,13 +480,14 @@ func TestAStopBetweenTwoStacksStartsNothingMore(t *testing.T) {
 }
 
 // noticed is what is told of the Automatic updates that failed: "stack outcome",
-// on the Dashboard then on the page of the stack.
+// on the Status dashboard then on the page of the stack.
 func (n *nights) noticed(c *client, stack string) string {
 	n.t.Helper()
 	var out []string
-	failures, _ := mustDo(n.t, c, "GET", "/api/overview", nil).Body["automatic_failures"].([]any)
-	for _, f := range failures {
-		f := f.(map[string]any)
+	for _, f := range noticesIn(n.t, c, "alerts") {
+		if f["code"] != codeAutomaticUpdateFailed {
+			continue
+		}
 		out = append(out, fmt.Sprintf("%s %s", f["stack"], f["update"].(map[string]any)["outcome"]))
 	}
 	if f, ok := mustDo(n.t, c, "GET", "/api/stacks/"+stack+"/services", nil).Body["automatic_failure"].(map[string]any); ok {

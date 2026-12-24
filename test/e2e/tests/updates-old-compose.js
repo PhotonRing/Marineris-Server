@@ -11,7 +11,7 @@ export async function updatesNeedTheNewCompose(page) {
   let problem = 'old_compose';
   const overview = await (await page.request.get('/api/overview')).json();
   const says = 'compose.yml is older than this version of Marineris. Everything runs as before, but the Updates of your stacks need the new one.';
-  overview.alerts = [{ level: 'info', message: says, link: '/stacks', code: 'old_compose' }];
+  overview.suggestions = [{ level: 'info', message: says, link: '/stacks', code: 'old_compose' }];
   const stack = { name: 'media', created_at: when, updated_at: when, deployed_at: when, reserved: false, locked: false, policy: 'ok' };
   await page.route('**/api/overview', (r) => r.fulfill({ json: overview }));
   await page.route('**/api/stacks', (r) => r.fulfill({ json: [{ ...stack, containers: 1, running: 1, state: 'running', main: 'jellyfin', icon: '', services: 1, pending_changes: false, update_problem: problem }] }));
@@ -27,10 +27,10 @@ export async function updatesNeedTheNewCompose(page) {
   };
 
   await page.goto('/dashboard');
-  const alert = page.getByRole('status').filter({ hasText: says });
-  await saysWhatToDo(alert);
+  const suggestion = page.getByRole('status').filter({ hasText: says });
+  await saysWhatToDo(suggestion);
   await shots(page, 'updates-old-dashboard');
-  await alert.getByRole('link', { name: 'open' }).click();
+  await suggestion.getByRole('link', { name: 'open' }).click();
   const notice = page.getByRole('status').filter({ hasText: 'Update compose.yml to update your stacks.' });
   await saysWhatToDo(notice);
   await shots(page, 'updates-old-stacks');

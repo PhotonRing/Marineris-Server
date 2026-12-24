@@ -31,9 +31,9 @@ func (s *Server) updateProblem(ctx context.Context) string {
 	return ""
 }
 
-// oldComposeAlert is what the Dashboard says of an older compose.yml, once
+// oldComposeSuggestion is what the Status dashboard says of an older compose.yml, once
 // whatever needs the new one, and the page to look at; "" when nothing does.
-func oldComposeAlert(crowdsec, updates bool) (message, link string) {
+func oldComposeSuggestion(crowdsec, updates bool) (message, link string) {
 	var needs string
 	switch {
 	case crowdsec && updates:

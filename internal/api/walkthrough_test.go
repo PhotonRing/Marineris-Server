@@ -42,8 +42,8 @@ func TestWalkthrough(t *testing.T) {
 	if r := must("GET", "/api/meta", nil); r.Body["setup_complete"] != true {
 		t.Fatal("meta")
 	}
-	if r := must("GET", "/api/overview", nil); len(r.Body["alerts"].([]any)) == 0 {
-		t.Fatal("a fresh install must show alerts (staging, no domain)")
+	if r := must("GET", "/api/overview", nil); len(r.Body["suggestions"].([]any)) == 0 {
+		t.Fatal("a fresh install must show suggestions (staging, no domain)")
 	}
 	must("GET", "/api/auth/session", nil)
 

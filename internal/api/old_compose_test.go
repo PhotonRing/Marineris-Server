@@ -12,13 +12,13 @@ import (
 )
 
 // oldComposeSaid is what tells of an older compose.yml: the problem in the list
-// of stacks, the one on the page of the stack, and the alerts of the Dashboard.
+// of stacks, the one on the page of the stack, and the Suggestions of the Status dashboard.
 func oldComposeSaid(t *testing.T, c *client) string {
 	t.Helper()
 	listed := mustDo(t, c, "GET", "/api/stacks", nil).array()
 	out := []string{fmt.Sprint(listed[0]["update_problem"]), fmt.Sprint(mustDo(t, c, "GET", "/api/stacks/blog/services", nil).Body["update_problem"])}
-	for _, a := range mustDo(t, c, "GET", "/api/overview", nil).Body["alerts"].([]any) {
-		if m := a.(map[string]any); m["code"] != nil {
+	for _, m := range noticesIn(t, c, "suggestions") {
+		if m["code"] != nil {
 			out = append(out, fmt.Sprintf("%s %s %s: %s", m["code"], m["level"], m["link"], m["message"]))
 		}
 	}
@@ -102,7 +102,7 @@ func TestThePagesAskOnceWhenImagesMayBeChanged(t *testing.T) {
 }
 
 // A file old enough for both CrowdSec and the Updates is told once.
-func TestTheDashboardTellsOfAnOlderComposeFileOnce(t *testing.T) {
+func TestTheStatusDashboardTellsOfAnOlderComposeFileOnce(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		crowdsec, updates bool
@@ -113,7 +113,7 @@ func TestTheDashboardTellsOfAnOlderComposeFileOnce(t *testing.T) {
 		{false, true, "the Updates of your stacks need the new one.|/stacks"},
 		{true, true, "the CrowdSec page and the Updates of your stacks need the new one.|/crowdsec"},
 	} {
-		message, link := oldComposeAlert(tc.crowdsec, tc.updates)
+		message, link := oldComposeSuggestion(tc.crowdsec, tc.updates)
 		if _, needs, _ := strings.Cut(message, "but "); needs+"|"+link != tc.want {
 			t.Errorf("%v %v: %q %q", tc.crowdsec, tc.updates, message, link)
 		}
@@ -122,8 +122,8 @@ func TestTheDashboardTellsOfAnOlderComposeFileOnce(t *testing.T) {
 	e := newEnv(t)
 	admin, _ := e.completeSetup()
 	e.setDocker(func(f *fakeDocker) { f.imagesFixed = true })
-	for _, a := range mustDo(t, admin, "GET", "/api/overview", nil).Body["alerts"].([]any) {
-		if a.(map[string]any)["code"] != nil {
+	for _, a := range noticesIn(t, admin, "suggestions") {
+		if a["code"] != nil {
 			t.Errorf("without a stack: %v", a)
 		}
 	}

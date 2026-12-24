@@ -11,7 +11,7 @@ import (
 // than this version and does not connect the two. Traffic passes either way.
 
 const (
-	// dashboardWait is how long the Dashboard waits for CrowdSec.
+	// dashboardWait is how long the Status dashboard waits for CrowdSec.
 	dashboardWait = 2 * time.Second
 	// inspectWait bounds the look at CrowdSec's container.
 	inspectWait = time.Second
@@ -49,18 +49,16 @@ func (s *Server) crowdsecProblem(ctx context.Context, wait time.Duration) *Error
 	return nil
 }
 
-type crowdsecAlert struct{ level, message string }
-
-// crowdsecAlert is what the Dashboard says of CrowdSec, nil when all is well.
-// Turned off, CrowdSec still runs and answers: that is not a failure. An older
-// compose.yml is told apart (oldComposeAlert).
-func (s *Server) crowdsecAlert(ctx context.Context) (alert *crowdsecAlert, old bool) {
+// crowdsecAlert is what the Status dashboard says of CrowdSec, "" when all is
+// well. Turned off, CrowdSec still runs and answers: that is not a failure. An
+// older compose.yml is told apart (oldComposeSuggestion).
+func (s *Server) crowdsecAlert(ctx context.Context) (message string, old bool) {
 	failed := s.crowdsecProblem(ctx, dashboardWait)
 	switch {
 	case failed == nil:
-		return nil, false
+		return "", false
 	case failed.Code == codeOldCompose:
-		return nil, true
+		return "", true
 	}
-	return &crowdsecAlert{"warning", failed.Message + ". Your routes still work, but Bans cannot be seen or lifted until this is repaired."}, false
+	return failed.Message + ". Your routes still work, but Bans cannot be seen or lifted until this is repaired.", false
 }
