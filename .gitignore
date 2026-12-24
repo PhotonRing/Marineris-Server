@@ -38,6 +38,7 @@ node_modules/
 /test/e2e/test-results-demo/
 /test/e2e/playwright-report/
 /test/presets/out/
+/test/upgrade/old/
 
 # Editors / OS
 .idea/

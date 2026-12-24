@@ -1,0 +1,34 @@
+# syntax=docker/dockerfile:1.7
+# A Docker of its own for the tests on the real stack (test/isolated/run.sh),
+# with what they need: Go, Node.js and the Chromium of Playwright.
+# Test infrastructure only; never published. It runs as root: dockerd does.
+FROM docker:29-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c AS docker
+
+FROM golang:1.27-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS go
+
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl git iproute2 iptables kmod procps \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=docker /usr/local/bin/ /usr/local/bin/
+COPY --from=docker /usr/local/libexec/docker/ /usr/local/libexec/docker/
+COPY --from=go /usr/local/go/ /usr/local/go/
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
+WORKDIR /opt/playwright
+COPY test/e2e/package.json test/e2e/package-lock.json ./
+RUN npm ci --no-audit --no-fund \
+    && npx playwright install --with-deps --only-shell chromium \
+    && rm -rf node_modules /var/lib/apt/lists/*
+# Old builds are deleted beyond this size: they once took 104 GB.
+RUN mkdir -p /etc/docker \
+    && echo '{"builder": {"gc": {"enabled": true, "defaultKeepStorage": "10GB"}}}' > /etc/docker/daemon.json
+# The containers' user must be able to enter the home folder.
+ENV HOME=/home/tests \
+    PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    GOTOOLCHAIN=local GOFLAGS=-buildvcs=false CGO_ENABLED=0 \
+    GOCACHE=/cache/go-build GOMODCACHE=/cache/go-mod npm_config_cache=/cache/npm
+RUN mkdir -p /home/tests /work
+WORKDIR /work
+VOLUME /var/lib/docker
+# A Docker that was killed leaves its process files, which would stop the next.
+CMD ["sh", "-c", "rm -f /run/docker.pid /run/docker/containerd/containerd.pid; exec dind dockerd"]

@@ -9,7 +9,7 @@
 #
 # ARGs go to Playwright: a file, --repeat-each=5, -g "a title". The tests of
 # "ui" follow one another, from the first setup on: run them all.
-# A real stack that starts or stops on this computer makes Chromium drop what it
+# A demo (deploy/demo) that starts or stops on this computer makes Chromium drop what it
 # loads (ERR_NETWORK_CHANGED): run the tests again once it is quiet.
 set -eu
 cd "$(dirname "$0")/.."

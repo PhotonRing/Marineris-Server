@@ -48,16 +48,27 @@ once and leaves it up; `test/integration/run.sh --down` removes it. The next `--
   line of a part in `stack_test.go` ends with `// needs a new stack` (none does today).
 
 It works from any worktree: what the containers mount is copied to `~/.marineris-it`.
-One run at a time: the others wait, and say who holds the stack
-(`~/.cache/marineris-it.lock`, freed by the system when the run ends or dies). A stack
+One run at a time: the others wait, and say who holds the stack (a lock in `~/.cache`,
+freed by the system when the run ends or dies). A stack
 this script did not make is never touched. The certificates are kept, so only a new
 stack proves that they are issued: the CI and the run before a release use one
 (`run.sh` without options, which removes everything at the end).
 
-Docker's network changes cut the connections of a browser on the same computer. With
-`--keep`, Caddy and most containers stay, but some changes remain: Marineris's container
-is replaced, Authelia restarts (also on every change to its configuration), and the
-tests deploy their own stacks.
+### In a Docker of its own
+
+Outside the CI, `test/integration/run.sh`, `test/upgrade/run.sh` and
+`test/presets/run.sh` run in a privileged container with a Docker of its own,
+`tests-of-marineris` (`test/isolated/run.sh`): the networks and containers that come
+and go there cut no connection of a browser on this computer, and take none of its
+names or ports. The CI runs them directly, on a fresh machine per job.
+
+- It gets a copy of the checkout, uncommitted changes included, so it serves every
+  worktree. Logs and screenshots come back to the usual folders.
+- It may use half of the processors (`TEST_CPUS=8` for another number), and keeps its
+  images and caches between runs: about 10 GB.
+- `test/isolated/run.sh --stop` stops it, `--remove` deletes it with its volumes.
+- `DIRECT=1` before a script uses this computer's Docker instead. The demo
+  (`deploy/demo/demo.sh`) always does.
 
 ## What the real stack is tested for
 
