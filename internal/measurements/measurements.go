@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/sysinfo"
 )
 
@@ -67,21 +68,35 @@ type Host interface {
 	Read(at time.Time) sysinfo.Reading
 }
 
+// Service is the history of a service, or of a container that has none.
+type Service struct {
+	CPU    Series `json:"cpu"`    // percent of all the server's processors
+	Memory Series `json:"memory"` // bytes, as `docker stats`
+	// MemoryLimit is the last one known, whatever the Period; nil without one.
+	MemoryLimit *float64 `json:"memory_limit"`
+}
+
 // History measures, keeps and gives back.
 type History struct {
-	path string
-	host Host
-	log  *slog.Logger
+	path       string
+	host       Host
+	containers Containers
+	log        *slog.Logger
 
 	// mu guards what follows, and the file.
 	mu     sync.Mutex
 	db     *sql.DB // nil when it is not open
 	closed bool
 
-	// round orders the rounds, and guards failing.
+	// round orders the rounds, and guards what follows.
 	round sync.Mutex
 	// failing: the last round could not be written.
 	failing bool
+	// dockerFailing: at the last round, the containers could not be listed.
+	dockerFailing bool
+	// counters are the last ones of each container that runs, by ID.
+	counters map[string]docker.Usage
+
 	// last is the slot of the last round, in Unix seconds; 0 before the first.
 	last atomic.Int64
 	// containerNet: at the last round, the network was the container's alone.
@@ -100,8 +115,8 @@ const (
 // New keeps the history in the file at path, created if needed. Nothing that is
 // wrong with this file is an error here: it is logged, and tried again at each
 // round. Nothing is measured before Start or Round.
-func New(ctx context.Context, path string, host Host, log *slog.Logger) *History {
-	h := &History{path: path, host: host, log: log}
+func New(ctx context.Context, path string, host Host, containers Containers, log *slog.Logger) *History {
+	h := &History{path: path, host: host, containers: containers, log: log}
 	h.round.Lock()
 	defer h.round.Unlock()
 	h.report(ctx, h.use(ctx, func(*sql.DB) error { return nil }))
@@ -175,6 +190,7 @@ func (h *History) Round(ctx context.Context, at time.Time) {
 	slot := at.Round(step).Unix()
 	r := h.host.Read(at)
 	h.containerNet.Store(!r.NetHost)
+	containers := h.readContainers(ctx, r.MemTotal)
 	h.report(ctx, h.use(ctx, func(db *sql.DB) error {
 		return transaction(ctx, db, func(tx *sql.Tx) error {
 			if err := record(ctx, tx, theServer, slot, map[figure]*float64{
@@ -186,6 +202,18 @@ func (h *History) Round(ctx context.Context, at time.Time) {
 				diskUsed: number(r.DataUsed), diskTotal: number(r.DataTotal),
 			}); err != nil {
 				return err
+			}
+			for s, u := range containers {
+				if u.cpu == nil && u.memory == nil {
+					continue
+				}
+				id, err := subjectID(ctx, tx, s, u)
+				if err != nil {
+					return err
+				}
+				if err := record(ctx, tx, id, slot, map[figure]*float64{cpu: u.cpu, memory: u.memory}); err != nil {
+					return err
+				}
 			}
 			return tidy(ctx, tx, slot)
 		})
@@ -233,6 +261,30 @@ func (h *History) Server(ctx context.Context, p Period) (Server, error) {
 		}
 		out.Disks[0].Total, err = lastKnown(ctx, db, dataDisk, diskTotal, p, end)
 		return err
+	})
+	return out, err
+}
+
+// Service gives the history of a service of a Compose project, up to the last
+// round. Its series are empty when it was never measured.
+func (h *History) Service(ctx context.Context, project, service string, p Period) (Service, error) {
+	return h.subject(ctx, subject{kindService, project, service}, p)
+}
+
+func (h *History) subject(ctx context.Context, s subject, p Period) (Service, error) {
+	end := h.end()
+	var out Service
+	err := h.use(ctx, func(db *sql.DB) error {
+		id, limit, err := findSubject(ctx, db, s)
+		if err != nil {
+			return err
+		}
+		all, err := series(ctx, db, id, p, end)
+		if err != nil {
+			return err
+		}
+		out = Service{CPU: *all[cpu], Memory: *all[memory], MemoryLimit: limit}
+		return nil
 	})
 	return out, err
 }

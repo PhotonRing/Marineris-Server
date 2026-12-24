@@ -75,8 +75,10 @@ var schema = func() string {
 	var b strings.Builder
 	// Whose history it is. A subject that is not here has no averages, and its
 	// samples are never deleted.
-	b.WriteString("CREATE TABLE subjects (id INTEGER PRIMARY KEY);\n")
-	fmt.Fprintf(&b, "INSERT INTO subjects (id) VALUES (%d), (%d);\n", theServer, dataDisk)
+	b.WriteString("CREATE TABLE subjects (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, project TEXT NOT NULL, name TEXT NOT NULL,\n" +
+		"  memory_limit REAL,\n" + // the last one known of a service or a container
+		"  UNIQUE (kind, project, name));\n")
+	fmt.Fprintf(&b, "INSERT INTO subjects (id, kind, project, name) VALUES (%d, '%s', '', ''), (%d, '%s', '', 'Data');\n", theServer, kindServer, dataDisk, kindDisk)
 	// Up to when the averages of a tier are worked out.
 	b.WriteString("CREATE TABLE averaged (tier TEXT PRIMARY KEY, until INTEGER NOT NULL) WITHOUT ROWID;\n")
 	for _, t := range append([]tier{samples}, averages...) {
@@ -94,6 +96,30 @@ var schema = func() string {
 	}
 	return b.String()
 }()
+
+// subjectID is the id of a subject in the round under way, which adds it if it is
+// new. Its memory limit is kept with it: only the last one matters.
+func subjectID(ctx context.Context, tx *sql.Tx, s subject, u used) (int64, error) {
+	var id int64
+	err := tx.QueryRowContext(ctx, `INSERT INTO subjects (kind, project, name, memory_limit) VALUES (:kind, :project, :name, :limit)
+		ON CONFLICT DO UPDATE SET memory_limit = iif(:known, excluded.memory_limit, memory_limit) RETURNING id`,
+		sql.Named("kind", s.kind), sql.Named("project", s.project), sql.Named("name", s.name),
+		sql.Named("limit", u.limit), sql.Named("known", u.memory != nil)).Scan(&id)
+	return id, err
+}
+
+// noSubject is the id of none.
+const noSubject = -1
+
+// findSubject is the id of a subject and its memory limit, noSubject when it has
+// no history.
+func findSubject(ctx context.Context, db *sql.DB, s subject) (id int64, limit *float64, err error) {
+	err = db.QueryRowContext(ctx, `SELECT id, memory_limit FROM subjects WHERE kind = ? AND project = ? AND name = ?`, s.kind, s.project, s.name).Scan(&id, &limit)
+	if errors.Is(err, sql.ErrNoRows) {
+		return noSubject, nil, nil
+	}
+	return id, limit, err
+}
 
 // columns writes a list of columns, from what each figure gives.
 func columns(format string) string {
@@ -166,7 +192,12 @@ func tidy(ctx context.Context, tx *sql.Tx, slot int64) error {
 			return err
 		}
 	}
-	return nil
+	// Those that have nothing left. The quarters under way are in the samples.
+	_, err := tx.ExecContext(ctx, `DELETE FROM subjects WHERE kind IN (?, ?)
+		AND NOT EXISTS (SELECT 1 FROM samples WHERE subject = id)
+		AND NOT EXISTS (SELECT 1 FROM minutes WHERE subject = id)
+		AND NOT EXISTS (SELECT 1 FROM quarters WHERE subject = id)`, kindService, kindContainer)
+	return err
 }
 
 // rows is the query of the rows of a tier for :subject between :start and :end,

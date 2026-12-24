@@ -247,7 +247,7 @@ func serve() error {
 	}
 	go sampler.Start(ctx)
 
-	history := measurements.New(ctx, a.cfg.MeasurementsPath(), &sysinfo.Meter{Proc: "/proc", NetDev: netDev, DataDir: a.cfg.DataDir}, log)
+	history := measurements.New(ctx, a.cfg.MeasurementsPath(), &sysinfo.Meter{Proc: "/proc", NetDev: netDev, DataDir: a.cfg.DataDir}, dk, log)
 	defer history.Close()
 	history.Start()
 
