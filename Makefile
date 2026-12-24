@@ -29,8 +29,8 @@ fuzz:
 	  echo "== $$t ($$pkg)"; $(GO) test ./$$pkg -run '^$$' -fuzz "^$$t\$$" -fuzztime 30s || exit 1; \
 	done
 
-e2e: ui build
-	cd test/e2e && npm ci --no-audit --no-fund && npx playwright test
+e2e:
+	scripts/check-browser.sh
 
 integration:
 	test/integration/run.sh

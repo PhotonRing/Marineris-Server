@@ -11,7 +11,7 @@ make ui                            # build the web UI into internal/webui/dist
 make test                          # unit and security tests (race detector)
 make lint                          # golangci-lint (incl. gosec)
 scripts/check.sh                   # the checks to run before a push, side by side
-make e2e                           # Playwright end-to-end tests
+scripts/check-browser.sh           # the browser tests of the UI and of the demo (Playwright)
 make integration                   # full stack with a test ACME CA
 test/integration/run.sh --keep <part>  # some parts, on a stack that stays (--down removes it)
 ```

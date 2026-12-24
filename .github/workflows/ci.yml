@@ -566,10 +566,16 @@ jobs:
   # A race between a test and the work Marineris does in the background only
   # shows on some runs: repeat the packages that have such work.
   race:
-    name: "Weekly: repeated race tests"
+    name: "Weekly: repeated race tests (${{ matrix.test }})"
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # On one processor the same work runs in another order: some defects
+        # only show there.
+        test: ["go test -race", "env GOMAXPROCS=1 go test"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -577,7 +583,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: go test -race -count=5 -timeout 50m ./internal/api ./internal/configmgr ./internal/store
+      - env:
+          TEST: ${{ matrix.test }}
+        run: $TEST -count=5 -timeout 50m ./internal/api ./internal/configmgr ./internal/stacks ./internal/store
 
   fuzz:
     name: "Weekly: extended fuzzing"
