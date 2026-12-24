@@ -112,21 +112,11 @@ func (s *Sampler) sample() {
 	st.UptimeSeconds = firstFloat(filepath.Join(s.Proc, "uptime"))
 	st.Load1 = firstFloat(filepath.Join(s.Proc, "loadavg"))
 	if s.DiskPath != "" {
-		var fs syscall.Statfs_t
-		if syscall.Statfs(s.DiskPath, &fs) == nil {
-			bs := uint64(fs.Bsize) //nolint:gosec // block size is positive
-			st.DiskTotal = fs.Blocks * bs
-			st.DiskUsed = (fs.Blocks - fs.Bfree) * bs
-		}
+		st.DiskTotal, st.DiskUsed = readDisk(s.DiskPath)
 	}
-	netFile := filepath.Join(s.Proc, "net", "dev")
-	if s.NetDev != "" {
-		if _, err := os.Stat(s.NetDev); err == nil {
-			netFile = s.NetDev
-			st.NetHost = true
-		}
-	}
-	rx, tx := readNet(netFile)
+	netFile, isHost := netCounters(s.Proc, s.NetDev)
+	st.NetHost = isHost
+	rx, tx, _ := readNet(netFile)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -224,12 +214,35 @@ func readMem(path string) (total, used uint64) {
 	return total, used
 }
 
+// readDisk returns the size of the filesystem that holds path, and the space
+// used on it; zeros when it does not say.
+func readDisk(path string) (total, used uint64) {
+	var fs syscall.Statfs_t
+	if syscall.Statfs(path, &fs) != nil {
+		return 0, 0
+	}
+	bs := uint64(fs.Bsize) //nolint:gosec // block size is positive
+	return fs.Blocks * bs, (fs.Blocks - fs.Bfree) * bs
+}
+
+// netCounters is the file of the network counters: the host's when it is
+// there, or else those of this container.
+func netCounters(proc, host string) (path string, isHost bool) {
+	if host != "" {
+		if _, err := os.Stat(host); err == nil {
+			return host, true
+		}
+	}
+	return filepath.Join(proc, "net", "dev"), false
+}
+
 // readNet sums the counters of physical-looking interfaces (skipping
-// loopback and Docker's virtual interfaces).
-func readNet(path string) (rx, tx uint64) {
+// loopback and Docker's virtual interfaces). It is not ok when the file cannot
+// be read.
+func readNet(path string) (rx, tx uint64, ok bool) {
 	b, err := os.ReadFile(path) //nolint:gosec // fixed path
 	if err != nil {
-		return 0, 0
+		return 0, 0, false
 	}
 	for _, line := range strings.Split(string(b), "\n") {
 		name, rest, ok := strings.Cut(line, ":")
@@ -249,7 +262,7 @@ func readNet(path string) (rx, tx uint64) {
 		rx += r
 		tx += t
 	}
-	return rx, tx
+	return rx, tx, true
 }
 
 func firstFloat(path string) float64 {

@@ -456,6 +456,7 @@ type env struct {
 	configs        *configmgr.Manager
 	log            *serverLog
 	// procDir stands for /proc in the measurements; empty until a test fills it.
+	// Its file "host-net-dev" stands for the host's network counters.
 	procDir string
 }
 
@@ -541,7 +542,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	sv := setup.New(st, box, cfg.SetupTokenPath())
 	procDir := t.TempDir()
 	// Never started: the tests make the rounds.
-	history, err := measurements.Open(ctx, cfg.MeasurementsPath(), &sysinfo.Meter{Proc: procDir}, log)
+	history, err := measurements.Open(ctx, cfg.MeasurementsPath(), &sysinfo.Meter{Proc: procDir, NetDev: filepath.Join(procDir, "host-net-dev"), DataDir: cfg.DataDir}, log)
 	if err != nil {
 		t.Fatal(err)
 	}
