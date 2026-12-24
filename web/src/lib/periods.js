@@ -1,9 +1,10 @@
-// The periods the graphs go back over, as the API names them.
+// The periods the graphs go back over, as the API names them. last follows
+// "the last" in a sentence.
 export const PERIODS = [
-  { value: '1h', name: '1 hour' },
-  { value: '24h', name: '24 hours' },
-  { value: '7d', name: '7 days' },
-  { value: '90d', name: '90 days' },
+  { value: '1h', name: '1 hour', last: 'hour' },
+  { value: '24h', name: '24 hours', last: '24 hours' },
+  { value: '7d', name: '7 days', last: '7 days' },
+  { value: '90d', name: '90 days', last: '90 days' },
 ];
 
 // knownPeriod is what the browser remembered, or the first period.

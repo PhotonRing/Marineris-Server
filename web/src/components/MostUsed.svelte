@@ -20,7 +20,7 @@
   let figure = $state('cpu');
   let format = $derived(figure === 'cpu' ? percent : bytes);
   let services = $derived(measured.data && mostUsed(measured.data.services, figure));
-  let over = $derived(PERIODS.find((p) => p.value === measured.period).name);
+  let over = $derived(PERIODS.find((p) => p.value === measured.period).last);
   // Only averages are kept that far back (lib/graph.js, isAveraged).
   let highest = $derived(['7d', '90d'].includes(measured.period) ? 'Highest average' : 'Highest');
 
@@ -58,7 +58,8 @@
             </td>
             <td data-label="Average"><strong>{format(s[figure].average)}</strong></td>
             <td data-label={highest}>{format(s[figure].highest)}</td>
-            <td data-label="Now">{writeFigure(s[figure].current, format, s.running ? 'Not measured' : 'Not running')}</td>
+            <!-- On a phone, "Now" comes before a figure only. -->
+            <td data-label={s[figure].current === null ? undefined : 'Now'}>{writeFigure(s[figure].current, format, s.running ? 'Not measured' : 'Not running')}</td>
           </tr>
         {/each}
       </tbody>
@@ -77,6 +78,13 @@
   td {
     overflow-wrap: anywhere;
   }
+  h2 {
+    margin-bottom: 0.75rem; /* as the buttons beside it */
+  }
+  .spread {
+    row-gap: 0;
+  }
+  tbody tr:last-child,
   tbody tr:last-child td {
     border-bottom: 0;
   }
