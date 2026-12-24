@@ -566,10 +566,12 @@ func (s *Server) handleStackDelete(w http.ResponseWriter, r *http.Request, rc *r
 	removeVolumes := r.URL.Query().Get("volumes") == "true"
 	kept := []stacks.KeptVolume{}
 	detail := "volumes removed: " + strconv.FormatBool(removeVolumes)
+	own := false
 	switch err := s.Stacks.CheckName(ctx, name); {
 	case errors.Is(err, stacks.ErrOwnProject):
-		// Containers and volumes of that name may be Marineris's: only the
-		// entry and the folder go.
+		// Containers, volumes and measurements of that name may be Marineris's:
+		// only the entry and the folder go.
+		own = true
 		detail = "containers and volumes left untouched"
 	case err != nil:
 		return err
@@ -599,6 +601,11 @@ func (s *Server) handleStackDelete(w http.ResponseWriter, r *http.Request, rc *r
 	}
 	if err := s.Store.DeleteStack(ctx, name); err != nil {
 		return err
+	}
+	if !own {
+		if err := s.Measurements.DeleteProject(ctx, name); err != nil {
+			s.Log.Error("the measurements of a deleted stack are still there", "stack", name, "err", err)
+		}
 	}
 	var forgotten []string
 	for _, p := range previous {

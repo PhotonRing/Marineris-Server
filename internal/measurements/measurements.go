@@ -91,6 +91,9 @@ type History struct {
 	mu     sync.Mutex
 	db     *sql.DB // nil when it is not open
 	closed bool
+	// moved are the projects renamed, replaced or deleted since the last round
+	// began: what it read of them is no longer theirs.
+	moved map[string]bool
 
 	// round orders the rounds, and guards what follows.
 	round sync.Mutex
@@ -124,7 +127,7 @@ const (
 // wrong with this file is an error here: it is logged, and tried again at each
 // round. Nothing is measured before Start or Round.
 func New(ctx context.Context, path string, host Host, containers Containers, log *slog.Logger) *History {
-	h := &History{path: path, host: host, containers: containers, log: log}
+	h := &History{path: path, host: host, containers: containers, log: log, moved: map[string]bool{}}
 	h.round.Lock()
 	defer h.round.Unlock()
 	h.report(ctx, h.use(ctx, func(*sql.DB) error { return nil }))
@@ -199,6 +202,9 @@ func (h *History) Round(ctx context.Context, at time.Time) {
 	r := h.host.Read(at)
 	h.containerNet.Store(!r.NetHost)
 	h.disks.Store(&r.Disks)
+	h.mu.Lock()
+	clear(h.moved)
+	h.mu.Unlock()
 	containers := h.readContainers(ctx, r.MemTotal)
 	h.report(ctx, h.use(ctx, func(db *sql.DB) error {
 		return transaction(ctx, db, func(tx *sql.Tx) error {
@@ -223,6 +229,9 @@ func (h *History) Round(ctx context.Context, at time.Time) {
 				}
 			}
 			for s, u := range containers {
+				if h.moved[s.project] {
+					continue
+				}
 				if err := recordUse(ctx, tx, s, slot, u); err != nil {
 					return err
 				}
