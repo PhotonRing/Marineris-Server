@@ -75,7 +75,8 @@ var schema = func() string {
 	var b strings.Builder
 	// Whose history it is. A subject that is not here has no averages, and its
 	// samples are never deleted.
-	b.WriteString("CREATE TABLE subjects (id INTEGER PRIMARY KEY);\n")
+	// disk is the name of one of the other disks.
+	b.WriteString("CREATE TABLE subjects (id INTEGER PRIMARY KEY, disk TEXT UNIQUE);\n")
 	fmt.Fprintf(&b, "INSERT INTO subjects (id) VALUES (%d), (%d);\n", theServer, dataDisk)
 	// Up to when the averages of a tier are worked out.
 	b.WriteString("CREATE TABLE averaged (tier TEXT PRIMARY KEY, until INTEGER NOT NULL) WITHOUT ROWID;\n")
