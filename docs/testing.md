@@ -81,6 +81,9 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - An Authelia sign-in surviving Authelia's and Valkey's restarts.
 - Authelia restarted with a Server e-mail and without it.
 - A stack deployed through the socket proxy.
+- What a service uses, read through the socket proxy: its share of the server's
+  processor, the memory `docker stats` gives, its memory limit, none for a service
+  without one, and a history that goes on after "Recreate".
 - An Unsafe stack that waits for the Owner, is accepted, then deploys.
 - A file written in a volume without a name, still there after "Recreate", after
   "Apply changes", after a rename, and after "Stop" then "Deploy"; the same for a named volume,

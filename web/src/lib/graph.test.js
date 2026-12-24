@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { highestDrawn, indexAt, indexOfTime, isAveraged, keyIndex, linePath, summary, timeOf, writeAxisTime, writeTime } from './graph.js';
-import { bytes, bytesTop, percent, rate, short } from './figures.js';
+import { bytes, bytesTop, limitTop, percent, percentTop, rate, short } from './figures.js';
 
 const HOUR = { start: '2026-12-24T10:00:00Z', step: 10, values: [1, null, 0] };
 // As the browser writes it, with its spaces made plain.
@@ -89,6 +89,16 @@ test('an axis of bytes ends on a round figure, at or above the highest value', (
   const KB = 1024;
   assert.deepEqual([null, 0, 700, KB, 1.2 * KB, 3 * KB, 70 * KB, 600 * KB, 5 * KB * KB, 5.1 * KB * KB].map(bytesTop),
     [KB, KB, KB, KB, 2 * KB, 5 * KB, 100 * KB, KB * KB, 5 * KB * KB, 10 * KB * KB]);
+});
+
+test('an axis ends at the limit once half of it is reached', () => {
+  const MB = 1024 ** 2;
+  assert.deepEqual([null, 10 * MB, 127 * MB, 128 * MB, 250 * MB, 300 * MB].map((n) => limitTop(n, 256 * MB)),
+    [1024, 10 * MB, 200 * MB, 256 * MB, 256 * MB, 500 * MB]);
+});
+
+test('an axis of percentages ends on a round figure, from 1 to 100 %', () => {
+  assert.deepEqual([null, 0, 0.3, 1, 1.1, 4.2, 50, 51, 100, 100.4].map(percentTop), [1, 1, 1, 1, 2, 5, 50, 100, 100, 100]);
 });
 
 test('the highest value is that of averages over 7 and 90 days', () => {

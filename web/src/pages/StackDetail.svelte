@@ -12,7 +12,7 @@
   import Pencil from '@lucide/svelte/icons/pencil';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   // One stack: its services with their status and actions, and per-service
-  // tabs to read logs and edit the service (written back to compose.yaml).
+  // tabs to read logs and measurements, and edit the service (written back to compose.yaml).
   import { onMount, onDestroy, tick } from 'svelte';
   import { get, post, put, del, describe } from '../lib/api.js';
   import { deletedToast } from '../lib/keptvolumes.js';
@@ -34,6 +34,7 @@
   import AcceptDialog from '../components/AcceptDialog.svelte';
   import UpdateProblem from '../components/UpdateProblem.svelte';
   import UpdateDialog from '../components/UpdateDialog.svelte';
+  import ServiceGraphs from '../components/ServiceGraphs.svelte';
   import UpdateProgress from '../components/UpdateProgress.svelte';
 
   const name = decodeURIComponent($path.split('/')[2] || '');
@@ -42,6 +43,7 @@
   const tabs = [
     ['overview', 'Overview'],
     ['logs', 'Logs'],
+    ['metrics', 'Metrics'],
     ['env', 'Environment'],
     ['mounts', 'Mounts'],
     ['network', 'Network'],
@@ -720,6 +722,8 @@
               <label class="check small"><input type="checkbox" bind:checked={follow} /> Follow</label>
             </div>
             <pre class="logs mt">{logs || 'Loading…'}</pre>
+          {:else if tab === 'metrics'}
+            <ServiceGraphs path={`${base}/services/${encodeURIComponent(selected)}/measurements`} />
           {:else if tab === 'env'}
             {#if long.has('environment')}
               <div class="alert warning">The environment is written in a form this editor cannot change: edit it in compose.yaml.</div>

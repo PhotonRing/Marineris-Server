@@ -7,7 +7,7 @@ import { seed } from './data.js';
 import { emailRoutes } from './email.js';
 import { emailError, emailShared } from './emails.js';
 import { crowdsec } from './crowdsec/index.js';
-import { serverMeasurements } from './measurements.js';
+import { serverMeasurements, serviceMeasurements } from './measurements.js';
 import { oidcClients } from './oidc.js';
 import { overrides } from './override.js';
 import { parseYaml } from './yaml.js';
@@ -598,6 +598,8 @@ function automaticSkipped(s, services) {
   return pendingChanges(s) ? 'changes_not_applied' : undefined;
 }
 
+const unknownPeriod = () => fail(400, 'invalid', 'period: must be 1h, 24h, 7d or 90d', { field: 'period' });
+
 function stackServices(s) {
   const defs = parseServices(s.compose);
   let routed = '';
@@ -904,7 +906,7 @@ const routes = [
   ['GET', '/api/overview', () => ok(overview())],
   ['GET', '/api/measurements/server', (p, b, q) => {
     const server = serverMeasurements(q.get('period'));
-    return server ? ok(server) : fail(400, 'invalid', 'period: must be 1h, 24h, 7d or 90d', { field: 'period' });
+    return server ? ok(server) : unknownPeriod();
   }],
   ['GET', '/api/settings', () => ok(db.settings)],
   ['PUT', '/api/settings', (p, b) => {
@@ -1175,6 +1177,14 @@ const routes = [
     return ok(out);
   }],
   ['GET', '/api/stacks/{name}/services', (p) => { const s = db.stacks.find((x) => x.name === p.name); return s ? ok(stackServices(s)) : notFound(); }],
+  ['GET', '/api/stacks/{name}/services/{service}/measurements', (p, b, q) => {
+    const s = db.stacks.find((x) => x.name === p.name);
+    if (!s) return notFound();
+    if (!parseServices(s.compose).some((d) => d.name === p.service)) return fail(404, 'not_found', 'no such service in this stack');
+    const measured = db.containers.some((c) => c.stack === p.name && c.service === p.service);
+    const service = serviceMeasurements(`${p.name}/${p.service}`, measured, q.get('period'));
+    return service ? ok(service) : unknownPeriod();
+  }],
   ['PUT', '/api/stacks/{name}/services/{service}', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s || !parseServices(s.compose).some((d) => d.name === p.service)) return notFound();

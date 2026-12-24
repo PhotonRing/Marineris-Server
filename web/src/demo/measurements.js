@@ -24,7 +24,8 @@ const diskAt = (t) => (212 + 0.4 * wave(t, 180)) * GIB;
 const mean = (values) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
 const range = (from, to, step) => Array.from({ length: Math.max(Math.ceil((to - from) / step), 0) }, (_, i) => from + i * step);
 
-export function serverMeasurements(period, now = Date.now()) {
+// over gives what writes the series of a period, null for an unknown one.
+function over(period, now) {
   if (!Object.hasOwn(PERIODS, period)) return null;
   const { step, points, row } = PERIODS[period];
   const end = Math.round(now / 1000 / ROUND) * ROUND;
@@ -33,22 +34,56 @@ export function serverMeasurements(period, now = Date.now()) {
   const measured = (t) => t <= end && (t < end - 2400 || t >= end - 2280);
   // A few moments of each row are enough.
   const rowAt = (at, t) => mean(range(t, t + row, Math.max(row / 5, ROUND)).filter(measured).map(at));
-  const series = (at) => {
-    const rows = range(start, end + 1, step).map((from) => range(from, from + step, Math.max(row, step / 24)).map((t) => rowAt(at, t)).filter((v) => v !== null));
+  return (at) => {
+    const from = { start: new Date(start * 1000).toISOString(), step };
+    if (!at) return { ...from, values: Array(points).fill(null), current: null, average: null, highest: null };
+    const rows = range(start, end + 1, step).map((t) => range(t, t + step, Math.max(row, step / 24)).map((r) => rowAt(at, r)).filter((v) => v !== null));
     return {
-      start: new Date(start * 1000).toISOString(),
-      step,
+      ...from,
       values: rows.map(mean),
       current: at(end),
       average: mean(rows.flat()),
       highest: rows.flat().reduce((a, b) => Math.max(a, b)),
     };
   };
+}
+
+export function serverMeasurements(period, now = Date.now()) {
+  const series = over(period, now);
+  if (!series) return null;
   return {
     cpu: series(cpuAt),
     memory: series(memoryAt),
     memory_total: 32 * GIB,
     network: { in: series(inAt), out: series(outAt), container_only: false },
     disks: [{ name: 'Data', used: series(diskAt), total: 480 * GIB }],
+  };
+}
+
+// What some services use: percent of the whole server, bytes, and the memory
+// limit of those that have one. The others use what their name gives.
+const SERVICES = {
+  'media/jellyfin': { cpu: 3.4, memory: 780 * MIB, limit: GIB },
+  'media/jellyseerr': { cpu: 0.3, memory: 210 * MIB },
+  'monitoring/uptime-kuma': { cpu: 0.6, memory: 130 * MIB, limit: 512 * MIB },
+};
+
+function usual(service) {
+  const n = [...service].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 997, 7);
+  return { cpu: 0.05 + (n % 20) / 20, memory: (40 + (n % 300)) * MIB };
+}
+
+// serviceMeasurements are those of a service, by "stack/service"; empty when it
+// was never measured.
+export function serviceMeasurements(service, measured, period, now = Date.now()) {
+  const series = over(period, now);
+  if (!series) return null;
+  if (!measured) return { cpu: series(null), memory: series(null), memory_limit: null };
+  const { cpu, memory, limit = null } = SERVICES[service] ?? usual(service);
+  const shift = (cpu * 7) % 1;
+  return {
+    cpu: series((t) => cpu * (1 + 0.3 * wave(t, 19, shift) + 0.2 * wave(t, 4.1) + 0.1 * wave(t, 1.3, shift))),
+    memory: series((t) => memory * (1 + 0.06 * wave(t, DAY, shift) + 0.04 * wave(t, 37, shift) + 0.01 * wave(t, 3))),
+    memory_limit: limit,
   };
 }
