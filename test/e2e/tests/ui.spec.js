@@ -58,6 +58,12 @@ test('setup wizard', async ({ page }) => {
   // This computer, measured since the server started.
   await expect(page.getByRole('img', { name: /^Processor from / })).toBeVisible();
   await expect(page.getByRole('img', { name: /^Memory from .* Now: [\d.]+ [KMGT]B\.$/ })).toBeVisible();
+  for (const [name, asked] of [['90 days', '90d'], ['1 hour', '1h']]) {
+    const answer = page.waitForResponse((r) => r.url().endsWith(`/api/measurements/server?period=${asked}`));
+    await page.getByRole('radio', { name, exact: true }).check();
+    expect((await answer).status()).toBe(200);
+  }
+  await expect(page.getByRole('img', { name: /^Processor from / })).toBeVisible();
   expect(problems).toEqual([]);
 });
 

@@ -1,33 +1,28 @@
 <script>
   // The server's history, on the Status dashboard. It loads by itself, with its
   // own error.
-  import { onMount } from 'svelte';
-  import { get, describe } from '../lib/api.js';
   import { bytes, percent } from '../lib/figures.js';
+  import { measurementsOf } from '../lib/measurements.svelte.js';
   import Graph from './Graph.svelte';
+  import PeriodChoice from './PeriodChoice.svelte';
 
-  let server = $state.raw(null);
-  let error = $state('');
-
-  onMount(async () => {
-    try {
-      server = await get('/api/measurements/server?period=1h');
-    } catch (err) {
-      error = describe(err);
-    }
-  });
+  const server = measurementsOf(() => '/api/measurements/server');
 </script>
 
 <section aria-labelledby="server-graphs">
-  <h2 id="server-graphs">Server, last hour</h2>
-  {#if error}
-    <div class="alert error">{error}</div>
-  {:else if !server}
-    <p class="muted">Loading…</p>
-  {:else}
+  <div class="spread">
+    <h2 id="server-graphs">Server</h2>
+    <PeriodChoice />
+  </div>
+  {#if server.error}
+    <div class="alert error" role="alert">{server.error}</div>
+  {/if}
+  {#if server.data}
     <div class="graphs">
-      <Graph title="Processor" series={server.cpu} max={100} format={percent} />
-      <Graph title="Memory" series={server.memory} max={server.memory_total ?? 0} format={bytes} />
+      <Graph title="Processor" series={server.data.cpu} max={100} format={percent} />
+      <Graph title="Memory" series={server.data.memory} max={server.data.memory_total ?? 0} format={bytes} />
     </div>
+  {:else if !server.error}
+    <p class="muted">Loading…</p>
   {/if}
 </section>
