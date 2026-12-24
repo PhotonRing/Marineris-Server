@@ -35,3 +35,4 @@ stack/public-client.spec.js 150
 stack/users.spec.js 94
 stack/visitors.spec.js 236
 service-metrics 52
+container-metrics 16
