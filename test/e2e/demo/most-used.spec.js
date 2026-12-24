@@ -16,15 +16,18 @@ for (const width of [1280, 390]) {
       const problems = watch(page);
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript((mode) => localStorage.setItem('marineris-theme', mode), theme);
+      // A film is on: what uses the most depends on the hour.
+      await page.clock.install({ time: new Date(2026, 5, 20, 21, 30) });
       await page.goto('./#/dashboard');
       await expect(lines(page)).toHaveCount(5);
       await expect(lines(page).first()).toContainText(/jellyfin\s*media/);
+      await expect(part(page)).toContainText('average over the last hour, while they ran');
       await expect(lines(page).first()).toContainText('%');
       expect(await averages(page)).toEqual(falling(await averages(page)));
       await fits(page);
       await shot(page, `most-used-processor-${theme}`);
       await part(page).getByRole('radio', { name: 'Memory' }).check();
-      await expect(lines(page).first()).toContainText('MB');
+      await expect(lines(page).first()).toContainText(/[MG]B/);
       expect(await averages(page)).toEqual(falling(await averages(page)));
 
       // Over the period of the graphs, with a service removed since.
@@ -33,6 +36,7 @@ for (const width of [1280, 390]) {
       const gone = lines(page).filter({ hasText: 'plex' });
       await expect(gone).toContainText('(no longer there)');
       await expect(gone).toContainText('Not running');
+      await expect(gone.locator('td').last()).not.toHaveAttribute('data-label');
       await expect(gone.getByRole('link')).toHaveCount(0);
       await fits(page);
       await shot(page, `most-used-memory-${theme}`);
@@ -68,7 +72,7 @@ for (const width of [1280, 390]) {
     const problems = watch(page);
     await page.setViewportSize({ width, height: 900 });
     await page.goto('./#/stacks/media');
-    await expect(total(page)).toContainText(/Processor [\d.]+ %\s*Memory [\d.]+ [MG]B\s*Network in [\d.]+ KB\/s, out [\d.]+ KB\/s\s*$/);
+    await expect(total(page)).toContainText(/Processor [\d.]+ %\s*Memory [\d.]+ [MG]B\s*Network in [\d.]+ [KM]B\/s, out [\d.]+ [KM]B\/s\s*$/);
     await fits(page);
     await shot(page, 'stack-total');
     // Its scanner uses the network of another of its services: counted once.

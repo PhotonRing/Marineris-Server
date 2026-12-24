@@ -25,7 +25,7 @@ for (const width of [1280, 390]) {
       await expect(img(page, /^Memory from .* Now: [\d.]+ MB\. .* Limit: 1\.0 GB\.$/)).toBeVisible();
       await expect(graph(page, 'Memory').locator('.graph-others')).toContainText('Limit 1.0 GB');
       await expect(graph(page, 'Memory').locator('.graph-limit')).toHaveCount(1);
-      await expect(img(page, /^Network from .* In: now [\d.]+ KB\/s.* Out: now [\d.]+ KB\/s/)).toBeVisible();
+      await expect(img(page, /^Network from .* In: now [\d.]+ [KM]B\/s.* Out: now [\d.]+ [KM]B\/s/)).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await shot(page, `service-metrics-${theme}`);
       expect(problems).toEqual([]);

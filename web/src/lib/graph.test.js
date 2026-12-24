@@ -76,13 +76,21 @@ test('a graph is told in a sentence', () => {
 });
 
 test('figures are written with their unit', () => {
-  assert.deepEqual([0, 0.4, 512, 1536, 8 * 1024 ** 3].map(bytes), ['0 B', '< 1 B', '512 B', '1.5 KB', '8.0 GB']);
+  assert.deepEqual([0, 0.4, 512, 1536, 8 * 1024 ** 3].map((n) => bytes(n)), ['0 B', '< 1 B', '512 B', '1.5 KB', '8.0 GB']);
   assert.equal(rate(1536), '1.5 KB/s');
   assert.deepEqual([0, 0.04, 0.1, 12.345, 100].map(percent), ['0 %', '< 0.1 %', '0.1 %', '12.3 %', '100.0 %']);
 });
 
 test('round figures lose their decimal on an axis', () => {
   assert.deepEqual([percent(100), bytes(8 * 1024 ** 3), rate(2048), percent(12.5)].map(short), ['100 %', '8 GB', '2 KB/s', '12.5 %']);
+});
+
+test('the figures of an axis have the unit of its top', () => {
+  const axis = (top, format) => [top, top / 2, 0].map((n) => short(format(n, top)));
+  assert.deepEqual(axis(1863 * 1024 ** 3, bytes), ['1.8 TB', '0.9 TB', '0 TB']);
+  assert.deepEqual(axis(1024 ** 3, bytes), ['1 GB', '0.5 GB', '0 GB']);
+  assert.deepEqual(axis(5 * 1024, rate), ['5 KB/s', '2.5 KB/s', '0 KB/s']);
+  assert.deepEqual(axis(100, percent), ['100 %', '50 %', '0 %']);
 });
 
 test('an axis of bytes ends on a round figure, at or above the highest value', () => {

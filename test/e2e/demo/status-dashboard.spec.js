@@ -21,7 +21,7 @@ for (const width of [1280, 390]) {
     await expect(page.getByRole('heading', { level: 1, name: 'Status dashboard' })).toBeVisible();
     await expect(alerts(page).getByRole('listitem')).toHaveCount(1);
     await expect(alerts(page).getByRole('listitem')).toContainText('Warning');
-    await expect(suggestions(page).getByRole('listitem')).toHaveCount(1);
+    await expect(suggestions(page).getByRole('listitem')).toHaveCount(2);
 
     await changeSettings(page, { acme_staging: true });
     await reopen(page);
@@ -41,6 +41,9 @@ for (const width of [1280, 390]) {
     await changeSettings(page, { acme_staging: false });
     await page.goto('./#/dashboard');
     await suggestions(page).getByRole('button', { name: 'Hide until the next version' }).click();
+    await expect(suggestions(page).getByRole('listitem')).toHaveCount(1);
+    await call(page, 'DELETE', '/api/dns/profiles/2');
+    await reopen(page);
     await expect(suggestions(page)).toHaveCount(0);
     await alerts(page).getByRole('button', { name: 'Close', exact: true }).click();
     // Under the banner of the Suspended Override.

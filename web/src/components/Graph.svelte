@@ -5,7 +5,7 @@
   //   title     what is measured
   //   lines     [{ name, series }], two at most, over the same times; a series is
   //             what the API gives. The name is needed when there are two.
-  //   format    writes a value
+  //   format    writes a value; given a second one, in the unit that suits that one
   //   max       the top of the axis: a value, or a function that gives it from
   //             the highest point drawn (null without any)
   //   limit     { name, value }: written with the figures, and drawn as a line
@@ -88,7 +88,7 @@
   {:else}
     <div class="graph-area">
       <div class="graph-scale muted small" aria-hidden="true">
-        {#each [top, top / 2, 0] as v, i (i)}<span>{short(format(v))}</span>{/each}
+        {#each [top, top / 2, 0] as v, i (i)}<span>{short(format(v, top))}</span>{/each}
       </div>
       <div class="graph-plot" bind:this={plot}>
         <svg

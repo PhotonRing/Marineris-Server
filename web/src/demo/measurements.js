@@ -1,142 +1,209 @@
-// Made-up measurements, with the shape of the server's (internal/measurements).
-const GIB = 1024 ** 3;
-const MIB = 1024 ** 2;
+// The history of the sample server, with the shape of the server's
+// (internal/measurements): which service ran when, and what they used (usage.js).
+import { DISKS, disksAt, limitOf, MEMORY_TOTAL, momentAt, usageOf } from './usage.js';
+
 const ROUND = 10; // seconds
-const DAY = 24 * 60; // minutes
 
-// Seconds between two points, how many there are, and the seconds a row of the
-// history covers: the highest value is that of a row.
+// Seconds between two points, how many there are, the seconds a row of the history
+// covers (the highest value is that of a row), and those between the moments a row
+// is made from: all of them over a day, a few further back.
 const PERIODS = {
-  '1h': { step: 10, points: 360, row: 10 },
-  '24h': { step: 5 * 60, points: 288, row: 10 },
-  '7d': { step: 30 * 60, points: 336, row: 60 },
-  '90d': { step: 6 * 3600, points: 360, row: 15 * 60 },
+  '1h': { step: 10, points: 360, row: 10, grain: 10 },
+  '24h': { step: 5 * 60, points: 288, row: 10, grain: 10 },
+  '7d': { step: 30 * 60, points: 336, row: 60, grain: 60 },
+  '90d': { step: 6 * 3600, points: 360, row: 15 * 60, grain: 450 },
 };
+export const knownPeriod = (period) => Object.hasOwn(PERIODS, period);
 
-// The same moment always has the same value.
-function wave(t, minutes, shift = 0) {
-  const turns = t / (minutes * 60) + shift;
-  return Math.sin((turns - Math.floor(turns)) * 2 * Math.PI); // faster than with a large angle
-}
-const cpuAt = (t) => 12 + 3 * wave(t, DAY, 0.7) + 3 * wave(t, 23) + 2 * wave(t, 5.3, 0.2) + 1.2 * wave(t, 1.1, 0.7);
-const memoryAt = (t) => (9.6 + 0.5 * wave(t, DAY, 0.6) + 0.3 * wave(t, 47) + 0.1 * wave(t, 7, 0.4)) * GIB;
-const inAt = (t) => (1.9 + 0.9 * wave(t, 17) + 0.5 * wave(t, 3.1, 0.3)) * MIB;
-const outAt = (t) => (0.7 + 0.3 * wave(t, 13, 0.5) + 0.2 * wave(t, 2.3)) * MIB;
-const diskAt = (t) => (212 + 0.4 * wave(t, 180)) * GIB;
-const backupAt = (t) => (1310 + 0.6 * wave(t, 240, 0.3)) * GIB;
+const [CPU, MEMORY, IN, OUT] = [0, 1, 2, 3];
+const key = (stack, name) => `${stack}/${name}`;
+// The service of a container, or itself when it has none.
+const ownerOf = (c) => (c.stack && c.service ? [c.stack, c.service] : ['', c.name]);
+const isUp = (c) => c.state === 'running';
 
-const mean = (values) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
-const range = (from, to, step) => Array.from({ length: Math.max(Math.ceil((to - from) / step), 0) }, (_, i) => from + i * step);
+// measurements follows the containers of the demo, as the rounds of the server do.
+// db.before holds the services that ran until some time ago.
+export function measurements(db) {
+  // When each service ran, in seconds: { stack, name, as, from, until }. as is the
+  // name it had first, which gives what it uses. The history of a deleted stack
+  // (stack: null) only counts for the server.
+  const lives = [];
+  let version = 0; // of lives
+  for (const { stack, name, until } of db.before) lives.push({ stack, name, as: stack ? key(stack, name) : name, from: 0, until: until / 1000 });
+  observe(0);
 
-let moments = {}; // of the last period asked for
-
-// over gives what writes the series of a period, null for an unknown one. Nothing
-// is measured before since, nor after until.
-function over(period, now, since = 0, until = Infinity) {
-  if (!Object.hasOwn(PERIODS, period)) return null;
-  const { step, points, row } = PERIODS[period];
-  const end = Math.round(now / 1000 / ROUND) * ROUND;
-  const start = end - (end % step) - (points - 1) * step;
-  // Marineris was restarted 40 minutes ago: two minutes without measurements.
-  const first = Math.floor(since / 1000 / ROUND) * ROUND;
-  const last = Math.min(end, until / 1000);
-  const measured = (t) => t >= first && t <= last && (t < end - 2400 || t >= end - 2280);
-  // The moments of each row of each point: a few are enough. The same ones serve
-  // every service.
-  const key = [period, end, first, last].join();
-  if (moments.key !== key) {
-    const ofRow = (t) => range(t, t + row, Math.max(row / 3, ROUND)).filter(measured);
-    moments = { key, points: range(start, end + 1, step).map((t) => range(t, t + step, Math.max(row, step / 24)).map(ofRow).filter((r) => r.length)) };
+  // observe notes what started or stopped since the last time.
+  function observe(now = Date.now() / 1000) {
+    const running = new Map(db.containers.filter(isUp).map((c) => [key(...ownerOf(c)), ownerOf(c)]));
+    for (const life of lives) {
+      if (life.until !== Infinity) continue;
+      if (!running.delete(key(life.stack, life.name))) {
+        life.until = now;
+        version++;
+      }
+    }
+    for (const [id, [stack, name]] of running) {
+      const before = lives.findLast((l) => l.stack === stack && l.name === name);
+      const from = Math.max(Math.floor(now / ROUND) * ROUND, before?.until ?? 0);
+      lives.push({ stack, name, as: before?.as ?? (stack ? id : name), from, until: Infinity });
+      version++;
+    }
   }
-  const { points: rowsOf } = moments;
-  return (at) => {
-    const from = { start: new Date(start * 1000).toISOString(), step };
-    if (!at) return { ...from, values: Array(points).fill(null), current: null, average: null, highest: null };
-    const rows = rowsOf.map((point) => point.map((row) => mean(row.map(at))));
-    return {
-      ...from,
-      values: rows.map(mean),
-      current: end <= last ? at(end) : null,
-      average: mean(rows.flat()),
-      highest: rows.flat().reduce((a, b) => Math.max(a, b), null),
+
+  function forget(stack) {
+    const now = Date.now() / 1000;
+    for (const life of lives) if (life.stack === stack) Object.assign(life, { stack: null, until: Math.min(life.until, now) });
+    version++;
+  }
+  function rename(from, to) {
+    forget(to); // of a project made outside Marineris
+    for (const life of lives) if (life.stack === from) life.stack = to;
+  }
+
+  // The moments of the last period asked for, and what each service used then.
+  let last = {};
+  function over(period, now = Date.now()) {
+    const end = Math.round(now / 1000 / ROUND) * ROUND;
+    if (last.period === period && last.end === end) return last;
+    const { step, points, row, grain } = PERIODS[period];
+    const start = end - (end % step) - (points - 1) * step;
+    // Two times without measurements: the server was off before it last started,
+    // and Marineris was restarted 40 minutes ago.
+    const on = db.started / 1000;
+    const missed = (t) => (t >= on - 6600 && t < on) || (t >= end - 2400 && t < end - 2280);
+    const moments = [];
+    for (let t = start + (grain === ROUND ? 0 : grain / 2); t <= end; t += grain) if (!missed(t)) moments.push(momentAt(t, grain));
+    // The last round comes last, as precise over every period: it is the current value.
+    if (moments.at(-1).t !== end || grain !== ROUND) moments.push(momentAt(end, ROUND));
+    last = { period, now, start, end, step, points, row, moments, regular: grain === ROUND ? moments.length : moments.length - 1, used: new Map() };
+    return last;
+  }
+
+  // What a service would use at each of these moments: four lists.
+  function usedBy(span, as) {
+    if (!span.used.has(as)) {
+      const usage = usageOf(as);
+      const lists = [CPU, MEMORY, IN, OUT].map(() => new Float64Array(span.moments.length));
+      span.moments.forEach((at, i) => usage(at).forEach((value, figure) => (lists[figure][i] = value)));
+      span.used.set(as, lists);
+    }
+    return span.used.get(as);
+  }
+
+  // series averages a list into rows, then into points. ran tells the moments that
+  // count.
+  function series({ start, end, step, points, row, moments, regular }, list, ran = () => true) {
+    const values = Array(points).fill(null);
+    const out = { start: new Date(start * 1000).toISOString(), step, values, current: null, average: null, highest: null };
+    if (!list) return out;
+    const at = moments.length - 1;
+    if (ran(end)) out.current = list[at];
+    let [all, count] = [0, 0];
+    let [point, sum, n] = [0, 0, 0];
+    let [slot, rowSum, rowCount] = [-1, 0, 0];
+    const closeRow = () => {
+      if (rowCount) out.highest = Math.max(out.highest ?? -Infinity, rowSum / rowCount);
+      [rowSum, rowCount] = [0, 0];
     };
-  };
-}
+    const closePoint = () => {
+      if (n) values[point] = sum / n;
+      [all, count, sum, n] = [all + sum, count + n, 0, 0];
+    };
+    const add = (i) => {
+      const { t } = moments[i];
+      if (!ran(t)) return;
+      const [toSlot, toPoint] = [Math.floor((t - start) / row), Math.floor((t - start) / step)];
+      if (toSlot !== slot) closeRow();
+      if (toPoint !== point) closePoint();
+      [slot, point] = [toSlot, toPoint];
+      sum += list[i];
+      rowSum += list[i];
+      n++;
+      rowCount++;
+    };
+    for (let i = 0; i < regular; i++) add(i);
+    // The row under way may have no other moment yet.
+    if (regular === at && slot !== Math.floor((end - start) / row)) add(at);
+    closeRow();
+    closePoint();
+    if (count) out.average = all / count;
+    return out;
+  }
 
-export function serverMeasurements(period, now = Date.now()) {
-  const series = over(period, now);
-  if (!series) return null;
-  return {
-    cpu: series(cpuAt),
-    memory: series(memoryAt),
-    memory_total: 32 * GIB,
-    network: { in: series(inAt), out: series(outAt), container_only: false },
-    disks: [
-      { name: 'Data', used: series(diskAt), total: 480 * GIB, with_data: false },
-      { name: 'Backup', used: series(backupAt), total: 1863 * GIB, with_data: false },
-    ],
-  };
-}
+  const during = (own) => (t) => own.some((l) => t >= l.from && t < l.until);
+  const livesOf = (stack, name) => lives.filter((l) => l.stack === stack && l.name === name);
 
-// What some services use: percent of the whole server, bytes, and the memory
-// limit of those that have one. The others use what their name gives.
-const SERVICES = {
-  'media/jellyfin': { cpu: 3.4, memory: 780 * MIB, limit: GIB },
-  'media/plex': { cpu: 2.7, memory: 910 * MIB }, // removed since (data.js)
-  'media/jellyseerr': { cpu: 0.3, memory: 210 * MIB },
-  // Marineris itself is light.
-  'marineris/marineris': { cpu: 0.4, memory: 62 * MIB, limit: 512 * MIB },
-  'marineris/caddy': { cpu: 0.2, memory: 48 * MIB },
-  'home-assistant': { cpu: 1.1, memory: 420 * MIB },
-  'photos/worker': { cpu: 2.2, memory: 640 * MIB },
-  'monitoring/uptime-kuma': { cpu: 0.6, memory: 130 * MIB, limit: 512 * MIB },
-};
+  function server(period) {
+    const span = over(period);
+    const { moments, now } = span;
+    if (span.totalOf !== version) {
+      const total = usedBy(span).map((list) => list.slice()); // what no service uses
+      for (const { as, from, until } of lives) {
+        const lists = usedBy(span, as);
+        for (let i = 0; i < moments.length; i++) {
+          const { t } = moments[i];
+          if (t >= from && t < until) for (const figure of [CPU, MEMORY, IN, OUT]) total[figure][i] += lists[figure][i];
+        }
+      }
+      Object.assign(span, { total, totalOf: version, disks: span.disks ?? moments.map((at) => disksAt(at, now / 1000)) });
+    }
+    const { total, disks } = span;
+    return {
+      cpu: series(span, total[CPU]),
+      memory: series(span, total[MEMORY]),
+      memory_total: MEMORY_TOTAL,
+      network: { in: series(span, total[IN]), out: series(span, total[OUT]), container_only: false },
+      disks: [
+        { name: 'Data', used: series(span, disks.map((d) => d.data)), total: DISKS.data, with_data: false },
+        { name: 'Backup', used: series(span, disks.map((d) => d.backup)), total: DISKS.backup, with_data: false },
+      ],
+    };
+  }
 
-function usual(service) {
-  const n = [...service].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 997, 7);
-  return { cpu: 0.05 + (n % 20) / 20, memory: (40 + (n % 300)) * MIB };
-}
+  // What a container uses, with its service. elsewhere tells whose network it uses
+  // instead of its own. All is empty when it never ran.
+  function service([stack, name], elsewhere, period) {
+    const span = over(period);
+    const own = livesOf(stack, name);
+    const lists = own.length ? usedBy(span, own[0].as) : [];
+    const of = (list) => series(span, list, during(own));
+    return {
+      cpu: of(lists[CPU]),
+      memory: of(lists[MEMORY]),
+      memory_limit: own.length ? limitOf(own[0].as) : null,
+      network: { in: of(elsewhere ? null : lists[IN]), out: of(elsewhere ? null : lists[OUT]), elsewhere },
+    };
+  }
 
-// behaviour gives what a service uses at a moment, by "stack/service", or a
-// container without one, by its name.
-function behaviour(service) {
-  const { cpu, memory, limit = null } = SERVICES[service] ?? usual(service);
-  const shift = (cpu * 7) % 1;
-  return {
-    cpuAt: (t) => cpu * (1 + 0.3 * wave(t, 19, shift) + 0.2 * wave(t, 4.1) + 0.1 * wave(t, 1.3, shift)),
-    memoryAt: (t) => memory * (1 + 0.06 * wave(t, DAY, shift) + 0.04 * wave(t, 37, shift) + 0.01 * wave(t, 3)),
-    outAt: (t) => cpu * 40 * 1024 * (1 + 0.4 * wave(t, 11, shift) + 0.3 * wave(t, 2.7) + 0.1 * wave(t, 0.9, shift)),
-    limit,
-  };
-}
-const inFrom = (at) => (t) => 4 * at(t);
+  // What every service used: those that have figures over the period, and those that
+  // run, by stack then name. Same answer as internal/measurements/services.go, but
+  // for service_page.
+  function services(period, elsewhereOf) {
+    const known = new Map(lives.filter((l) => l.stack !== null).map((l) => [key(l.stack, l.name), [l.stack, l.name]]));
+    const summed = ({ current, average, highest }) => ({ current, average, highest });
+    const out = [];
+    for (const [stack, name] of known.values()) {
+      const own = db.containers.filter((c) => key(...ownerOf(c)) === key(stack, name)).sort((a, b) => isUp(b) - isUp(a) || (a.name < b.name ? -1 : 1));
+      const running = own.some(isUp);
+      const elsewhere = own.length ? elsewhereOf(own[0]) : null;
+      const { cpu, memory, network } = service([stack, name], elsewhere, period);
+      if (cpu.average === null && !running) continue;
+      out.push({
+        stack, name, container: own[0]?.name ?? '', running, system: !!own[0]?.system, cpu: summed(cpu), memory: summed(memory),
+        network: { in: network.in.current, out: network.out.current, elsewhere },
+      });
+    }
+    return out.sort((a, b) => (key(a.stack, a.name) < key(b.stack, b.name) ? -1 : 1));
+  }
 
-// serviceMeasurements are those of one service; empty when it was never measured.
-// elsewhere tells whose network it uses instead of its own. A stack made in the
-// demo has a history since then only.
-export function serviceMeasurements(service, measured, elsewhere, period, since, now = Date.now()) {
-  const series = over(period, now, since);
-  if (!series) return null;
-  const { cpuAt: cpu, memoryAt: memory, outAt: out, limit } = behaviour(service);
-  const own = measured && !elsewhere;
-  return {
-    cpu: series(measured ? cpu : null),
-    memory: series(measured ? memory : null),
-    memory_limit: measured ? limit : null,
-    network: { in: series(own ? inFrom(out) : null), out: series(own ? out : null), elsewhere },
-  };
-}
+  // What the server uses at this instant, for the Hub's widgets.
+  function present() {
+    const t = Date.now() / 1000;
+    const at = momentAt(t, ROUND);
+    const total = usageOf()(at);
+    for (const l of lives) if (t >= l.from && t < l.until) usageOf(l.as)(at).forEach((value, figure) => (total[figure] += value));
+    return { cpu: total[CPU], memory: total[MEMORY], in: total[IN], out: total[OUT], disk: disksAt(at, t).data };
+  }
 
-// serviceUse sums up the same measurements. until is when it was removed.
-export function serviceUse(service, elsewhere, period, since, until, now = Date.now()) {
-  const series = over(period, now, since, until);
-  if (!series) return null;
-  const { cpuAt: cpu, memoryAt: memory, outAt: out } = behaviour(service);
-  const sum = (at) => {
-    const { current, average, highest } = series(at);
-    return { current, average, highest };
-  };
-  const end = Math.round(now / 1000 / ROUND) * ROUND;
-  const own = !elsewhere && until === undefined;
-  return { cpu: sum(cpu), memory: sum(memory), network: { in: own ? inFrom(out)(end) : null, out: own ? out(end) : null, elsewhere } };
+  return { observe, forget, rename, server, service: (c, elsewhere, period) => service(ownerOf(c), elsewhere, period), services, present };
 }

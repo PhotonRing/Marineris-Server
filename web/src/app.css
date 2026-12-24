@@ -330,6 +330,10 @@ pre {
 }
 .graph-times {
   grid-column: 2;
+  flex-wrap: nowrap;
+}
+.graph-times span:last-child {
+  text-align: right;
 }
 .graph-plot {
   position: relative;
