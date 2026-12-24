@@ -84,10 +84,19 @@ test('an upgrade keeps the routes, the settings and the open sessions', async ({
   if (!readFileSync(`${OLD_DEPLOY}/compose.yml`, 'utf8').includes('images/sha256:')) {
     expect((await app()).problem).toBe('old_compose');
     await expect(call('POST', `/api/stacks/${STACK}/update`)).rejects.toThrow(/HTTP 409.*old_compose/);
-    expect((await call('GET', '/api/overview')).alerts.map((a) => a.code)).toContain('old_compose');
+    expect((await call('GET', '/api/overview')).suggestions.map((a) => a.code)).toContain('old_compose');
   }
   expect((await app()).update).toBeNull();
   expect(runs()).toBe(older);
+  // The measurements start, and need nothing of the new file.
+  const known = async (path, ...figures) => {
+    const measured = await call('GET', `${path}?period=1h`);
+    return figures.filter((f) => (f === 'in' ? measured.network.in : measured[f]).current !== null);
+  };
+  for (const path of ['/api/measurements/server', `/api/stacks/${STACK}/services/app/measurements`, '/api/containers/marineris/measurements']) {
+    await expect.poll(() => known(path, 'cpu', 'memory', 'in'), { message: path, timeout: 60_000 }).toEqual(['cpu', 'memory', 'in']);
+  }
+  expect((await call('GET', '/api/measurements/server?period=1h')).network.container_only).toBe(false);
   await ctx.dispose();
 
   // The new compose file too.

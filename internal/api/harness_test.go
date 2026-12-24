@@ -25,10 +25,12 @@ import (
 	"github.com/photonring/marineris-server/internal/crowdsec"
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/email"
+	"github.com/photonring/marineris-server/internal/measurements"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/setup"
 	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
+	"github.com/photonring/marineris-server/internal/sysinfo"
 )
 
 const (
@@ -79,6 +81,8 @@ type fakeDocker struct {
 	onRun func()
 	// system are the containers of Marineris itself, when a test has them.
 	system []docker.Container
+	// counters is what the containers use, and has more of them (runs, uses).
+	counters fakeCounters
 	// lastRun is the last helper container started.
 	lastRun docker.RunSpec
 	// listed counts the lists of containers asked for; listErr fails them.
@@ -229,7 +233,7 @@ func (f *fakeDocker) List(ctx context.Context) ([]docker.Container, error) {
 		{ID: "def", Name: "media-jellyfin-1", Stack: "media", Service: "jellyfin", State: "running", Health: "healthy", Ports: []int{8096}, Networks: []string{}},
 		{ID: "ghi", Name: "media-helper-1", Stack: "media", Service: "helper", State: "exited", Ports: []int{}, Networks: []string{}},
 		{ID: "jkl", Name: "tools-app-1", Stack: "tools", Service: "app", State: "running", Ports: []int{80}, Networks: []string{}},
-	}, f.system...), f.engine.list()...), nil
+	}, f.system...), append(f.engine.list(), f.counters.list()...)...), nil
 }
 func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, error) {
 	if f.inspectErr != nil {
@@ -453,9 +457,18 @@ type env struct {
 	autheliaKeys   *fakeAutheliaPasskeys
 	configs        *configmgr.Manager
 	log            *serverLog
+	// procDir stands for /proc in the measurements; empty until a test fills it.
+	// Its file "host-net-dev" stands for the host's network counters, and its
+	// folder "host-disks" for the one of the other disks.
+	procDir string
 }
 
 func init() { auth.CheapHashesForTests() }
+
+// testMeter reads the server's figures in procDir.
+func testMeter(procDir, dataDir string) *sysinfo.Meter {
+	return &sysinfo.Meter{Proc: procDir, NetDev: filepath.Join(procDir, "host-net-dev"), DataDir: dataDir, DisksDir: filepath.Join(procDir, "host-disks")}
+}
 
 // emptyDatabase is a database file as store.Open leaves a new one. Each test
 // server starts from a copy instead of running every migration again.
@@ -535,6 +548,10 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	cm.JoinGap = 0
 	cm.AutheliaHealth = func(context.Context) error { return nil }
 	sv := setup.New(st, box, cfg.SetupTokenPath())
+	procDir := t.TempDir()
+	// Never started: the tests make the rounds.
+	history := measurements.New(ctx, cfg.MeasurementsPath(), testMeter(procDir, cfg.DataDir), fd, log)
+	t.Cleanup(func() { history.Close() })
 	srv := New(Deps{
 		Config: cfg, Store: st, Box: box, Setup: sv,
 		Sessions:         auth.NewSessions(st, 30*time.Minute, 12*time.Hour),
@@ -546,10 +563,12 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		Registry:    freg.client(),
 		Releases:    fgh.client(),
 		UpdateClock: fd.engine.clock,
-		Log:         log, Version: "test",
+
+		Measurements: history,
+		Log:          log, Version: "test",
 		UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>ui</html>")) }),
 	})
-	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out}
+	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out, procDir: procDir}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)
 	e.edge = httptest.NewServer(srv.Handler(Edge))

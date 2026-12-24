@@ -1,5 +1,6 @@
-// Package sysinfo samples host metrics for the hub widgets: CPU, memory,
-// disk, network throughput, uptime and load.
+// Package sysinfo samples host metrics: CPU, memory, disk, network throughput,
+// uptime and load for the hub widgets (Sampler), and what the measurements keep
+// (Meter).
 //
 // /proc/stat, /proc/meminfo, /proc/uptime and /proc/loadavg are not
 // namespaced, so inside the container they describe the host. Network
@@ -55,7 +56,7 @@ type Sampler struct {
 
 	mu       sync.Mutex
 	last     Stats
-	prevCPU  [2]uint64 // idle, total
+	prevCPU  cpuTime
 	prevNet  [2]uint64 // rx, tx
 	prevTime time.Time
 	host     string
@@ -105,34 +106,23 @@ func (s *Sampler) sample() {
 	var st Stats
 	st.Hostname = s.host
 
-	idle, total, cpus := readCPU(filepath.Join(s.Proc, "stat"))
+	cpu, cpus := readCPU(filepath.Join(s.Proc, "stat"))
 	st.CPUs = cpus
 	st.MemTotal, st.MemUsed = readMem(filepath.Join(s.Proc, "meminfo"))
 	st.UptimeSeconds = firstFloat(filepath.Join(s.Proc, "uptime"))
 	st.Load1 = firstFloat(filepath.Join(s.Proc, "loadavg"))
 	if s.DiskPath != "" {
-		var fs syscall.Statfs_t
-		if syscall.Statfs(s.DiskPath, &fs) == nil {
-			bs := uint64(fs.Bsize) //nolint:gosec // block size is positive
-			st.DiskTotal = fs.Blocks * bs
-			st.DiskUsed = (fs.Blocks - fs.Bfree) * bs
-		}
+		st.DiskTotal, st.DiskUsed = readDisk(s.DiskPath)
 	}
-	netFile := filepath.Join(s.Proc, "net", "dev")
-	if s.NetDev != "" {
-		if _, err := os.Stat(s.NetDev); err == nil {
-			netFile = s.NetDev
-			st.NetHost = true
-		}
-	}
-	rx, tx := readNet(netFile)
+	netFile, isHost := netCounters(s.Proc, s.NetDev)
+	st.NetHost = isHost
+	rx, tx, _ := readNet(netFile)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.prevTime.IsZero() {
-		if dt := total - s.prevCPU[1]; dt > 0 && total >= s.prevCPU[1] {
-			busy := float64(dt-(idle-s.prevCPU[0])) / float64(dt) * 100
-			st.CPUPercent = clamp(busy)
+		if cpu.total > s.prevCPU.total {
+			st.CPUPercent = cpu.busySince(s.prevCPU)
 		}
 		if secs := now.Sub(s.prevTime).Seconds(); secs > 0 {
 			if rx >= s.prevNet[0] {
@@ -143,7 +133,7 @@ func (s *Sampler) sample() {
 			}
 		}
 	}
-	s.prevCPU = [2]uint64{idle, total}
+	s.prevCPU = cpu
 	s.prevNet = [2]uint64{rx, tx}
 	s.prevTime = now
 	s.last = st
@@ -159,12 +149,21 @@ func clamp(v float64) float64 {
 	return v
 }
 
-// readCPU returns the idle and total jiffies of the aggregate "cpu" line and
-// the number of CPUs.
-func readCPU(path string) (idle, total uint64, cpus int) {
+// cpuTime is what the processors have spent since the host started, in jiffies.
+type cpuTime struct{ idle, total uint64 }
+
+// busySince is the share of the time since prev, an earlier reading, that was
+// not idle, in percent.
+func (c cpuTime) busySince(prev cpuTime) float64 {
+	dt := c.total - prev.total
+	return clamp(float64(dt-(c.idle-prev.idle)) / float64(dt) * 100)
+}
+
+// readCPU returns the times of the aggregate "cpu" line and the number of CPUs.
+func readCPU(path string) (t cpuTime, cpus int) {
 	b, err := os.ReadFile(path) //nolint:gosec // fixed /proc path
 	if err != nil {
-		return 0, 0, 0
+		return cpuTime{}, 0
 	}
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	for sc.Scan() {
@@ -180,14 +179,14 @@ func readCPU(path string) (idle, total uint64, cpus int) {
 			n, _ := strconv.ParseUint(v, 10, 64)
 			// guest and guest_nice (fields 9-10) are already counted in user/nice.
 			if i < 8 {
-				total += n
+				t.total += n
 			}
 			if i == 3 || i == 4 { // idle, iowait
-				idle += n
+				t.idle += n
 			}
 		}
 	}
-	return idle, total, cpus
+	return t, cpus
 }
 
 func readMem(path string) (total, used uint64) {
@@ -215,12 +214,35 @@ func readMem(path string) (total, used uint64) {
 	return total, used
 }
 
+// readDisk returns the size of the filesystem that holds path, and the space
+// used on it; zeros when it does not say.
+func readDisk(path string) (total, used uint64) {
+	var fs syscall.Statfs_t
+	if syscall.Statfs(path, &fs) != nil {
+		return 0, 0
+	}
+	bs := uint64(fs.Bsize) //nolint:gosec // block size is positive
+	return fs.Blocks * bs, (fs.Blocks - fs.Bfree) * bs
+}
+
+// netCounters is the file of the network counters: the host's when it is
+// there, or else those of this container.
+func netCounters(proc, host string) (path string, isHost bool) {
+	if host != "" {
+		if _, err := os.Stat(host); err == nil {
+			return host, true
+		}
+	}
+	return filepath.Join(proc, "net", "dev"), false
+}
+
 // readNet sums the counters of physical-looking interfaces (skipping
-// loopback and Docker's virtual interfaces).
-func readNet(path string) (rx, tx uint64) {
+// loopback and Docker's virtual interfaces). It is not ok when the file cannot
+// be read.
+func readNet(path string) (rx, tx uint64, ok bool) {
 	b, err := os.ReadFile(path) //nolint:gosec // fixed path
 	if err != nil {
-		return 0, 0
+		return 0, 0, false
 	}
 	for _, line := range strings.Split(string(b), "\n") {
 		name, rest, ok := strings.Cut(line, ":")
@@ -240,7 +262,7 @@ func readNet(path string) (rx, tx uint64) {
 		rx += r
 		tx += t
 	}
-	return rx, tx
+	return rx, tx, true
 }
 
 func firstFloat(path string) float64 {

@@ -9,7 +9,7 @@ test('every page of the demo renders, signed in, with sample data', async ({ pag
   await expect(page.getByRole('note')).toContainText('Demo');
   await expect(page.getByRole('heading', { level: 2, name: 'Marineris' })).toBeVisible();
   await expect(page.getByText('Jellyfin')).toBeVisible();
-  for (const name of ['Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'CrowdSec', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
+  for (const name of ['Status dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'CrowdSec', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
     await page.getByRole('link', { name, exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
     expect(page.url()).toContain('/Marineris-Server/#/');
@@ -20,7 +20,7 @@ test('every page of the demo renders, signed in, with sample data', async ({ pag
   expect(problems).toEqual([]);
 });
 
-test('the dashboard shows the newest released version', async ({ page }) => {
+test('the Status dashboard shows the newest released version', async ({ page }) => {
   const version = newestVersion(fs.readFileSync(new URL('../../../CHANGELOG.md', import.meta.url), 'utf8'));
   await page.goto('./#/dashboard');
   await expect(page.getByText(`Marineris ${version} (demo)`)).toBeVisible();
@@ -450,7 +450,7 @@ const slowBy = (page, seconds) => page.evaluate((r) => { Math.random = () => r; 
 
 test('proxy & SSO: switching tabs before the first answer shows the file of the open tab', async ({ page }) => {
   await page.goto('./#/dashboard');
-  await expect(page.getByText('containers running')).toBeVisible();
+  await expect(page.getByText('containers up')).toBeVisible();
   await slowBy(page, 2);
   await page.getByRole('link', { name: 'Proxy & SSO', exact: true }).click();
   await slowBy(page, 0);
@@ -598,7 +598,7 @@ test('Suspended Override: a banner on every page until it is fixed; removing a s
   const banner = page.getByRole('status', { name: 'Suspended Overrides' });
   const nav = (name) => page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
   const why = 'totp.skew: must be a number between 0 and 2';
-  for (const name of ['Hub', 'Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'Domains & certificates', 'DNS profiles', 'CrowdSec', 'Users', 'Groups', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
+  for (const name of ['Hub', 'Status dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'Domains & certificates', 'DNS profiles', 'CrowdSec', 'Users', 'Groups', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
     await nav(name);
     await expect(banner).toContainText(`The Authelia Override is suspended: Authelia runs without it. Reason: ${why}`);
   }

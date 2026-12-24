@@ -159,9 +159,21 @@ _Avoid_: blocklist, CAPI
 ## Monitoring
 
 **Alert**:
-A notice to the Administrators that something on the server needs attention (a service down, renewals failing, a disk filling up). It shows in the UI and, when set up, goes out by e-mail and by webhook.
-_Avoid_: notification (Authelia's messages), event
+A notice to the Administrators that something on the server is wrong (a service down, renewals failing, a disk filling up). It opens when the problem starts and closes by itself when it ends; only one about something that already happened, such as a failed Automatic update, is closed by hand. It shows in the UI and, when set up, goes out by e-mail and by webhook.
+_Avoid_: notification (Authelia's messages), event, warning, incident
+
+**Muted Alert**:
+An open Alert that an Administrator has silenced: it stays visible, and nothing more is sent about it.
+_Avoid_: acknowledged, closed, ignored
+
+**Suggestion**:
+Advice about the server's setup (add a first domain, leave the staging certificates). Nothing is broken: it shows on the Status dashboard only and is never sent.
+_Avoid_: Alert, info alert, tip
+
+**Heartbeat**:
+The call Marineris makes every minute to an outside monitoring service, when set up, so that this service can warn when the calls stop: Marineris cannot announce its own failure.
+_Avoid_: ping, health check (a container's)
 
 **Status dashboard**:
-The Administrators' page showing the server's state and its history: graphs, open Alerts, certificates and CrowdSec. It can replace the Hub as their home page.
+The Administrators' page showing the server's state and its history: open Alerts, Suggestions, graphs, certificates and CrowdSec. It can replace the Hub as their home page.
 _Avoid_: dashboard (alone), monitoring page

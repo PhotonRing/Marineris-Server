@@ -35,6 +35,7 @@ GET    /api/config/versions/{id}                  authed  admin  both
 GET    /api/containers                            authed  admin  both
 GET    /api/containers/{id}                       authed  admin  both
 GET    /api/containers/{id}/logs                  authed  admin  both
+GET    /api/containers/{id}/measurements          authed  admin  both
 GET    /api/crowdsec/bans                         authed  admin  both
 GET    /api/crowdsec/bans/search                  authed  admin  both
 GET    /api/crowdsec/detections                   authed  admin  both
@@ -51,6 +52,8 @@ GET    /api/health                                public  anyone both
 GET    /api/hub                                   authed  user   both
 GET    /api/hub/icons/{id}/image                  authed  user   both
 GET    /api/links                                 authed  admin  both
+GET    /api/measurements/server                   authed  admin  both
+GET    /api/measurements/services                 authed  admin  both
 GET    /api/meta                                  public  anyone both
 GET    /api/networks                              authed  admin  both
 GET    /api/oidc-clients                          authed  admin  both
@@ -64,6 +67,7 @@ GET    /api/stacks                                authed  admin  both
 GET    /api/stacks/{name}                         authed  admin  both
 GET    /api/stacks/{name}/icons/{service}/image   authed  admin  both
 GET    /api/stacks/{name}/services                authed  admin  both
+GET    /api/stacks/{name}/services/{service}/measurements authed  admin  both
 GET    /api/system/stats                          authed  admin  both
 GET    /api/updates/check                         authed  admin  both
 GET    /api/users                                 authed  admin  both

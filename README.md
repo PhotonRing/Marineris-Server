@@ -16,8 +16,9 @@
 > since 0.2.2, **per-route access** by user and group, since 0.2.3, **Proxy &
 > SSO editing**, since 0.2.5, **single sign-on for your apps** (OIDC clients),
 > since 0.2.6, **the CrowdSec page** (Bans, Detections, Trusted addresses),
-> since 0.2.7, **the Hub for people who are not signed in** and, since 0.2.8,
-> **updates of your apps** are implemented. Dashboard metrics, alerts, backups, web terminal,
+> since 0.2.7, **the Hub for people who are not signed in**, since 0.2.8,
+> **updates of your apps** and, since 0.2.9, **measurements and the Status
+> dashboard** are implemented. Alerts by e-mail and webhook, backups, web terminal,
 > marketplace and disk manager come next (see [Roadmap](#roadmap)).
 
 <p align="center">
@@ -35,7 +36,7 @@
   and their Account.
 - **Hub.** A home page listing your apps as tiles (icon, name, subtitle — all
   customisable) with live widgets: server time, CPU, memory, disk, network and
-  uptime. The status dashboard can be the home page instead. If you choose to,
+  uptime. The Status dashboard can be the home page instead. If you choose to,
   people who are not signed in see it too, with only the public apps you decide
   to show to everyone and a **Sign in** button.
 - **Your branding.** Name, accent colour, favicon, header icon and background,
@@ -68,6 +69,10 @@
   of its main service (`io.marineris.main: "true"`, else the one published by
   a route, else the first one). Routes follow the icon of their service (or
   of any other stack or service), unless you give them one of their own.
+- **Monitoring.** Graphs of the server (processor, memory, network, disks) and of every
+  container, over 1 hour to 90 days, without anything to install. The **Status
+  dashboard** shows first what is wrong, then which services use the most, the
+  certificates and CrowdSec. See [Monitoring](docs/monitoring.md).
 - **Updates of your apps.** Once a day, Marineris looks for newer images and shows
   "Update available". One button updates a service or a whole stack, recreating
   only what changed. If the new version does not start properly, **the previous
@@ -170,6 +175,7 @@ Full guide: [docs/install.md](docs/install.md).
 - [Installation](docs/install.md)
 - [Single sign-on for your apps](docs/oidc-clients.md) (OIDC clients)
 - [Updates of your apps](docs/updates.md) (what is checked, what comes back, Automatic updates)
+- [Monitoring](docs/monitoring.md) (what is measured, how to read it, other disks)
 - [The shield](docs/crowdsec.md) (CrowdSec: Bans, Detections, Trusted addresses)
 - [Architecture](docs/architecture.md) and [threat model](docs/threat-model.md)
 - [Testing strategy](docs/testing.md)
@@ -189,7 +195,7 @@ Full guide: [docs/install.md](docs/install.md).
 | Phase | Scope |
 |---|---|
 | 1 ✅ | Repository, CI, compose stack, first-run setup, containers/stacks (stack page with per-service status, actions, editing of mounts, labels and more, icons), routes (public, 2FA or admins only), multi-domain certificates with DNS profiles, passkeys, branding from the UI, Proxy & SSO overview |
-| 2 | In this order: **users and groups** ✅ 0.2.0 (an Owner, administrators, invites and reset links that work without e-mail, users who only see the hub and their account); **per-route access** ✅ 0.2.2 by user and group (Restricted routes with an Allow-list of Users and Groups); **Proxy & SSO editing** ✅ 0.2.3 for the Owner and the administrators they delegate it to: Authelia settings from the UI (session lifetimes, login ban, password policy, optional e-mail notifier) and raw Caddy/Authelia edits kept across regenerations (validated overrides); **OIDC clients** ✅ 0.2.5 (apps sign their users in through Marineris, with presets, Restricted or open to any User); **CrowdSec UI** ✅ 0.2.6 (Bans, Detections, Trusted addresses, sharing); **Hub for Visitors** ✅ 0.2.7 (people who are not signed in see the public apps you choose, off by default); **stack updates** ✅ 0.2.8 (a daily check, an Update button for one service or the whole stack, the previous image back when the new one does not start properly, Automatic updates for the services you choose, news of Marineris's own versions); **status dashboard and alerts**, with per-service CPU, memory and network graphs on the stack page, collected by Marineris itself, and alerts in the UI, by e-mail or by webhook (ntfy, Gotify, Discord); **live log streaming**; mount options beyond read-only (tmpfs, bind propagation, volume sub-paths, NFS/CIFS volumes) |
+| 2 | In this order: **users and groups** ✅ 0.2.0 (an Owner, administrators, invites and reset links that work without e-mail, users who only see the hub and their account); **per-route access** ✅ 0.2.2 by user and group (Restricted routes with an Allow-list of Users and Groups); **Proxy & SSO editing** ✅ 0.2.3 for the Owner and the administrators they delegate it to: Authelia settings from the UI (session lifetimes, login ban, password policy, optional e-mail notifier) and raw Caddy/Authelia edits kept across regenerations (validated overrides); **OIDC clients** ✅ 0.2.5 (apps sign their users in through Marineris, with presets, Restricted or open to any User); **CrowdSec UI** ✅ 0.2.6 (Bans, Detections, Trusted addresses, sharing); **Hub for Visitors** ✅ 0.2.7 (people who are not signed in see the public apps you choose, off by default); **stack updates** ✅ 0.2.8 (a daily check, an Update button for one service or the whole stack, the previous image back when the new one does not start properly, Automatic updates for the services you choose, news of Marineris's own versions); **measurements and the Status dashboard** ✅ 0.2.9 (90 days of graphs of the server and of every service, collected by Marineris itself, the services using the most, problems apart from advice); **alerts** about stopped services, full disks and late certificates, in the UI, by e-mail or by webhook (ntfy, Gotify, Discord); **live log streaming**; mount options beyond read-only (tmpfs, bind propagation, volume sub-paths, NFS/CIFS volumes) |
 | 3 | Backups (restic); **web terminal** inside containers (the stack page's Terminal tab: needs Docker `exec` through the socket proxy, with audit and step-up); stacks built from a Git repository or Dockerfile ("rebuild"); marketplace (Cosmos-compatible catalogs, compose templates, app icons); hub bookmarks to external sites |
 | 4 | Disk manager: SMART, mdadm RAID (incl. RAID10), privileged helper with a fixed command set |
 

@@ -11,12 +11,13 @@ export const address = (to) => (DEMO ? '#' + to : to);
 
 export const path = writable(current());
 
-export function navigate(to, { replace = false } = {}) {
+// stay: the same page, with something open over it or closed: it does not scroll.
+export function navigate(to, { replace = false, stay = false } = {}) {
   if (to === current()) return;
   if (replace) history.replaceState({}, '', address(to));
   else history.pushState({}, '', address(to));
   path.set(to);
-  window.scrollTo(0, 0);
+  if (!stay) window.scrollTo(0, 0);
 }
 
 window.addEventListener('popstate', () => path.set(current()));

@@ -163,6 +163,8 @@ func (s *Server) table() []Route {
 
 		// Overview, settings, audit
 		{G, "/api/overview", Authed, Administrator, false, s.handleOverview},
+		{G, "/api/measurements/server", Authed, Administrator, false, s.handleServerMeasurements},
+		{G, "/api/measurements/services", Authed, Administrator, false, s.handleServicesMeasurements},
 		{G, "/api/settings", Authed, Administrator, false, s.handleSettingsGet},
 		{U, "/api/settings", StepUp, Administrator, false, s.handleSettingsPut},
 		{G, "/api/audit", Authed, Administrator, false, s.handleAudit},
@@ -258,6 +260,7 @@ func (s *Server) table() []Route {
 		{G, "/api/containers", Authed, Administrator, false, s.handleContainerList},
 		{G, "/api/containers/{id}", Authed, Administrator, false, s.handleContainerGet},
 		{G, "/api/containers/{id}/logs", Authed, Administrator, false, s.handleContainerLogs},
+		{G, "/api/containers/{id}/measurements", Authed, Administrator, false, s.handleContainerMeasurements},
 		{P, "/api/containers/{id}/start", Authed, Administrator, false, s.handleContainerAction("start")},
 		{P, "/api/containers/{id}/stop", Authed, Administrator, false, s.handleContainerAction("stop")},
 		{P, "/api/containers/{id}/restart", Authed, Administrator, false, s.handleContainerAction("restart")},
@@ -279,6 +282,7 @@ func (s *Server) table() []Route {
 		{P, "/api/stacks/{name}/update", Authed, Administrator, false, s.handleImageUpdate},
 		{P, "/api/stacks/{name}/automatic-failure/close", Authed, Administrator, false, s.handleAutomaticFailureClose},
 		{G, "/api/stacks/{name}/services", Authed, Administrator, false, s.handleStackServices},
+		{G, "/api/stacks/{name}/services/{service}/measurements", Authed, Administrator, false, s.handleServiceMeasurements},
 		{U, "/api/stacks/{name}/services/{service}", Authed, Administrator, false, s.handleServiceUpdate},
 		{P, "/api/stacks/{name}/services/{service}/start", Authed, Administrator, false, s.handleServiceAction("start")},
 		{P, "/api/stacks/{name}/services/{service}/stop", Authed, Administrator, false, s.handleServiceAction("stop")},

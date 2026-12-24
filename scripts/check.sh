@@ -58,7 +58,7 @@ go_static() {
 }
 # The same single run as CI: results, race detector and coverage gate.
 go_test() { go test -race -count=1 -coverprofile="$tmp/coverage.out" ./... | scripts/coverage-gate.sh; }
-go_lint() { GOTOOLCHAIN=local go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_VERSION run --build-tags integration ./...; }
+go_lint() { GOTOOLCHAIN=local go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_VERSION run --allow-parallel-runners --build-tags integration ./...; }
 go_checks() {
   start go-static go_static
   start go-test go_test

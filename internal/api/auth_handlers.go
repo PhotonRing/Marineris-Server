@@ -420,7 +420,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request, rc *reqCt
 		"step_up_ok":      s.Sessions.RecentlyAuthenticated(rc.session, StepUpWindow),
 	}
 	if rc.user.IsAdministrator() {
-		// For the Dashboard, and the dot next to it in the menu of every page.
+		// For the Status dashboard, and the dot next to it in the menu of every page.
 		if out["new_version"], err = s.newVersion(r.Context(), rc.settings); err != nil {
 			return err
 		}

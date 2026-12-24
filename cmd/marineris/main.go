@@ -32,6 +32,7 @@ import (
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/icons"
+	"github.com/photonring/marineris-server/internal/measurements"
 	"github.com/photonring/marineris-server/internal/netguard"
 	"github.com/photonring/marineris-server/internal/registry"
 	"github.com/photonring/marineris-server/internal/release"
@@ -237,13 +238,20 @@ func serve() error {
 			"setup_token", tok, "local_listener", a.cfg.LocalAddr)
 	}
 
+	netDev := envOr("MARINERIS_HOST_NET_DEV", "/host/net-dev")
 	sampler := &sysinfo.Sampler{
 		Proc:     "/proc",
-		NetDev:   envOr("MARINERIS_HOST_NET_DEV", "/host/net-dev"),
+		NetDev:   netDev,
 		DiskPath: a.cfg.DataDir,
 		Hostname: dk.Hostname,
 	}
 	go sampler.Start(ctx)
+
+	// /host/disks: docs/monitoring.md.
+	meter := &sysinfo.Meter{Proc: "/proc", NetDev: netDev, DataDir: a.cfg.DataDir, DisksDir: "/host/disks"}
+	history := measurements.New(ctx, a.cfg.MeasurementsPath(), meter, dk, log)
+	defer history.Close()
+	history.Start()
 
 	// CrowdSec is asked only when the listeners refuse its network: the names
 	// that go together in compose.yml.
@@ -281,6 +289,7 @@ func serve() error {
 		Certs:            certs.NewChecker(a.cfg.CaddyTLSAddr),
 		Icons:            icons.NewFetcher(),
 		Stats:            sampler,
+		Measurements:     history,
 		Log:              log,
 		Version:          version,
 		UI:               webui.Handler(a.cfg.BrandingDir),

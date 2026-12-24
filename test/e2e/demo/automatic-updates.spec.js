@@ -41,7 +41,7 @@ for (const width of [1280, 390]) {
     await expect(notice(page)).toHaveCount(0);
     await expect(page.locator('.update-check')).toContainText('The last try failed');
     await page.goto('./#/dashboard');
-    await expect(page.getByText('containers running')).toBeVisible();
+    await expect(page.getByText('containers up')).toBeVisible();
     await expect(notice(page)).toHaveCount(0);
     await page.goto('./#/audit');
     await expect(page.getByRole('row', { name: /stack\.automatic_failure\.close.*documents/ })).toBeVisible();

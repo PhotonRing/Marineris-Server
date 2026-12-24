@@ -265,6 +265,26 @@ func TestDetectionsArePagedWithoutAskingForAllAgain(t *testing.T) {
 	}
 }
 
+func TestDetectionsOfTheLastDayAreCountedOverAllPages(t *testing.T) {
+	t.Parallel()
+	e, bob := crowdsecEnv(t)
+	if _, body := detections(t, bob, ""); body["last_day"] != 0.0 {
+		t.Errorf("without any: last_day %v", body["last_day"])
+	}
+	e.asksAgain()
+	// Oldest first.
+	all := []fakeDetection{{ago: 25 * time.Hour}, {ago: 24*time.Hour + time.Minute}, {ago: 24*time.Hour - time.Minute, value: "192.0.2.9"}}
+	for range 60 {
+		all = append(all, fakeDetection{ago: time.Hour})
+	}
+	e.crowdsec.detect(all...)
+	for query, want := range map[string]float64{"": 61, "page=2": 61, "address=192.0.2.9": 1} {
+		if _, body := detections(t, bob, query); body["last_day"] != want {
+			t.Errorf("%q: last_day %v, want %v", query, body["last_day"], want)
+		}
+	}
+}
+
 // What CrowdSec deleted, or a new database of it, is noticed.
 func TestDetectionsFollowWhatCrowdSecForgets(t *testing.T) {
 	t.Parallel()

@@ -42,6 +42,9 @@ the Owner accepted of each Unsafe stack, the Overrides and the configuration his
 `data/secrets/master.key` (0600). Each sealed value is bound to its row (the
 GCM additional data), so ciphertexts cannot be swapped between rows.
 
+The measurements are apart, in `data/measurements.db` ([Measurements](#measurements)):
+the server can be rebuilt without them.
+
 Generated files:
 
 | File | Consumer |
@@ -258,6 +261,35 @@ dashboard-icons CDN (cdn.jsdelivr.net), by its `io.marineris.icon` label or
 its image name. The only other requests it makes to the internet by itself are those of the
 daily check ([Updates](#updates)).
 
+## Measurements
+
+`internal/measurements` measures the server and every running container every ten seconds,
+and keeps the history ([ADR 0001](adr/0001-built-in-monitoring.md)).
+[Monitoring](monitoring.md) says what the figures mean.
+
+- **A round** reads the server with the code of the Hub's widgets but counters of its own,
+  asks each disk for its size, then asks Docker for the counters of the containers
+  (`stats`, one sample), four at a time. All of these have a time limit. What does not
+  answer leaves a gap, and a round that overruns skips the next one. The processor and the
+  network are differences between two rounds: a first sample, or a counter that went down,
+  gives no point.
+- **A series belongs to a subject**: the server, a disk by its name, a service (Compose
+  project and service name), or a container that Compose did not make, by its name.
+  Renaming or deleting a stack does the same to its series, right after the main
+  database has accepted it. A round under way then writes nothing about that stack.
+- **The file**, `data/measurements.db` (0600), is SQLite, and nothing but this package opens
+  it. Three tables hold the same figures: the samples for 24 hours, averages of 1 minute
+  for 7 days and of 15 minutes for 90 days. The averages are worked out from the samples
+  once their time is over, those missed while Marineris was stopped included.
+- **No migrations.** The format of the file is a checksum of its schema. One of another
+  format, or damaged, becomes `measurements.db.old`, and an empty one takes its place.
+- **Other disks** are folders mounted read-only under `/host/disks`. Marineris asks for
+  the size of their filesystem, and never lists them. One on the filesystem of the data is
+  reported instead of being followed.
+
+The Alerts and Suggestions of the Status dashboard are worked out when the page asks
+(`internal/api/notices.go`), and are not kept.
+
 ## Networks
 
 All networks except `edge` (Caddy's internet side), `crowdsec` (hub updates)
@@ -322,9 +354,9 @@ therefore accepts one address of that network, its gateway, which is the host
 itself. `gw_priority` would choose the network instead, but the Compose of
 Docker 24 (tried: 2.29) refuses a file that uses it.
 
-When CrowdSec cannot be used, the CrowdSec page and the Dashboard say why: it does
+When CrowdSec cannot be used, the CrowdSec page and the Status dashboard say why: it does
 not answer, takes too long, or refuses the account (`internal/api/crowdsec_health.go`).
-The Dashboard gives it two seconds. A `compose.yml` older than 0.2.6 is not a
+The Status dashboard gives it two seconds. A `compose.yml` older than 0.2.6 is not a
 failure: Marineris is not told about the network (`MARINERIS_CROWDSEC_SIDE`), or
 CrowdSec's container does not mount `/run/marineris`. The page then says what to
 update, and Trusted addresses are refused, since nothing would apply them.

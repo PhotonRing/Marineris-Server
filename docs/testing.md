@@ -14,7 +14,7 @@ below runs in GitHub Actions (see [When the CI runs](#when-the-ci-runs)).
 | Browser e2e, whole stack | Against `deploy/demo/demo.sh up` (Caddy, Authelia, Valkey): [the list](#in-the-browser-on-the-whole-stack) | `test/e2e/stack` | `npx playwright test -c playwright.stack.config.js` in `test/e2e`, on a fresh demo (CI job *e2e-stack*) |
 | Integration | The real compose stack with a test ACME CA (Pebble + DNS): [the list](#in-the-integration-suite) | `test/integration` | `make integration` |
 | Presets with the real apps | Grafana, Paperless-ngx, Forgejo, Gitea and Vaultwarden, set up only with what the OIDC clients page shows, then signed in to with a browser: a User admitted, one off the Allow-list, one without an e-mail, one who already has an account in the app | `test/presets` | `test/presets/run.sh`, by hand before a release that changes a preset (not in the CI) |
-| Upgrade | The stack of a published version, with its own compose file, upgraded to this checkout: first the images alone, with the old compose file, then the new file. Routes, settings and an open session kept, an app still served, the daily check on, nothing automatic, Updates refused while the compose file is older than 0.2.8, then made | `test/upgrade` | `test/upgrade/run.sh`, by hand before a release (not in the CI) |
+| Upgrade | The stack of a published version, with its own compose file, upgraded to this checkout: first the images alone, with the old compose file, then the new file. Routes, settings and an open session kept, the measurements started with the images alone, an app still served, the daily check on, nothing automatic, Updates refused while the compose file is older than 0.2.8, then made | `test/upgrade` | `test/upgrade/run.sh`, by hand before a release (not in the CI) |
 | Static analysis | golangci-lint (gosec, errorlint, staticcheck…), svelte-check, shellcheck, hadolint, actionlint-clean workflows | `.golangci.yml` | `make lint` |
 | Supply chain & secrets | gitleaks (full history), govulncheck, npm audit, Trivy (images and IaC), CodeQL (Go, JS) | `ci.yml` | CI |
 | Dynamic scan | OWASP ZAP baseline on both listeners, failing on missing security headers, cookie flags, information leaks | `ci.yml`, `.zap/rules.tsv` | CI |
@@ -81,6 +81,14 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - An Authelia sign-in surviving Authelia's and Valkey's restarts.
 - Authelia restarted with a Server e-mail and without it.
 - A stack deployed through the socket proxy.
+- What a service uses, read through the socket proxy: its share of the server's
+  processor, the memory `docker stats` gives, its memory limit, none for a service
+  without one, and a history that goes on after "Recreate" and follows a renamed stack,
+  while a new stack of the former name starts without one.
+- A service that uses the network of another: no figures of its own, and the name of the
+  service to look at.
+- The measurements of the containers outside the stacks: every one of Marineris's own, one on
+  the network of the server, and the two of an outside project's service, added up.
 - An Unsafe stack that waits for the Owner, is accepted, then deploys.
 - A file written in a volume without a name, still there after "Recreate", after
   "Apply changes", after a rename, and after "Stop" then "Deploy"; the same for a named volume,
@@ -97,9 +105,10 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - A Ban listed, found by the search through its range too, enforced at the edge
   with its page (also while Marineris is stopped) and lifted through the API.
 - An address refused by a captcha decision, found by the search.
-- A scan that gives a Detection with its route, which opens on its requests.
+- A scan that gives a Detection with its route, which opens on its requests, also when
+  CrowdSec started before Caddy's log existed, as on a new installation.
 - A Ban that lets the visitor through while CrowdSec is turned off.
-- What holds while CrowdSec is stopped: the status, the Dashboard's warning.
+- What holds while CrowdSec is stopped: the status, the Alert of the Status dashboard.
 - The new password of CrowdSec's account taken.
 - A Ban made through the API that refuses one visitor or range and no other.
 - A Trusted address applied by CrowdSec's container: its Ban lifted, no new one
@@ -134,6 +143,8 @@ One line per behaviour: a new test adds its own line, next to its subject.
   container: its name, its volume without a name and the older image are there.
 - With the socket proxy of 0.2.7's `compose.yml`, an Update is refused before any
   download; with this version's, it is accepted without a restart of Marineris.
+- Other disks added in a `compose.override.yml`, as `docs/monitoring.md` says: a second
+  filesystem is followed, a folder that is not on one is reported.
 - The socket proxy's deny list, and images tagged or deleted by their full ID only.
 - Runtime hardening of every container.
 

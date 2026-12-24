@@ -1,0 +1,131 @@
+// The Status dashboard but its graphs, and the page as home.
+import { test, expect } from '@playwright/test';
+import { call, changeSettings, confirmIdentity, shot, watch } from './helpers.js';
+
+const alerts = (page) => page.getByRole('region', { name: 'Alerts' });
+const suggestions = (page) => page.getByRole('region', { name: 'Suggestions' });
+const fits = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+// Every page reads its data when it opens.
+const reopen = async (page) => {
+  await page.goto('./#/audit');
+  await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible();
+  await page.goto('./#/dashboard');
+  await expect(alerts(page)).toBeVisible();
+};
+
+for (const width of [1280, 390]) {
+  test(`what is wrong comes first, then what could be better, at ${width} px`, async ({ page }) => {
+    const problems = watch(page);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('./#/dashboard');
+    await expect(page.getByRole('heading', { level: 1, name: 'Status dashboard' })).toBeVisible();
+    await expect(alerts(page).getByRole('listitem')).toHaveCount(1);
+    await expect(alerts(page).getByRole('listitem')).toContainText('Warning');
+    await expect(suggestions(page).getByRole('listitem')).toHaveCount(2);
+
+    await changeSettings(page, { acme_staging: true });
+    await reopen(page);
+    const staging = suggestions(page).getByRole('listitem').filter({ hasText: 'staging CA' });
+    await expect(staging).toBeVisible();
+    const below = (await suggestions(page).boundingBox()).y - (await alerts(page).boundingBox()).y;
+    expect(below).toBeGreaterThan(0);
+    await fits(page);
+    for (const theme of ['dark', 'light']) {
+      await shot(page, `status-${theme}`);
+      await page.getByRole('button', { name: 'Toggle theme' }).click();
+    }
+    await staging.getByRole('link', { name: 'open' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+
+    // Nothing left to tell.
+    await changeSettings(page, { acme_staging: false });
+    await page.goto('./#/dashboard');
+    await suggestions(page).getByRole('button', { name: 'Hide until the next version' }).click();
+    await expect(suggestions(page).getByRole('listitem')).toHaveCount(1);
+    await call(page, 'DELETE', '/api/dns/profiles/2');
+    await reopen(page);
+    await expect(suggestions(page)).toHaveCount(0);
+    await alerts(page).getByRole('button', { name: 'Close', exact: true }).click();
+    // Under the banner of the Suspended Override.
+    await expect(alerts(page)).toContainText('Nothing else is wrong');
+    await shot(page, 'status-nothing');
+    expect(problems).toEqual([]);
+  });
+}
+
+for (const width of [1280, 390]) {
+  test(`certificates, CrowdSec and the counters come below the graphs, at ${width} px`, async ({ page }) => {
+    const problems = watch(page);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('./#/dashboard');
+    const part = (name) => page.getByRole('region', { name, exact: true });
+    const [certificates, crowdsec, counters] = ['Certificates', 'CrowdSec', 'Counters'].map(part);
+    await expect(certificates).toContainText(/\d+ \/ \d+\s*hosts with a certificate that is fine/);
+    await expect(certificates.getByRole('listitem')).toHaveCount(0);
+    await expect(crowdsec).toContainText('4 Bans in force, without the downloaded lists');
+    await expect(crowdsec).toContainText('4 Detections in the last 24 hours');
+    await expect(counters.getByRole('listitem')).toHaveCount(8);
+    await expect(part('Server').getByRole('img').first()).toBeVisible();
+    const box = async (region) => region.boundingBox();
+    const [server, left, right, last] = await Promise.all([part('Server'), certificates, crowdsec, counters].map(box));
+    expect(left.y).toBeGreaterThanOrEqual(server.y + server.height);
+    expect(last.y).toBeGreaterThanOrEqual(Math.max(left.y + left.height, right.y + right.height));
+    if (width === 1280) {
+      expect(right.y).toBe(left.y);
+      expect(last.height).toBeLessThan(30); // one line, also in the CI, whose font is wider
+    } else expect(right.y).toBeGreaterThan(left.y);
+    await fits(page);
+
+    for (const theme of ['dark', 'light']) {
+      await shot(page, `cards-${theme}`);
+      await page.getByRole('button', { name: 'Toggle theme' }).click();
+    }
+
+    for (const [link, title] of [['Open Domains & certificates', 'Domains & certificates'], ['Open CrowdSec', 'CrowdSec'], [/containers up$/, 'Containers'], [/ stacks$/, 'Stacks'], [/routes on$/, 'Routes'], [/ domains$/, 'Domains & certificates'], [/DNS profiles?$/, 'DNS profiles']]) {
+      await page.goto('./#/dashboard');
+      await page.getByRole('main').getByRole('link', { name: link }).click();
+      await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+    }
+    expect(problems).toEqual([]);
+  });
+}
+
+test('CrowdSec turned off says so, and nothing else', async ({ page }) => {
+  await page.goto('./#/crowdsec');
+  await page.getByRole('button', { name: 'Turn off', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Turn CrowdSec off' }).click();
+  await confirmIdentity(page);
+  await expect(page.getByRole('heading', { name: 'CrowdSec is off' })).toBeVisible();
+  await page.goto('./#/dashboard');
+  await expect(page.getByRole('region', { name: 'CrowdSec', exact: true })).toHaveText(/^CrowdSec\s*open\s*off Bans are not enforced\.$/);
+});
+
+test('whoever chose it as home page lands on it', async ({ page }) => {
+  await page.goto('./#/settings');
+  await page.getByLabel('Page shown after login').selectOption({ label: "Status dashboard — what is wrong and the server's state" });
+  await page.getByRole('button', { name: 'Save & apply' }).click();
+  await expect(page.getByText('Settings saved and applied')).toBeVisible();
+  expect((await call(page, 'GET', '/api/settings')).home_page).toBe('dashboard');
+  await page.goto('./#/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Status dashboard' })).toBeVisible();
+});
+
+test('an Alert that ends goes by itself, without opening the page again', async ({ page }) => {
+  // call() finds the backend of the demo through the clock that is replaced here.
+  let backend;
+  page.on('request', (r) => { if (/\/assets\/backend-[^/]+\.js$/.test(r.url())) backend = r.url(); });
+  await page.clock.install();
+  await page.goto('./#/dashboard');
+  await expect(alerts(page).getByRole('listitem')).toHaveCount(1);
+  // Someone else closes it.
+  expect(await page.evaluate(async (file) => {
+    const { handle } = await import(file);
+    const { data } = await handle('GET', '/api/overview');
+    return (await handle('POST', '/api/stacks/documents/automatic-failure/close', { started_at: data.alerts[0].update.started_at })).status;
+  }, backend)).toBe(200);
+  await expect(alerts(page).getByRole('listitem')).toHaveCount(1);
+  await page.clock.runFor(60_000);
+  await page.clock.runFor(1000); // the demo answers after a short while
+  await expect(alerts(page).getByRole('listitem')).toHaveCount(0);
+  await expect(alerts(page)).toContainText('Nothing else is wrong');
+});

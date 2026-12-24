@@ -12,11 +12,12 @@
   import Pencil from '@lucide/svelte/icons/pencil';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   // One stack: its services with their status and actions, and per-service
-  // tabs to read logs and edit the service (written back to compose.yaml).
+  // tabs to read logs and measurements, and edit the service (written back to compose.yaml).
   import { onMount, onDestroy, tick } from 'svelte';
   import { get, post, put, del, describe } from '../lib/api.js';
   import { deletedToast } from '../lib/keptvolumes.js';
   import { path, navigate, link } from '../lib/router.js';
+  import { readStackAddress } from '../lib/stackaddress.js';
   import { app, toast } from '../lib/state.svelte.js';
   import { fromNow } from '../lib/fromnow.js';
   import { isPassing, isUpdating, returnOff, sayFollowers, stackUpdateOff, updateOff } from '../lib/stackupdate.js';
@@ -34,14 +35,18 @@
   import AcceptDialog from '../components/AcceptDialog.svelte';
   import UpdateProblem from '../components/UpdateProblem.svelte';
   import UpdateDialog from '../components/UpdateDialog.svelte';
+  import ServiceGraphs from '../components/ServiceGraphs.svelte';
+  import StackUse from '../components/StackUse.svelte';
   import UpdateProgress from '../components/UpdateProgress.svelte';
 
-  const name = decodeURIComponent($path.split('/')[2] || '');
+  // metricsOf: the address leads to the graphs of this service.
+  const { stack: name, metricsOf } = readStackAddress($path);
   const base = `/api/stacks/${encodeURIComponent(name)}`;
   const restartPolicies = ['', 'no', 'always', 'unless-stopped', 'on-failure'];
   const tabs = [
     ['overview', 'Overview'],
     ['logs', 'Logs'],
+    ['metrics', 'Metrics'],
     ['env', 'Environment'],
     ['mounts', 'Mounts'],
     ['network', 'Network'],
@@ -147,7 +152,10 @@
     }
     await loadSummary();
     // Under a reserved name there is only the file to read.
-    if (summary) pick(stack.reserved ? '' : summary.main || summary.services[0]?.name || '');
+    if (summary && !stack.reserved && summary.services.some((s) => s.name === metricsOf)) {
+      pick(metricsOf);
+      openTab('metrics');
+    } else if (summary) pick(stack.reserved ? '' : summary.main || summary.services[0]?.name || '');
     get('/api/networks')
       .then((ns) => (networkNames = ns.map((n) => n.name)))
       .catch(() => {});
@@ -352,9 +360,11 @@
 
   let unsafe = $derived(!!stack && isUnsafe(stack));
 
-  async function showLogs(service) {
+  const showLogs = (service) => showTab(service, 'logs');
+
+  async function showTab(service, tab) {
     if (selected !== service) pick(service);
-    openTab('logs');
+    openTab(tab);
     await tick();
     panel?.querySelector('[role=tab][aria-selected=true]')?.focus();
   }
@@ -502,6 +512,7 @@
             {#if summary.update_available}<span class="badge info" title="The registry has a newer image under the tag a service follows">Update available</span>{/if}
           </div>
           {#if deployed && !stack.reserved}
+            <StackUse stack={name} />
             <div class="row small last-check">
               <span class="muted">{summary.last_check.finished_at ? `Last check for updates: ${fromNow(summary.last_check.finished_at)}` : 'Never checked for updates'}</span>
               <button class="small" disabled={checking || summary.last_check.running} onclick={checkNow} title="Ask the registries whether they have a newer image for the services of every stack. Nothing is downloaded">{checking || summary.last_check.running ? 'Checking…' : 'Check now'}</button>
@@ -720,6 +731,8 @@
               <label class="check small"><input type="checkbox" bind:checked={follow} /> Follow</label>
             </div>
             <pre class="logs mt">{logs || 'Loading…'}</pre>
+          {:else if tab === 'metrics'}
+            <ServiceGraphs path={`${base}/services/${encodeURIComponent(selected)}/measurements`} stack={name} onservice={(service) => showTab(service, 'metrics')} />
           {:else if tab === 'env'}
             {#if long.has('environment')}
               <div class="alert warning">The environment is written in a form this editor cannot change: edit it in compose.yaml.</div>

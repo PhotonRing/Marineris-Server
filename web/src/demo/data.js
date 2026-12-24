@@ -64,9 +64,9 @@ const FAILED_UPDATE = {
 };
 
 export function seed() {
-  const admin = { id: 1, username: 'admin', display_name: 'admin', email: 'admin@mars.example', disabled: false, groups: ['admins'], created_at: ago(43200), updated_at: ago(43200) };
+  const admin = { id: 1, username: 'admin', display_name: 'admin', email: 'admin@mars.example', disabled: false, groups: ['admins'], created_at: ago(220000), updated_at: ago(220000) };
   const containers = [
-    container(1, 'marineris', `ghcr.io/photonring/marineris:${VERSION}`, { health: 'healthy', status: 'Up 3 days (healthy)', ports: [8080, 8081], stack: 'marineris', service: 'marineris', networks: ['marineris_auth', 'marineris_crowdsec', 'marineris_docker-api', 'marineris_outbound', 'marineris_ui'], system: true }),
+    container(1, 'marineris', `ghcr.io/photonring/marineris:${VERSION}`, { health: 'healthy', status: 'Up 38 minutes (healthy)', ports: [8080, 8081], stack: 'marineris', service: 'marineris', networks: ['marineris_auth', 'marineris_crowdsec', 'marineris_docker-api', 'marineris_outbound', 'marineris_ui'], system: true }),
     container(2, 'marineris-caddy', `ghcr.io/photonring/marineris-caddy:${VERSION}`, { ports: [80, 443, 2019], stack: 'marineris', service: 'caddy', networks: ['marineris-apps', 'marineris_auth', 'marineris_crowdsec', 'marineris_edge', 'marineris_ui'], system: true }),
     container(3, 'marineris-authelia', 'authelia/authelia:4.39.28', { health: 'healthy', status: 'Up 3 days (healthy)', ports: [9091], stack: 'marineris', service: 'authelia', networks: ['marineris_auth'], system: true }),
     container(4, 'marineris-crowdsec', 'crowdsecurity/crowdsec:v1.8.1', { ports: [6060, 8080], stack: 'marineris', service: 'crowdsec', networks: ['marineris_crowdsec'], system: true }),
@@ -78,6 +78,11 @@ export function seed() {
     container(11, 'documents-paperless-1', 'ghcr.io/paperless-ngx/paperless-ngx:2.20', { health: 'healthy', status: 'Up 2 days (healthy)', ports: [8000], stack: 'documents', service: 'paperless', networks: ['documents_default'] }),
     container(12, 'documents-database-1', PINNED_IMAGE, { status: 'Up 2 days', ports: [5432], stack: 'documents', service: 'database', networks: ['documents_default'] }),
     container(13, 'documents-scanner-1', 'ghcr.io/mars-example/scanner:3', { status: 'Up 2 days', stack: 'documents', service: 'scanner' }),
+    // Made outside Marineris: by hand on the server's network, and by a Compose
+    // project with two containers for one service.
+    container(14, 'home-assistant', 'ghcr.io/home-assistant/home-assistant:2026.12', { status: 'Up 2 days', network_mode: 'host' }),
+    container(15, 'photos-worker-1', 'ghcr.io/mars-example/photos:5', { status: 'Up 2 days', stack: 'photos', service: 'worker', networks: ['photos_default'] }),
+    container(16, 'photos-worker-2', 'ghcr.io/mars-example/photos:5', { status: 'Up 2 days', stack: 'photos', service: 'worker', networks: ['photos_default'] }),
     container(8, 'whoami', 'traefik/whoami:v1.11', { state: 'exited', status: 'Exited (0) 5 hours ago', ports: [80], networks: ['marineris-apps'], routable: true }),
   ];
   // Group ids as the server gives them (admins and proxy-admins first).
@@ -89,13 +94,13 @@ export function seed() {
     created_at: ago(minutes), updated_at: ago(minutes), hub: { has_icon: false, icon_link: '', ...hub },
   });
   const routes = [
-    route(1, 'jellyfin', 'media.mars.example', 'container', { container: 'jellyfin', port: 8096 }, 'restricted', { visibility: 'users', title: 'Jellyfin', subtitle: 'Films and series' }, 2900, allow('admins', 'family')),
-    route(2, 'status', 'status.mars.example', 'container', { container: 'uptime-kuma', port: 3001 }, 'authelia', { visibility: 'users', title: 'Uptime Kuma', subtitle: 'Service monitoring' }, 2800),
-    route(3, 'nas', 'nas.mars.example', 'external', { url: 'http://192.168.1.20:5000' }, 'restricted', { visibility: 'users', title: 'NAS', subtitle: 'Synology DSM on the LAN' }, 2000, { ...allow('admins'), users: [lea] }),
-    route(4, 'docs', 'docs.valles.example', 'static', { folder: 'docs' }, 'none', { visibility: 'everyone', title: 'Documentation', subtitle: 'Static site' }, 1500),
-    route(5, 'blog', 'blog.mars.example', 'static', { folder: 'blog' }, 'none', { visibility: 'everyone', title: 'Blog', subtitle: 'News of the family', has_icon: true }, 1000),
+    route(1, 'jellyfin', 'media.mars.example', 'container', { container: 'jellyfin', port: 8096 }, 'restricted', { visibility: 'users', title: 'Jellyfin', subtitle: 'Films and series' }, 145000, allow('admins', 'family')),
+    route(2, 'status', 'status.mars.example', 'container', { container: 'uptime-kuma', port: 3001 }, 'authelia', { visibility: 'users', title: 'Uptime Kuma', subtitle: 'Service monitoring' }, 140000),
+    route(3, 'nas', 'nas.mars.example', 'external', { url: 'http://192.168.1.20:5000' }, 'restricted', { visibility: 'users', title: 'NAS', subtitle: 'Synology DSM on the LAN' }, 100000, { ...allow('admins'), users: [lea] }),
+    route(4, 'docs', 'docs.valles.example', 'static', { folder: 'docs' }, 'none', { visibility: 'everyone', title: 'Documentation', subtitle: 'Static site' }, 75000),
+    route(5, 'blog', 'blog.mars.example', 'static', { folder: 'blog' }, 'none', { visibility: 'everyone', title: 'Blog', subtitle: 'News of the family', has_icon: true }, 50000),
     // Open to anyone who has its address, and not announced to them.
-    route(6, 'share', 'share.mars.example', 'external', { url: 'http://192.168.1.20:5001' }, 'none', { visibility: 'users', title: 'File sharing', subtitle: 'Links sent to friends' }, 950),
+    route(6, 'share', 'share.mars.example', 'external', { url: 'http://192.168.1.20:5001' }, 'none', { visibility: 'users', title: 'File sharing', subtitle: 'Links sent to friends' }, 47500),
   ];
   return {
     meta: { listener: 'edge', name: 'Marineris', setup_complete: true, ui_host: 'mars.example' },
@@ -106,8 +111,8 @@ export function seed() {
     // Marc has Léa's e-mail: both are flagged.
     users: [
       admin,
-      { id: 2, username: 'lea', display_name: 'Léa', email: 'lea@mars.example', disabled: false, groups: ['family'], created_at: ago(20000), updated_at: ago(20000) },
-      { id: 3, username: 'marc', display_name: 'Marc', email: 'Lea@mars.example', disabled: true, groups: ['friends'], created_at: ago(9000), updated_at: ago(600) },
+      { id: 2, username: 'lea', display_name: 'Léa', email: 'lea@mars.example', disabled: false, groups: ['family'], created_at: ago(150000), updated_at: ago(150000) },
+      { id: 3, username: 'marc', display_name: 'Marc', email: 'Lea@mars.example', disabled: true, groups: ['friends'], created_at: ago(60000), updated_at: ago(600) },
     ],
     groupNames: ['family', 'friends'],
     groupIds,
@@ -121,8 +126,8 @@ export function seed() {
     email: null, // no Server e-mail
     // By component: { text, updated_by, updated_at }, and suspended (why) for a Suspended Override.
     overrides: {
-      caddy: { text: SAMPLE, updated_by: 'admin', updated_at: ago(1400) },
-      authelia: { text: TOTP, updated_by: 'admin', updated_at: ago(1300), suspended: 'totp.skew: must be a number between 0 and 2' },
+      caddy: { text: SAMPLE, updated_by: 'admin', updated_at: ago(70000) },
+      authelia: { text: TOTP, updated_by: 'admin', updated_at: ago(65000), suspended: 'totp.skew: must be a number between 0 and 2' },
     },
     settings: {
       setup_complete: true, acme_email: 'admin@mars.example', acme_staging: false, acme_directory: '', acme_trusted_root_file: '',
@@ -134,20 +139,25 @@ export function seed() {
     providers,
     profiles: [
       {
-        id: 1, name: 'OVH personal', provider: 'ovh', created_at: ago(3000), updated_at: ago(3000),
-        last_test_at: ago(2990), last_test_ok: true, last_test_msg: '✓ create TXT _marineris-check.mars.example\n✓ read back through DNS\n✓ delete TXT',
+        id: 1, name: 'OVH personal', provider: 'ovh', created_at: ago(150000), updated_at: ago(150000),
+        last_test_at: ago(149500), last_test_ok: true, last_test_msg: '✓ create TXT _marineris-check.mars.example\n✓ read back through DNS\n✓ delete TXT',
         config: { application_key: 'demo-application-key', application_secret: { set: true }, consumer_key: { set: true }, endpoint: 'ovh-eu' },
         domains: ['mars.example'],
       },
+      { // Kept for the next domain: never tested, which is a Suggestion.
+        id: 2, name: 'Cloudflare', provider: 'cloudflare', created_at: ago(79000), updated_at: ago(79000),
+        last_test_at: null, last_test_ok: null, last_test_msg: '',
+        config: { api_token: { set: true } }, domains: [],
+      },
     ],
     domains: [
-      { id: 1, name: 'mars.example', dns_profile_id: 1, wildcard: true, created_at: ago(2995), updated_at: ago(2995) },
-      { id: 2, name: 'valles.example', dns_profile_id: null, wildcard: false, created_at: ago(1600), updated_at: ago(1600) },
+      { id: 1, name: 'mars.example', dns_profile_id: 1, wildcard: true, created_at: ago(149750), updated_at: ago(149750) },
+      { id: 2, name: 'valles.example', dns_profile_id: null, wildcard: false, created_at: ago(80000), updated_at: ago(80000) },
     ],
     oidcPresets, // the server's own
     oidcClients: [
       {
-        id: 1, client_id: 'immich', name: 'Immich', domain_id: 1, auth: 'restricted', allow_list: { ...allow('family'), users: [{ id: 1, username: 'admin', display_name: 'admin' }] }, enabled: true, created_at: ago(1200), updated_at: ago(1200),
+        id: 1, client_id: 'immich', name: 'Immich', domain_id: 1, auth: 'restricted', allow_list: { ...allow('family'), users: [{ id: 1, username: 'admin', display_name: 'admin' }] }, enabled: true, created_at: ago(60000), updated_at: ago(60000),
         callback_addresses: ['https://photos.mars.example/auth/login', 'https://photos.mars.example/user-settings', 'app.immich:///oauth-callback'],
         public: false, preset: 'immich', pkce: true, id_token_claims: false, refresh_tokens: false, secret_method: 'client_secret_post',
       },
@@ -167,18 +177,20 @@ export function seed() {
     ]),
     icons: new Map([[5, BLOG_ICON]]), // routes' own icons
     containers,
+    // Ran until then: a service removed from its stack, and a container that stopped.
+    before: [{ stack: 'media', name: 'plex', until: now - 3 * 24 * 3600000 }, { stack: '', name: 'whoami', until: now - 5 * 3600000 }],
     stacks: [
       {
-        name: 'media', acceptances: [], created_at: ago(3100), updated_at: ago(3100), deployed_at: ago(2950), env: 'TZ=Europe/Paris\n',
-        compose: '# Films and series, and a request page for the family.\nservices:\n  jellyfin:\n    image: jellyfin/jellyfin:10.11\n    container_name: jellyfin\n    restart: unless-stopped\n    environment:\n      TZ: ${TZ}\n      JELLYFIN_PublishedServerUrl: "https://media.mars.example"\n    volumes:\n      - config:/config\n      - /srv/media:/media:ro\n    networks:\n      - default\n      - apps\n    labels:\n      io.marineris.main: "true"\n  jellyseerr:\n    image: fallenbagel/jellyseerr:2\n    container_name: jellyseerr\n    restart: unless-stopped\n    environment:\n      TZ: ${TZ}\n      LOG_LEVEL: info\n    volumes:\n      - requests:/app/config\nvolumes:\n  config: {}\n  requests: {}\nnetworks:\n  apps:\n    external: true\n    name: marineris-apps\n',
+        name: 'media', acceptances: [], created_at: ago(155000), updated_at: ago(155000), deployed_at: ago(147500), env: 'TZ=Europe/Paris\n',
+        compose: '# Films and series, and a request page for the family.\nservices:\n  jellyfin:\n    image: jellyfin/jellyfin:10.11\n    container_name: jellyfin\n    restart: unless-stopped\n    mem_limit: 1g\n    environment:\n      TZ: ${TZ}\n      JELLYFIN_PublishedServerUrl: "https://media.mars.example"\n    volumes:\n      - config:/config\n      - /srv/media:/media:ro\n    networks:\n      - default\n      - apps\n    labels:\n      io.marineris.main: "true"\n  jellyseerr:\n    image: fallenbagel/jellyseerr:2\n    container_name: jellyseerr\n    restart: unless-stopped\n    environment:\n      TZ: ${TZ}\n      LOG_LEVEL: info\n    volumes:\n      - requests:/app/config\nvolumes:\n  config: {}\n  requests: {}\nnetworks:\n  apps:\n    external: true\n    name: marineris-apps\n',
       },
       {
-        name: 'monitoring', acceptances: [], created_at: ago(2850), updated_at: ago(2850), deployed_at: ago(2840), env: '',
-        compose: 'services:\n  uptime-kuma:\n    image: louislam/uptime-kuma:2\n    container_name: uptime-kuma\n    restart: unless-stopped\n    volumes:\n      - data:/app/data\n    networks:\n      - default\n      - apps\nvolumes:\n  data: {}\nnetworks:\n  apps:\n    external: true\n    name: marineris-apps\n',
+        name: 'monitoring', acceptances: [], created_at: ago(142500), updated_at: ago(142500), deployed_at: ago(142000), env: '',
+        compose: 'services:\n  uptime-kuma:\n    image: louislam/uptime-kuma:2\n    container_name: uptime-kuma\n    restart: unless-stopped\n    mem_limit: 512m\n    volumes:\n      - data:/app/data\n    networks:\n      - default\n      - apps\nvolumes:\n  data: {}\nnetworks:\n  apps:\n    external: true\n    name: marineris-apps\n',
       },
       {
         // Deployed, and refused as it is: volumes_from. The Automatic updates skip it.
-        name: 'backup', acceptances: [], automatic: { restic: false }, created_at: ago(2830), updated_at: ago(2830), deployed_at: ago(2825), env: '',
+        name: 'backup', acceptances: [], automatic: { restic: false }, created_at: ago(141500), updated_at: ago(141500), deployed_at: ago(141250), env: '',
         compose: '# Saves the data of Jellyfin every night.\nservices:\n  restic:\n    image: mazzolino/restic:1.8\n    restart: unless-stopped\n    environment:\n      BACKUP_CRON: "0 30 3 * * *"\n    volumes:\n      - repository:/mnt/restic\n    volumes_from:\n      - container:jellyfin:ro\nvolumes:\n  repository: {}\n',
       },
       {
@@ -186,7 +198,7 @@ export function seed() {
         // network of the first. The Automatic update of last night failed.
         name: 'documents', acceptances: [], automatic: { paperless: false }, update: FAILED_UPDATE, automatic_failure: FAILED_UPDATE,
         remembered: { paperless: { image: 'ghcr.io/paperless-ngx/paperless-ngx:2.20', left: { runs: 'paperless of yesterday', why: 'update_failed' } } },
-        created_at: ago(2700), updated_at: ago(2700), deployed_at: ago(2690), env: '',
+        created_at: ago(135000), updated_at: ago(135000), deployed_at: ago(134500), env: '',
         compose: `# Scanned papers, sorted and searchable.\nservices:\n  paperless:\n    image: ghcr.io/paperless-ngx/paperless-ngx:2.20\n    restart: unless-stopped\n    depends_on: [database]\n    volumes:\n      - papers:/usr/src/paperless/media\n  database:\n    image: ${PINNED_IMAGE}\n    restart: unless-stopped\n    volumes:\n      - database:/var/lib/postgresql\n  scanner:\n    image: ghcr.io/mars-example/scanner:3\n    restart: unless-stopped\n    network_mode: service:paperless\nvolumes:\n  papers: {}\n  database: {}\n`,
       },
       {
@@ -217,15 +229,15 @@ export function seed() {
     lastCheck: { running: false, finished_at: ago(300) },
     volumes: [
       ...['authelia-data', 'caddy-admin', 'caddy-config', 'caddy-data', 'caddy-logs', 'crowdsec-config', 'crowdsec-db'].map((v) => ({
-        name: 'marineris_' + v, driver: 'local', mountpoint: `/var/lib/docker/volumes/marineris_${v}/_data`, created_at: ago(4400), stack: 'marineris', system: true,
+        name: 'marineris_' + v, driver: 'local', mountpoint: `/var/lib/docker/volumes/marineris_${v}/_data`, created_at: ago(220000), stack: 'marineris', system: true,
       })),
-      { name: 'media_config', driver: 'local', mountpoint: '/var/lib/docker/volumes/media_config/_data', created_at: ago(2950), stack: 'media', system: false },
-      { name: 'media_requests', driver: 'local', mountpoint: '/var/lib/docker/volumes/media_requests/_data', created_at: ago(2950), stack: 'media', system: false },
-      { name: 'backup_repository', driver: 'local', mountpoint: '/var/lib/docker/volumes/backup_repository/_data', created_at: ago(2825), stack: 'backup', system: false },
-      { name: 'monitoring_data', driver: 'local', mountpoint: '/var/lib/docker/volumes/monitoring_data/_data', created_at: ago(2840), stack: 'monitoring', system: false },
-      { name: 'documents_papers', driver: 'local', mountpoint: '/var/lib/docker/volumes/documents_papers/_data', created_at: ago(2690), stack: 'documents', system: false },
-      { name: 'documents_database', driver: 'local', mountpoint: '/var/lib/docker/volumes/documents_database/_data', created_at: ago(2690), stack: 'documents', system: false },
-      { name: 'old_backup', driver: 'local', mountpoint: '/var/lib/docker/volumes/old_backup/_data', created_at: ago(9000), system: false },
+      { name: 'media_config', driver: 'local', mountpoint: '/var/lib/docker/volumes/media_config/_data', created_at: ago(147500), stack: 'media', system: false },
+      { name: 'media_requests', driver: 'local', mountpoint: '/var/lib/docker/volumes/media_requests/_data', created_at: ago(147500), stack: 'media', system: false },
+      { name: 'backup_repository', driver: 'local', mountpoint: '/var/lib/docker/volumes/backup_repository/_data', created_at: ago(141250), stack: 'backup', system: false },
+      { name: 'monitoring_data', driver: 'local', mountpoint: '/var/lib/docker/volumes/monitoring_data/_data', created_at: ago(142000), stack: 'monitoring', system: false },
+      { name: 'documents_papers', driver: 'local', mountpoint: '/var/lib/docker/volumes/documents_papers/_data', created_at: ago(134500), stack: 'documents', system: false },
+      { name: 'documents_database', driver: 'local', mountpoint: '/var/lib/docker/volumes/documents_database/_data', created_at: ago(134500), stack: 'documents', system: false },
+      { name: 'old_backup', driver: 'local', mountpoint: '/var/lib/docker/volumes/old_backup/_data', created_at: ago(300000), system: false },
     ],
     networks: [
       { id: id(101), name: 'bridge', driver: 'bridge', scope: 'local', internal: false },
@@ -240,40 +252,40 @@ export function seed() {
     ],
     configs: { caddy: configs.caddy, authelia: configs.authelia },
     history: [
-      { id: 9, component: 'authelia', created_at: ago(60), actor: 'system', reason: 'startup', status: 'applied', error: '', inputs: inputs(TOTP, true) },
-      { id: 8, component: 'authelia', created_at: ago(1300), actor: 'admin', reason: 'Override saved', status: 'superseded', error: '', inputs: inputs(TOTP) },
-      { id: 7, component: 'caddy', created_at: ago(1400), actor: 'admin', reason: 'Override saved', status: 'applied', error: '', inputs: inputs(SAMPLE) },
-      { id: 6, component: 'caddy', created_at: ago(1500), actor: 'admin', reason: 'route docs added', status: 'superseded', error: '', inputs: inputs() },
-      { id: 5, component: 'caddy', created_at: ago(1600), actor: 'admin', reason: 'domain valles.example added', status: 'superseded', error: '', inputs: inputs() },
-      { id: 4, component: 'authelia', created_at: ago(2000), actor: 'admin', reason: 'route nas added', status: 'superseded', error: '', inputs: inputs('', false, { inactivity: 3600 }) },
+      { id: 9, component: 'authelia', created_at: ago(38), actor: 'system', reason: 'startup', status: 'applied', error: '', inputs: inputs(TOTP, true) },
+      { id: 8, component: 'authelia', created_at: ago(65000), actor: 'admin', reason: 'Override saved', status: 'superseded', error: '', inputs: inputs(TOTP) },
+      { id: 7, component: 'caddy', created_at: ago(70000), actor: 'admin', reason: 'Override saved', status: 'applied', error: '', inputs: inputs(SAMPLE) },
+      { id: 6, component: 'caddy', created_at: ago(75000), actor: 'admin', reason: 'route docs added', status: 'superseded', error: '', inputs: inputs() },
+      { id: 5, component: 'caddy', created_at: ago(80000), actor: 'admin', reason: 'domain valles.example added', status: 'superseded', error: '', inputs: inputs() },
+      { id: 4, component: 'authelia', created_at: ago(100000), actor: 'admin', reason: 'route nas added', status: 'superseded', error: '', inputs: inputs('', false, { inactivity: 3600 }) },
       // Made before versions recorded their inputs.
-      { id: 3, component: 'caddy', created_at: ago(2000), actor: 'admin', reason: 'route nas added', status: 'superseded', error: '' },
-      { id: 2, component: 'caddy', created_at: ago(2010), actor: 'admin', reason: 'route nas: upstream unreachable during health check', status: 'rolled_back', error: 'health check failed: probe listener did not answer' },
-      { id: 1, component: 'caddy', created_at: ago(2900), actor: 'admin', reason: 'route jellyfin added', status: 'superseded', error: '' },
+      { id: 3, component: 'caddy', created_at: ago(100000), actor: 'admin', reason: 'route nas added', status: 'superseded', error: '' },
+      { id: 2, component: 'caddy', created_at: ago(100500), actor: 'admin', reason: 'route nas: upstream unreachable during health check', status: 'rolled_back', error: 'health check failed: probe listener did not answer' },
+      { id: 1, component: 'caddy', created_at: ago(145000), actor: 'admin', reason: 'route jellyfin added', status: 'superseded', error: '' },
     ],
     audit: [
       ['stack.update.return', 'documents', 'paperless', 296, 'Marineris'],
       ['stack.update.end', 'documents', 'paperless; paperless: its healthcheck fails', 296.1, 'Marineris', false],
       ['stack.create', 'home', '', 90],
       ['oidc_client.create', 'Grafana', 'client ID grafana; domain valles.example; Callback addresses: https://grafana.valles.example/login/generic_oauth; access: any User', 700],
-      ['oidc_client.create', 'Immich', 'client ID immich; domain mars.example; Callback addresses: https://photos.mars.example/auth/login, https://photos.mars.example/user-settings, app.immich:///oauth-callback; access: Restricted to Group family, User admin', 1200],
-      ['override.suspend', 'authelia', 'after: startup', 60, 'system'],
-      ['override.save', 'authelia', '', 1300],
-      ['override.save', 'caddy', '', 1400],
-      ['route.create', 'share', 'share.mars.example', 950],
-      ['route.create', 'blog', 'blog.mars.example', 1000],
-      ['route.create', 'docs', 'docs.valles.example', 1500],
-      ['domain.create', 'valles.example', '', 1600],
-      ['route.create', 'nas', 'nas.mars.example', 2000],
-      ['config.rollback', 'caddy', 'automatic: health check failed', 2010],
-      ['route.create', 'status', 'status.mars.example', 2800],
-      ['stack.deploy', 'documents', '', 2690],
-      ['stack.deploy', 'backup', '', 2825],
-      ['stack.deploy', 'monitoring', '', 2840],
-      ['route.create', 'jellyfin', 'media.mars.example', 2900],
-      ['stack.deploy', 'media', '', 2950],
-      ['dns.test', 'OVH personal', 'ok', 2990],
-      ['passkey.register', 'admin', 'Laptop', 4300],
+      ['oidc_client.create', 'Immich', 'client ID immich; domain mars.example; Callback addresses: https://photos.mars.example/auth/login, https://photos.mars.example/user-settings, app.immich:///oauth-callback; access: Restricted to Group family, User admin', 60000],
+      ['override.suspend', 'authelia', 'after: startup', 38, 'system'],
+      ['override.save', 'authelia', '', 65000],
+      ['override.save', 'caddy', '', 70000],
+      ['route.create', 'share', 'share.mars.example', 47500],
+      ['route.create', 'blog', 'blog.mars.example', 50000],
+      ['route.create', 'docs', 'docs.valles.example', 75000],
+      ['domain.create', 'valles.example', '', 80000],
+      ['route.create', 'nas', 'nas.mars.example', 100000],
+      ['config.rollback', 'caddy', 'automatic: health check failed', 100500],
+      ['route.create', 'status', 'status.mars.example', 140000],
+      ['stack.deploy', 'documents', '', 134500],
+      ['stack.deploy', 'backup', '', 141250],
+      ['stack.deploy', 'monitoring', '', 142000],
+      ['route.create', 'jellyfin', 'media.mars.example', 145000],
+      ['stack.deploy', 'media', '', 147500],
+      ['dns.test', 'OVH personal', 'ok', 149500],
+      ['passkey.register', 'admin', 'Laptop', 215000],
       ['login', 'admin', 'passkey', 5],
     ]
       .sort((a, b) => a[3] - b[3])
@@ -281,7 +293,7 @@ export function seed() {
         id: all.length - i, at: ago(minutes), actor, ip: actor === 'admin' ? '203.0.113.24' : '', action, target, success, details,
       })),
     brand: { name: '', accent: '', images: { favicon: '', logo: '', background: '' } },
-    passkeys: [{ id: 'ZGVtby1sYXB0b3A', name: 'Laptop', created_at: ago(4300), last_used_at: ago(5) }],
+    passkeys: [{ id: 'ZGVtby1sYXB0b3A', name: 'Laptop', created_at: ago(215000), last_used_at: ago(5) }],
     started: now - (3 * 86400 + 4 * 3600) * 1000,
   };
 }
