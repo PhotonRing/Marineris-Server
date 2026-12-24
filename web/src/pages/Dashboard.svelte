@@ -1,12 +1,8 @@
 <script>
-  import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import { onMount } from 'svelte';
   import { get, describe } from '../lib/api.js';
-  import { isOldCompose } from '../lib/oldcompose.js';
   import { link } from '../lib/router.js';
-  import AutomaticFailure from '../components/AutomaticFailure.svelte';
-  import NewVersionNotice from '../components/NewVersionNotice.svelte';
-  import OldComposeNotice from '../components/OldComposeNotice.svelte';
+  import Notices from '../components/Notices.svelte';
   import ServerGraphs from '../components/ServerGraphs.svelte';
 
   let data = $state(null);
@@ -22,34 +18,13 @@
   onMount(load);
 </script>
 
-{#snippet said(a)}
-  {a.message}
-  {#if a.link}<a href={a.link} use:link class="row tight inline">open<ArrowRight size={14} aria-hidden="true" /></a>{/if}
-{/snippet}
-
 {#if error}
   <div class="alert error">{error}</div>
 {:else if !data}
   <p class="muted">Loading…</p>
 {:else}
   <div class="stack">
-    <NewVersionNotice />
-    {#each data.automatic_failures as f (f.stack)}
-      <AutomaticFailure stack={f.stack} update={f.update} onclosed={load} linked />
-    {/each}
-    {#if data.alerts.length}
-      <div class="stack">
-        {#each data.alerts as a}
-          {#if isOldCompose(a.code)}
-            <OldComposeNotice>{@render said(a)}</OldComposeNotice>
-          {:else}
-            <div class="alert {a.level === 'error' ? 'error' : a.level === 'warning' ? 'warning' : ''}">
-              {@render said(a)}
-            </div>
-          {/if}
-        {/each}
-      </div>
-    {/if}
+    <Notices alerts={data.alerts} suggestions={data.suggestions} onchanged={load} />
     <ServerGraphs />
     <div class="grid">
       <a class="card stat" href="/containers" use:link>

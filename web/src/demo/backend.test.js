@@ -114,7 +114,7 @@ test('what would change a stack is refused during its update', async (t) => {
 test('the notice of an automatic update that failed is closed once, and goes with a success', async (t) => {
   const handle = await demo(t);
   await handle('POST', '/api/auth/login/mfa', { code: '123456' });
-  const told = async () => [(await handle('GET', '/api/overview')).data.automatic_failures.map((f) => f.stack), !!(await handle('GET', '/api/stacks/documents/services')).data.automatic_failure];
+  const told = async () => [(await handle('GET', '/api/overview')).data.alerts.filter((a) => a.code === 'automatic_update_failed').map((a) => a.stack), !!(await handle('GET', '/api/stacks/documents/services')).data.automatic_failure];
   const { automatic_failure: failure } = (await handle('GET', '/api/stacks/documents/services')).data;
   assert.deepEqual(await told(), [['documents'], true]);
   await handle('POST', '/api/stacks/documents/automatic-failure/close', { started_at: '2026-01-01T00:00:00Z' });

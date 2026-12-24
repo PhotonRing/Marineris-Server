@@ -1,10 +1,10 @@
 <script>
   // compose.yml is older than this version of Marineris: which file to replace.
-  // The content says what waits for it.
-  let { children } = $props();
+  // The content says what waits for it. bare: without a frame, in a list.
+  let { children, bare = false } = $props();
 </script>
 
-<div class="alert notice" role="status">
+<div class={['notice', !bare && 'alert']} role="status">
   {@render children()}
   <ol>
     <li>

@@ -118,7 +118,7 @@ test('an invited person accepts on the portal, signs in through Authelia and see
   // Only the Hub and Account; only the apps she may open; no server widgets.
   await expect(page.getByRole('link', { name: 'Hub', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Account', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Dashboard', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Status dashboard', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Users', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'OIDC clients', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'CrowdSec', exact: true })).toHaveCount(0);

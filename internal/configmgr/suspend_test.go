@@ -115,7 +115,7 @@ func TestOnlyTheOverridesOwnFailureSuspendsCaddys(t *testing.T) {
 			if tc.reason == "" {
 				return
 			}
-			// Only a success is the last thing the Dashboard hears of.
+			// Only a success is the last thing the Status dashboard hears of.
 			if vs, _ := st.ListConfigVersions(ctx, Caddy, 1); vs[0].Status != store.ConfigApplied || vs[0].Actor != "bob" {
 				t.Errorf("last version: %s by %s", vs[0].Status, vs[0].Actor)
 			}
