@@ -69,6 +69,11 @@ export function serverMeasurements(period, now = Date.now()) {
 const SERVICES = {
   'media/jellyfin': { cpu: 3.4, memory: 780 * MIB, limit: GIB },
   'media/jellyseerr': { cpu: 0.3, memory: 210 * MIB },
+  // Marineris itself is light.
+  'marineris/marineris': { cpu: 0.4, memory: 62 * MIB, limit: 512 * MIB },
+  'marineris/caddy': { cpu: 0.2, memory: 48 * MIB },
+  'home-assistant': { cpu: 1.1, memory: 420 * MIB },
+  'photos/worker': { cpu: 2.2, memory: 640 * MIB },
   'monitoring/uptime-kuma': { cpu: 0.6, memory: 130 * MIB, limit: 512 * MIB },
 };
 
@@ -77,7 +82,8 @@ function usual(service) {
   return { cpu: 0.05 + (n % 20) / 20, memory: (40 + (n % 300)) * MIB };
 }
 
-// serviceMeasurements are those of a service, by "stack/service"; empty when it
+// serviceMeasurements are those of a service, by "stack/service", or of a
+// container without one, by its name; empty when it
 // was never measured. elsewhere tells whose network it uses instead of its own.
 export function serviceMeasurements(service, measured, elsewhere, period, now = Date.now()) {
   const series = over(period, now);

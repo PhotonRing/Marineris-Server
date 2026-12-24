@@ -598,6 +598,10 @@ function automaticSkipped(s, services) {
   return pendingChanges(s) ? 'changes_not_applied' : undefined;
 }
 
+// Whether the service of a container has a page: same rule as servicesWithPage in
+// internal/api/measurements.go.
+const servicePage = (c) => !c.system && db.stacks.some((s) => s.name === c.stack && parseServices(s.compose).some((d) => d.name === c.service));
+
 // Whose network a service uses instead of its own: same answer as
 // internal/measurements/network.go, for what a file can say.
 function networkElsewhere(s, service) {
@@ -619,8 +623,7 @@ function networkElsewhere(s, service) {
     if (mode.startsWith('container:')) {
       const c = db.containers.find((x) => x.name === mode.slice('container:'.length));
       if (!c) return { uses: 'container' };
-      const paged = db.stacks.some((x) => x.name === c.stack && parseServices(x.compose).some((d) => d.name === c.service));
-      return { uses: 'container', container: c.name, ...(paged && { stack: c.stack, service: c.service }) };
+      return { uses: 'container', container: c.name, ...(servicePage(c) && { stack: c.stack, service: c.service }) };
     }
     if (name === service) return null;
     const c = db.containers.find((x) => x.stack === s.name && x.service === name);
@@ -1085,12 +1088,19 @@ const routes = [
     return ok({ ok: true, ...(client ? { unlinked_client: client.name } : {}) });
   }],
 
-  ['GET', '/api/containers', () => ok(db.containers.map((c) => ({ ...c, ...(logsHidden(c) && { logs_hidden: true }), ...(isUpdating(db.stacks.find((s) => s.name === c.stack)) && { update_running: true }) })))],
+  ['GET', '/api/containers', () => ok(db.containers.map((c) => ({ ...c, ...(logsHidden(c) && { logs_hidden: true }), ...(isUpdating(db.stacks.find((s) => s.name === c.stack)) && { update_running: true }), ...(servicePage(c) && { service_page: true }) })))],
   ['GET', '/api/containers/{id}', (p) => { const c = db.containers.find((x) => x.name === p.id); return c ? ok(containerDetail(c)) : notFound(); }],
   ['GET', '/api/containers/{id}/logs', (p) => { const c = db.containers.find((x) => x.name === p.id); 
     if (!c) return notFound();
     if (logsHidden(c)) return fail(403, 'not_allowed', 'the logs of Caddy and Authelia may quote an Override: only the Owner and Proxy & SSO Administrators read them');
     return ok({ logs: logs(c) });
+  }],
+  ['GET', '/api/containers/{id}/measurements', (p, b, q) => {
+    const c = db.containers.find((x) => x.name === p.id);
+    if (!c) return fail(404, 'not_found', 'there is no container with this name');
+    const of = c.stack && c.service ? `${c.stack}/${c.service}` : c.name;
+    const service = serviceMeasurements(of, c.state === 'running', c.network_mode === 'host' ? { uses: 'server' } : null, q.get('period'));
+    return service ? ok(service) : unknownPeriod();
   }],
   ['POST', '/api/containers/{id}/{action}', (p) => {
     const c = db.containers.find((x) => x.name === p.id);

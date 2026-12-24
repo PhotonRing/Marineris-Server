@@ -3,6 +3,7 @@
   // gives at a path. It loads by itself, with its own error. On the page of a
   // stack, stack is its name and onservice shows the graphs of another of its
   // services.
+  import { containerMetricsAddress } from '../lib/containeraddress.js';
   import { bytes, bytesTop, limitTop, percent, percentTop, rate } from '../lib/figures.js';
   import { measurementsOf } from '../lib/measurements.svelte.js';
   import { link } from '../lib/router.js';
@@ -30,7 +31,7 @@
   {:else if elsewhere.service}
     No figures of its own: it uses the network of <a href={metricsAddress(elsewhere.stack, elsewhere.service)} use:link>{elsewhere.service}</a>, in the stack {elsewhere.stack}.
   {:else if elsewhere.container}
-    No figures of its own: it uses the network of the container <a href="/containers" use:link>{elsewhere.container}</a>.
+    No figures of its own: it uses the network of the container <a href={containerMetricsAddress(elsewhere.container)} use:link>{elsewhere.container}</a>.
   {:else}
     No figures of its own: it uses the network of a container that is no longer there.
   {/if}

@@ -134,7 +134,7 @@ test('each service without a network of its own leads to where its traffic is', 
   await at('through-nothing', 'the network of a container that is no longer there.');
   await at('through-whoami', 'the network of the container whoami.');
   await graph(page, 'Network').getByRole('link', { name: 'whoami' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Containers' })).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Metrics · whoami' })).toBeVisible();
   await at('on-the-server', "it uses the server's network.");
   await graph(page, 'Network').getByRole('link', { name: "the server's graphs" }).click();
   await expect(graph(page, 'Network')).toBeVisible();

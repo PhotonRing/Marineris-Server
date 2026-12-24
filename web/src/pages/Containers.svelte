@@ -1,11 +1,16 @@
 <script>
   import { onMount } from 'svelte';
   import { get, post, del, describe } from '../lib/api.js';
+  import { containerMetricsAddress, readContainerAddress } from '../lib/containeraddress.js';
+  import { navigate, path } from '../lib/router.js';
+  import { metricsAddress } from '../lib/stackaddress.js';
   import { toast } from '../lib/state.svelte.js';
   import { updatingTitle } from '../lib/stackupdate.js';
   import Modal from '../components/Modal.svelte';
+  import ServiceGraphs from '../components/ServiceGraphs.svelte';
 
   let list = $state([]);
+  let loaded = $state(false);
   let error = $state('');
   let filter = $state('');
   let busy = $state('');
@@ -22,12 +27,28 @@
   async function load() {
     try {
       list = await get('/api/containers');
+      loaded = true;
       error = '';
     } catch (err) {
       error = describe(err);
     }
   }
   onMount(load);
+
+  // The graphs open for the container of the address. One whose service has a page
+  // has them there.
+  let measuredName = $derived(readContainerAddress($path));
+  let measured = $derived(list.find((c) => c.name === measuredName));
+  // Compose made it: the history is that of its service.
+  let together = $derived(measured?.stack && measured.service ? list.filter((c) => c.stack === measured.stack && c.service === measured.service) : []);
+  $effect(() => {
+    if (measured?.service_page) navigate(metricsAddress(measured.stack, measured.service), { replace: true });
+  });
+
+  function showMetrics(c) {
+    if (c.service_page) navigate(metricsAddress(c.stack, c.service));
+    else navigate(containerMetricsAddress(c.name), { stay: true });
+  }
 
   // The buttons come back once the Updates are over.
   let updating = $derived(list.some((c) => c.update_running));
@@ -106,11 +127,11 @@
               {#if c.system}<span class="badge" title="Part of Marineris">system</span>{/if}
             </td>
             <td><span class="badge {stateBadge(c.state)}">{c.state}</span>{#if c.health}<span class="badge">{c.health}</span>{/if}</td>
-            <td class="mono small">{c.image}</td>
+            <td class="mono small image">{c.image}</td>
             <td class="mono small">{c.ports.join(', ')}</td>
             <td>{c.stack || ''}{#if c.update_running}{' '}<span class="badge" title={updatingTitle}>Update running</span>{/if}</td>
             <td class="right">
-              <div class="row end">
+              <div class="row nowrap end">
                 {#if c.state === 'running'}
                   <button class="small" disabled={!!busy || c.update_running} onclick={() => act(c, 'restart')}>Restart</button>
                   {#if !c.system}<button class="small" disabled={!!busy || c.update_running} onclick={() => act(c, 'stop')}>Stop</button>{/if}
@@ -119,6 +140,7 @@
                   {#if !c.system}<button class="small danger" disabled={c.update_running} onclick={() => remove(c)}>Remove</button>{/if}
                 {/if}
                 {#if !c.logs_hidden}<button class="small" onclick={() => showLogs(c)}>Logs</button>{/if}
+                <button class="small" onclick={() => showMetrics(c)}>Metrics</button>
               </div>
             </td>
           </tr>
@@ -132,6 +154,13 @@
 
 <Modal bind:open={logsOpen} title={'Logs · ' + logsTitle} wide>
   <pre>{logs}</pre>
+</Modal>
+
+<Modal open={loaded && !!measuredName && !measured?.service_page} title={'Metrics · ' + measuredName} wide onclose={() => measuredName && navigate('/containers', { stay: true })}>
+  {#if together.length > 1}
+    <p class="small muted">The {together.length} containers of the service {measured.service}, in the Compose project {measured.stack}, added up: {together.map((c) => c.name).join(', ')}.</p>
+  {/if}
+  <div><ServiceGraphs path={`/api/containers/${measuredName}/measurements`} /></div>
 </Modal>
 
 <Modal bind:open={detailOpen} title={detail?.name || 'Container'} wide>
@@ -154,3 +183,11 @@
     <p class="muted">Loading…</p>
   {/if}
 </Modal>
+
+<style>
+  /* A long name wraps: the buttons keep their line. */
+  .image {
+    min-width: 12rem;
+    overflow-wrap: anywhere;
+  }
+</style>

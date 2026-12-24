@@ -78,6 +78,11 @@ export function seed() {
     container(11, 'documents-paperless-1', 'ghcr.io/paperless-ngx/paperless-ngx:2.20', { health: 'healthy', status: 'Up 2 days (healthy)', ports: [8000], stack: 'documents', service: 'paperless', networks: ['documents_default'] }),
     container(12, 'documents-database-1', PINNED_IMAGE, { status: 'Up 2 days', ports: [5432], stack: 'documents', service: 'database', networks: ['documents_default'] }),
     container(13, 'documents-scanner-1', 'ghcr.io/mars-example/scanner:3', { status: 'Up 2 days', stack: 'documents', service: 'scanner' }),
+    // Made outside Marineris: by hand on the server's network, and by a Compose
+    // project with two containers for one service.
+    container(14, 'home-assistant', 'ghcr.io/home-assistant/home-assistant:2026.12', { status: 'Up 2 days', network_mode: 'host' }),
+    container(15, 'photos-worker-1', 'ghcr.io/mars-example/photos:5', { status: 'Up 2 days', stack: 'photos', service: 'worker', networks: ['photos_default'] }),
+    container(16, 'photos-worker-2', 'ghcr.io/mars-example/photos:5', { status: 'Up 2 days', stack: 'photos', service: 'worker', networks: ['photos_default'] }),
     container(8, 'whoami', 'traefik/whoami:v1.11', { state: 'exited', status: 'Exited (0) 5 hours ago', ports: [80], networks: ['marineris-apps'], routable: true }),
   ];
   // Group ids as the server gives them (admins and proxy-admins first).

@@ -505,6 +505,9 @@ networks:
 	// --- What a service uses, before and after "Recreate" ------------------
 	part("service-metrics", func(t *testing.T) { servicesAreMeasured(t, a) })
 
+	// --- Marineris's own containers, and those made outside it -------------
+	part("container-metrics", func(t *testing.T) { containersOutsideTheStacksAreMeasured(t, a) })
+
 	// --- An Update, and one whose Previous image comes back ----------------
 	part("stack-update", func(t *testing.T) { imagesAreUpdatedAndReturned(t, a) })
 

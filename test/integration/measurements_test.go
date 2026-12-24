@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -45,7 +47,12 @@ type measuredService struct {
 
 func lastHourOf(t *testing.T, a *api, stack, service string) measuredService {
 	t.Helper()
-	path := "/api/stacks/" + stack + "/services/" + service + "/measurements?period=1h"
+	return measuredAt(t, a, "/api/stacks/"+stack+"/services/"+service)
+}
+
+func measuredAt(t *testing.T, a *api, path string) measuredService {
+	t.Helper()
+	path += "/measurements?period=1h"
 	code, _, raw := a.do("GET", path, nil)
 	var out measuredService
 	if err := json.Unmarshal(raw, &out); err != nil || code != 200 {
@@ -148,5 +155,71 @@ func servicesAreMeasured(t *testing.T, a *api) {
 	}
 	if after.MemoryLimit == nil || *after.MemoryLimit != 64*mib {
 		t.Errorf("memory limit after: %v", after.MemoryLimit)
+	}
+}
+
+// containersOutsideTheStacksAreMeasured reads the measurements of every container
+// of Marineris, of one made by hand on the server's network, and of a Compose
+// project made outside Marineris, with two containers for its service.
+func containersOutsideTheStacksAreMeasured(t *testing.T, a *api) {
+	const alone, project = "it-alone", "it-outside"
+	workers := []string{project + "-worker-1", project + "-worker-2"}
+	remove := func() {
+		_ = exec.Command("docker", append([]string{"rm", "-f", alone}, workers...)...).Run()
+	}
+	remove()
+	t.Cleanup(remove)
+	docker(t, "run", "-d", "--name", alone, "--network", "host", "busybox:1.37.0", "sleep", "infinity")
+	for _, name := range workers {
+		docker(t, "run", "-d", "--name", name, "--label", "com.docker.compose.project="+project, "--label", "com.docker.compose.service=worker",
+			"busybox:1.37.0", "sh", "-c", "dd if=/dev/zero of=/dev/shm/held bs=1M count=20; sleep infinity")
+	}
+
+	_, _, raw := a.do("GET", "/api/containers", nil)
+	var list []struct {
+		Name, State string
+		System      bool
+		ServicePage bool `json:"service_page"`
+	}
+	if err := json.Unmarshal(raw, &list); err != nil {
+		t.Fatalf("%v: %s", err, raw)
+	}
+	names := append([]string{alone}, workers...)
+	for _, c := range list {
+		if (c.System || slices.Contains(names, c.Name)) && c.ServicePage {
+			t.Errorf("%s has the page of a stack", c.Name)
+		}
+		if c.System && c.State == "running" {
+			names = append(names, c.Name)
+		}
+	}
+	for _, own := range []string{"marineris", "marineris-caddy", "marineris-authelia", "marineris-socket-proxy"} {
+		if !slices.Contains(names, own) {
+			t.Errorf("%s is not among Marineris's containers: %v", own, names)
+		}
+	}
+	for _, name := range names {
+		waitFor(t, "the measurements of "+name, time.Minute, func() error {
+			got := measuredAt(t, a, "/api/containers/"+name)
+			if got.CPU.Current == nil || got.Memory.Current == nil || *got.Memory.Current <= 0 {
+				return fmt.Errorf("processor %v, memory %v", got.CPU.Current, got.Memory.Current)
+			}
+			if got.Network.Elsewhere == nil && got.Network.In.Current == nil {
+				return fmt.Errorf("no network figure")
+			}
+			return nil
+		})
+	}
+	if e := measuredAt(t, a, "/api/containers/"+alone).Network.Elsewhere; e == nil || e.Uses != "server" {
+		t.Errorf("the network of a container on the server's: %+v", e)
+	}
+	const mib = 1 << 20
+	for _, name := range workers {
+		if held := *measuredAt(t, a, "/api/containers/"+name).Memory.Current / mib; held < 40 || held > 60 {
+			t.Errorf("%s: %.1f MiB, want the 40 that both hold", name, held)
+		}
+	}
+	if code, _, raw := a.do("GET", "/api/containers/it-nothing/measurements?period=1h", nil); code != 404 {
+		t.Errorf("an unknown container: HTTP %d: %s", code, raw)
 	}
 }
