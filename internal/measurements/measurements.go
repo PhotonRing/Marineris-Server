@@ -6,6 +6,7 @@ package measurements
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -40,7 +41,8 @@ type Server struct {
 	// MemoryTotal is the last one known of the Period.
 	MemoryTotal *float64 `json:"memory_total"`
 	Network     Network  `json:"network"`
-	// Disks has the disk of Marineris's data first.
+	// Disks has the disk of Marineris's data first, then the others by name, as
+	// of the last round.
 	Disks []Disk `json:"disks"`
 }
 
@@ -59,6 +61,9 @@ type Disk struct {
 	Used Series `json:"used"` // bytes
 	// Total is the last size known of the Period.
 	Total *float64 `json:"total"`
+	// WithData: the folder of this disk is on the filesystem of the data. It is
+	// no separate disk, or it was not mounted, and it is not measured.
+	WithData bool `json:"with_data"`
 }
 
 // Host gives the server's figures as of the time given, and its rates since it
@@ -86,6 +91,8 @@ type History struct {
 	last atomic.Int64
 	// containerNet: at the last round, the network was the container's alone.
 	containerNet atomic.Bool
+	// disks are the other disks of the last round; nil before the first.
+	disks atomic.Pointer[[]sysinfo.Disk]
 
 	stop    context.CancelFunc
 	stopped chan struct{}
@@ -95,6 +102,8 @@ type History struct {
 const (
 	theServer = 0
 	dataDisk  = 1
+
+	noSubject = -1 // has no history
 )
 
 // New keeps the history in the file at path, created if needed. Nothing that is
@@ -175,6 +184,7 @@ func (h *History) Round(ctx context.Context, at time.Time) {
 	slot := at.Round(step).Unix()
 	r := h.host.Read(at)
 	h.containerNet.Store(!r.NetHost)
+	h.disks.Store(&r.Disks)
 	h.report(ctx, h.use(ctx, func(db *sql.DB) error {
 		return transaction(ctx, db, func(tx *sql.Tx) error {
 			if err := record(ctx, tx, theServer, slot, map[figure]*float64{
@@ -182,16 +192,39 @@ func (h *History) Round(ctx context.Context, at time.Time) {
 			}); err != nil {
 				return err
 			}
-			if err := record(ctx, tx, dataDisk, slot, map[figure]*float64{
-				diskUsed: number(r.DataUsed), diskTotal: number(r.DataTotal),
-			}); err != nil {
+			if err := recordDisk(ctx, tx, dataDisk, slot, r.Data); err != nil {
 				return err
+			}
+			for _, d := range r.Disks {
+				if d.WithData {
+					continue
+				}
+				subject, err := diskSubject(ctx, tx, d.Name)
+				if err != nil {
+					return err
+				}
+				if err := recordDisk(ctx, tx, subject, slot, d.Space); err != nil {
+					return err
+				}
 			}
 			return tidy(ctx, tx, slot)
 		})
 	}))
 	// Last: until then, a series ends with the round before.
 	h.last.Store(slot)
+}
+
+func recordDisk(ctx context.Context, tx *sql.Tx, subject, slot int64, s sysinfo.Space) error {
+	return record(ctx, tx, subject, slot, map[figure]*float64{diskUsed: number(s.Used), diskTotal: number(s.Total)})
+}
+
+// diskSubject is the subject of another disk, by its name: made when it is new.
+func diskSubject(ctx context.Context, tx *sql.Tx, name string) (subject int64, err error) {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO subjects (disk) VALUES (?) ON CONFLICT DO NOTHING`, name); err != nil {
+		return 0, err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT id FROM subjects WHERE disk = ?`, name).Scan(&subject)
+	return subject, err
 }
 
 func number(n *uint64) *float64 {
@@ -219,20 +252,47 @@ func (h *History) Server(ctx context.Context, p Period) (Server, error) {
 		if err != nil {
 			return err
 		}
-		disk, err := series(ctx, db, dataDisk, p, end)
-		if err != nil {
-			return err
-		}
 		out = Server{
 			CPU: *server[cpu], Memory: *server[memory],
 			Network: Network{In: *server[netIn], Out: *server[netOut], ContainerOnly: h.containerNet.Load()},
-			Disks:   []Disk{{Name: "Data", Used: *disk[diskUsed]}},
 		}
 		if out.MemoryTotal, err = lastKnown(ctx, db, theServer, memoryTotal, p, end); err != nil {
 			return err
 		}
-		out.Disks[0].Total, err = lastKnown(ctx, db, dataDisk, diskTotal, p, end)
-		return err
+		data, err := disk(ctx, db, dataDisk, p, end)
+		if err != nil {
+			return err
+		}
+		data.Name = "Data"
+		out.Disks = []Disk{data}
+		others := h.disks.Load()
+		if others == nil {
+			return nil
+		}
+		for _, d := range *others {
+			subject := int64(noSubject) // until a round is written
+			err := db.QueryRowContext(ctx, `SELECT id FROM subjects WHERE disk = ?`, d.Name).Scan(&subject)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			other, err := disk(ctx, db, subject, p, end)
+			if err != nil {
+				return err
+			}
+			other.Name, other.WithData = d.Name, d.WithData
+			out.Disks = append(out.Disks, other)
+		}
+		return nil
 	})
 	return out, err
+}
+
+// disk reads the history of a disk, without its name.
+func disk(ctx context.Context, db *sql.DB, subject int64, p Period, end int64) (Disk, error) {
+	s, err := series(ctx, db, subject, p, end)
+	if err != nil {
+		return Disk{}, err
+	}
+	total, err := lastKnown(ctx, db, subject, diskTotal, p, end)
+	return Disk{Used: *s[diskUsed], Total: total}, err
 }

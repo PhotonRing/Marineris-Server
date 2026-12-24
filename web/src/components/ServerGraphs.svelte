@@ -28,8 +28,15 @@
         format={rate}
         note={server.data.network.container_only ? "Only what goes through Marineris's own container: the server's counters are not mounted in it." : ''}
       />
-      {#each server.data.disks as disk (disk.name)}
-        <Graph title="Disk: {disk.name}" lines={[{ series: disk.used }]} max={disk.total ?? bytesTop} format={bytes} />
+      <!-- Without a key: another disk may be called "Data" too. -->
+      {#each server.data.disks as disk}
+        <Graph
+          title="Disk: {disk.name}"
+          lines={[{ series: disk.used }]}
+          max={disk.total ?? bytesTop}
+          format={bytes}
+          instead={disk.with_data ? "Not a separate disk, or not mounted: its folder is on the same disk as Marineris's data." : ''}
+        />
       {/each}
     </div>
   {:else if !server.error}

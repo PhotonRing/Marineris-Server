@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/photonring/marineris-server/internal/measurements"
-	"github.com/photonring/marineris-server/internal/sysinfo"
 )
 
 // measured is a server whose /proc and rounds of measurement the test gives.
@@ -129,7 +128,7 @@ func (m *measured) restart(meanwhile func(path string)) {
 	if meanwhile != nil {
 		meanwhile(path)
 	}
-	m.srv.Measurements = measurements.New(m.t.Context(), path, &sysinfo.Meter{Proc: m.procDir, NetDev: filepath.Join(m.procDir, "host-net-dev"), DataDir: m.srv.Config.DataDir}, slog.New(slog.NewTextHandler(m.log, nil)))
+	m.srv.Measurements = measurements.New(m.t.Context(), path, testMeter(m.procDir, m.srv.Config.DataDir), slog.New(slog.NewTextHandler(m.log, nil)))
 	m.t.Cleanup(func() { m.srv.Measurements.Close() })
 }
 
@@ -318,6 +317,75 @@ func TestTheDiskOfTheDataIsMeasured(t *testing.T) {
 	}
 	if disks[0].Used.Values[357] != nil {
 		t.Error("a point before the first round")
+	}
+}
+
+// disks replaces the other disks, given with the device each is on; the data's
+// is 0:1. They are found by the first round after a restart.
+func (m *measured) disks(on map[string]string) {
+	m.t.Helper()
+	dir := filepath.Join(m.procDir, "host-disks")
+	if err := os.RemoveAll(dir); err != nil {
+		m.t.Fatal(err)
+	}
+	mounts := fmt.Sprintf("1 0 0:1 / %s rw - btrfs /dev/sda rw\n", m.srv.Config.DataDir)
+	for name, device := range on {
+		if err := os.MkdirAll(filepath.Join(dir, name), 0o700); err != nil {
+			m.t.Fatal(err)
+		}
+		mounts += fmt.Sprintf("2 1 %s / %s ro - ext4 /dev/sdb rw\n", device, filepath.Join(dir, name))
+	}
+	m.proc("self/mountinfo", mounts)
+}
+
+// wantDisks compares the disks over the last hour, each with the number of its
+// points; one without a total is "without a size".
+func (m *measured) wantDisks(want string) {
+	m.t.Helper()
+	var got []string
+	for _, d := range m.lastHour().Disks {
+		points := 0
+		for _, v := range d.Used.Values {
+			if v != nil {
+				points++
+			}
+		}
+		one := fmt.Sprintf("%s: %d", d.Name, points)
+		if d.Total == nil {
+			one += " without a size"
+		}
+		if d.WithData {
+			one += " with the data"
+		}
+		got = append(got, one)
+	}
+	if s := strings.Join(got, ", "); s != want {
+		m.t.Errorf("%s, want %s", s, want)
+	}
+}
+
+func TestTheOtherDisksAreMeasured(t *testing.T) {
+	t.Parallel()
+	m := newMeasured(t)
+	m.disks(map[string]string{"films": "8:17", "backup": "8:33", "old": "0:1"})
+	m.round(0)
+	m.round(10 * time.Second)
+	m.wantDisks("Data: 2, backup: 2, films: 2, old: 0 without a size with the data")
+
+	// Others at the next start: each keeps its own history, under its name.
+	m.disks(map[string]string{"films": "0:1", "archive": "8:49", "backup": "8:33", "Data": "8:65"})
+	m.restart(nil)
+	m.round(10 * time.Second)
+	m.wantDisks("Data: 3, Data: 1, archive: 1, backup: 3, films: 2 with the data")
+	m.disks(map[string]string{"films": "8:17"})
+	m.restart(nil)
+	m.round(10 * time.Second)
+	m.wantDisks("Data: 4, films: 3")
+
+	// They become averages as the others do.
+	m.nothing(48 * time.Hour)
+	if got := m.over("7d").Disks[1]; got.Name != "films" || got.Total == nil || got.Used.Average == nil {
+		t.Errorf("over 7 days: %+v", got)
 	}
 }
 

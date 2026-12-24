@@ -20,6 +20,7 @@ const memoryAt = (t) => (9.6 + 0.5 * wave(t, DAY, 0.6) + 0.3 * wave(t, 47) + 0.1
 const inAt = (t) => (1.9 + 0.9 * wave(t, 17) + 0.5 * wave(t, 3.1, 0.3)) * MIB;
 const outAt = (t) => (0.7 + 0.3 * wave(t, 13, 0.5) + 0.2 * wave(t, 2.3)) * MIB;
 const diskAt = (t) => (212 + 0.4 * wave(t, 180)) * GIB;
+const backupAt = (t) => (1310 + 0.6 * wave(t, 240, 0.3)) * GIB;
 
 const mean = (values) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
 const range = (from, to, step) => Array.from({ length: Math.max(Math.ceil((to - from) / step), 0) }, (_, i) => from + i * step);
@@ -49,6 +50,9 @@ export function serverMeasurements(period, now = Date.now()) {
     memory: series(memoryAt),
     memory_total: 32 * GIB,
     network: { in: series(inAt), out: series(outAt), container_only: false },
-    disks: [{ name: 'Data', used: series(diskAt), total: 480 * GIB }],
+    disks: [
+      { name: 'Data', used: series(diskAt), total: 480 * GIB, with_data: false },
+      { name: 'Backup', used: series(backupAt), total: 1863 * GIB, with_data: false },
+    ],
   };
 }

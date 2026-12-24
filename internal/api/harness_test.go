@@ -456,11 +456,17 @@ type env struct {
 	configs        *configmgr.Manager
 	log            *serverLog
 	// procDir stands for /proc in the measurements; empty until a test fills it.
-	// Its file "host-net-dev" stands for the host's network counters.
+	// Its file "host-net-dev" stands for the host's network counters, and its
+	// folder "host-disks" for the one of the other disks.
 	procDir string
 }
 
 func init() { auth.CheapHashesForTests() }
+
+// testMeter reads the server's figures in procDir.
+func testMeter(procDir, dataDir string) *sysinfo.Meter {
+	return &sysinfo.Meter{Proc: procDir, NetDev: filepath.Join(procDir, "host-net-dev"), DataDir: dataDir, DisksDir: filepath.Join(procDir, "host-disks")}
+}
 
 // emptyDatabase is a database file as store.Open leaves a new one. Each test
 // server starts from a copy instead of running every migration again.
@@ -542,7 +548,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	sv := setup.New(st, box, cfg.SetupTokenPath())
 	procDir := t.TempDir()
 	// Never started: the tests make the rounds.
-	history := measurements.New(ctx, cfg.MeasurementsPath(), &sysinfo.Meter{Proc: procDir, NetDev: filepath.Join(procDir, "host-net-dev"), DataDir: cfg.DataDir}, log)
+	history := measurements.New(ctx, cfg.MeasurementsPath(), testMeter(procDir, cfg.DataDir), log)
 	t.Cleanup(func() { history.Close() })
 	srv := New(Deps{
 		Config: cfg, Store: st, Box: box, Setup: sv,
