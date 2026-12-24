@@ -25,14 +25,16 @@ const backupAt = (t) => (1310 + 0.6 * wave(t, 240, 0.3)) * GIB;
 const mean = (values) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
 const range = (from, to, step) => Array.from({ length: Math.max(Math.ceil((to - from) / step), 0) }, (_, i) => from + i * step);
 
-// over gives what writes the series of a period, null for an unknown one.
-function over(period, now) {
+// over gives what writes the series of a period, null for an unknown one. Nothing
+// is measured before since.
+function over(period, now, since = 0) {
   if (!Object.hasOwn(PERIODS, period)) return null;
   const { step, points, row } = PERIODS[period];
   const end = Math.round(now / 1000 / ROUND) * ROUND;
   const start = end - (end % step) - (points - 1) * step;
   // Marineris was restarted 40 minutes ago: two minutes without measurements.
-  const measured = (t) => t <= end && (t < end - 2400 || t >= end - 2280);
+  const first = Math.floor(since / 1000 / ROUND) * ROUND;
+  const measured = (t) => t >= first && t <= end && (t < end - 2400 || t >= end - 2280);
   // A few moments of each row are enough.
   const rowAt = (at, t) => mean(range(t, t + row, Math.max(row / 5, ROUND)).filter(measured).map(at));
   return (at) => {
@@ -44,7 +46,7 @@ function over(period, now) {
       values: rows.map(mean),
       current: at(end),
       average: mean(rows.flat()),
-      highest: rows.flat().reduce((a, b) => Math.max(a, b)),
+      highest: rows.flat().reduce((a, b) => Math.max(a, b), null),
     };
   };
 }
@@ -78,9 +80,10 @@ function usual(service) {
 }
 
 // serviceMeasurements are those of a service, by "stack/service"; empty when it
-// was never measured. elsewhere tells whose network it uses instead of its own.
-export function serviceMeasurements(service, measured, elsewhere, period, now = Date.now()) {
-  const series = over(period, now);
+// was never measured. elsewhere tells whose network it uses instead of its own. A
+// stack made in the demo has a history since then only.
+export function serviceMeasurements(service, measured, elsewhere, period, since, now = Date.now()) {
+  const series = over(period, now, since);
   if (!series) return null;
   const network = (at) => ({ in: series(at && ((t) => 4 * at(t))), out: series(at), elsewhere });
   if (!measured) return { cpu: series(null), memory: series(null), memory_limit: null, network: network(null) };

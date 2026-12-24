@@ -271,21 +271,40 @@ func TestTheHistoryOfAServiceIsKeptAsLong(t *testing.T) {
 }
 
 // The containers of an engine's stack have a new ID each time they are made.
-func TestTheHistoryGoesOnAfterRecreate(t *testing.T) {
+func TestTheHistoryGoesOnInANewContainer(t *testing.T) {
 	t.Parallel()
-	e, admin := updateEnv(t, staysUp, staysUp)
-	m := &measured{env: e, admin: admin, at: time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)}
-	m.server(1000, 1000, 4*gib, 8*gib)
-	const app = "blog-app-1"
-	m.next(app, 100, 1000, 300)
-	m.next(app, 200, 2000, 300)
-	mustDo(t, admin, "POST", "/api/stacks/blog/services/app/recreate", nil)
-	// Its counter is already above that of the container before.
-	m.next(app, 900, 3000, 500)
-	m.next(app, 1300, 4000, 500)
-	got := m.service("blog", "app")
-	wantPoints(t, "processor", got.CPU, "-", "10.0", "-", "40.0")
-	wantPoints(t, "memory", got.Memory, "300.0", "300.0", "500.0", "500.0")
+	for what, change := range map[string]func(*measured){
+		"Recreate": func(m *measured) { mustDo(m.t, m.admin, "POST", "/api/stacks/blog/services/app/recreate", nil) },
+		"Update":   func(m *measured) { updateApp(m.t, m.env, m.admin) },
+		"Apply changes": func(m *measured) {
+			m.engine.has("app:2", newer, staysUp)
+			mustDo(m.t, m.admin, "PUT", "/api/stacks/blog", map[string]any{"compose": strings.Replace(appCompose, appImage, "app:2", 1)})
+			mustDo(m.t, m.admin, "POST", "/api/stacks/blog/deploy", nil)
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			m := newMeasuredBlog(t)
+			m.next(blogApp, 100, 1000, 300)
+			m.next(blogApp, 200, 2000, 300)
+			former := m.engine.containerOf("blog", "app")
+			change(m)
+			if m.engine.containerOf("blog", "app") == former {
+				t.Fatal("the container was not replaced")
+			}
+			// Its counter is already above that of the container before.
+			m.next(blogApp, 900, 3000, 500)
+			m.next(blogApp, 1300, 4000, 500)
+			got := m.service("blog", "app")
+			wantPoints(t, "processor", got.CPU, "-", "10.0", "-", "40.0")
+			wantPoints(t, "memory", got.Memory, "300.0", "300.0", "500.0", "500.0")
+			m.silent(blogApp)
+			m.round(48 * time.Hour)
+			if got := m.serviceOver("blog", "app", "90d").Memory.Average; got == nil || *got != 400 {
+				t.Errorf("average over 90 days: %v", got)
+			}
+		})
+	}
 }
 
 func TestTheMeasurementsOfAnUnknownService(t *testing.T) {

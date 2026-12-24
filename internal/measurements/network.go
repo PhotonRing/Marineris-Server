@@ -40,6 +40,57 @@ func (h *History) networkElsewhere(s subject) *Elsewhere {
 	return nil
 }
 
+// keepNetworks keeps what a round found out. Of the projects renamed or deleted
+// since it began, what was known stays: moveNetworks has corrected it.
+func (h *History) keepNetworks(found map[subject]Elsewhere) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for s, e := range found {
+		if h.moved[s.project] {
+			delete(found, s)
+		} else if h.moved[e.Stack] {
+			e.Stack, e.Service = "", ""
+			found[s] = e
+		}
+	}
+	if before := h.elsewhere.Load(); before != nil {
+		for s, e := range *before {
+			if h.moved[s.project] {
+				found[s] = e
+			}
+		}
+	}
+	h.elsewhere.Store(&found)
+}
+
+// moveNetworks gives what is known of a project to its new name, "" when it is
+// deleted. The caller holds h.mu.
+func (h *History) moveNetworks(from, to string) {
+	before := h.elsewhere.Load()
+	if before == nil {
+		return
+	}
+	after := map[subject]Elsewhere{}
+	for s, e := range *before {
+		switch {
+		case e.Stack == from && to != "":
+			e.Stack = to
+		case e.Stack != "" && (e.Stack == from || e.Stack == to):
+			e.Stack, e.Service = "", "" // of a project that is gone
+		}
+		if s.kind == kindService {
+			if s.project == to || (s.project == from && to == "") {
+				continue
+			}
+			if s.project == from {
+				s.project = to
+			}
+		}
+		after[s] = e
+	}
+	h.elsewhere.Store(&after)
+}
+
 // networksElsewhere finds the subjects of which no container has a network of its
 // own. Those that run decide, or all of them when none does. When they differ,
 // the first one by name is told.

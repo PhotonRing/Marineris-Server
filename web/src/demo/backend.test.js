@@ -142,6 +142,29 @@ test('the services that share a network follow', async (t) => {
   assert.deepEqual(services.map((s) => s.followers), [['scanner'], [], []]);
 });
 
+test('the measurements follow a renamed stack, and a new one of its former name starts clean', async (t) => {
+  const handle = await demo(t);
+  const jellyfin = async (stack) => (await handle('GET', `/api/stacks/${stack}/services/jellyfin/measurements?period=90d`)).data;
+  const known = (s) => s.values.filter((v) => v !== null).length;
+  const before = await jellyfin('media');
+  assert.ok(known(before.memory) > 300);
+  const { compose } = (await handle('GET', '/api/stacks/media')).data;
+  await handle('POST', '/api/stacks/media/rename', { name: 'films' });
+  const after = await jellyfin('films');
+  assert.equal(after.memory_limit, before.memory_limit);
+  assert.deepEqual(after.memory.values.slice(0, 300), before.memory.values.slice(0, 300));
+
+  assert.equal((await handle('POST', '/api/stacks', { name: 'media', compose })).status, 200);
+  assert.equal(known((await jellyfin('media')).memory), 0);
+  await handle('POST', '/api/stacks/media/deploy');
+  assert.ok(known((await jellyfin('media')).memory) <= 1);
+
+  assert.equal((await handle('DELETE', '/api/stacks/films')).status, 200);
+  assert.equal((await handle('POST', '/api/stacks', { name: 'films', compose })).status, 200);
+  await handle('POST', '/api/stacks/films/deploy');
+  assert.ok(known((await jellyfin('films')).memory) <= 1);
+});
+
 test('a stack deleted with its volumes leaves those another stack uses, and tells', async (t) => {
   const handle = await demo(t);
   const volumes = async () => (await handle('GET', '/api/volumes')).data.map((v) => v.name).filter((n) => n.startsWith('media_'));

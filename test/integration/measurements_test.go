@@ -55,12 +55,17 @@ func lastHourOf(t *testing.T, a *api, stack, service string) measuredService {
 }
 
 // servicesAreMeasured reads the measurements of a service that keeps half a
-// processor busy, holds 20 MiB and has a memory limit, then recreates it. Another
-// one uses its network.
+// processor busy, holds 20 MiB and has a memory limit, then recreates it and renames
+// its stack. Another one uses its network.
 func servicesAreMeasured(t *testing.T, a *api) {
 	const mib = 1 << 20
 	const stack = "it-metrics"
-	t.Cleanup(func() { _, _, _ = a.do("DELETE", "/api/stacks/"+stack+"?volumes=true", nil) })
+	const renamed = stack + "-renamed"
+	t.Cleanup(func() {
+		for _, name := range []string{stack, renamed} {
+			_, _, _ = a.do("DELETE", "/api/stacks/"+name+"?volumes=true", nil)
+		}
+	})
 	// The file it writes stays in the kernel's cache, which is not its memory.
 	a.must("POST", "/api/stacks", map[string]any{"name": stack, "compose": `services:
   busy:
@@ -148,5 +153,23 @@ func servicesAreMeasured(t *testing.T, a *api) {
 	}
 	if after.MemoryLimit == nil || *after.MemoryLimit != 64*mib {
 		t.Errorf("memory limit after: %v", after.MemoryLimit)
+	}
+
+	// Rounds go on every ten seconds, also while the stack is taken down.
+	before = lastHourOf(t, a, stack, "busy").CPU.known(time.Now())
+	a.must("POST", "/api/stacks/"+stack+"/rename", map[string]any{"name": renamed})
+	followed := lastHourOf(t, a, renamed, "busy")
+	if n := followed.CPU.known(time.Now()); n < before || followed.MemoryLimit == nil {
+		t.Errorf("%d points after the rename, there were %d; memory limit %v", n, before, followed.MemoryLimit)
+	}
+	waitFor(t, "a measurement under the new name", time.Minute, func() error {
+		if n := lastHourOf(t, a, renamed, "busy").CPU.known(time.Now()); n < before+2 {
+			return fmt.Errorf("%d points, %d before", n, before)
+		}
+		return nil
+	})
+	a.must("POST", "/api/stacks", map[string]any{"name": stack, "compose": "services:\n  busy:\n    image: busybox:1.37.0\n"})
+	if left := lastHourOf(t, a, stack, "busy"); left.Memory.known(time.Now()) != 0 || left.MemoryLimit != nil {
+		t.Errorf("a new stack of the former name has %d points and the limit %v", left.Memory.known(time.Now()), left.MemoryLimit)
 	}
 }
