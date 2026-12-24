@@ -57,7 +57,10 @@ test('setup wizard', async ({ page }) => {
   await expect(page.getByText(/staging CA/)).toBeVisible();
   // This computer, measured since the server started.
   await expect(page.getByRole('img', { name: /^Processor from / })).toBeVisible();
-  await expect(page.getByRole('img', { name: /^Memory from .* Now: [\d.]+ [KMGT]B\.$/ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /^Memory from .* Now: [\d.]+ [KMGT]B\./ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /^Disk: Data from .* Now: [\d.]+ [KMGT]B\./ })).toBeVisible();
+  // The host's counters are not mounted here, as they are by compose.yml.
+  await expect(page.getByText("Only what goes through Marineris's own container")).toBeVisible();
   expect(problems).toEqual([]);
 });
 
