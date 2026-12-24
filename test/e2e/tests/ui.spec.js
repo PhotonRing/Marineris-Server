@@ -1,9 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { failuresOnThePage, oldComposeOnThePage } from './crowdsec-health.js';
+import { eachPartLoadsByItself } from './status-parts.js';
 import { updatesNeedTheNewCompose } from './updates-old-compose.js';
 import { updateResults, updateThroughSilence } from './updates-states.js';
 import { searchesOnThePage } from './crowdsec-search.js';
 import { PASSWORD, noUpdates, setupToken, totp, watchConsole } from './helpers.js';
+import { otherDisks } from './other-disks.js';
 import { portalInFront, visitorsWithoutAuthelia } from './visitors.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -68,6 +70,7 @@ test('setup wizard', async ({ page }) => {
     expect((await answer).status()).toBe(200);
   }
   await expect(page.getByRole('img', { name: /^Memory from / })).toBeVisible();
+  await otherDisks(page);
   expect(problems).toEqual([]);
 });
 
@@ -427,6 +430,13 @@ test('the Status dashboard and the CrowdSec page say why CrowdSec cannot be aske
   await login(page);
   await failuresOnThePage(page);
   await oldComposeOnThePage(page);
+  expect(problems).toEqual([]);
+});
+
+test('each part of the Status dashboard loads by itself, with its own error', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page);
+  await eachPartLoadsByItself(page);
   expect(problems).toEqual([]);
 });
 

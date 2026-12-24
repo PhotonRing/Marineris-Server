@@ -2,6 +2,7 @@ package measurements
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"sync"
 	"time"
@@ -19,10 +20,10 @@ type Containers interface {
 const (
 	// The time Docker has to list the containers, then to answer for each one,
 	// and for all of it: the server is measured whatever Docker does, and the
-	// next round has to find its time.
+	// next round has to find its time (a disk may take two seconds before).
 	listTimeout       = 3 * time.Second
 	usageTimeout      = 2 * time.Second
-	containersTimeout = 8 * time.Second
+	containersTimeout = 7 * time.Second
 	// How many containers are asked at the same time.
 	usagesAtOnce = 4
 )
@@ -33,14 +34,15 @@ type subject struct {
 	kind kind
 	// project is the Compose project of a service, "" for the other kinds.
 	project string
-	name    string
+	name    string // "" for the first two
 }
 
 type kind string
 
 const (
 	kindServer kind = "server"
-	kindDisk   kind = "disk"
+	kindData   kind = "data" // the disk of the data
+	kindDisk   kind = "disk" // another disk, by the name it is given
 	// A service of a Compose project, whether or not it is a Stack.
 	kindService kind = "service"
 	// A container that Compose did not make, by its name.
@@ -107,6 +109,25 @@ func (h *History) readContainers(ctx context.Context, serverMemory *uint64) map[
 	}
 	h.counters = counters
 	return out
+}
+
+// recordUse keeps what the containers of a subject used. Of their memory limit,
+// only the last one matters: it is with the subject.
+func recordUse(ctx context.Context, tx *sql.Tx, s subject, slot int64, u used) error {
+	if u.cpu == nil && u.memory == nil {
+		return nil
+	}
+	id, err := subjectID(ctx, tx, s)
+	if err != nil {
+		return err
+	}
+	if u.memory != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE subjects SET memory_limit = :limit WHERE id = :id AND memory_limit IS NOT :limit`,
+			sql.Named("limit", u.limit), sql.Named("id", id)); err != nil {
+			return err
+		}
+	}
+	return record(ctx, tx, id, slot, map[figure]*float64{cpu: u.cpu, memory: u.memory})
 }
 
 func (h *History) listContainers(ctx context.Context) ([]docker.Container, error) {

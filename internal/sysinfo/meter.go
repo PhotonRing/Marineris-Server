@@ -12,6 +12,14 @@ type Meter struct {
 	Proc    string // usually /proc
 	NetDev  string // host /proc/1/net/dev bind mount, optional
 	DataDir string // the data directory, whose disk is measured
+	// DisksDir holds a folder of each other disk to follow, under its name;
+	// optional.
+	DisksDir string
+
+	// statfs is readDisk, but in the tests.
+	statfs func(path string) (total, used uint64)
+	data   *probe // nil until the first reading
+	disks  []*probe
 
 	prevCPU cpuTime
 	prevNet netCount
@@ -30,9 +38,10 @@ type Reading struct {
 	NetOut *float64
 	// NetHost: the network figures are the host's, not this container's alone.
 	NetHost bool
-	// DataUsed and DataTotal are the disk of the data directory, in bytes.
-	DataUsed  *uint64
-	DataTotal *uint64
+	// Data is the disk of the data directory.
+	Data Space
+	// Disks are the others, by name: always the same, answering or not.
+	Disks []Disk
 }
 
 // netCount is what the network has carried up to a reading.
@@ -55,11 +64,7 @@ func (m *Meter) Read(at time.Time) Reading {
 		r.MemTotal, r.MemUsed = &total, &used
 	}
 	r.NetIn, r.NetOut, r.NetHost = m.readNetRates(at)
-	if m.DataDir != "" {
-		if total, used := readDisk(m.DataDir); total > 0 {
-			r.DataTotal, r.DataUsed = &total, &used
-		}
-	}
+	r.Data, r.Disks = m.readDisks()
 	return r
 }
 

@@ -139,7 +139,7 @@ func TestContainersThatDoNotAnswerDoNotHoldTheRest(t *testing.T) {
 	}{
 		"no list":                     {&slowDocker{listHangs: true}, 3 * time.Second, false},
 		"one container":               {&slowDocker{hang: 1}, 2 * time.Second, true},
-		"more than there is time for": {&slowDocker{hang: 60}, 8 * time.Second, true},
+		"more than there is time for": {&slowDocker{hang: 60}, 7 * time.Second, true},
 	} {
 		t.Run(what, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

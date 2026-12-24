@@ -514,6 +514,9 @@ networks:
 	part("stack-update-cleaning", func(t *testing.T) { replacedImagesAreDeleted(t, a) })
 	part("old-compose-file", func(t *testing.T) { anOlderComposeFileIsNoticed(t, a) })
 
+	// --- Other disks, added in compose.override.yml ------------------------
+	part("other-disks", func(t *testing.T) { otherDisksAreFollowed(t, a) })
+
 	// --- Volumes without a name keep their data ----------------------------
 	part("unnamed-volumes", func(t *testing.T) { unnamedVolumesAreKept(t, a) })
 

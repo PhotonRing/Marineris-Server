@@ -78,7 +78,7 @@ var schema = func() string {
 	b.WriteString("CREATE TABLE subjects (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, project TEXT NOT NULL, name TEXT NOT NULL,\n" +
 		"  memory_limit REAL,\n" + // the last one known of a service or a container
 		"  UNIQUE (kind, project, name));\n")
-	fmt.Fprintf(&b, "INSERT INTO subjects (id, kind, project, name) VALUES (%d, '%s', '', ''), (%d, '%s', '', 'Data');\n", theServer, kindServer, dataDisk, kindDisk)
+	fmt.Fprintf(&b, "INSERT INTO subjects (id, kind, project, name) VALUES (%d, '%s', '', ''), (%d, '%s', '', '');\n", theServer, kindServer, dataDisk, kindData)
 	// Up to when the averages of a tier are worked out.
 	b.WriteString("CREATE TABLE averaged (tier TEXT PRIMARY KEY, until INTEGER NOT NULL) WITHOUT ROWID;\n")
 	for _, t := range append([]tier{samples}, averages...) {
@@ -98,18 +98,14 @@ var schema = func() string {
 }()
 
 // subjectID is the id of a subject in the round under way, which adds it if it is
-// new. Its memory limit is kept with it: only the last one matters.
-func subjectID(ctx context.Context, tx *sql.Tx, s subject, u used) (int64, error) {
-	var id int64
-	err := tx.QueryRowContext(ctx, `INSERT INTO subjects (kind, project, name, memory_limit) VALUES (:kind, :project, :name, :limit)
-		ON CONFLICT DO UPDATE SET memory_limit = iif(:known, excluded.memory_limit, memory_limit) RETURNING id`,
-		sql.Named("kind", s.kind), sql.Named("project", s.project), sql.Named("name", s.name),
-		sql.Named("limit", u.limit), sql.Named("known", u.memory != nil)).Scan(&id)
+// new.
+func subjectID(ctx context.Context, tx *sql.Tx, s subject) (id int64, err error) {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO subjects (kind, project, name) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, s.kind, s.project, s.name); err != nil {
+		return 0, err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT id FROM subjects WHERE kind = ? AND project = ? AND name = ?`, s.kind, s.project, s.name).Scan(&id)
 	return id, err
 }
-
-// noSubject is the id of none.
-const noSubject = -1
 
 // findSubject is the id of a subject and its memory limit, noSubject when it has
 // no history.
@@ -193,10 +189,10 @@ func tidy(ctx context.Context, tx *sql.Tx, slot int64) error {
 		}
 	}
 	// Those that have nothing left. The quarters under way are in the samples.
-	_, err := tx.ExecContext(ctx, `DELETE FROM subjects WHERE kind IN (?, ?)
+	_, err := tx.ExecContext(ctx, `DELETE FROM subjects WHERE id NOT IN (?, ?)
 		AND NOT EXISTS (SELECT 1 FROM samples WHERE subject = id)
 		AND NOT EXISTS (SELECT 1 FROM minutes WHERE subject = id)
-		AND NOT EXISTS (SELECT 1 FROM quarters WHERE subject = id)`, kindService, kindContainer)
+		AND NOT EXISTS (SELECT 1 FROM quarters WHERE subject = id)`, theServer, dataDisk)
 	return err
 }
 
