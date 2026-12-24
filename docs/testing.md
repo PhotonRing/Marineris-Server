@@ -134,6 +134,8 @@ One line per behaviour: a new test adds its own line, next to its subject.
   container: its name, its volume without a name and the older image are there.
 - With the socket proxy of 0.2.7's `compose.yml`, an Update is refused before any
   download; with this version's, it is accepted without a restart of Marineris.
+- Other disks added in a `compose.override.yml`, as `docs/monitoring.md` says: a second
+  filesystem is followed, a folder that is not on one is reported.
 - The socket proxy's deny list, and images tagged or deleted by their full ID only.
 - Runtime hardening of every container.
 

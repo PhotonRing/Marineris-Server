@@ -4,6 +4,7 @@ import { updatesNeedTheNewCompose } from './updates-old-compose.js';
 import { updateResults, updateThroughSilence } from './updates-states.js';
 import { searchesOnThePage } from './crowdsec-search.js';
 import { PASSWORD, noUpdates, setupToken, totp, watchConsole } from './helpers.js';
+import { otherDisks } from './other-disks.js';
 import { portalInFront, visitorsWithoutAuthelia } from './visitors.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -68,6 +69,7 @@ test('setup wizard', async ({ page }) => {
     expect((await answer).status()).toBe(200);
   }
   await expect(page.getByRole('img', { name: /^Memory from / })).toBeVisible();
+  await otherDisks(page);
   expect(problems).toEqual([]);
 });
 

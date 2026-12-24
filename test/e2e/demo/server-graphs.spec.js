@@ -21,6 +21,7 @@ for (const width of [1280, 390]) {
         [/^Memory from .* Now: [\d.]+ GB\. Average: [\d.]+ GB\. Highest: [\d.]+ GB\.$/, 1],
         [/^Network from .* In: now [\d.]+ [KM]B\/s, average .*, highest .* Out: now [\d.]+ [KM]B\/s, average .*, highest .*$/, 2],
         [/^Disk: Data from .* Now: [\d.]+ GB\. Average: [\d.]+ GB\. Highest: [\d.]+ GB\.$/, 1],
+        [/^Disk: Backup from .* Now: [\d.]+ TB\. Average: [\d.]+ TB\. Highest: [\d.]+ TB\.$/, 1],
       ]) {
         const paths = page.getByRole('img', { name }).locator('path');
         await expect(paths).toHaveCount(lines);
@@ -30,6 +31,7 @@ for (const width of [1280, 390]) {
       await expect(graph(page, 'Processor').locator('.graph-scale')).toHaveText('100 %50 %0 %');
       await expect(graph(page, 'Memory').locator('.graph-scale')).toHaveText('32 GB16 GB0 B');
       await expect(graph(page, 'Disk: Data').locator('.graph-scale')).toHaveText('480 GB240 GB0 B');
+      await expect(graph(page, 'Disk: Backup').locator('.graph-scale')).toHaveText('1.8 TB931.5 GB0 B');
       // The two lines differ by more than their colour.
       const dashes = await graph(page, 'Network').getByRole('img').locator('path').evaluateAll((l) => l.map((p) => getComputedStyle(p).strokeDasharray));
       expect(dashes[0]).toBe('none');
