@@ -1,6 +1,6 @@
-// The Alerts and the Suggestions of the Status dashboard, and the page as home.
+// The Status dashboard but its graphs, and the page as home.
 import { test, expect } from '@playwright/test';
-import { call, changeSettings, shot, watch } from './helpers.js';
+import { call, changeSettings, confirmIdentity, shot, watch } from './helpers.js';
 
 const alerts = (page) => page.getByRole('region', { name: 'Alerts' });
 const suggestions = (page) => page.getByRole('region', { name: 'Suggestions' });
@@ -49,6 +49,53 @@ for (const width of [1280, 390]) {
     expect(problems).toEqual([]);
   });
 }
+
+for (const width of [1280, 390]) {
+  test(`certificates, CrowdSec and the counters come below the graphs, at ${width} px`, async ({ page }) => {
+    const problems = watch(page);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('./#/dashboard');
+    const part = (name) => page.getByRole('region', { name, exact: true });
+    const [certificates, crowdsec, counters] = ['Certificates', 'CrowdSec', 'Counters'].map(part);
+    await expect(certificates).toContainText(/\d+ \/ \d+\s*hosts with a certificate that is fine/);
+    await expect(certificates.getByRole('listitem')).toHaveCount(0);
+    await expect(crowdsec).toContainText('4 Bans in force, without the downloaded lists');
+    await expect(crowdsec).toContainText('4 Detections in the last 24 hours');
+    await expect(counters.getByRole('listitem')).toHaveCount(8);
+    await expect(part('Server').getByRole('img').first()).toBeVisible();
+    const box = async (region) => region.boundingBox();
+    const [server, left, right, last] = await Promise.all([part('Server'), certificates, crowdsec, counters].map(box));
+    expect(left.y).toBeGreaterThanOrEqual(server.y + server.height);
+    expect(last.y).toBeGreaterThanOrEqual(Math.max(left.y + left.height, right.y + right.height));
+    if (width === 1280) {
+      expect(right.y).toBe(left.y);
+      expect(last.height).toBeLessThan(30); // one line
+    } else expect(right.y).toBeGreaterThan(left.y);
+    await fits(page);
+
+    for (const theme of ['dark', 'light']) {
+      await shot(page, `cards-${theme}`);
+      await page.getByRole('button', { name: 'Toggle theme' }).click();
+    }
+
+    for (const [link, title] of [['Open Domains & certificates', 'Domains & certificates'], ['Open CrowdSec', 'CrowdSec'], [/containers running$/, 'Containers'], [/ stacks$/, 'Stacks'], [/routes enabled$/, 'Routes'], [/ domains$/, 'Domains & certificates'], [/DNS profiles?$/, 'DNS profiles']]) {
+      await page.goto('./#/dashboard');
+      await page.getByRole('main').getByRole('link', { name: link }).click();
+      await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+    }
+    expect(problems).toEqual([]);
+  });
+}
+
+test('CrowdSec turned off says so, and nothing else', async ({ page }) => {
+  await page.goto('./#/crowdsec');
+  await page.getByRole('button', { name: 'Turn off', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Turn CrowdSec off' }).click();
+  await confirmIdentity(page);
+  await expect(page.getByRole('heading', { name: 'CrowdSec is off' })).toBeVisible();
+  await page.goto('./#/dashboard');
+  await expect(page.getByRole('region', { name: 'CrowdSec', exact: true })).toHaveText(/^CrowdSec\s*open\s*off Bans are not enforced\.$/);
+});
 
 test('whoever chose it as home page lands on it', async ({ page }) => {
   await page.goto('./#/settings');

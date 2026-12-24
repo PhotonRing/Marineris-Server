@@ -1,6 +1,7 @@
 <script>
   // What the overview tells: the Alerts, the critical first, then, more quietly,
-  // the Suggestions. onchanged reads it again, once a notice is closed or hidden.
+  // the Suggestions. overview is a part of the page (lib/part.svelte.js), read again
+  // once a notice is closed or hidden. That nothing is wrong is said on its answer only.
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
   import Lightbulb from '@lucide/svelte/icons/lightbulb';
@@ -12,8 +13,10 @@
   import AutomaticFailure from './AutomaticFailure.svelte';
   import NewVersionNotice from './NewVersionNotice.svelte';
   import OldComposeNotice from './OldComposeNotice.svelte';
+  import Part from './Part.svelte';
 
-  let { alerts, suggestions, onchanged } = $props();
+  let { overview } = $props();
+  const suggestions = $derived(overview.data?.suggestions ?? []);
 
   // The banner above tells of the Suspended Overrides.
   const suspended = $derived(!!app.session?.suspended_overrides?.length);
@@ -32,25 +35,29 @@
 
 <section aria-labelledby="alerts-title">
   <h2 id="alerts-title">Alerts</h2>
-  {#if alerts.length}
-    <ul class="stack">
-      {#each alerts as n (key(n))}
-        {@const level = levels[n.level]}
-        <li class="alert {level.tone}">
-          <span class="level {level.tone}"><level.icon size={18} aria-hidden="true" />{level.name}</span>
-          <div class="body">
-            {#if n.code === 'automatic_update_failed'}
-              <AutomaticFailure stack={n.stack} update={n.update} onclosed={onchanged} linked bare />
-            {:else}
-              {@render said(n)}
-            {/if}
-          </div>
-        </li>
-      {/each}
-    </ul>
-  {:else}
-    <p class="alert ok fine"><CircleCheck size={18} aria-hidden="true" />{suspended ? 'Nothing else is wrong' : 'Nothing is wrong'}</p>
-  {/if}
+  <Part part={overview} what="The Alerts">
+    {#snippet children(data)}
+      {#if data.alerts.length}
+        <ul class="stack">
+          {#each data.alerts as n (key(n))}
+            {@const level = levels[n.level]}
+            <li class="alert {level.tone}">
+              <span class="level {level.tone}"><level.icon size={18} aria-hidden="true" />{level.name}</span>
+              <div class="body">
+                {#if n.code === 'automatic_update_failed'}
+                  <AutomaticFailure stack={n.stack} update={n.update} onclosed={overview.load} linked bare />
+                {:else}
+                  {@render said(n)}
+                {/if}
+              </div>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="alert ok fine"><CircleCheck size={18} aria-hidden="true" />{suspended ? 'Nothing else is wrong' : 'Nothing is wrong'}</p>
+      {/if}
+    {/snippet}
+  </Part>
 </section>
 
 {#if suggestions.length}
@@ -60,7 +67,7 @@
       {#each suggestions as n (key(n))}
         <li class="body">
           {#if n.code === 'new_version'}
-            <NewVersionNotice news={n.new_version} onhidden={onchanged} />
+            <NewVersionNotice news={n.new_version} onhidden={overview.load} />
           {:else if isOldCompose(n.code)}
             <OldComposeNotice bare>{@render said(n)}</OldComposeNotice>
           {:else}

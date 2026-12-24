@@ -258,7 +258,8 @@ func (f routeFinder) view(k *knownAlert) detectionView {
 }
 
 // handleDetectionList gives one page of the Detections, newest first: those of
-// an address or range, and of a route, when asked.
+// an address or range, and of a route, when asked. Of all its pages, "total" are
+// the Detections and "last_day" those of the last 24 hours.
 func (s *Server) handleDetectionList(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
 	q := r.URL.Query()
 	var where validate.AddressRange
@@ -301,6 +302,12 @@ func (s *Server) handleDetectionList(w http.ResponseWriter, r *http.Request, _ *
 			found = append(found, k)
 		}
 	}
+	lastDay, yesterday := 0, time.Now().Add(-24*time.Hour)
+	for _, k := range found {
+		if k.at.After(yesterday) {
+			lastDay++
+		}
+	}
 	// A page that is no more is the last one.
 	pages := max(1, (len(found)+detectionsPerPage-1)/detectionsPerPage)
 	page = min(page, pages)
@@ -309,5 +316,5 @@ func (s *Server) handleDetectionList(w http.ResponseWriter, r *http.Request, _ *
 	for _, k := range found[first:min(first+detectionsPerPage, len(found))] {
 		out = append(out, finder.view(k))
 	}
-	return ok(w, map[string]any{"detections": out, "total": len(found), "page": page, "pages": pages})
+	return ok(w, map[string]any{"detections": out, "total": len(found), "last_day": lastDay, "page": page, "pages": pages})
 }

@@ -1,57 +1,36 @@
 <script>
-  import { onMount } from 'svelte';
-  import { get, describe } from '../lib/api.js';
-  import { link } from '../lib/router.js';
+  // The Status dashboard. Each part loads by itself, with its own error; the
+  // notices and the counters come from the same answer.
+  import CertificatesCard from '../components/CertificatesCard.svelte';
+  import Counters from '../components/Counters.svelte';
+  import CrowdSecCard from '../components/CrowdSecCard.svelte';
   import Notices from '../components/Notices.svelte';
+  import Part from '../components/Part.svelte';
   import ServerGraphs from '../components/ServerGraphs.svelte';
+  import { partOf } from '../lib/part.svelte.js';
 
-  let data = $state(null);
-  let error = $state('');
-
-  async function load() {
-    try {
-      data = await get('/api/overview');
-    } catch (err) {
-      error = describe(err);
-    }
-  }
-  onMount(load);
+  const overview = partOf('/api/overview');
 </script>
 
-{#if error}
-  <div class="alert error">{error}</div>
-{:else if !data}
-  <p class="muted">Loading…</p>
-{:else}
-  <div class="stack">
-    <Notices alerts={data.alerts} suggestions={data.suggestions} onchanged={load} />
-    <ServerGraphs />
-    <div class="grid">
-      <a class="card stat" href="/containers" use:link>
-        <span class="value">{data.containers.running}<span class="muted small"> / {data.containers.total}</span></span>
-        <span class="label">containers running</span>
-      </a>
-      <a class="card stat" href="/stacks" use:link>
-        <span class="value">{data.stacks}</span>
-        <span class="label">stacks</span>
-      </a>
-      <a class="card stat" href="/routes" use:link>
-        <span class="value">{data.routes.enabled}<span class="muted small"> / {data.routes.total}</span></span>
-        <span class="label">routes enabled</span>
-      </a>
-      <a class="card stat" href="/domains" use:link>
-        <span class="value">{data.domains}</span>
-        <span class="label">domains</span>
-      </a>
-      <a class="card stat" href="/dns" use:link>
-        <span class="value">{data.dns_profiles}</span>
-        <span class="label">DNS profiles</span>
-      </a>
-      <div class="card stat">
-        <span class="value">{data.acme_staging ? 'Staging' : 'Production'}</span>
-        <span class="label">Let's Encrypt CA</span>
-      </div>
-    </div>
-    <p class="muted small">Marineris {data.version} · Docker {data.docker_ok ? 'reachable' : 'unreachable'}</p>
+<div class="stack">
+  <Notices {overview} />
+  <ServerGraphs />
+  <div class="cards">
+    <CertificatesCard />
+    <CrowdSecCard />
   </div>
-{/if}
+  <section aria-label="Counters">
+    <Part part={overview} what="The counters">
+      {#snippet children(data)}<Counters overview={data} />{/snippet}
+    </Part>
+  </section>
+</div>
+
+<style>
+  .cards {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    align-items: start;
+  }
+</style>
