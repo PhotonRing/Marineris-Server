@@ -17,7 +17,7 @@ import (
 
 	"github.com/photonring/marineris-server/internal/golden"
 	"github.com/photonring/marineris-server/internal/message"
-	"github.com/photonring/marineris-server/internal/publichttp"
+	"github.com/photonring/marineris-server/internal/outbound"
 )
 
 // arrival is what a receiver gets of a message.
@@ -25,6 +25,12 @@ type arrival struct {
 	uri    string
 	header http.Header
 	body   string
+}
+
+// reaching is a Client that may reach a server of the test.
+func reaching(roots *x509.CertPool, srv *httptest.Server) *Client {
+	return New(outbound.New(outbound.Options{Timeout: 5 * time.Second, Test: &outbound.TestOptions{
+		Roots: roots, Allowed: []netip.AddrPort{netip.MustParseAddrPort(srv.Listener.Addr().String())}}}))
 }
 
 // sent sends a message to a path of a receiver, with a token.
@@ -38,12 +44,12 @@ func sent(t *testing.T, format, path string, m message.Message) arrival {
 	defer srv.Close()
 	roots := x509.NewCertPool()
 	roots.AddCert(srv.Certificate())
-	c := NewWithHTTP(publichttp.NewTestClient(5*time.Second, roots, netip.MustParseAddrPort(srv.Listener.Addr().String())))
+	c := reaching(roots, srv)
 	f, known := FormatOf(format)
 	if !known {
 		t.Fatalf("no format %q", format)
 	}
-	if r := c.Send(context.Background(), f, Target{Address: srv.URL + path, Token: "t0ken"}, m); !r.OK || r.Status != 200 {
+	if r := c.Send(context.Background(), outbound.Hosts{}, f, Target{Address: srv.URL + path, Token: "t0ken"}, m); !r.OK || r.Status != 200 {
 		t.Fatalf("not received: %v", r)
 	}
 	return got
@@ -206,10 +212,10 @@ func TestOnlyHTTPSIsSent(t *testing.T) {
 	reached := false
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
 	defer srv.Close()
-	c := NewWithHTTP(publichttp.NewTestClient(5*time.Second, nil, netip.MustParseAddrPort(srv.Listener.Addr().String())))
+	c := reaching(nil, srv)
 	for _, f := range Formats {
 		for _, address := range []string{srv.URL + paths[f.ID], "", "https://", "://"} {
-			if r := c.Send(context.Background(), f, Target{Address: address, Token: "t"}, message.Message{}); r != (Result{}) || reached {
+			if r := c.Send(context.Background(), outbound.Hosts{}, f, Target{Address: address, Token: "t"}, message.Message{}); r != (Result{}) || reached {
 				t.Errorf("%s, %q: %v, reached: %v", f.ID, address, r, reached)
 			}
 		}

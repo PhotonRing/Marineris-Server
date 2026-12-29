@@ -38,6 +38,7 @@ import (
 	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/icons"
 	"github.com/photonring/marineris-server/internal/measurements"
+	"github.com/photonring/marineris-server/internal/outbound"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/setup"
 	"github.com/photonring/marineris-server/internal/stacks"
@@ -185,8 +186,10 @@ type Deps struct {
 	Registry updatecheck.Registry
 	// Releases is asked for the latest version of Marineris.
 	Releases Releases
-	// Webhooks sends their messages.
+	// Webhooks sends their messages, through Outbound.
 	Webhooks *webhooks.Client
+	// Outbound reaches the addresses that Administrators chose.
+	Outbound *outbound.Client
 	// UpdateClock is what the Updates wait by: the system's clock when nil.
 	UpdateClock updates.Clock
 	Log         *slog.Logger

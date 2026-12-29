@@ -526,6 +526,9 @@ networks:
 	// --- Routes lead to the containers of a renamed stack ------------------
 	part("routes-follow-rename", func(t *testing.T) { routesFollowARename(t, a) })
 
+	// --- Webhooks to apps behind routes, and none to the inside ------------
+	part("webhooks", func(t *testing.T) { webhooksReachAppsBehindRoutes(t, a, secret) })
+
 	// --- CrowdSec: Bans enforced at the edge, seen and lifted --------------
 	crowdsecPart("crowdsec-command-line-bans", func(t *testing.T) {
 		cur := a.must("GET", "/api/config/components/caddy/current", nil)

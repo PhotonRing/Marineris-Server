@@ -26,11 +26,21 @@ const HINTS = {
 
 export const hints = (format) => HINTS[format] ?? HINTS.generic;
 
+// Where an address may lead: to the internet, or to the local network when the
+// Owner says so.
+export const reach = (local) =>
+  local ? 'On the local network or a VPN, by its name or its IP address. Docker’s networks are refused.' : 'HTTPS, to a server on the internet or to a Public route of this server.';
+
+// Whether what is sent there can be read on the way.
+export const inClear = (address) => /^\s*http:/i.test(address);
+
 // The request of the form. When a webhook is changed, what is left out stays as
 // it is, and an empty token removes the one it has. tokens: what the format does
-// with a token ("optional", "required" or "none").
-export function webhookBody({ name, format, address, token, removeToken }, webhook = null, tokens = 'optional') {
+// with a token ("optional", "required" or "none"). local is sent when it changes:
+// only the Owner may.
+export function webhookBody({ name, format, address, token, removeToken, local = false }, webhook = null, tokens = 'optional') {
   const body = { name, format };
+  if (local !== (webhook?.place === 'local')) body.local = local;
   if (!webhook || address.trim()) body.address = address;
   if (tokens === 'none') return body;
   if (removeToken && tokens === 'optional') body.token = '';
@@ -38,8 +48,10 @@ export function webhookBody({ name, format, address, token, removeToken }, webho
   return body;
 }
 
-// How a test went: the status of the answer is all that is known of it.
-export function outcome({ ok, status }) {
+// How a test went: the status of the answer is all that is known of it, or why
+// nothing was sent.
+export function outcome({ ok, status, why }) {
   if (ok) return { ok, text: `Test sent: the webhook answered HTTP ${status}.` };
+  if (why) return { ok, text: `The test was not sent: ${why}.` };
   return { ok, text: status ? `The test failed: the webhook answered HTTP ${status}.` : 'The test failed: no answer.' };
 }

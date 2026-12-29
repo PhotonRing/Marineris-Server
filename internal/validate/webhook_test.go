@@ -1,6 +1,7 @@
 package validate
 
 import (
+	"net/netip"
 	"net/url"
 	"strings"
 	"testing"
@@ -117,6 +118,74 @@ func FuzzWebhookToken(f *testing.F) {
 	f.Fuzz(func(t *testing.T, s string) {
 		if WebhookToken(s) == nil && strings.ContainsFunc(s, func(r rune) bool { return r <= ' ' || r > '~' }) {
 			t.Fatalf("accepted %q, which does not fit in a header", s)
+		}
+	})
+}
+
+func TestLocalWebhookAddress(t *testing.T) {
+	for _, a := range []string{
+		"http://192.168.1.10/api/webhook/x",
+		"https://nas:8443/in",
+		"http://nas.lan/in",
+		"http://homeassistant.local:8123/api/webhook/a?b=c",
+		"https://ntfy.example.com/topic",
+		"http://10.0.0.5",
+		"http://100.100.1.2:80/",
+		"http://[fd00::5]:8080/in",
+		"http://[::ffff:192.168.1.10]/in",
+	} {
+		if err := LocalWebhookAddress(a); err != nil {
+			t.Errorf("%s: %v", a, err)
+		}
+	}
+	for a, want := range map[string]string{
+		"":                                      "is required",
+		"nas/in":                                "must start with http:// or https://",
+		"ftp://nas/in":                          "must start with http:// or https://",
+		"file:///etc/passwd":                    "must start with http:// or https://",
+		"http:nas":                              "must be an address like",
+		"http:///in":                            "must be an address like",
+		"http://nas:0/":                         "must be an address like",
+		"http://nas./in":                        "must be an address like",
+		"http://n_as\\@b/":                      "must be an address like",
+		"http://nas/in#a":                       "must not contain a # part",
+		"http://me:pw@nas/":                     "must not contain a username or a password",
+		"http://localhost/in":                   "must be on the local network",
+		"http://a.localhost/in":                 "must be on the local network",
+		"http://127.0.0.1/in":                   "must be on the local network",
+		"http://0.0.0.0/in":                     "must be on the local network",
+		"http://169.254.169.254/latest":         "must be on the local network",
+		"http://1.1.1.1/in":                     "must be on the local network",
+		"http://[::1]/in":                       "must be on the local network",
+		"http://[fe80::1]/in":                   "must be on the local network",
+		"http://[fd00::1%25eth0]/in":            "must be on the local network",
+		"http://[::ffff:127.0.0.1]/in":          "must be on the local network",
+		"http://[64:ff9b::192.168.1.1]/":        "must be on the local network",
+		"http://a/" + strings.Repeat("a", 2048): "is longer than 2048 characters",
+	} {
+		if err := LocalWebhookAddress(a); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%.60q: %v, want %q", a, err, want)
+		}
+	}
+}
+
+func FuzzLocalWebhookAddress(f *testing.F) {
+	for _, s := range []string{"http://nas/in?key=1", "https://192.168.1.10:444/", "http://u:p@nas/", "http://[fd00::1]/", "http://a.b\\@c.d", "http://nas/#x"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		if LocalWebhookAddress(s) != nil {
+			return
+		}
+		u, err := url.Parse(s)
+		if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.Opaque != "" {
+			t.Fatalf("accepted %q, read as %+v (%v)", s, u, err)
+		}
+		if strings.ContainsFunc(s, func(r rune) bool { return r <= ' ' || r > '~' }) || strings.ContainsAny(s, "\"<>\\^`{|}#") {
+			t.Fatalf("accepted a character no address has: %q", s)
+		}
+		if ip, err := netip.ParseAddr(u.Hostname()); err == nil && (!IsLocalNetwork(ip) || ip.IsLoopback() || ip.IsLinkLocalUnicast() || !ip.Unmap().IsPrivate() && !ip.Unmap().Is4()) {
+			t.Fatalf("accepted %q, which is not on the local network", s)
 		}
 	})
 }

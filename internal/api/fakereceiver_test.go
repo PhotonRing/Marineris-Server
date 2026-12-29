@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"crypto/x509"
 	"io"
 	"net"
@@ -12,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/photonring/marineris-server/internal/publichttp"
-	"github.com/photonring/marineris-server/internal/webhooks"
+	"github.com/photonring/marineris-server/internal/docker"
+	"github.com/photonring/marineris-server/internal/outbound"
 )
 
 // receiverHost is the name the fake receiver answers to. Its certificate
@@ -59,31 +58,28 @@ func newFakeReceiver(t *testing.T) *fakeReceiver {
 	return f
 }
 
-// client is the real client, which may reach this server too, by its name.
-// What a name leads to is given here; whether it may be reached is still the
-// real client's to decide.
-func (f *fakeReceiver) client() *webhooks.Client {
+// outbound is the real client, which may reach this server too, by its name. It
+// also stands for Caddy: a request to a route of the server arrives here, whatever
+// its host. What a name leads to is given here; whether it may be reached is still
+// the real client's to decide.
+func (f *fakeReceiver) outbound(d *fakeDocker) *outbound.Client {
 	roots := x509.NewCertPool()
 	roots.AddCert(f.Certificate())
 	addr := f.Listener.Addr().String()
-	c := publichttp.NewTestClient(5*time.Second, roots, netip.MustParseAddrPort(addr))
-	tr := c.Transport.(*http.Transport)
-	dial := tr.DialContext
-	tr.DialContext = func(ctx context.Context, network, to string) (net.Conn, error) {
-		f.mu.Lock()
-		real, known := f.names[to]
-		f.mu.Unlock()
-		switch {
-		case known:
-			to = real
-		case to == receiverHost+":443":
-			to = addr
-		default:
-			return nil, &net.DNSError{Err: "no such host", Name: to, IsNotFound: true}
-		}
-		return dial(ctx, network, to)
-	}
-	return webhooks.NewWithHTTP(c)
+	return outbound.New(outbound.Options{Timeout: 5 * time.Second, CaddyAddr: addr, DockerNetworks: docker.SubnetsOf(d.Networks), Test: &outbound.TestOptions{
+		Roots: roots, Allowed: []netip.AddrPort{netip.MustParseAddrPort(addr)},
+		Lead: func(to string) (string, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if real, known := f.names[to]; known {
+				return real, nil
+			}
+			if to == receiverHost+":443" {
+				return addr, nil
+			}
+			return "", &net.DNSError{Err: "no such host", Name: to, IsNotFound: true}
+		},
+	}})
 }
 
 // leads makes a name lead to an address.

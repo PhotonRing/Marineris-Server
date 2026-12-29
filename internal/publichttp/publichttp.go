@@ -4,6 +4,7 @@
 package publichttp
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -75,17 +76,8 @@ func newClient(timeout time.Duration, tlsConfig *tls.Config, allowed []netip.Add
 		},
 	}
 	return &http.Client{
-		Timeout: timeout,
-		Transport: &http.Transport{
-			Proxy:                  nil,
-			DialContext:            dialer.DialContext,
-			TLSClientConfig:        tlsConfig,
-			TLSHandshakeTimeout:    5 * time.Second,
-			ResponseHeaderTimeout:  10 * time.Second,
-			MaxResponseHeaderBytes: maxHeaderBytes,
-			MaxIdleConns:           2,
-			IdleConnTimeout:        90 * time.Second,
-		},
+		Timeout:   timeout,
+		Transport: NewTransport(dialer.DialContext, tlsConfig),
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= maxRedirects {
 				return errors.New("too many redirects")
@@ -95,5 +87,20 @@ func newClient(timeout time.Duration, tlsConfig *tls.Config, allowed []netip.Add
 			}
 			return nil
 		},
+	}
+}
+
+// NewTransport has the limits of these clients, for connections that dial makes:
+// where they may lead is dial's to decide. No proxy of the environment is used.
+func NewTransport(dial func(ctx context.Context, network, address string) (net.Conn, error), tlsConfig *tls.Config) *http.Transport {
+	return &http.Transport{
+		Proxy:                  nil,
+		DialContext:            dial,
+		TLSClientConfig:        tlsConfig,
+		TLSHandshakeTimeout:    5 * time.Second,
+		ResponseHeaderTimeout:  10 * time.Second,
+		MaxResponseHeaderBytes: maxHeaderBytes,
+		MaxIdleConns:           2,
+		IdleConnTimeout:        90 * time.Second,
 	}
 }

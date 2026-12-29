@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addressError, formatAddressError } from './webhooks.js';
+import { addressError, formatAddressError, localAddressError } from './webhooks.js';
 
 // The same refusals as TestWebhookAddress (internal/validate).
 test('a webhook goes to HTTPS addresses on the internet', () => {
@@ -20,6 +20,22 @@ test('a webhook goes to HTTPS addresses on the internet', () => {
     ['https://[::1]/in', 'must be on the internet'],
     ['https://localhost/in', 'must be on the internet'],
   ]) assert.ok(addressError(a).startsWith(why), `${a}: ${addressError(a)}`);
+});
+
+// The same as TestLocalWebhookAddress.
+test('a webhook of the local network goes there only, over HTTP too', () => {
+  for (const a of ['http://192.168.1.10/api/webhook/x', 'https://nas:8443/in', 'http://nas.lan/in', 'http://10.0.0.5', 'http://100.100.1.2:80/']) assert.equal(localAddressError(a), '', a);
+  for (const [a, why] of [
+    ['', 'is required'],
+    ['nas/in', 'must start with http'],
+    ['http://nas:0/', 'must be an address like'],
+    ['http://nas/in#a', 'must not contain a # part'],
+    ['http://me:pw@nas/', 'must not contain a username'],
+    ['http://localhost/in', 'must be on the local network'],
+    ['http://127.0.0.1/in', 'must be on the local network'],
+    ['http://1.1.1.1/in', 'must be on the local network'],
+    ['http://[::1]/in', 'must be on the local network'],
+  ]) assert.ok(localAddressError(a).startsWith(why), `${a}: ${localAddressError(a)}`);
 });
 
 // The same as TestTheAddressOfEachFormat (internal/webhooks).

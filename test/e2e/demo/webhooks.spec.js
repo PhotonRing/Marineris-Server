@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { call, confirmIdentity, shot, watch } from './helpers.js';
+import { call, confirmIdentity, handOver, shot, watch } from './helpers.js';
 
 const SECRET = 'https://hooks.example.com/in/s3cret';
 const row = (page, name) => page.getByRole('row').filter({ hasText: name });
@@ -151,4 +151,104 @@ test('each app has its address and its token checked, and a format without a tok
   await expect(edit).toBeHidden();
   await expect(line).toContainText(/https:\/\/discord\.com.*Discord/);
   await expect(line).not.toContainText('with a token');
+});
+
+for (const width of [1280, 390]) {
+  for (const theme of ['light', 'dark']) {
+    test(`a webhook leads to a route of this server, or to the local network (${width} px, ${theme})`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const problems = watch(page);
+      await page.goto('./#/routes');
+      await expect(page.getByRole('heading', { level: 1, name: 'Routes' })).toBeVisible();
+      if (await page.evaluate(() => document.documentElement.dataset.theme) !== theme) await page.getByRole('button', { name: 'Toggle theme' }).click();
+      const routes = await call(page, 'GET', '/api/routes');
+      const route = routes.find((r) => r.enabled && !r.path_prefix);
+      const access = (auth) => call(page, 'PUT', `/api/routes/${route.id}`, { ...route, hub: { ...route.hub, visibility: 'users' }, auth, allow_list: null });
+      await access('none');
+      await page.goto('./#/webhooks');
+
+      // The route: what it cannot announce, and a test that says why it fails.
+      const form = await add(page, 'Phone', `https://${route.host}/topic`, '', 'ntfy');
+      await confirmIdentity(page);
+      await expect(form).toBeHidden();
+      await expect(page.getByRole('status').filter({ hasText: 'it cannot announce a failure of Caddy or of the server. Add another destination' })).toBeVisible();
+      const phone = row(page, 'Phone');
+      await expect(phone).toContainText('Route of this server: cannot announce a failure of Caddy or of the server');
+      await phone.getByRole('button', { name: 'Send a test' }).click();
+      await expect(phone.getByRole('status')).toHaveText('Test sent: the webhook answered HTTP 200.');
+      await access('authelia');
+      await phone.getByRole('button', { name: 'Send a test' }).click();
+      await expect(phone.getByRole('status')).toHaveText('The test was not sent: its route is not Public.');
+
+      // The local network: the Owner's explicit choice, with a warning for HTTP.
+      await page.getByRole('button', { name: 'New webhook' }).click();
+      const local = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'New webhook' }) });
+      await local.getByLabel('Name').fill('Home automation');
+      await local.getByLabel('Format').selectOption('Generic JSON');
+      await local.getByLabel('Address').fill('http://homeassistant.lan:8123/api/webhook/s3cret');
+      const warning = local.getByText('With HTTP, the messages and the token can be read on the network.');
+      await expect(warning).toHaveCount(0);
+      const save = local.getByRole('button', { name: 'Add webhook' });
+      await save.click();
+      await expect(local.getByRole('alert').filter({ hasText: 'must start with https://' })).toBeVisible();
+      await local.getByLabel('On the local network').check();
+      await expect(warning).toBeVisible();
+      await expect(local.locator('#wh-address-help')).toContainText('Docker’s networks are refused.');
+      await shot(page, `local-form-${theme}`);
+      await fits(page);
+      await save.click();
+      await expect(local).toBeHidden();
+      const home = row(page, 'Home automation');
+      await expect(home).toContainText(/http:\/\/homeassistant\.lan:8123.*Local network, not encrypted/);
+      await expect(page.locator('body')).not.toContainText('s3cret');
+      await home.getByRole('button', { name: 'Edit' }).click();
+      const edit = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Edit Home automation' }) });
+      await expect(edit.getByLabel('On the local network')).toBeChecked();
+      await expect(edit.getByText('With HTTP, the messages and the token can be read on the network.')).toBeVisible();
+      await edit.getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.locator('.toast')).toHaveCount(0, { timeout: 15000 });
+      await shot(page, `places-${theme}`);
+      await fits(page);
+      expect(problems).toEqual([]);
+    });
+  }
+}
+
+test('hosts of Marineris itself are refused, on the local network too', async ({ page }) => {
+  await page.goto('./#/webhooks');
+  const form = await add(page, 'Itself', 'https://mars.example/in');
+  await confirmIdentity(page);
+  const refused = form.getByRole('alert').filter({ hasText: 'must not be on the host of the web interface or of a sign-in portal' });
+  await expect(refused).toBeVisible();
+  await form.getByLabel('On the local network').check();
+  await form.getByLabel('Address').fill('http://auth.mars.example/in');
+  await form.getByRole('button', { name: 'Add webhook' }).click();
+  await expect(refused).toBeVisible();
+  await form.getByLabel('Address').fill('http://127.0.0.1/in');
+  await form.getByRole('button', { name: 'Add webhook' }).click();
+  await expect(form.getByRole('alert').filter({ hasText: 'must be on the local network' })).toBeVisible();
+});
+
+test('an Administrator who is not the Owner tests and deletes a webhook of the local network, and changes none', async ({ page }) => {
+  await page.goto('./#/webhooks');
+  await page.getByRole('button', { name: 'New webhook' }).click();
+  await page.getByLabel('On the local network').check();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await add(page, 'Public');
+  await confirmIdentity(page);
+  await expect(row(page, 'Public')).toBeVisible();
+  await call(page, 'POST', '/api/webhooks', { name: 'Home', format: 'generic', address: 'http://nas/in', local: true });
+  await handOver(page);
+  await page.getByRole('link', { name: 'Webhooks', exact: true }).click();
+  const home = row(page, 'Home');
+  await expect(home.getByRole('button', { name: 'Edit' })).toBeDisabled();
+  await expect(row(page, 'Public').getByRole('button', { name: 'Edit' })).toBeEnabled();
+  await home.getByRole('button', { name: 'Send a test' }).click();
+  await expect(home.getByRole('status')).toHaveText('Test sent: the webhook answered HTTP 200.');
+  await page.getByRole('button', { name: 'New webhook' }).click();
+  await expect(page.getByLabel('Address')).toBeVisible();
+  await expect(page.getByLabel('On the local network')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await home.getByRole('button', { name: 'Delete' }).click();
+  await expect(home).toHaveCount(0);
 });

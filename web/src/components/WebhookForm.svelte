@@ -3,7 +3,8 @@
   import { untrack } from 'svelte';
   import { post, put } from '../lib/api.js';
   import { formError } from '../lib/formerror.svelte.js';
-  import { hints, webhookBody } from '../lib/webhooks.js';
+  import { app } from '../lib/state.svelte.js';
+  import { hints, inClear, reach, webhookBody } from '../lib/webhooks.js';
   import Modal from './Modal.svelte';
 
   // webhook: the one to change; none adds one. onsaved receives the answer, and
@@ -13,11 +14,13 @@
   let open = $state(true);
   let busy = $state(false);
   const error = formError();
-  let form = $state(untrack(() => ({ name: webhook?.name ?? '', format: webhook?.format ?? formats[0].id, address: '', token: '', removeToken: false })));
+  let form = $state(untrack(() => ({ name: webhook?.name ?? '', format: webhook?.format ?? formats[0].id, address: '', token: '', removeToken: false, local: webhook?.place === 'local' })));
   let kept = $derived(!!webhook?.host); // it has an address, which stays unless another is typed
   let tokens = $derived(formats.find((f) => f.id === form.format)?.token ?? 'optional');
   let hint = $derived(hints(form.format));
   let removing = $derived(form.removeToken && tokens === 'optional');
+  let isOwner = $derived(!!app.session?.rights?.owner);
+  let clear = $derived(form.local && (form.address.trim() ? inClear(form.address) : webhook?.scheme === 'http'));
   let addressChanges = $derived(!kept || !!form.address.trim());
 
   async function save(e) {
@@ -59,9 +62,15 @@
     </div>
     <div class="field">
       <label for="wh-address">Address</label>
-      <input id="wh-address" type="url" bind:value={form.address} autocomplete="off" spellcheck="false" placeholder={kept ? `${webhook.scheme}://${webhook.host}/…` : hint.placeholder} aria-invalid={!!error.of('address')} aria-describedby="wh-address-help wh-address-error" />
-      <div class="help" id="wh-address-help">{hint.address} {kept ? 'Leave empty to keep the current one.' : 'HTTPS, to a server on the internet.'}</div>
+      <input id="wh-address" type="url" bind:value={form.address} autocomplete="off" spellcheck="false" placeholder={kept ? `${webhook.scheme}://${webhook.host}/…` : form.local ? 'http://192.168.1.10/…' : hint.placeholder} aria-invalid={!!error.of('address')} aria-describedby="wh-address-help wh-address-error" />
+      <div class="help" id="wh-address-help">{hint.address} {reach(form.local)} {kept ? 'Leave empty to keep the current one.' : ''}</div>
       {@render refusal('address')}
+      {#if isOwner}
+        <label class="check"><input type="checkbox" bind:checked={form.local} />On the local network</label>
+      {/if}
+      <div role="status">
+        {#if clear}<div class="alert warning">With HTTP, the messages and the token can be read on the network. Use HTTPS if the app has it.</div>{/if}
+      </div>
     </div>
     {#if tokens !== 'none'}
       <div class="field">
