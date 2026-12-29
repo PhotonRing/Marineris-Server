@@ -315,6 +315,10 @@ func (s *Server) handleStackList(w http.ResponseWriter, r *http.Request, rc *req
 	if err != nil {
 		return err
 	}
+	marks, err := s.stackMarks(r.Context())
+	if err != nil {
+		return err
+	}
 	problem := ""
 	if len(list) > 0 {
 		problem = s.updateProblem(dctx)
@@ -329,6 +333,9 @@ func (s *Server) handleStackList(w http.ResponseWriter, r *http.Request, rc *req
 		}
 		if problem != "" {
 			item["update_problem"] = problem
+		}
+		if mark := marks[st.Name]; mark != nil {
+			item["alerts"] = mark
 		}
 		if policy, known := s.listedPolicy(r.Context(), survey, st); known {
 			item["policy"] = policy
@@ -606,7 +613,7 @@ func (s *Server) handleStackDelete(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return err
 	}
-	if err := s.Store.DeleteStack(ctx, name); err != nil {
+	if err := s.deleteStack(ctx, name); err != nil {
 		return err
 	}
 	if !own {

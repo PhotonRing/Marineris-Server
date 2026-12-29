@@ -25,13 +25,30 @@ type measured struct {
 	admin *client
 	// at is the time of the last round.
 	at time.Time
+	// told is how many changes of the Alerts were read (changes).
+	told int
+	// hurried: the rounds do not wait for the messages on their way.
+	hurried bool
+	// unfollow ends the server's stream of Docker's events.
+	unfollow func()
 }
 
 func newMeasured(t *testing.T) *measured {
 	t.Helper()
 	e := newEnv(t)
 	admin, _ := e.completeSetup()
-	return &measured{env: e, admin: admin, at: time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)}
+	return measuredFrom(e, admin)
+}
+
+func measuredFrom(e *env, admin *client) *measured {
+	m := &measured{env: e, admin: admin, at: time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)}
+	m.followDocker()
+	return m
+}
+
+func (m *measured) followDocker() {
+	m.unfollow = m.docker.events.follow(m.srv)
+	m.t.Cleanup(m.unfollow)
 }
 
 const gib = 1 << 30
@@ -69,7 +86,12 @@ func (m *measured) round(after time.Duration) {
 	m.docker.counters.mu.Lock()
 	m.docker.counters.now = m.at
 	m.docker.counters.mu.Unlock()
+	m.docker.events.settle()
 	m.srv.Measurements.Round(m.t.Context(), m.at)
+	m.srv.components.running.Wait()
+	if !m.hurried {
+		m.srv.sending.Wait()
+	}
 }
 
 // spans is what each period is drawn from: the seconds between two points, and
@@ -131,7 +153,7 @@ func (m *measured) restart(meanwhile func(path string)) {
 	if meanwhile != nil {
 		meanwhile(path)
 	}
-	m.srv.Measurements = measurements.New(m.t.Context(), path, testMeter(m.procDir, m.srv.Config.DataDir), m.docker, slog.New(slog.NewTextHandler(m.log, nil)))
+	m.srv.Measurements = measurements.New(m.t.Context(), path, testMeter(m.procDir, m.srv.Config.DataDir, m.spaces), m.docker, slog.New(slog.NewTextHandler(m.log, nil)))
 	m.t.Cleanup(func() { m.srv.Measurements.Close() })
 }
 

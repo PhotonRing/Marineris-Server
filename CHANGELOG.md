@@ -18,6 +18,81 @@ the list of commits and the image digests — then deletes merged branches.
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-30
+
+Marineris now tells you when something goes wrong: a service that stops, a disk nearly full,
+a certificate renewed too late, one of its own parts that no longer answers. These are the
+**Alerts**: a bell on every page, a page of their own with 90 days of history, e-mail, and
+webhooks to ntfy, Gotify, Discord or your own script. Read the guide:
+[Monitoring](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/monitoring.md).
+
+**⚠ If your server has a Server e-mail, it starts sending Alerts by e-mail after the
+upgrade**, to every Administrator. To stop it:
+
+- for you alone: Account → Alerts, turn off "Get the Alerts by e-mail";
+- for everybody: Alerts → Settings → "Where Alerts are sent", remove "E-mail" from
+  "Critical Alerts" and from "Warnings", then save.
+
+**Upgrading from 0.2.9: changing the image tags is enough.** `compose.yml` did not change.
+
+1. In `deploy/.env`, set `MARINERIS_IMAGE` and `MARINERIS_CADDY_IMAGE` to the `0.2.10`
+   tags.
+2. In `deploy`, run `sudo docker compose pull && sudo docker compose up -d` (details in the
+   [upgrade runbook](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/runbooks/upgrade.md)).
+
+If you come from a version older than 0.2.8, follow the steps of 0.2.8 first: it needs its
+new `compose.yml`.
+
+On start:
+
+- Marineris and Caddy are created again: your sites are unreachable for a moment. Nobody is
+  signed out, and your stacks are not touched.
+- The watch starts by itself. Containers that were already stopped open nothing.
+
+### Added
+
+- **Alerts**, critical or warnings, that open and close by themselves:
+  - a service that stopped by itself, restarts in a loop or stays unhealthy. A stop that
+    somebody asked for, here or with `docker stop`, a task that ends normally, a deployment
+    and an Update open nothing;
+  - a disk or the memory nearly full;
+  - a certificate that should have been renewed and was not;
+  - Docker, Caddy, Authelia, Valkey or CrowdSec that no longer answers;
+  - a configuration that was not applied, a DNS profile whose test fails, an Automatic update
+    that failed.
+- **A bell on every page** for the Administrators, red when an Alert is critical, and a mark
+  on the stack concerned.
+- **The Alerts page**: those that are open, their history over 90 days, and the settings
+  (which types alert, the thresholds, the services left out). Mute a problem you already
+  know: it stays visible, and nothing more is sent about it.
+- **Alerts by e-mail**, as soon as the server has a Server e-mail: one message a minute at
+  most, one when it is resolved, and a reminder a day while it lasts.
+- **Webhooks** (System → Webhooks) for ntfy, Gotify, Discord or a documented JSON format.
+  Choose which ones get the critical Alerts and which the warnings. Your own ntfy or Gotify
+  can be behind a Public route of this server and, for the Owner, on the local network.
+- A message that does not get through is tried again for an hour. The other Destinations are
+  then told.
+- **Heartbeat** (Alerts → Settings), off by default: Marineris calls an outside service every
+  minute, and that service warns you when the calls stop. It is the only way to learn that
+  the whole server is down.
+
+### Changed
+
+- **A certificate is late when less than a sixth of its lifetime is left**, on every page,
+  instead of 14 or 30 days. The rule stays right when Let's Encrypt shortens its certificates.
+- The problems of the Status dashboard are now the open Alerts, with the time they opened.
+
+### Fixed
+
+- A service that restarts in a loop can be stopped and restarted from its page: only "Start"
+  was offered. It no longer shows as stopped.
+- Starting a service right after stopping it could leave without a network the services that
+  share its own.
+
+**If you use Marineris's API** in scripts of your own: in `GET /api/overview`, each of the
+`alerts` now has an `id` and `opened_at`. They are found every ten seconds or so, and no
+longer worked out at each call.
+
 ## [0.2.9] - 2026-12-24
 
 Marineris now measures your server and every app on it, and keeps 90 days of history.

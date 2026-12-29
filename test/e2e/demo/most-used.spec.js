@@ -46,7 +46,9 @@ for (const width of [1280, 390]) {
 }
 
 test('each service leads to its graphs, which say the same', async ({ page }) => {
-  await page.clock.install();
+  // Not at the beginning of a quarter of an hour: the highest average over 90 days
+  // is that of a quarter, and the one under way has a single figure then, which moves.
+  await page.clock.install({ time: new Date(2026, 5, 20, 21, 40) });
   await page.goto('./#/dashboard');
   // The figures of the last hour move every ten seconds.
   await page.getByRole('radio', { name: '90 days', exact: true }).check();
@@ -83,6 +85,9 @@ for (const width of [1280, 390]) {
 }
 
 test('the total of a stack is that of its services', async ({ page }) => {
+  await page.goto('./#/stacks');
+  await expect(page.getByRole('heading', { level: 1, name: 'Stacks' })).toBeVisible();
+  await call(page, 'POST', '/api/stacks/documents/services/scanner/restart'); // it does not run at first
   await page.goto('./#/stacks/documents');
   await expect(total(page)).toContainText('Processor');
   const { services } = await call(page, 'GET', '/api/measurements/services?period=1h');

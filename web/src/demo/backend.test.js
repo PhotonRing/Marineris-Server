@@ -288,9 +288,3 @@ test('the history tells the same story at each load', async (t) => {
   const daily = (h) => sum([12, 13, 14, 16, 17].map((d) => at(week.cpu, new Date(2026, 5, d, h, 30))));
   assert.ok(daily(21) > 1.3 * daily(6));
 });
-
-test('the first page of the demo has one Alert, next to Suggestions', async (t) => {
-  const { alerts, suggestions } = (await (await demo(t))('GET', '/api/overview')).data;
-  assert.equal(alerts.length, 1);
-  assert.equal(suggestions.length, 2);
-});

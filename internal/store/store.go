@@ -410,6 +410,76 @@ CREATE TABLE image_checks (
 );
 ALTER TABLE stacks ADD COLUMN former_volumes TEXT NOT NULL DEFAULT '{}';
 `,
+	// 20: alerts (0.2.10). The whole release has this one: it may change until
+	// then. The Alerts, open and closed; what was last seen of each container that
+	// ran, by ID; the webhooks, with their address and token sealed together; what
+	// is sent of the Alerts, and to whom.
+	`
+CREATE TABLE alerts (
+	id        TEXT PRIMARY KEY,
+	kind      TEXT NOT NULL,
+	subject   TEXT NOT NULL,
+	type      TEXT NOT NULL,
+	level     TEXT NOT NULL,
+	figures   TEXT NOT NULL,
+	opened_at TIMESTAMP NOT NULL,
+	muted_at  TIMESTAMP,
+	muted_by  TEXT NOT NULL DEFAULT '',
+	closed_at TIMESTAMP,
+	-- One of the Closed codes, and who closed it by hand.
+	closed_why TEXT NOT NULL DEFAULT '',
+	closed_by  TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX alerts_closed ON alerts(closed_at);
+CREATE TABLE container_states (
+	container     TEXT PRIMARY KEY,
+	state         TEXT NOT NULL,
+	-- How it ended; all empty while it runs.
+	exit_code     INTEGER NOT NULL,
+	out_of_memory BOOLEAN NOT NULL,
+	unseen        BOOLEAN NOT NULL,
+	ended_at      TIMESTAMP
+);
+-- The number of a deleted webhook is never given again: a Destination is known by it.
+CREATE TABLE webhooks (
+	id              INTEGER PRIMARY KEY AUTOINCREMENT,
+	name            TEXT NOT NULL UNIQUE COLLATE NOCASE,
+	format          TEXT NOT NULL,
+	target          TEXT NOT NULL,
+	last_success_at TIMESTAMP
+);
+-- What each Destination was told of the Alerts, and what waits to be sent to it.
+CREATE TABLE alert_news (
+	destination TEXT NOT NULL,
+	alert_id    TEXT NOT NULL,
+	event       TEXT NOT NULL,
+	since       TIMESTAMP NOT NULL,
+	sent_at     TIMESTAMP,
+	-- How many times it failed, and when it is tried again.
+	tries       INTEGER NOT NULL DEFAULT 0,
+	retry_at    TIMESTAMP,
+	PRIMARY KEY (destination, alert_id)
+);
+-- How each Destination does. Without a row: nothing failed, and nothing was recalled.
+CREATE TABLE alert_destinations (
+	destination    TEXT PRIMARY KEY,
+	failing_since  TIMESTAMP,
+	broken         BOOLEAN NOT NULL,
+	failure_status INTEGER NOT NULL,
+	failure_why    TEXT NOT NULL,
+	reminded_at    TIMESTAMP
+);
+ALTER TABLE users ADD COLUMN alert_emails INTEGER NOT NULL DEFAULT 1;
+-- The Heartbeat: one row while it is on.
+CREATE TABLE heartbeat (
+	id                  INTEGER PRIMARY KEY CHECK (id = 1),
+	target              TEXT NOT NULL,
+	last_success_at     TIMESTAMP,
+	last_failure_at     TIMESTAMP,
+	last_failure_status INTEGER NOT NULL DEFAULT 0,
+	last_failure_why    TEXT NOT NULL DEFAULT ''
+);
+`,
 }
 
 // migrationSteps are the parts of migrations, by number, that SQL cannot

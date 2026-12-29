@@ -1,5 +1,6 @@
 DELETE /api/account/authelia-passkeys/{id}        stepup  user   both
 DELETE /api/account/passkeys/{id}                 stepup  user   both
+DELETE /api/alerts/heartbeat                      stepup  admin  both
 DELETE /api/branding/{asset}                      stepup  admin  both
 DELETE /api/config/email                          stepup  proxy  both
 DELETE /api/config/overrides/{component}          stepup  proxy  both
@@ -19,8 +20,13 @@ DELETE /api/stacks/{name}                         stepup  admin  both
 DELETE /api/stacks/{name}/icons/{service}         authed  admin  both
 DELETE /api/users/{id}                            stepup  admin  both
 DELETE /api/volumes/{name}                        stepup  admin  both
+DELETE /api/webhooks/{id}                         stepup  admin  both
 GET    /api/account/authelia-passkeys             authed  user   both
 GET    /api/account/passkeys                      authed  user   both
+GET    /api/alerts                                authed  admin  both
+GET    /api/alerts/heartbeat                      authed  admin  both
+GET    /api/alerts/history                        authed  admin  both
+GET    /api/alerts/settings                       authed  admin  both
 GET    /api/audit                                 authed  admin  both
 GET    /api/auth/session                          authed  user   both
 GET    /api/branding/{asset}                      public  anyone both
@@ -76,6 +82,7 @@ GET    /api/visitors/brand/{asset}                visitors anyone edge
 GET    /api/visitors/hub                          visitors anyone edge
 GET    /api/visitors/icons/{id}/image             visitors anyone edge
 GET    /api/volumes                               authed  admin  both
+GET    /api/webhooks                              authed  admin  both
 POST   /api/account/authelia-passkeys             stepup  user   both
 POST   /api/account/passkeys/begin                stepup  user   both
 POST   /api/account/passkeys/finish               stepup  user   both
@@ -84,6 +91,9 @@ POST   /api/account/recovery-codes                stepup  user   both
 POST   /api/account/sessions/revoke-others        authed  user   both
 POST   /api/account/totp/begin                    stepup  user   both
 POST   /api/account/totp/finish                   stepup  user   both
+POST   /api/alerts/{id}/close                     authed  admin  both
+POST   /api/alerts/{id}/mute                      authed  admin  both
+POST   /api/alerts/{id}/unmute                    authed  admin  both
 POST   /api/auth/login                            public  anyone both
 POST   /api/auth/login/mfa                        public  anyone both
 POST   /api/auth/logout                           authed  user   both
@@ -137,12 +147,17 @@ POST   /api/updates/check                         authed  admin  both
 POST   /api/users/{id}/disable                    authed  admin  both
 POST   /api/users/{id}/enable                     authed  admin  both
 POST   /api/users/{id}/reset                      stepup  admin  both
+POST   /api/webhooks                              stepup  admin  both
+POST   /api/webhooks/{id}/test                    authed  admin  both
 POST   /marineris-link/api/finish                 ticket  anyone edge
 POST   /marineris-link/api/passkey                ticket  anyone edge
 POST   /marineris-link/api/read                   ticket  anyone edge
 POST   /marineris-link/api/totp                   ticket  anyone edge
 POST   /marineris-passkey/api/begin               ticket  anyone edge
 POST   /marineris-passkey/api/finish              ticket  anyone edge
+PUT    /api/account/alert-emails                  authed  admin  both
+PUT    /api/alerts/heartbeat                      stepup  admin  both
+PUT    /api/alerts/settings                       stepup  admin  both
 PUT    /api/branding                              stepup  admin  both
 PUT    /api/branding/{asset}                      stepup  admin  both
 PUT    /api/config/authelia/settings              stepup  proxy  both
@@ -167,3 +182,4 @@ PUT    /api/stacks/{name}/services/{service}      authed  admin  both
 PUT    /api/stacks/{name}/services/{service}/automatic authed  admin  both
 PUT    /api/users/{id}                            authed  admin  both
 PUT    /api/users/{id}/groups                     authed  admin  both
+PUT    /api/webhooks/{id}                         stepup  admin  both

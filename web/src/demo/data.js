@@ -6,6 +6,7 @@ import configs from './configs.json';
 import oidcPresets from '../../../internal/api/oidc_presets.json';
 import { SAMPLE } from './override-caddy.js';
 import { images } from './updatecheck.js';
+import { backupFullSince } from './usage.js';
 
 // The newest released version (CHANGELOG.md), set by vite.config.js.
 const VERSION = __MARINERIS_DEMO_VERSION__;
@@ -26,10 +27,27 @@ const TOTP = 'totp:\n  issuer: Mars server\n  skew: 3\n';
 // What a version was made from: its component's Override and the Authelia settings.
 const inputs = (text = '', suspended = false, settings = {}) => ({ override: text ? { text, suspended } : null, authelia: { ...AUTHELIA, ...settings } });
 
+const ZONE = 'Europe/Paris';
 const now = Date.now();
 const ago = (minutes) => new Date(now - minutes * 60000).toISOString();
 const unix = (minutes) => Math.floor((now - minutes * 60000) / 1000);
+// So many days ago at an hour of the server's time zone, in minutes from now.
+const at = (days, time) => {
+  const wanted = `${new Date(now - days * 86400000).toLocaleDateString('sv', { timeZone: ZONE })} ${time}`;
+  const utc = Date.parse(`${wanted.replace(' ', 'T')}:00Z`);
+  const shown = Date.parse(`${new Date(utc).toLocaleString('sv', { timeZone: ZONE }).replace(' ', 'T')}Z`);
+  return (now - (2 * utc - shown)) / 60000;
+};
 const id = (n) => n.toString(16).padStart(8, '0').repeat(8);
+
+// When what the Alerts tell of happened, in minutes from now.
+const LOOPS = 131; // the scanner of the documents
+const BACKUP_FULL = (now / 1000 - backupFullSince(90, now / 1000)) / 60;
+const PLEX_GONE = 3 * 1440;
+const RENEWED = at(27, '19:12');
+const FAILED_MEDIA = at(21, '04:05');
+const FAILED_WIKI = at(62, '04:07');
+
 // Sample app icons drawn here, so that the demo loads nothing from elsewhere.
 const svg = (body) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${body}</svg>`);
 const MEDIA_ICON = svg('<rect width="64" height="64" rx="14" fill="#5b3fd1"/><path d="M25 19v26l21-13z" fill="#fff"/>');
@@ -77,7 +95,7 @@ export function seed() {
     container(10, 'backup-restic-1', 'mazzolino/restic:1.8', { status: 'Up 2 days', stack: 'backup', service: 'restic', networks: ['backup_default'] }),
     container(11, 'documents-paperless-1', 'ghcr.io/paperless-ngx/paperless-ngx:2.20', { health: 'healthy', status: 'Up 2 days (healthy)', ports: [8000], stack: 'documents', service: 'paperless', networks: ['documents_default'] }),
     container(12, 'documents-database-1', PINNED_IMAGE, { status: 'Up 2 days', ports: [5432], stack: 'documents', service: 'database', networks: ['documents_default'] }),
-    container(13, 'documents-scanner-1', 'ghcr.io/mars-example/scanner:3', { status: 'Up 2 days', stack: 'documents', service: 'scanner' }),
+    container(13, 'documents-scanner-1', 'ghcr.io/mars-example/scanner:3', { state: 'restarting', status: 'Restarting (1) 25 seconds ago', stack: 'documents', service: 'scanner' }),
     // Made outside Marineris: by hand on the server's network, and by a Compose
     // project with two containers for one service.
     container(14, 'home-assistant', 'ghcr.io/home-assistant/home-assistant:2026.12', { status: 'Up 2 days', network_mode: 'host' }),
@@ -121,6 +139,7 @@ export function seed() {
       method: 'passkey', step_up_ok: true, user: admin,
       rights: { administrator: true, proxy_admin: false, owner: true },
       password_policy: { min_length: 12, min_score: 0 },
+      alert_emails: true,
     },
     authelia: { ...AUTHELIA },
     email: null, // no Server e-mail
@@ -134,13 +153,13 @@ export function seed() {
       dns_resolvers: null, dns_propagation_timeout: '2m', ui_host: 'mars.example', ui_protect_with_authelia: true, auth_subdomain: 'auth',
       home_page: 'hub', hub_title: 'Marineris', hub_widgets: ['clock', 'cpu', 'memory', 'disk', 'network', 'uptime'], hub_background: true, hub_open_to_visitors: true,
       crowdsec_enabled: true, default_rate_limit: { events: 0, window: '' }, login_rate_limit: { events: 20, window: '1m' },
-      update_check_enabled: true, update_check_time: '04:00', update_check_zone: 'Europe/Paris',
+      update_check_enabled: true, update_check_time: '04:00', update_check_zone: ZONE,
     },
     providers,
     profiles: [
       {
         id: 1, name: 'OVH personal', provider: 'ovh', created_at: ago(150000), updated_at: ago(150000),
-        last_test_at: ago(149500), last_test_ok: true, last_test_msg: '✓ create TXT _marineris-check.mars.example\n✓ read back through DNS\n✓ delete TXT',
+        last_test_at: ago(RENEWED + 4), last_test_ok: true, last_test_msg: '✓ create TXT _marineris-check.mars.example\n✓ read back through DNS\n✓ delete TXT',
         config: { application_key: 'demo-application-key', application_secret: { set: true }, consumer_key: { set: true }, endpoint: 'ovh-eu' },
         domains: ['mars.example'],
       },
@@ -177,11 +196,12 @@ export function seed() {
     ]),
     icons: new Map([[5, BLOG_ICON]]), // routes' own icons
     containers,
-    // Ran until then: a service removed from its stack, and a container that stopped.
-    before: [{ stack: 'media', name: 'plex', until: now - 3 * 24 * 3600000 }, { stack: '', name: 'whoami', until: now - 5 * 3600000 }],
+    // Ran until then: a service removed from its stack, one that restarts in a loop,
+    // and a container that stopped.
+    before: [{ stack: 'media', name: 'plex', until: now - PLEX_GONE * 60000 }, { stack: 'documents', name: 'scanner', until: now - LOOPS * 60000 }, { stack: '', name: 'whoami', until: now - 5 * 3600000 }],
     stacks: [
       {
-        name: 'media', acceptances: [], created_at: ago(155000), updated_at: ago(155000), deployed_at: ago(147500), env: 'TZ=Europe/Paris\n',
+        name: 'media', acceptances: [], created_at: ago(155000), updated_at: ago(PLEX_GONE + 1), deployed_at: ago(PLEX_GONE), env: 'TZ=Europe/Paris\n',
         compose: '# Films and series, and a request page for the family.\nservices:\n  jellyfin:\n    image: jellyfin/jellyfin:10.11\n    container_name: jellyfin\n    restart: unless-stopped\n    mem_limit: 1g\n    environment:\n      TZ: ${TZ}\n      JELLYFIN_PublishedServerUrl: "https://media.mars.example"\n    volumes:\n      - config:/config\n      - /srv/media:/media:ro\n    networks:\n      - default\n      - apps\n    labels:\n      io.marineris.main: "true"\n  jellyseerr:\n    image: fallenbagel/jellyseerr:2\n    container_name: jellyseerr\n    restart: unless-stopped\n    environment:\n      TZ: ${TZ}\n      LOG_LEVEL: info\n    volumes:\n      - requests:/app/config\nvolumes:\n  config: {}\n  requests: {}\nnetworks:\n  apps:\n    external: true\n    name: marineris-apps\n',
       },
       {
@@ -284,7 +304,21 @@ export function seed() {
       ['stack.deploy', 'monitoring', '', 142000],
       ['route.create', 'jellyfin', 'media.mars.example', 145000],
       ['stack.deploy', 'media', '', 147500],
-      ['dns.test', 'OVH personal', 'ok', 149500],
+      ['dns_profile.test', 'OVH personal / mars.example', '', 149500],
+      ['dns_profile.test', 'OVH personal / mars.example', 'OVHcloud API error (status code 403): Client::Forbidden: "This credential is not valid"', RENEWED + 23, 'admin', false],
+      ['dns_profile.test', 'OVH personal / mars.example', '', RENEWED + 4],
+      ['webhook.add', 'Mobile', 'ntfy.sh', 58000],
+      ['webhook.test', 'Mobile', 'ntfy.sh: HTTP 200', 57999],
+      ['alert.settings', '', 'critical Alerts sent to: E-mail → E-mail, Mobile; warnings sent to: E-mail → Mobile', 57990],
+      ['stack.automatic_failure.close', 'media', '', FAILED_MEDIA - 262],
+      ['stack.service.automatic', 'media/jellyfin', 'off', FAILED_MEDIA - 264],
+      ['stack.update.return', 'media', 'jellyfin', FAILED_MEDIA, 'Marineris'],
+      ['stack.update.end', 'media', 'jellyfin; jellyfin: it restarted', FAILED_MEDIA + 0.1, 'Marineris', false],
+      ['webhook.add', 'Family Discord', 'discord.com', 17242],
+      ['webhook.test', 'Family Discord', 'discord.com: HTTP 204', 17240],
+      ['alert.mute', 'Service unhealthy: plex of media', '', PLEX_GONE + 150],
+      ['stack.deploy', 'media', '', PLEX_GONE],
+      ['alert.mute', 'Disk nearly full: Backup', '', BACKUP_FULL - 310],
       ['passkey.register', 'admin', 'Laptop', 215000],
       ['login', 'admin', 'passkey', 5],
     ]
@@ -292,6 +326,31 @@ export function seed() {
       .map(([action, target, details, minutes, actor = 'admin', success = true], i, all) => ({
         id: all.length - i, at: ago(minutes), actor, ip: actor === 'admin' ? '203.0.113.24' : '', action, target, success, details,
       })),
+    openAlerts: [
+      { id: 'alert-11', kind: 'service', type: 'service_looping', subject: 'documents/scanner', stack: 'documents', level: 'critical', opened_at: ago(LOOPS - 1) },
+      { id: 'alert-10', kind: 'automatic_update', type: 'automatic_update_failed', subject: 'documents', stack: 'documents', level: 'warning', opened_at: FAILED_UPDATE.ended_at },
+      { id: 'alert-9', kind: 'disk', type: 'disk_full', subject: 'Backup', level: 'warning', opened_at: ago(BACKUP_FULL), muted_by: 'admin', muted_at: ago(BACKUP_FULL - 310) },
+      { id: 'alert-12', kind: 'override', type: 'configuration', subject: 'authelia', level: 'warning', opened_at: ago(38) },
+    ],
+    // The last closed first.
+    closedAlerts: [
+      { id: 'alert-8', kind: 'service', type: 'service_unhealthy', subject: 'media/plex', stack: 'media', level: 'warning', opened_at: ago(PLEX_GONE + 192), closed_at: ago(PLEX_GONE), why: 'ended', muted_by: 'admin' },
+      { id: 'alert-7', kind: 'component', type: 'component_down', subject: 'CrowdSec', level: 'critical', opened_at: ago(8655), closed_at: ago(8640), why: 'ended' },
+      { id: 'alert-6', kind: 'service', type: 'service_unhealthy', subject: 'monitoring/uptime-kuma', stack: 'monitoring', level: 'warning', opened_at: ago(17330), closed_at: ago(17291), why: 'ended' },
+      { id: 'alert-5', kind: 'automatic_update', type: 'automatic_update_failed', subject: 'media', stack: 'media', level: 'warning', opened_at: ago(FAILED_MEDIA), closed_at: ago(FAILED_MEDIA - 262), why: 'by_hand', closed_by: 'admin' },
+      { id: 'alert-3', kind: 'certificate', type: 'certificate_late', subject: '*.mars.example, mars.example', level: 'warning', opened_at: ago(RENEWED + 2 * 1440), closed_at: ago(RENEWED - 20), why: 'ended' },
+      { id: 'alert-4', kind: 'dns_profile', type: 'dns_profile', subject: 'OVH personal', level: 'warning', opened_at: ago(RENEWED + 23), closed_at: ago(RENEWED + 4), why: 'ended' },
+      { id: 'alert-2', kind: 'automatic_update', type: 'automatic_update_failed', subject: 'wiki', level: 'warning', opened_at: ago(FAILED_WIKI), closed_at: ago(FAILED_WIKI - 1440), why: 'ended' }, // deleted since
+    ],
+    alertSettings: { off: [], disk_percent: 90, memory_percent: 95, left_out: [], critical_to: ['email', 'webhook:1'], warning_to: ['webhook:1'] },
+    webhooks: [
+      // Last used for the Override suspended 38 minutes ago: a message waits until
+      // the Alert is two minutes old, then a minute.
+      { id: 1, name: 'Mobile', format: 'ntfy', address: 'https://ntfy.sh/mars-server-demo', token: '', place: 'internet', last_success_at: ago(35) },
+      { id: 2, name: 'Family Discord', format: 'discord', address: 'https://discord.com/api/webhooks/1/demo', token: '', place: 'internet', last_success_at: ago(17240) },
+    ],
+    // When the certificates that were renewed late were, by their first name.
+    renewedLate: { '*.mars.example': ago(RENEWED) },
     brand: { name: '', accent: '', images: { favicon: '', logo: '', background: '' } },
     passkeys: [{ id: 'ZGVtby1sYXB0b3A', name: 'Laptop', created_at: ago(215000), last_used_at: ago(5) }],
     started: now - (3 * 86400 + 4 * 3600) * 1000,

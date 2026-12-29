@@ -51,22 +51,30 @@ type Sender struct {
 	Timeout time.Duration
 }
 
+// Refusal is an error that the SMTP server answered with.
+type Refusal struct {
+	// Code is the SMTP code: the one part that names nobody.
+	Code int
+	text string
+}
+
+func (r *Refusal) Error() string { return r.text }
+
 // Send sends a plain-text message through the account e, signing in with
-// password. Its errors carry what the SMTP server answered, without the
-// password.
+// password. Its errors carry what the SMTP server answered (a Refusal), without
+// the password.
 func (s *Sender) Send(ctx context.Context, e store.ServerEmail, password, to, subject, body string) error {
 	err := s.send(ctx, e, password, to, subject, body)
 	if err == nil {
 		return nil
 	}
-	msg := err.Error()
 	// As the server wrote it: Error() quotes the text, which would hide a
 	// password holding a quote or an accent from scrub.
 	var answer *textproto.Error
 	if errors.As(err, &answer) {
-		msg = fmt.Sprintf("%d %s", answer.Code, answer.Msg)
+		return &Refusal{answer.Code, scrub(fmt.Sprintf("%d %s", answer.Code, answer.Msg), e.Username, password)}
 	}
-	return errors.New(scrub(msg, e.Username, password))
+	return errors.New(scrub(err.Error(), e.Username, password))
 }
 
 func (s *Sender) send(ctx context.Context, e store.ServerEmail, password, to, subject, body string) error {
@@ -97,6 +105,10 @@ func (s *Sender) send(ctx context.Context, e store.ServerEmail, password, to, su
 	if err := conn.SetDeadline(deadline); err != nil {
 		return err
 	}
+
+	// A caller that gives up does not wait for the server.
+	raw := conn
+	defer context.AfterFunc(ctx, func() { _ = raw.SetDeadline(time.Unix(1, 0)) })()
 
 	conf := &tls.Config{ServerName: e.Host, MinVersion: tls.VersionTLS12, RootCAs: s.Roots}
 	if e.Security == store.EmailTLS {
@@ -190,7 +202,8 @@ func message(from *mail.Address, to, subject, body string) ([]byte, error) {
 	for _, h := range [][2]string{
 		{"From", from.String()},
 		{"To", (&mail.Address{Address: to}).String()},
-		{"Subject", mime.QEncoding.Encode("utf-8", subject)},
+		// One encoded word per line: a line holds 998 characters at most.
+		{"Subject", strings.ReplaceAll(mime.QEncoding.Encode("utf-8", subject), "?= =?", "?=\r\n =?")},
 		{"Date", time.Now().Format(time.RFC1123Z)},
 		{"Message-ID", "<" + secrets.HexToken(16) + "@" + domain + ">"},
 		{"MIME-Version", "1.0"},

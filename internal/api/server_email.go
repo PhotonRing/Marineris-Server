@@ -136,9 +136,18 @@ func (s *Server) handleServerEmailTest(w http.ResponseWriter, r *http.Request, r
 	msg := ""
 	if err := s.Email.Send(r.Context(), account, password, to, "Test e-mail", body); err != nil {
 		msg = err.Error()
+	} else if saved := rc.settings.Email; saved != nil && s.sameAccount(*saved, account, password) {
+		s.emailWorked(r.Context(), *saved)
 	}
 	s.audit(r, rc, "email.test", to, msg == "", msg)
 	return ok(w, map[string]any{"ok": msg == "", "to": to, "error": msg})
+}
+
+// sameAccount tells whether what was submitted is the saved account.
+func (s *Server) sameAccount(saved, submitted store.ServerEmail, password string) bool {
+	submitted.Password = saved.Password
+	known, err := email.Password(s.Box, saved)
+	return err == nil && submitted == saved && password == known
 }
 
 // serverEmailDiff lists the changed fields with their old and new values,

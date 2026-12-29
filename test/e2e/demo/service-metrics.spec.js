@@ -87,6 +87,7 @@ for (const width of [1280, 390]) {
       await page.addInitScript((mode) => localStorage.setItem('marineris-theme', mode), theme);
       await page.goto('./#/stacks/documents/services/scanner/metrics');
       await expect(page.getByRole('heading', { name: 'scanner' })).toBeVisible();
+      await page.getByRole('radio', { name: '24 hours', exact: true }).check(); // it no longer runs
       await expect(graph(page, 'Network')).toContainText('No figures of its own: it uses the network of paperless.');
       await expect(graph(page, 'Network').getByRole('img')).toHaveCount(0);
       await expect(img(page, /^Processor from /)).toBeVisible();

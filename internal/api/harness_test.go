@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,6 +32,7 @@ import (
 	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/sysinfo"
+	"github.com/photonring/marineris-server/internal/webhooks"
 )
 
 const (
@@ -46,6 +48,9 @@ type fakeCaddy struct {
 	refuses string
 	loads   int
 	running []byte
+	// down is why it does not answer; hangs, until who asks gives up.
+	down  error
+	hangs bool
 }
 
 func (f *fakeCaddy) Load(_ context.Context, cfg []byte) error {
@@ -58,7 +63,16 @@ func (f *fakeCaddy) Load(_ context.Context, cfg []byte) error {
 	f.running = cfg
 	return nil
 }
-func (f *fakeCaddy) Healthy(context.Context) error { return nil }
+func (f *fakeCaddy) Healthy(ctx context.Context) error {
+	f.mu.Lock()
+	down, hangs := f.down, f.hangs
+	f.mu.Unlock()
+	if hangs {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return down
+}
 
 // settledLoads waits for the server's background applies, then returns how
 // many configurations were sent to Caddy.
@@ -81,6 +95,8 @@ type fakeDocker struct {
 	onRun func()
 	// system are the containers of Marineris itself, when a test has them.
 	system []docker.Container
+	// valkey is Valkey's container, in the list when it has a name.
+	valkey docker.Container
 	// counters is what the containers use, and has more of them (runs, uses).
 	counters fakeCounters
 	// lastRun is the last helper container started.
@@ -113,8 +129,13 @@ type fakeDocker struct {
 	imagesFixed bool
 	imagesErr   error
 	imagesAsked int
+	// networks are those Docker lists; networksErr fails the list.
+	networks    []docker.Network
+	networksErr error
 	// engine has the images, and the containers made from them.
 	engine *fakeEngine
+	// events is what happens to the containers, as the test says.
+	events *fakeEvents
 }
 
 func (f *fakeDocker) AppsEndpoint(_ context.Context, ref string) (docker.AppsEndpoint, error) {
@@ -192,7 +213,16 @@ func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string,
 // newFakeDocker is a server started from this version's compose.yml.
 func newFakeDocker() *fakeDocker {
 	return &fakeDocker{
-		engine:          newFakeEngine(),
+		engine: newFakeEngine(),
+		// As Docker 29 lists them, and a network with IPv6.
+		networks: []docker.Network{
+			{ID: "n1", Name: "none", Driver: "null", Scope: "local"},
+			{ID: "n2", Name: "bridge", Driver: "bridge", Scope: "local", Subnets: []netip.Prefix{netip.MustParsePrefix("172.17.0.0/16")}},
+			{ID: "n3", Name: "marineris-apps", Driver: "bridge", Scope: "local", Stack: "marineris",
+				Subnets: []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16"), netip.MustParsePrefix("fd42:4110:6713::/64")}},
+		},
+		events:          newFakeEvents(),
+		valkey:          docker.Container{ID: "vk", Name: "marineris-valkey", Stack: "marineris", Service: "valkey", State: "running", Health: "healthy", System: true, Ports: []int{}, Networks: []string{}},
 		caddyAt:         docker.AppsEndpoint{Joined: true, Aliases: []string{"marineris-caddy", "caddy"}},
 		autheliaCommand: []string{"/bin/sh", "-c", "X_AUTHELIA_CONFIG=/config/configuration.yml,/secrets/oidc.yml"},
 		crowdsec: docker.Detail{Container: docker.Container{ID: "cs", Name: "marineris-crowdsec", State: "running"},
@@ -218,6 +248,15 @@ func (f *fakeDocker) Action(_ context.Context, ref, action string) error {
 	}
 	return f.engine.acts(ref, action)
 }
+
+func (f *fakeDocker) valkeys() []docker.Container {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.valkey.Name == "" {
+		return nil
+	}
+	return []docker.Container{f.valkey}
+}
 func (f *fakeDocker) Ping(context.Context) error { return nil }
 func (f *fakeDocker) List(ctx context.Context) ([]docker.Container, error) {
 	f.listed.Add(1)
@@ -233,11 +272,14 @@ func (f *fakeDocker) List(ctx context.Context) ([]docker.Container, error) {
 		{ID: "def", Name: "media-jellyfin-1", Stack: "media", Service: "jellyfin", State: "running", Health: "healthy", Ports: []int{8096}, Networks: []string{}},
 		{ID: "ghi", Name: "media-helper-1", Stack: "media", Service: "helper", State: "exited", Ports: []int{}, Networks: []string{}},
 		{ID: "jkl", Name: "tools-app-1", Stack: "tools", Service: "app", State: "running", Ports: []int{80}, Networks: []string{}},
-	}, f.system...), append(f.engine.list(), f.counters.list()...)...), nil
+	}, append(f.valkeys(), f.system...)...), append(f.engine.list(), f.counters.list()...)...), nil
 }
 func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, error) {
 	if f.inspectErr != nil {
 		return nil, f.inspectErr
+	}
+	if d := f.counters.inspect(f.engine.list(), ref); d != nil {
+		return d, nil
 	}
 	if d, own, err := f.engine.inspect(ref); own {
 		return d, err
@@ -268,7 +310,12 @@ func (f *fakeDocker) ConnectToApps(_ context.Context, ref string) error {
 	return nil
 }
 func (f *fakeDocker) Networks(context.Context) ([]docker.Network, error) {
-	return []docker.Network{}, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.networksErr != nil {
+		return nil, f.networksErr
+	}
+	return f.networks, nil
 }
 func (f *fakeDocker) Volumes(context.Context) ([]docker.Volume, error) { return []docker.Volume{}, nil }
 func (f *fakeDocker) RemoveVolume(context.Context, string) error       { return nil }
@@ -447,6 +494,7 @@ type env struct {
 	engine   *fakeEngine // of docker and stacks
 	registry *fakeRegistry
 	github   *fakeGitHub
+	receiver *fakeReceiver
 	stacks   *fakeStacks
 	crowdsec *fakeCrowdSec
 	// crowdsecClient is the server's real client of the fake CrowdSec.
@@ -461,13 +509,64 @@ type env struct {
 	// Its file "host-net-dev" stands for the host's network counters, and its
 	// folder "host-disks" for the one of the other disks.
 	procDir string
+	spaces  *fakeSpaces
+	// lastRound is the time of the last round of measurement made by rounds.
+	lastRound time.Time
+}
+
+// grace is how long a component is down before its Alert opens.
+const grace = 2 * time.Minute
+
+// rounds makes a round of measurement, which opens and closes the Alerts, then
+// one more after each of these times.
+func (e *env) rounds(after ...time.Duration) {
+	e.t.Helper()
+	if e.lastRound.IsZero() {
+		e.lastRound = time.Now()
+	}
+	for _, d := range append([]time.Duration{10 * time.Second}, after...) {
+		e.lastRound = e.lastRound.Add(d)
+		e.srv.Measurements.Round(e.t.Context(), e.lastRound)
+		e.srv.components.running.Wait()
+		e.srv.sending.Wait()
+	}
 }
 
 func init() { auth.CheapHashesForTests() }
 
-// testMeter reads the server's figures in procDir.
-func testMeter(procDir, dataDir string) *sysinfo.Meter {
-	return &sysinfo.Meter{Proc: procDir, NetDev: filepath.Join(procDir, "host-net-dev"), DataDir: dataDir, DisksDir: filepath.Join(procDir, "host-disks")}
+// testMeter reads the server's figures in procDir, and the space of the disks in
+// spaces.
+func testMeter(procDir, dataDir string, spaces *fakeSpaces) *sysinfo.Meter {
+	return &sysinfo.Meter{Proc: procDir, NetDev: filepath.Join(procDir, "host-net-dev"), DataDir: dataDir, DisksDir: filepath.Join(procDir, "host-disks"),
+		Statfs: func(path string) (total, used uint64) {
+			if path == dataDir {
+				return spaces.of("")
+			}
+			return spaces.of(filepath.Base(path))
+		}}
+}
+
+// fakeSpaces is how full the disks are, by name, "" for the one of the data:
+// half full unless the test says otherwise.
+type fakeSpaces struct {
+	mu      sync.Mutex
+	percent map[string]float64
+}
+
+// unreadable is a disk that gives no answer.
+const unreadable = -1
+
+func (f *fakeSpaces) of(disk string) (total, used uint64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	percent, ok := f.percent[disk]
+	switch {
+	case !ok:
+		percent = 50
+	case percent == unreadable:
+		return 0, 0
+	}
+	return 1_000_000, uint64(percent * 10_000)
 }
 
 // emptyDatabase is a database file as store.Open leaves a new one. Each test
@@ -539,7 +638,9 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	fs := &fakeStacks{server: marinerisDocker{}, engine: fd.engine}
 	freg := newFakeRegistry(t, fd.engine)
 	fgh := newFakeGitHub(t)
+	frc := newFakeReceiver(t)
 	fcs := newFakeCrowdSec(t)
+	reach := frc.outbound(fd)
 	csc := crowdsec.New(fcs.URL, func() (string, error) { return "machine-password", nil })
 	csc.BouncerKey = func() (string, error) { return "bouncer-key", nil }
 	cm := configmgr.New(cfg, st, box, fc, fd, log)
@@ -548,9 +649,9 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	cm.JoinGap = 0
 	cm.AutheliaHealth = func(context.Context) error { return nil }
 	sv := setup.New(st, box, cfg.SetupTokenPath())
-	procDir := t.TempDir()
+	procDir, spaces := t.TempDir(), &fakeSpaces{percent: map[string]float64{}}
 	// Never started: the tests make the rounds.
-	history := measurements.New(ctx, cfg.MeasurementsPath(), testMeter(procDir, cfg.DataDir), fd, log)
+	history := measurements.New(ctx, cfg.MeasurementsPath(), testMeter(procDir, cfg.DataDir, spaces), fd, log)
 	t.Cleanup(func() { history.Close() })
 	srv := New(Deps{
 		Config: cfg, Store: st, Box: box, Setup: sv,
@@ -562,13 +663,15 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		Configs:          cm, Docker: fd, Stacks: fs, CrowdSec: csc,
 		Registry:    freg.client(),
 		Releases:    fgh.client(),
+		Webhooks:    webhooks.New(reach),
+		Outbound:    reach,
 		UpdateClock: fd.engine.clock,
 
 		Measurements: history,
 		Log:          log, Version: "test",
 		UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>ui</html>")) }),
 	})
-	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out, procDir: procDir}
+	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, receiver: frc, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out, procDir: procDir, spaces: spaces}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)
 	e.edge = httptest.NewServer(srv.Handler(Edge))
@@ -708,6 +811,8 @@ func (e *env) completeSetup() (*client, string) {
 	if r.Status != 200 {
 		e.t.Fatalf("setup finish: %d %s", r.Status, r.Raw)
 	}
+	// It goes on restarting Authelia, which a test would take for its own doing.
+	e.srv.Wait()
 	// The edge clients here talk to Marineris directly, not through Caddy and
 	// Authelia: test Marineris's own sign-in (sso_test.go tests Authelia's).
 	e.setAutheliaProtection(false)

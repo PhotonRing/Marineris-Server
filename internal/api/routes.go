@@ -133,6 +133,7 @@ func (s *Server) table() []Route {
 		{P, "/api/account/totp/begin", StepUp, AnyUser, false, s.handleTOTPBegin},
 		{P, "/api/account/totp/finish", StepUp, AnyUser, false, s.handleTOTPFinish},
 		{P, "/api/account/sessions/revoke-others", Authed, AnyUser, false, s.handleRevokeOthers},
+		{U, "/api/account/alert-emails", Authed, Administrator, false, s.handleAlertEmails},
 		{G, "/api/account/authelia-passkeys", Authed, AnyUser, false, s.handleAutheliaPasskeyList},
 		{P, "/api/account/authelia-passkeys", StepUp, AnyUser, false, s.handleAutheliaPasskeyAdd},
 		{D, "/api/account/authelia-passkeys/{id}", StepUp, AnyUser, false, s.handleAutheliaPasskeyDelete},
@@ -163,6 +164,16 @@ func (s *Server) table() []Route {
 
 		// Overview, settings, audit
 		{G, "/api/overview", Authed, Administrator, false, s.handleOverview},
+		{G, "/api/alerts", Authed, Administrator, false, s.handleAlerts},
+		{G, "/api/alerts/history", Authed, Administrator, false, s.handleAlertHistory},
+		{G, "/api/alerts/settings", Authed, Administrator, false, s.handleAlertSettingsGet},
+		{U, "/api/alerts/settings", StepUp, Administrator, false, s.handleAlertSettingsPut},
+		{G, "/api/alerts/heartbeat", Authed, Administrator, false, s.handleHeartbeatGet},
+		{U, "/api/alerts/heartbeat", StepUp, Administrator, false, s.handleHeartbeatPut},
+		{D, "/api/alerts/heartbeat", StepUp, Administrator, false, s.handleHeartbeatDelete},
+		{P, "/api/alerts/{id}/mute", Authed, Administrator, false, s.handleAlertMute(true)},
+		{P, "/api/alerts/{id}/unmute", Authed, Administrator, false, s.handleAlertMute(false)},
+		{P, "/api/alerts/{id}/close", Authed, Administrator, false, s.handleAlertClose},
 		{G, "/api/measurements/server", Authed, Administrator, false, s.handleServerMeasurements},
 		{G, "/api/measurements/services", Authed, Administrator, false, s.handleServicesMeasurements},
 		{G, "/api/settings", Authed, Administrator, false, s.handleSettingsGet},
@@ -211,6 +222,13 @@ func (s *Server) table() []Route {
 		{U, "/api/dns/profiles/{id}", StepUp, Administrator, false, s.handleDNSUpdate},
 		{D, "/api/dns/profiles/{id}", StepUp, Administrator, false, s.handleDNSDelete},
 		{P, "/api/dns/profiles/{id}/test", Authed, Administrator, false, s.handleDNSTest},
+
+		// Webhooks
+		{G, "/api/webhooks", Authed, Administrator, false, s.handleWebhookList},
+		{P, "/api/webhooks", StepUp, Administrator, false, s.handleWebhookAdd},
+		{U, "/api/webhooks/{id}", StepUp, Administrator, false, s.handleWebhookChange},
+		{D, "/api/webhooks/{id}", StepUp, Administrator, false, s.handleWebhookDelete},
+		{P, "/api/webhooks/{id}/test", Authed, Administrator, false, s.handleWebhookTest},
 
 		// Domains and certificates
 		{G, "/api/domains", Authed, Administrator, false, s.handleDomainList},

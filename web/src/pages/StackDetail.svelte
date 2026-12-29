@@ -19,10 +19,12 @@
   import { path, navigate, link } from '../lib/router.js';
   import { readStackAddress } from '../lib/stackaddress.js';
   import { app, toast } from '../lib/state.svelte.js';
+  import { isUp } from '../lib/containerstate.js';
   import { fromNow } from '../lib/fromnow.js';
   import { isPassing, isUpdating, returnOff, sayFollowers, stackUpdateOff, updateOff } from '../lib/stackupdate.js';
   import { describeOff, describeSkipped, isUnsafe, serviceChoice, stackChoice } from '../lib/automatic.js';
   import Modal from '../components/Modal.svelte';
+  import AlertMark from '../components/AlertMark.svelte';
   import AppIcon from '../components/AppIcon.svelte';
   import StateBadge from '../components/StateBadge.svelte';
   import UpdateCheck from '../components/UpdateCheck.svelte';
@@ -395,8 +397,8 @@
   let noUpdate = $derived(svc ? updateOff(summary, svc) : '');
   let noReturn = $derived(svc ? returnOff(summary, svc) : '');
   const stopNote = 'Stopping it removes its containers: it then needs a deployment to run again.';
-  let anyRunning = $derived(!!summary?.services.some((s) => s.containers.some((c) => c.state === 'running')));
-  let anyStopped = $derived(!!summary?.services.some((s) => s.containers.some((c) => c.state !== 'running')));
+  let anyRunning = $derived(!!summary?.services.some((s) => s.containers.some(isUp)));
+  let anyStopped = $derived(!!summary?.services.some((s) => s.containers.some((c) => !isUp(c))));
   const serviceAction = (action, done) => run(action, () => post(`${base}/services/${encodeURIComponent(selected)}/${action}`), done);
 
   async function saveService(deploy) {
@@ -488,7 +490,7 @@
     }
   }
 
-  const running = (s) => s?.containers.some((c) => c.state === 'running');
+  const running = (s) => s?.containers.some(isUp);
 </script>
 
 <div class="stack">
@@ -504,6 +506,7 @@
           <div class="row small">
             <StateBadge state={summary.state} />
             <span class="muted">{summary.services.length} service{summary.services.length === 1 ? '' : 's'} · deployed {stack.deployed_at ? new Date(stack.deployed_at).toLocaleString() : 'never'}</span>
+            <AlertMark alerts={summary.alerts} />
             {#if stack.reserved}<span class="badge warn">reserved name</span>{/if}
             {#if stack.policy === 'waiting'}<span class="badge warn" title="Its unsafe settings have to be accepted by the Owner before it is deployed">waits for the Owner</span>{/if}
             {#if stack.policy === 'refused' && !stack.reserved}<span class="badge error" title="It cannot be deployed as it is: the reasons are below">refused</span>{/if}

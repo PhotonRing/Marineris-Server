@@ -118,7 +118,7 @@ func (s *Server) updateStackAutomatically(ctx context.Context, name string) erro
 }
 
 // handleAutomaticFailureClose closes, for every Administrator, the notice of an
-// Automatic update that failed.
+// Automatic update that failed, and its Alert.
 func (s *Server) handleAutomaticFailureClose(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	var req struct {
 		// StartedAt is that of the one the page showed: another may have failed
@@ -132,12 +132,8 @@ func (s *Server) handleAutomaticFailureClose(w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		return err
 	}
-	closed, err := s.Store.CloseAutomaticFailure(r.Context(), st.Name, req.StartedAt)
-	if err != nil {
+	if err := s.closeAutomaticFailure(r, rc, st.Name, req.StartedAt); err != nil {
 		return err
-	}
-	if closed {
-		s.audit(r, rc, "stack.automatic_failure.close", st.Name, true, "")
 	}
 	return ok(w, map[string]bool{"ok": true})
 }

@@ -34,6 +34,7 @@ import (
 	"github.com/photonring/marineris-server/internal/icons"
 	"github.com/photonring/marineris-server/internal/measurements"
 	"github.com/photonring/marineris-server/internal/netguard"
+	"github.com/photonring/marineris-server/internal/outbound"
 	"github.com/photonring/marineris-server/internal/registry"
 	"github.com/photonring/marineris-server/internal/release"
 	"github.com/photonring/marineris-server/internal/secrets"
@@ -41,6 +42,7 @@ import (
 	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/sysinfo"
+	"github.com/photonring/marineris-server/internal/webhooks"
 	"github.com/photonring/marineris-server/internal/webui"
 )
 
@@ -251,7 +253,6 @@ func serve() error {
 	meter := &sysinfo.Meter{Proc: "/proc", NetDev: netDev, DataDir: a.cfg.DataDir, DisksDir: "/host/disks"}
 	history := measurements.New(ctx, a.cfg.MeasurementsPath(), meter, dk, log)
 	defer history.Close()
-	history.Start()
 
 	// CrowdSec is asked only when the listeners refuse its network: the names
 	// that go together in compose.yml.
@@ -270,6 +271,7 @@ func serve() error {
 		log.Warn("compose.yml is older than this version: the CrowdSec page shows what to update")
 	}
 
+	out := outbound.New(outbound.Options{Timeout: 15 * time.Second, CaddyAddr: a.cfg.CaddyTLSAddr, DockerNetworks: docker.SubnetsOf(dk.Networks)})
 	srv := api.New(api.Deps{
 		Config:           a.cfg,
 		Store:            a.store,
@@ -286,6 +288,8 @@ func serve() error {
 		CrowdSec:         crowdsecAPI,
 		Registry:         registry.New(),
 		Releases:         release.New(),
+		Webhooks:         webhooks.New(out),
+		Outbound:         out,
 		Certs:            certs.NewChecker(a.cfg.CaddyTLSAddr),
 		Icons:            icons.NewFetcher(),
 		Stats:            sampler,
@@ -294,6 +298,9 @@ func serve() error {
 		Version:          version,
 		UI:               webui.Handler(a.cfg.BrandingDir),
 	})
+	go srv.FollowDocker(ctx)
+	go srv.KeepHeartbeat(ctx)
+	history.Start() // srv follows the rounds
 
 	if err := srv.ResumeUpdates(ctx); err != nil {
 		return fmt.Errorf("resuming the updates of stacks: %w", err)
@@ -354,6 +361,7 @@ func serve() error {
 	for _, s := range servers {
 		_ = s.Shutdown(shutdown)
 	}
+	_ = history.Close() // no round sends anything after it
 	srv.Stop()
 	log.Info("stopped")
 	return nil

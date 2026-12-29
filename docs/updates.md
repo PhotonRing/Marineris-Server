@@ -135,7 +135,8 @@ whose data is backed up. Think twice about a database, and about an app that fol
 
 - **When one fails**, the services updated with it get their previous images back, and a
   notice stays on the Status dashboard and the page of the stack until an Administrator closes
-  it, or an Update succeeds. There is no e-mail yet.
+  it, or an Update succeeds. It also goes out
+  [by e-mail](monitoring.md#alerts-by-e-mail).
 - **An image that failed, or that you returned from, is not tried again.** The next one
   published under the tag is.
 - **A stack can be skipped**, for example because its `compose.yaml` was saved but not

@@ -43,10 +43,11 @@ func (e *env) checkAliases(step, calls string) {
 }
 
 // networkAlerts are the alerts of the Status dashboard about the apps network.
-func networkAlerts(t *testing.T, c *client) string {
-	t.Helper()
+func (e *env) networkAlerts(c *client) string {
+	e.t.Helper()
+	e.rounds()
 	var out []string
-	for _, a := range noticesIn(t, c, "alerts") {
+	for _, a := range noticesIn(e.t, c, "alerts") {
 		if m := a["message"].(string); strings.Contains(m, "apps network") {
 			out = append(out, a["level"].(string)+": "+m)
 		}
@@ -72,7 +73,7 @@ func TestHousekeepingKeepsThePortalReachable(t *testing.T) {
 		t.Fatal("Caddy has no stale name; the test proves nothing")
 	}
 	e.checkAliases("stale", rejoined)
-	if got := networkAlerts(t, owner); got != "" {
+	if got := e.networkAlerts(owner); got != "" {
 		t.Errorf("alert: %s", got)
 	}
 }
@@ -99,7 +100,7 @@ func TestWithoutAClientCaddysNetworkIsNotChecked(t *testing.T) {
 	e.checkAliases("recreated", "")
 	e.docker.caddyAt = docker.AppsEndpoint{}
 	e.checkAliases("taken off by someone else", "")
-	if got := networkAlerts(t, owner); got != "" {
+	if got := e.networkAlerts(owner); got != "" {
 		t.Errorf("alert: %s", got)
 	}
 }
@@ -113,7 +114,7 @@ func TestAFailedJoinIsShownAndRetried(t *testing.T) {
 	e.docker.failJoins = -1
 	e.checkAliases("joins that fail", rejoined+"\n"+joined+"\n"+joined)
 	for _, c := range []*client{owner, bob} {
-		if got := networkAlerts(t, c); !strings.HasPrefix(got, "warning: ") || !strings.Contains(got, "no route to a container works") || !strings.Contains(got, "the daemon is busy") {
+		if got := e.networkAlerts(c); !strings.HasPrefix(got, "warning: ") || !strings.Contains(got, "no route to a container works") || !strings.Contains(got, "the daemon is busy") {
 			t.Errorf("alert: %q", got)
 		}
 	}
@@ -125,7 +126,7 @@ func TestAFailedJoinIsShownAndRetried(t *testing.T) {
 	// Not knowing any more does not hide it.
 	e.docker.endpointErr = errors.New("no answer")
 	e.checkAliases("Docker does not answer", "")
-	if got := networkAlerts(t, owner); !strings.Contains(got, "no route to a container works") {
+	if got := e.networkAlerts(owner); !strings.Contains(got, "no route to a container works") {
 		t.Errorf("alert: %q", got)
 	}
 	e.docker.endpointErr = nil
@@ -135,12 +136,12 @@ func TestAFailedJoinIsShownAndRetried(t *testing.T) {
 		t.Fatalf("delete: %d %s", r.Status, r.Raw)
 	}
 	e.networkCalls()
-	if networkAlerts(t, owner) == "" {
+	if e.networkAlerts(owner) == "" {
 		t.Error("the alert went with the client")
 	}
 	e.docker.failJoins = 1
 	e.checkAliases("a join that fails once", joined+"\n"+joined)
-	if got := networkAlerts(t, owner); got != "" || !e.docker.caddyAt.Joined {
+	if got := e.networkAlerts(owner); got != "" || !e.docker.caddyAt.Joined {
 		t.Errorf("Caddy is back: %v, alert: %q", e.docker.caddyAt.Joined, got)
 	}
 	e.docker.caddyAt = docker.AppsEndpoint{}
@@ -153,11 +154,11 @@ func TestAFailedLeaveIsShownAndRetried(t *testing.T) {
 	e.caddyHas(recreated)
 	e.docker.failLeaves = 1
 	e.checkAliases("a leave that fails", "leave marineris-caddy")
-	if got := networkAlerts(t, owner); !strings.HasPrefix(got, "warning: ") || !strings.Contains(got, "could not leave the apps network") || strings.Contains(got, "no route") {
+	if got := e.networkAlerts(owner); !strings.HasPrefix(got, "warning: ") || !strings.Contains(got, "could not leave the apps network") || strings.Contains(got, "no route") {
 		t.Errorf("alert: %q", got)
 	}
 	e.checkAliases("the next check", rejoined)
-	if got := networkAlerts(t, owner); got != "" {
+	if got := e.networkAlerts(owner); got != "" {
 		t.Errorf("alert once fixed: %q", got)
 	}
 
@@ -165,7 +166,7 @@ func TestAFailedLeaveIsShownAndRetried(t *testing.T) {
 	e.caddyHas(recreated)
 	e.docker.failLeaves, e.docker.leftAnyway = 1, true
 	e.checkAliases("a leave that fails after the fact", rejoined)
-	if got := networkAlerts(t, owner); got != "" || !e.docker.caddyAt.Joined {
+	if got := e.networkAlerts(owner); got != "" || !e.docker.caddyAt.Joined {
 		t.Errorf("Caddy is back: %v, alert: %q", e.docker.caddyAt.Joined, got)
 	}
 }
@@ -175,12 +176,16 @@ func TestAliasesThatCannotBeReadAreShown(t *testing.T) {
 	e, owner, _ := aliasEnv(t)
 	e.docker.endpointErr = errors.New("no such container")
 	e.checkAliases("unknown", "")
-	if got := networkAlerts(t, owner); !strings.HasPrefix(got, "warning: ") || !strings.Contains(got, "no such container") {
+	if got := e.networkAlerts(owner); got != "" {
+		t.Errorf("at once: %q", got)
+	}
+	e.rounds(grace)
+	if got := e.networkAlerts(owner); !strings.HasPrefix(got, "warning: ") || !strings.Contains(got, "no such container") {
 		t.Errorf("alert: %q", got)
 	}
 	e.docker.endpointErr = nil
 	e.checkAliases("known again", "")
-	if got := networkAlerts(t, owner); got != "" {
+	if got := e.networkAlerts(owner); got != "" {
 		t.Errorf("alert once known: %q", got)
 	}
 }

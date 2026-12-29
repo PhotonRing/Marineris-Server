@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"slices"
 	"sort"
 	"strconv"
@@ -37,6 +38,7 @@ const (
 	projectFilesLabel = "com.docker.compose.project.config_files"
 	projectEnvLabel   = "com.docker.compose.project.environment_file"
 	configHashLabel   = "com.docker.compose.config-hash"
+	oneOffLabel       = "com.docker.compose.oneoff"
 )
 
 // ErrProtected is returned for forbidden actions on system containers.
@@ -44,7 +46,9 @@ var ErrProtected = errors.New("docker: this is a Marineris system container; onl
 
 // Client is a Docker API client.
 type Client struct {
-	api         *client.Client
+	api *client.Client
+	// streams is api without its time limit, for the answers that never end.
+	streams     *client.Client
 	appsNetwork string
 	ownNames    []string
 }
@@ -56,7 +60,11 @@ func New(host, appsNetwork string, ownNames []string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{api: api, appsNetwork: appsNetwork, ownNames: ownNames}, nil
+	streams, err := client.New(client.WithHost(host))
+	if err != nil {
+		return nil, err
+	}
+	return &Client{api: api, streams: streams, appsNetwork: appsNetwork, ownNames: ownNames}, nil
 }
 
 // API exposes the underlying client.
@@ -74,14 +82,17 @@ type Container struct {
 	Name  string `json:"name"`
 	Image string `json:"image"`
 	// ImageID is the image it runs, wherever the name points to by now.
-	ImageID  string   `json:"-"`
-	State    string   `json:"state"`
-	Status   string   `json:"status"`
-	Health   string   `json:"health,omitempty"`
-	Created  int64    `json:"created"`
-	Ports    []int    `json:"ports"`
-	Stack    string   `json:"stack,omitempty"`
-	Service  string   `json:"service,omitempty"` // compose service
+	ImageID string `json:"-"`
+	State   string `json:"state"`
+	Status  string `json:"status"`
+	Health  string `json:"health,omitempty"`
+	Created int64  `json:"created"`
+	Ports   []int  `json:"ports"`
+	Stack   string `json:"stack,omitempty"`
+	Service string `json:"service,omitempty"` // compose service
+	// OneOff is set for a container of "docker compose run": it has the image of
+	// its service, for a task of its own.
+	OneOff   bool     `json:"-"`
 	Networks []string `json:"networks"`
 	// NetworkMode is "host", "none", "container:" and the ID or the name of
 	// another container, or a network. Inspect leaves it empty.
@@ -172,6 +183,17 @@ func IsHolder(c container.Summary) bool {
 	return c.Labels[configHashLabel] == HolderHash && c.State == container.StateCreated
 }
 
+// healthIn reads the health of a container in its status ("Up 2 days (healthy)"):
+// before Docker 29, its list says it nowhere else.
+func healthIn(status string) string {
+	for text, health := range map[string]string{"(healthy)": "healthy", "(unhealthy)": "unhealthy", "(health: starting)": "starting"} {
+		if strings.HasSuffix(status, text) {
+			return health
+		}
+	}
+	return ""
+}
+
 // List returns every container, running or not, without the holders: a stack
 // that only has these is stopped, and they are not apps to start.
 func (c *Client) List(ctx context.Context) ([]Container, error) {
@@ -196,6 +218,7 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 			Created:      s.Created,
 			Stack:        s.Labels[ProjectLabel],
 			Service:      s.Labels[ServiceLabel],
+			OneOff:       s.Labels[oneOffLabel] == "True",
 			System:       c.own(name, s.Labels, projects),
 			Helper:       s.Labels[HelperLabel] == "true",
 			NetworkMode:  s.HostConfig.NetworkMode,
@@ -204,6 +227,8 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 		}
 		if s.Health != nil {
 			ct.Health = string(s.Health.Status)
+		} else {
+			ct.Health = healthIn(s.Status)
 		}
 		for _, m := range s.Mounts {
 			if m.Type == mount.TypeBind {
@@ -377,7 +402,12 @@ func (c *Client) Action(ctx context.Context, ref, action string) error {
 		if action == "start" {
 			_, err = c.api.ContainerStart(ctx, ref, client.ContainerStartOptions{})
 		} else {
-			_, err = c.api.ContainerStop(ctx, ref, client.ContainerStopOptions{})
+			if _, err = c.api.ContainerStop(ctx, ref, client.ContainerStopOptions{}); err == nil {
+				// Docker answers before its list shows the container stopped, and an
+				// inspection waits for that: a start that follows at once must know
+				// that it starts it. One removed as it stops is not found, rightly.
+				_, _ = c.api.ContainerInspect(ctx, ref, client.ContainerInspectOptions{})
+			}
 		}
 		return err
 	case "restart":
@@ -512,6 +542,8 @@ type Network struct {
 	Scope    string `json:"scope"`
 	Internal bool   `json:"internal"`
 	Stack    string `json:"stack,omitempty"`
+	// Subnets are the ranges its containers have their addresses in.
+	Subnets []netip.Prefix `json:"-"`
 }
 
 // Networks lists networks.
@@ -522,10 +554,32 @@ func (c *Client) Networks(ctx context.Context) ([]Network, error) {
 	}
 	out := []Network{}
 	for _, n := range res.Items {
-		out = append(out, Network{ID: n.ID, Name: n.Name, Driver: n.Driver, Scope: n.Scope, Internal: n.Internal, Stack: n.Labels[ProjectLabel]})
+		nw := Network{ID: n.ID, Name: n.Name, Driver: n.Driver, Scope: n.Scope, Internal: n.Internal, Stack: n.Labels[ProjectLabel]}
+		for _, c := range n.IPAM.Config {
+			if c.Subnet.IsValid() {
+				nw.Subnets = append(nw.Subnets, c.Subnet)
+			}
+		}
+		out = append(out, nw)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
+}
+
+// SubnetsOf lists the ranges of every network that networks lists (Networks),
+// whatever uses it.
+func SubnetsOf(networks func(context.Context) ([]Network, error)) func(context.Context) ([]netip.Prefix, error) {
+	return func(ctx context.Context) ([]netip.Prefix, error) {
+		list, err := networks(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var out []netip.Prefix
+		for _, n := range list {
+			out = append(out, n.Subnets...)
+		}
+		return out, nil
+	}
 }
 
 // Volume is a summary of a Docker volume.

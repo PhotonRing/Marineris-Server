@@ -97,6 +97,8 @@ type History struct {
 	host       Host
 	containers Containers
 	log        *slog.Logger
+	// follow is told of each round (Follow).
+	follow func(context.Context, Taken)
 
 	// mu guards what follows, and the file.
 	mu     sync.Mutex
@@ -161,6 +163,21 @@ func (h *History) report(ctx context.Context, err error) {
 	}
 }
 
+// Taken is what a round has read.
+type Taken struct {
+	At     time.Time
+	Server sysinfo.Reading
+	// DockerErr is why Docker did not list the containers.
+	DockerErr error
+	// Containers are all of them, without an order; nil when DockerErr is set.
+	Containers []docker.Container
+}
+
+// Follow gives each round to f once it is over, whether or not it could be
+// written: nothing has to be read a second time. The next round waits for f,
+// which makes none itself. Call it before Start.
+func (h *History) Follow(f func(context.Context, Taken)) { h.follow = f }
+
 // Start makes a round now, then one every ten seconds until Close.
 func (h *History) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -219,7 +236,7 @@ func (h *History) Round(ctx context.Context, at time.Time) {
 	h.mu.Lock()
 	clear(h.moved)
 	h.mu.Unlock()
-	containers := h.readContainers(ctx, r.MemTotal)
+	all, containers, dockerErr := h.readContainers(ctx, r.MemTotal)
 	h.report(ctx, h.use(ctx, func(db *sql.DB) error {
 		return transaction(ctx, db, func(tx *sql.Tx) error {
 			if err := record(ctx, tx, theServer, slot, map[figure]*float64{
@@ -255,6 +272,9 @@ func (h *History) Round(ctx context.Context, at time.Time) {
 	}))
 	// Last: until then, a series ends with the round before.
 	h.last.Store(slot)
+	if h.follow != nil {
+		h.follow(ctx, Taken{At: at, Server: r, DockerErr: dockerErr, Containers: all})
+	}
 }
 
 func recordDisk(ctx context.Context, tx *sql.Tx, subject, slot int64, s sysinfo.Space) error {

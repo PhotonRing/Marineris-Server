@@ -128,7 +128,13 @@ export function disksAt(at, now) {
   const saved = (m) => smooth((m.hour - 3.5) / 0.7);
   return {
     data: (212 - 0.35 * daysAgo + 1.6 * noise(at, 6 * DAY, 21) + 0.5 * noise(at, 11 * HOUR, 22)) * GIB,
-    backup: (1640 - 7.2 * (nights + saved(today) - saved(at))) * GIB,
+    backup: (1696 - 7.2 * (nights + saved(today) - saved(at))) * GIB,
   };
+}
+// Since when the backup disk is that full (percent), in seconds.
+export function backupFullSince(percent, now) {
+  let t = now;
+  while (disksAt(momentAt(t, 10), now).backup >= (DISKS.backup * percent) / 100) t -= 60;
+  return t + 60;
 }
 export const DISKS = { data: 480 * GIB, backup: 1863 * GIB };

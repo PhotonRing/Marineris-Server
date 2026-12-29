@@ -59,7 +59,7 @@ func (s *Server) commit(ctx context.Context, rc *reqCtx, reason string, a affect
 
 // --- Overview, settings, audit ---------------------------------------------
 
-// overviewDockerWait: a Docker that hangs is an Alert, which must not wait for it.
+// overviewDockerWait: the Alert of a Docker that hangs must not wait for it.
 const overviewDockerWait = 3 * time.Second
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -102,7 +102,11 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 			enabled++
 		}
 	}
-	alerts, suggestions, err := s.notices(ctx, rc, inventory{domains: domains, profiles: profiles, stacks: len(stks), dockerOK: dockerOK})
+	alerts, err := s.openAlerts(ctx, rc)
+	if err != nil {
+		return err
+	}
+	suggestions, err := s.suggestions(ctx, rc, inventory{domains: domains, profiles: profiles, stacks: len(stks)})
 	if err != nil {
 		return err
 	}
@@ -124,24 +128,27 @@ func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request, rc *r
 	return ok(w, settingsView(rc.settings))
 }
 
-// settingsView leaves out the Authelia settings, the Server e-mail and the
-// choice about sharing detected attacks: they are read and changed through
-// their own endpoints (authelia_settings.go, server_email.go, sharing.go).
+// settingsView leaves out the Authelia settings, the Server e-mail, the choice
+// about sharing detected attacks and the Alert settings: they are read and
+// changed through their own endpoints (authelia_settings.go, server_email.go,
+// sharing.go, alert_settings.go).
 func settingsView(st store.Settings) any {
 	return struct {
 		store.Settings
 		Authelia *struct{} `json:"authelia,omitempty"`
 		Email    *struct{} `json:"email,omitempty"`
 		Sharing  *struct{} `json:"crowdsec_sharing,omitempty"`
+		Alerts   *struct{} `json:"alerts,omitempty"`
 	}{Settings: st}
 }
 
 // putSettings stores the general settings, leaving those changed elsewhere as
-// they are (the Authelia settings, the Server e-mail, CrowdSec's switch and
-// the choice about sharing): someone may be changing them meanwhile.
+// they are (the Authelia settings, the Server e-mail, CrowdSec's switch, the
+// choice about sharing and the Alert settings): someone may be changing them
+// meanwhile.
 func (s *Server) putSettings(ctx context.Context, next store.Settings) error {
 	_, err := s.Store.UpdateSettings(ctx, func(st *store.Settings) error {
-		next.Authelia, next.Email = st.Authelia, st.Email
+		next.Authelia, next.Email, next.Alerts = st.Authelia, st.Email, st.Alerts
 		next.CrowdSecEnabled, next.CrowdSecSharing = st.CrowdSecEnabled, st.CrowdSecSharing
 		*st = next
 		return nil
@@ -671,31 +678,39 @@ func (s *Server) handleDomainDelete(w http.ResponseWriter, r *http.Request, rc *
 }
 
 func (s *Server) handleCertificates(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	ctx := r.Context()
+	if s.Certs == nil {
+		return ok(w, []any{})
+	}
+	hosts, err := s.servedHosts(r.Context(), rc.settings)
+	if err != nil {
+		return err
+	}
+	return ok(w, s.Certs.CheckAll(r.Context(), hosts))
+}
+
+// servedHosts are the hosts that should have a certificate.
+func (s *Server) servedHosts(ctx context.Context, st store.Settings) ([]string, error) {
 	hosts := []string{}
-	if rc.settings.UIHost != "" {
-		hosts = append(hosts, rc.settings.UIHost)
+	if st.UIHost != "" {
+		hosts = append(hosts, st.UIHost)
 	}
 	ds, err := s.Store.ListDomains(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, d := range ds {
-		hosts = append(hosts, rc.settings.PortalHost(d.Name))
+		hosts = append(hosts, st.PortalHost(d.Name))
 	}
 	rs, err := s.Store.ListRoutes(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, rt := range rs {
 		if rt.Enabled {
 			hosts = append(hosts, rt.Host)
 		}
 	}
-	if s.Certs == nil {
-		return ok(w, []any{})
-	}
-	return ok(w, s.Certs.CheckAll(ctx, hosts))
+	return hosts, nil
 }
 
 // --- Routes ----------------------------------------------------------------

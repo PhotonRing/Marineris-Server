@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -424,6 +425,12 @@ func (s *Store) RenameStack(ctx context.Context, read, st *Stack, follow func(co
 			st.Name+"/", len(oldName)+2, ImageService, len(oldName)+1, oldName+"/"); err != nil {
 			return err
 		}
+		if err := renameInHistory(ctx, tx, oldName, st.Name); err != nil {
+			return err
+		}
+		if err := moveLeftOut(ctx, tx, oldName, st.Name); err != nil {
+			return err
+		}
 		rerouted, err = s.reroute(ctx, tx, follow)
 		return err
 	})
@@ -460,7 +467,19 @@ func (s *Store) reroute(ctx context.Context, tx *sql.Tx, follow func(string) str
 	return len(to) > 0, nil
 }
 
-// DeleteStack deletes a stack record.
+// DeleteStack deletes a stack record. Its closed Alerts stay in the history.
 func (s *Store) DeleteStack(ctx context.Context, name string) error {
-	return s.execOne(ctx, `DELETE FROM stacks WHERE name = ?`, name)
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `DELETE FROM stacks WHERE name = ?`, name)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return cmp.Or(err, ErrNotFound)
+		}
+		if err := moveLeftOut(ctx, tx, name, ""); err != nil {
+			return err
+		}
+		return leaveInHistory(ctx, tx, name)
+	})
 }

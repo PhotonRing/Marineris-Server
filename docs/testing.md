@@ -8,13 +8,13 @@ below runs in GitHub Actions (see [When the CI runs](#when-the-ci-runs)).
 | Unit | Crypto, store, auth (RFC 6238 vectors), validators, config builders, policy, apply/rollback engine | `internal/**/*_test.go` | `make test` |
 | API security | Golden route table; every route × anonymous / missing CSRF / foreign origin / no Origin / cross-site / stale step-up; login, MFA, replay, throttling, fixation, enumeration; secrets never returned; failed apply reverts the DB; with the Hub open to Visitors, every endpoint and page tried against the paths Authelia lets through | `internal/api/*_test.go` | `make test` |
 | Updates of stacks | With a stand-in for Docker whose containers follow a script, the real registry client against a stand-in registry over HTTPS, and a clock the tests move: each way an Update succeeds, fails and returns, what is deleted and what is not, a restart of Marineris at each step, the daily check, Automatic updates and what skips a stack, the news of a version. The daily check and Automatic updates are only tested here: the real stack covers the Updates they start | `internal/api/stack_updates*_test.go`, `automatic_updates_test.go`, `update_checks_test.go`, `daily_check_test.go`, `new_version_test.go`, `internal/registry` | `make test` |
-| Fuzzing | Hostnames, paths, folders, upstream URLs, sealed values, password hashes, compose pre-scan, Caddy JSON injection, the values and texts of Overrides, the names of the Server e-mail, the titles shown to Users, the client IDs, Callback addresses and secret hashes of OIDC clients, the addresses and ranges of Bans, the names of images | `Fuzz*` | `make fuzz` (CI: seed corpus with the unit tests, 4 min each weekly, in 4 parallel jobs). A test fails when a validator of `internal/validate` has no fuzz test |
+| Fuzzing | Hostnames, paths, folders, upstream URLs, sealed values, password hashes, compose pre-scan, Caddy JSON injection, the values and texts of Overrides, the names of the Server e-mail, the titles shown to Users, the client IDs, Callback addresses and secret hashes of OIDC clients, the addresses and ranges of Bans, the names of images, the addresses and tokens of webhooks | `Fuzz*` | `make fuzz` (CI: seed corpus with the unit tests, 4 min each weekly, in 4 parallel jobs). A test fails when a validator of `internal/validate` has no fuzz test |
 | Real binaries | Generated Caddy config through `caddy validate` (every module and field exists), then run in the real Caddy with a stand-in for CrowdSec: the page of a banned visitor on every site, those of an Override included, and every other error unchanged; generated Authelia config through `authelia validate-config` | `TestCaddyValidate`, `TestCaddyServesTheBannedPage`, `TestAutheliaValidateConfig` | CI job *real-tools* |
 | Browser e2e | Setup wizard, login, wrong credentials, every page without CSP violations, **passkey registration and login** with a virtual authenticator, cookie flags, the Visitors' Hub without Authelia in front (an Invite, Sign in, log out) | `test/e2e` | `make e2e` |
 | Browser e2e, whole stack | Against `deploy/demo/demo.sh up` (Caddy, Authelia, Valkey): [the list](#in-the-browser-on-the-whole-stack) | `test/e2e/stack` | `npx playwright test -c playwright.stack.config.js` in `test/e2e`, on a fresh demo (CI job *e2e-stack*) |
 | Integration | The real compose stack with a test ACME CA (Pebble + DNS): [the list](#in-the-integration-suite) | `test/integration` | `make integration` |
 | Presets with the real apps | Grafana, Paperless-ngx, Forgejo, Gitea and Vaultwarden, set up only with what the OIDC clients page shows, then signed in to with a browser: a User admitted, one off the Allow-list, one without an e-mail, one who already has an account in the app | `test/presets` | `test/presets/run.sh`, by hand before a release that changes a preset (not in the CI) |
-| Upgrade | The stack of a published version, with its own compose file, upgraded to this checkout: first the images alone, with the old compose file, then the new file. Routes, settings and an open session kept, the measurements started with the images alone, an app still served, the daily check on, nothing automatic, Updates refused while the compose file is older than 0.2.8, then made | `test/upgrade` | `test/upgrade/run.sh`, by hand before a release (not in the CI) |
+| Upgrade | The stack of a published version, with its own compose file, upgraded to this checkout: first the images alone, with the old compose file, then the new file. Routes, settings and an open session kept, the measurements started with the images alone, no Alert opened (a container that ended with an error before the upgrade is there), an app still served, the daily check on, nothing automatic, Updates refused while the compose file is older than 0.2.8, then made | `test/upgrade` | `test/upgrade/run.sh`, by hand before a release (not in the CI) |
 | Static analysis | golangci-lint (gosec, errorlint, staticcheck…), svelte-check, shellcheck, hadolint, actionlint-clean workflows | `.golangci.yml` | `make lint` |
 | Supply chain & secrets | gitleaks (full history), govulncheck, npm audit, Trivy (images and IaC), CodeQL (Go, JS) | `ci.yml` | CI |
 | Dynamic scan | OWASP ZAP baseline on both listeners, failing on missing security headers, cookie flags, information leaks | `ci.yml`, `.zap/rules.tsv` | CI |
@@ -89,6 +89,13 @@ One line per behaviour: a new test adds its own line, next to its subject.
   service to look at.
 - The measurements of the containers outside the stacks: every one of Marineris's own, one on
   the network of the server, and the two of an outside project's service, added up.
+- A service that crashes is an Alert, until it runs again, also when the socket proxy
+  restarted before it; `docker stop`, `docker kill`, a stop from Marineris and a task that
+  ends are none.
+- A service that crashes while Marineris is stopped is an Alert; one stopped on request just
+  before is none.
+- A service that Docker restarts again and again, one whose health check fails and one that
+  exhausts its memory: an Alert each, with its level and its words.
 - An Unsafe stack that waits for the Owner, is accepted, then deploys.
 - A file written in a volume without a name, still there after "Recreate", after
   "Apply changes", after a rename, and after "Stop" then "Deploy"; the same for a named volume,
@@ -116,6 +123,15 @@ One line per behaviour: a new test adds its own line, next to its subject.
   recreated, removed, an allowlist made by hand untouched.
 - Sharing turned off as CrowdSec itself reports it (also on new, empty volumes,
   with only the database left to know the choice) and on again.
+- ntfy and Gotify, run as stacks behind Public routes, that receive the test of a webhook
+  and show it, once their certificates are trusted; a route that is no longer Public; no
+  webhook of the local network that reaches a network of Docker, also while Docker does not
+  answer.
+- The critical Alerts sent to a real ntfy behind its Public route: Authelia stopped, which opens its
+  own Alert and no other, and a service that crashes, then the end of both, each with its priority.
+- The Alerts sent by e-mail to a real mail server that asks for encryption (TLS, then STARTTLS)
+  and a password: a service that crashes, then its end.
+- The Heartbeat, called by its timer every minute, also while Authelia is stopped.
 - A rejected configuration rolled back with traffic intact.
 - The portal reached from a container that is only on the apps network, again
   after Caddy's container is recreated, and still without a way out to the
@@ -258,7 +274,10 @@ of the client's route, with `internal/api/testdata/callback_routes.json`,
 and so do addresses and ranges, with `internal/validate/testdata/address_ranges.json`
 and `web/src/demo/crowdsec/addresses.test.js`, and the special ranges that cannot
 be banned, with `internal/validate/testdata/special_addresses.json` and
-`web/src/demo/crowdsec/special.test.js`.
+`web/src/demo/crowdsec/special.test.js`. The addresses of webhooks have two such
+files, `internal/validate/testdata/webhook_addresses.json` and
+`internal/webhooks/testdata/format_addresses.json`, and the types of Alerts are recorded
+in `internal/api/testdata/alert_types.golden.json`.
 
 The presets of the OIDC clients have no copy: the demo's build reads the
 server's `internal/api/oidc_presets.json`. The CI does not run the apps

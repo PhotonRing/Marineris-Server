@@ -86,7 +86,7 @@ func (m *Meter) findDisks() {
 // readDisks asks every disk at the same time.
 func (m *Meter) readDisks() (data Space, others []Disk) {
 	m.findDisks()
-	statfs := m.statfs
+	statfs := m.Statfs
 	if statfs == nil {
 		statfs = readDisk
 	}

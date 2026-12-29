@@ -3,6 +3,7 @@
   import { get, post, put, del, describe } from '../lib/api.js';
   import { app, toast } from '../lib/state.svelte.js';
   import Modal from '../components/Modal.svelte';
+  import AlertMark from '../components/AlertMark.svelte';
   import AppIcon from '../components/AppIcon.svelte';
   import StateBadge from '../components/StateBadge.svelte';
   import PolicyFindings from '../components/PolicyFindings.svelte';
@@ -22,6 +23,7 @@
 `;
 
   let list = $state([]);
+  let loaded = $state(false);
   let error = $state('');
   let editorOpen = $state(false);
   let editing = $state(null); // existing stack name or null for new
@@ -45,6 +47,7 @@
   async function load() {
     try {
       list = await get('/api/stacks');
+      loaded = true;
       error = '';
     } catch (err) {
       // An update goes on while Marineris does not answer for a moment.
@@ -178,6 +181,7 @@
                 <AppIcon src={s.icon} name={s.name} size={36} />
                 <span><strong>{s.name}</strong>{#if s.services !== undefined}<span class="muted small">&nbsp;· {s.services} service{s.services === 1 ? '' : 's'}</span>{/if}</span>
               </a>
+              <AlertMark alerts={s.alerts} />
               {#if s.reserved}<span class="badge warn" title="This is the name of Marineris's own Compose project: this stack can only be opened and deleted">reserved name</span>
               {:else if s.policy === 'waiting'}<span class="badge warn" title="Its unsafe settings have to be accepted by the Owner before its next deployment: open it to see them">to accept</span>
               {:else if s.policy === 'refused'}<span class="badge error" title="It cannot be deployed as it is: open it to see why. Its containers are left as they are">refused</span>{/if}
@@ -203,7 +207,9 @@
             </td>
           </tr>
         {:else}
-          <tr><td colspan="5" class="muted">No stacks yet. Import a docker-compose file with “New stack”.</td></tr>
+          {#if loaded || !error}
+            <tr><td colspan="5" class="muted">{loaded ? 'No stacks yet. Import a docker-compose file with “New stack”.' : 'Loading…'}</td></tr>
+          {/if}
         {/each}
       </tbody>
     </table>

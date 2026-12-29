@@ -398,3 +398,24 @@ func TestAStackOnAMarinerisNetworkCanLeaveIt(t *testing.T) {
 	must("PUT", "/api/stacks/older", map[string]any{"name": "older", "compose": "services: {app: {image: x}}\n", "env": ""})
 	must("DELETE", "/api/stacks/older", nil)
 }
+
+// Docker is starting it again: it is not stopped, and can be.
+func TestAServiceThatRestartsInALoopIsStarting(t *testing.T) {
+	t.Parallel()
+	m := newMeasuredBlog(t)
+	m.engine.halt("blog", "restarting", "app")
+	r := mustDo(t, m.admin, "GET", "/api/stacks/blog/services", nil)
+	for _, v := range r.Body["services"].([]any) {
+		v := v.(map[string]any)
+		want := "running"
+		if v["name"] == "app" {
+			want = "starting"
+		}
+		if v["state"] != want {
+			t.Errorf("%v is %v, want %s", v["name"], v["state"], want)
+		}
+	}
+	if r.Body["state"] != "starting" {
+		t.Errorf("the stack is %v", r.Body["state"])
+	}
+}

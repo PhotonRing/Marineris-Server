@@ -1,6 +1,7 @@
 package email
 
 import (
+	"mime"
 	"net/mail"
 	"slices"
 	"strings"
@@ -43,5 +44,26 @@ func TestMessageHeadersCannotBeAdded(t *testing.T) {
 		if _, err := message(&mail.Address{Address: a[0]}, a[1], "s", "b"); err == nil {
 			t.Errorf("a line break in the %s's address was accepted", name)
 		}
+	}
+}
+
+// A line of an e-mail holds 998 characters at most, whatever the subject.
+func TestALongSubjectIsFolded(t *testing.T) {
+	subject := strings.Repeat("警報🚀", 40)
+	raw, err := message(&mail.Address{Address: "hub@example.com"}, "ada@example.com", subject, "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.SplitSeq(string(raw), "\r\n") {
+		if len(line) > 200 {
+			t.Errorf("a line of %d characters", len(line))
+		}
+	}
+	m, err := mail.ReadMessage(strings.NewReader(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := new(mime.WordDecoder).DecodeHeader(m.Header.Get("Subject")); err != nil || got != subject {
+		t.Errorf("read back: %q, %v", got, err)
 	}
 }

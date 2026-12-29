@@ -25,8 +25,10 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/photonring/marineris-server/internal/alerts"
 	"github.com/photonring/marineris-server/internal/auth"
 	"github.com/photonring/marineris-server/internal/authelia"
 	"github.com/photonring/marineris-server/internal/caddy"
@@ -37,13 +39,16 @@ import (
 	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/icons"
 	"github.com/photonring/marineris-server/internal/measurements"
+	"github.com/photonring/marineris-server/internal/outbound"
 	"github.com/photonring/marineris-server/internal/secrets"
+	"github.com/photonring/marineris-server/internal/services"
 	"github.com/photonring/marineris-server/internal/setup"
 	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/sysinfo"
 	"github.com/photonring/marineris-server/internal/updatecheck"
 	"github.com/photonring/marineris-server/internal/updates"
+	"github.com/photonring/marineris-server/internal/webhooks"
 )
 
 // Listener names.
@@ -63,6 +68,7 @@ const MaxBody = 1 << 20
 type DockerAPI interface {
 	Ping(ctx context.Context) error
 	List(ctx context.Context) ([]docker.Container, error)
+	Events(ctx context.Context, since time.Time, each func(docker.Event)) error
 	Inspect(ctx context.Context, ref string) (*docker.Detail, error)
 	Action(ctx context.Context, ref, action string) error
 	Remove(ctx context.Context, ref string) error
@@ -148,8 +154,8 @@ type Applier interface {
 	RenderCaddy(ctx context.Context, withOverride bool) ([]byte, error)
 	Readable(v *store.ConfigVersion, withOverride bool) ([]byte, error)
 	Redact(ctx context.Context, content []byte) []byte
-	// PortalAliasesProblem is why the apps network does not work as it should.
-	PortalAliasesProblem() string
+	PortalAliases() configmgr.AliasesCheck
+	Healthy(ctx context.Context, component string) error
 }
 
 // StatsSource provides host metrics for the hub widgets.
@@ -169,7 +175,7 @@ type Deps struct {
 	AutheliaPasskeys AutheliaPasskeyStore
 	Throttle         *auth.Throttle
 	Configs          Applier
-	// Email sends the test e-mails of the Server e-mail.
+	// Email sends the Alerts and the test e-mails through the Server e-mail.
 	Email  *email.Sender
 	Docker DockerAPI
 	Stacks StacksAPI
@@ -183,6 +189,10 @@ type Deps struct {
 	Registry updatecheck.Registry
 	// Releases is asked for the latest version of Marineris.
 	Releases Releases
+	// Webhooks sends their messages, through Outbound.
+	Webhooks *webhooks.Client
+	// Outbound reaches the addresses that Administrators chose.
+	Outbound *outbound.Client
 	// UpdateClock is what the Updates wait by: the system's clock when nil.
 	UpdateClock updates.Clock
 	Log         *slog.Logger
@@ -228,6 +238,40 @@ type Server struct {
 	// without Docker.
 	daily *updatecheck.Daily
 
+	// alerts has the Alerts; watch gives it what is wrong at each round.
+	alerts *alerts.Keeper
+	// alertsMu keeps a round and a change of the Alert settings apart, so that what
+	// was turned off does not open again (judge). It is taken last.
+	alertsMu sync.Mutex
+	// outbox has what is to be sent of the Alerts; sending are the messages on
+	// their way (alert_sending.go).
+	outbox  *alerts.Outbox
+	sending sync.WaitGroup
+	// sendingCtx is that of these messages, which cutSending ends: they outlive the
+	// round that sends them. Stop gives them sendingGrace.
+	sendingCtx   context.Context
+	cutSending   context.CancelFunc
+	sendingGrace time.Duration
+	// watchEnded is when the last round of watch ended; nil before the first one.
+	watchEnded atomic.Pointer[time.Time]
+	// memory follows the memory for watch (watch_memory.go).
+	memory memoryWatch
+	// components looks after Marineris's own components (watch_components.go).
+	components componentWatch
+	// failuresMu orders the readings of the Automatic updates that failed with
+	// what changes them, so that an Alert never comes from an older one.
+	failuresMu sync.Mutex
+
+	// services follows the containers for watch. servicesMu keeps a round and a
+	// Stack's new name apart (renameStack).
+	services   *services.Tracker
+	servicesMu sync.Mutex
+	// eventsPause is the time between two tries to follow Docker's events.
+	eventsPause time.Duration
+
+	// certificates checks them for watch (watch_certificates.go).
+	certificates certificateWatch
+
 	// detections holds what CrowdSec noticed lately (detections.go).
 	detections *detectionCache
 
@@ -249,6 +293,8 @@ type Server struct {
 // for them) has finished.
 func (s *Server) Wait() {
 	s.bg.Wait()
+	s.components.running.Wait()
+	s.sending.Wait()
 	if s.updates != nil {
 		s.updates.Wait()
 	}
@@ -257,8 +303,14 @@ func (s *Server) Wait() {
 	}
 }
 
-// Stop interrupts the Updates and the check for them, before Marineris exits.
+// Stop interrupts the Updates and the check for them, before Marineris exits. The
+// messages about the Alerts that are on their way have a few seconds to arrive, and
+// what became of them is noted: one that arrived is not sent again after the
+// restart. The rounds of measurement have ended, so that no other leaves, and the
+// store closes after.
 func (s *Server) Stop() {
+	defer s.sending.Wait()
+	time.AfterFunc(s.sendingGrace, s.cutSending)
 	if s.updates != nil {
 		s.updates.Stop()
 	}
@@ -279,11 +331,20 @@ func (s *Server) ResumeUpdates(ctx context.Context) error {
 // New creates the API server.
 func New(d Deps) *Server {
 	s := &Server{Deps: d, mfa: map[string]*mfaPending{}, totpEnrol: map[int64]*totpPending{}, tickets: map[string]*portalTicket{},
-		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second}
+		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second, eventsPause: time.Second, sendingGrace: 5 * time.Second}
 	if s.CrowdSec == nil {
 		s.CrowdSec = noCrowdSec{}
 	}
 	s.detections = newDetectionCache()
+	s.alerts = alerts.New(d.Store, d.Log)
+	s.sendingCtx, s.cutSending = context.WithCancel(context.Background()) //nolint:gosec // Stop calls it
+	s.outbox = alerts.NewOutbox(d.Store, s.alerts, sentAfter, d.Log)
+	s.services = services.New(d.Log, d.Docker, d.Store, d.Config.AlertGrace)
+	s.components.wait = componentWait
+	s.certificates.checked = make(chan certificateCheck, 1)
+	if d.Measurements != nil {
+		d.Measurements.Follow(s.watch)
+	}
 	if d.Stacks != nil {
 		d.Stacks.SetLocked(s.lockedStacks)
 		d.Stacks.SetStored(s.storedStacks)

@@ -37,7 +37,8 @@
 ## Data and source of truth
 
 Everything an administrator edits lives in SQLite (`data/marineris.db`, mode
-0600). Credentials (DNS API keys, TOTP secrets, the SMTP password, the OIDC signing key, stack `.env`), what
+0600). Credentials (DNS API keys, TOTP secrets, the SMTP password, the OIDC signing key, stack `.env`, the addresses
+and tokens of the webhooks, the address of the Heartbeat), what
 the Owner accepted of each Unsafe stack, the Overrides and the configuration history are sealed with AES-256-GCM using the master key
 `data/secrets/master.key` (0600). Each sealed value is bound to its row (the
 GCM additional data), so ciphertexts cannot be swapped between rows.
@@ -259,7 +260,8 @@ names without a file extension, asked for within seconds, for a crawl. After a s
 is deployed, Marineris looks up an icon for each service that has none on the
 dashboard-icons CDN (cdn.jsdelivr.net), by its `io.marineris.icon` label or
 its image name. The only other requests it makes to the internet by itself are those of the
-daily check ([Updates](#updates)).
+daily check ([Updates](#updates)), and those an Administrator set up: the Alerts it sends
+([Sending them](#sending-them)) and the Heartbeat. [Networks](#networks) lists them all.
 
 ## Measurements
 
@@ -287,8 +289,78 @@ and keeps the history ([ADR 0001](adr/0001-built-in-monitoring.md)).
   the size of their filesystem, and never lists them. One on the filesystem of the data is
   reported instead of being followed.
 
-The Alerts and Suggestions of the Status dashboard are worked out when the page asks
+## Alerts
+
+What is wrong is looked for after each round of measurement, in what the round has read
+(`internal/api/watch.go`). `internal/alerts` owns the Alerts: told what was found at a
+time, it opens them, changes their level and closes them. It knows neither Docker nor HTTP.
+
+- **Kept** in the main database, so that a restart neither closes nor repeats one. The
+  copy in memory is the one that counts: when the database cannot be written, the watch
+  goes on, the failure is logged once, and what is missing is written at a later round.
+- **What cannot be read changes nothing**: the Alert of a disk that hangs stays as it is.
+  Without Docker, Valkey is not judged: only Docker tells how it does.
+- **The components** (Docker, Caddy, Authelia, Valkey, CrowdSec) are asked apart from the
+  round, within five seconds (`internal/api/watch_components.go`): one that hangs holds up
+  neither the measurements nor the other Alerts. Each has two minutes to come back before
+  its Alert opens (`MARINERIS_ALERT_GRACE`, which only the tests change).
+- **No error text is kept.** The page adds the one of a failed change when it is read, and
+  shows it to those who may see it.
+- **An Alert that names a stack** gives it a mark, in the list and on its page.
+- **Muted or closed by hand**, it says by whom. The module closes an Alert with the reason,
+  a code (`ClosedEnded`, `ClosedByHand`, `ClosedTypeOff`, `ClosedLeftOut`),
+  which the History tab puts into words. A muted Alert stays marked so once it is closed.
+- **The history** is the closed Alerts, deleted 90 days later. They follow the rename of
+  their stack, and are taken off it when it is deleted: a later stack of the same name has
+  nothing to do with them.
+- **A level ends 2 points under its threshold**, so that a disk that wavers around it has
+  one Alert.
+- **The settings** are with the general ones, and changed through an endpoint of their own.
+  They are applied in one place (`Server.judge`): what they do not want is closed with its
+  reason, then taken out of what was found. The types kept are those turned **off**, so that
+  one added by a later version is on.
+- **The memory** is judged on averages of what the rounds read (`internal/api/watch_memory.go`),
+  held in memory: after a restart, or more than a minute without a figure, ten minutes have to
+  pass before its Alert can open.
+- **The bell of every page** comes with the session (`GET /api/auth/session`), for
+  Administrators only. The page reads it again when it opens and after a change, never by a
+  timer, which would keep the session of a forgotten tab alive.
+
+`internal/services` follows the containers, and knows since when each one runs or is down. Docker's
+exit codes do not tell a crash from a stop that was asked for: its events do (`stop`, `kill`).
+They come as one stream (`GET /events`, which the socket proxy already let through: no new right),
+taken up again where it broke, and never at intervals: Docker remembers only the last 250 or so. What ends while Marineris changes a
+stack (`changingStack`, or an Update) does not count.
+
+What was last seen of each container that ran (running, stopped on request, ended and how) is
+in the main database, by the container's ID, and written as soon as an event changes it:
+Marineris may be the next to stop. A container that ran and no longer does, without an event
+that tells how it ended, is inspected after two minutes for its exit code. One that was never
+seen running is left alone.
+
+The Suggestions of the Status dashboard are worked out when the page asks
 (`internal/api/notices.go`), and are not kept.
+
+### Sending them
+
+`alerts.Outbox` knows, for each Destination, which Alerts it was told of and what it has yet
+to be told (the table `alert_news`), and how the Destination does (`alert_destinations`). `internal/api/alert_sending.go` writes and sends it.
+
+- **What waits is what to say, not a text.** The message is written when it goes, with the
+  Alert and the settings as they are then. It survives a restart. When Marineris
+  stops, it gives the messages on their way five seconds to arrive; one cut short is sent again.
+- **After each round**, a Destination gets one message at most, a minute after the first thing
+  that waits and never sooner than a minute after the last one. It is sent apart from the
+  rounds, so a slow server holds up neither the watch nor another Destination.
+- **The end of an Alert** goes only where its opening was sent.
+- **What fails** has its own times to be tried again, up to an hour, and goes along with any other
+  message to that Destination. A rise, or the end of an Alert that was told, starts them again.
+- **A Destination that fails for an hour** is a finding of the next round, like a full disk: the
+  Alert "Sending fails", which is never sent to the Destination it is about. As there is one for
+  each, two broken ones do not answer each other.
+- **A reminder** is due a day after the oldest of what a Destination was last told, and holds all
+  of its open Alerts, so that the next ones come together.
+- **As for the Alerts, memory counts**: a full disk does not stop the sending.
 
 ## Networks
 
@@ -296,14 +368,29 @@ All networks except `edge` (Caddy's internet side), `crowdsec` (hub updates)
 and `outbound` are `internal: true`. Through `outbound`, Authelia reaches the SMTP
 server of the Server e-mail, and Marineris:
 
-- the APIs of the DNS providers, and the SMTP server for test e-mails;
+- the APIs of the DNS providers, and the SMTP server for the Alerts and the test e-mails;
 - the servers of remote icons and the dashboard-icons CDN;
 - the registries of the images your stacks use, and the servers they name to give an
   anonymous token (`internal/registry`);
-- GitHub, for the latest version of Marineris (`internal/release`).
+- GitHub, for the latest version of Marineris (`internal/release`);
+- the webhooks that Administrators added, and the Heartbeat (`internal/webhooks`).
 
 Icons, registries and GitHub are asked through `internal/publichttp`, which connects to
-public addresses only.
+public addresses only. Webhooks go through `internal/outbound`, which knows three kinds of
+addresses ([ADR 0009](adr/0009-a-webhook-goes-to-one-of-three-kinds-of-addresses.md)):
+
+| Kind | How it is reached | Who chooses it |
+|---|---|---|
+| The internet | HTTPS, public addresses only, and none of Docker's networks | any Administrator |
+| A route of this server, on and Public | HTTPS, straight to Caddy, with a verified certificate | any Administrator |
+| The local network or a VPN | HTTP or HTTPS, private addresses that are none of Docker's | the Owner |
+
+The networks of Docker are asked for before each message to the local network, and once a
+minute by the watch: the last list is used while Docker does not answer.
+
+The Heartbeat follows the same rules, but no route of this server is accepted: it would
+stop with it. Marineris calls its address every minute, only if a round of the watch ended
+within the last two minutes (`internal/api/heartbeat.go`).
 
 Your applications join `marineris-apps`, shared only with Caddy; the stack policy
 refuses your stacks the other networks of Marineris, and the names its containers
@@ -356,7 +443,7 @@ Docker 24 (tried: 2.29) refuses a file that uses it.
 
 When CrowdSec cannot be used, the CrowdSec page and the Status dashboard say why: it does
 not answer, takes too long, or refuses the account (`internal/api/crowdsec_health.go`).
-The Status dashboard gives it two seconds. A `compose.yml` older than 0.2.6 is not a
+The Status dashboard does so once it has lasted two minutes, unless CrowdSec is turned off. A `compose.yml` older than 0.2.6 is not a
 failure: Marineris is not told about the network (`MARINERIS_CROWDSEC_SIDE`), or
 CrowdSec's container does not mount `/run/marineris`. The page then says what to
 update, and Trusted addresses are refused, since nothing would apply them.

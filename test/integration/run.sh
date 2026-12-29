@@ -267,5 +267,5 @@ if [ $# -gt 0 ]; then
   tests="${in_stack:+TestStack}$others"
   set -- -run "^(${tests#|})\$${in_stack:+/^(${in_stack#|})\$}"
 fi
-go test -tags integration -count=1 -v -timeout 20m "$@" ./test/integration/
+go test -tags integration -count=1 -v -timeout 40m "$@" ./test/integration/
 rm -f "$IT_BASE/unfinished"

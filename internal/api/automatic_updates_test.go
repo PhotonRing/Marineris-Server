@@ -483,6 +483,7 @@ func TestAStopBetweenTwoStacksStartsNothingMore(t *testing.T) {
 // on the Status dashboard then on the page of the stack.
 func (n *nights) noticed(c *client, stack string) string {
 	n.t.Helper()
+	n.rounds()
 	var out []string
 	for _, f := range noticesIn(n.t, c, "alerts") {
 		if f["code"] != codeAutomaticUpdateFailed {
@@ -577,6 +578,7 @@ func TestAFailureIsToldUntilAnAdministratorClosesIt(t *testing.T) {
 	n.night()
 	n.wantNoticed("another image that fails", told)
 	mustDo(t, n.admin, "DELETE", "/api/stacks/blog", nil)
+	n.rounds()
 	if raw := string(mustDo(t, n.admin, "GET", "/api/overview", nil).Raw); strings.Contains(raw, "blog") {
 		t.Errorf("deleted: %s", raw)
 	}

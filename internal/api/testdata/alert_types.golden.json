@@ -1,0 +1,74 @@
+{
+ "types": [
+  {
+   "id": "service_stopped",
+   "name": "Service stopped",
+   "opens": "A service ended by itself with an error, and is still down two minutes later.",
+   "on": true
+  },
+  {
+   "id": "service_looping",
+   "name": "Service restarting in a loop",
+   "opens": "A service ended by itself three times within ten minutes.",
+   "on": true
+  },
+  {
+   "id": "service_unhealthy",
+   "name": "Service unhealthy",
+   "opens": "The health check of a service has failed for two minutes.",
+   "on": true
+  },
+  {
+   "id": "disk_full",
+   "name": "Disk nearly full",
+   "opens": "A disk reaches the threshold.",
+   "on": true
+  },
+  {
+   "id": "memory_full",
+   "name": "Memory nearly full",
+   "opens": "The memory is above the threshold, on average over ten minutes.",
+   "on": true
+  },
+  {
+   "id": "certificate_late",
+   "name": "Certificate renewal late",
+   "opens": "A certificate should have been renewed: less than a sixth of its lifetime is left.",
+   "on": true
+  },
+  {
+   "id": "component_down",
+   "name": "Component down",
+   "opens": "Docker, Caddy, Authelia, Valkey or CrowdSec has not answered for two minutes.",
+   "on": true
+  },
+  {
+   "id": "configuration",
+   "name": "Configuration not applied",
+   "opens": "A change of Caddy or Authelia failed, an Override is suspended, or Caddy is not on the apps network.",
+   "on": true
+  },
+  {
+   "id": "dns_profile",
+   "name": "DNS profile test failed",
+   "opens": "The last test of a DNS profile failed.",
+   "on": true
+  },
+  {
+   "id": "automatic_update_failed",
+   "name": "Automatic update failed",
+   "opens": "The last Automatic update of a stack failed.",
+   "on": true
+  },
+  {
+   "id": "sending_fails",
+   "name": "Sending fails",
+   "opens": "Nothing has got through to a Destination of the Alerts for an hour. The others are told.",
+   "on": true
+  }
+ ],
+ "percent_limits": {
+  "min": 50,
+  "max": 99
+ }
+}

@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { get, post, del, describe } from '../lib/api.js';
   import { containerMetricsAddress, readContainerAddress } from '../lib/containeraddress.js';
+  import { isUp } from '../lib/containerstate.js';
   import { navigate, path } from '../lib/router.js';
   import { metricsAddress } from '../lib/stackaddress.js';
   import { toast } from '../lib/state.svelte.js';
@@ -132,7 +133,7 @@
             <td>{c.stack || ''}{#if c.update_running}{' '}<span class="badge" title={updatingTitle}>Update running</span>{/if}</td>
             <td class="right">
               <div class="row nowrap end">
-                {#if c.state === 'running'}
+                {#if isUp(c)}
                   <button class="small" disabled={!!busy || c.update_running} onclick={() => act(c, 'restart')}>Restart</button>
                   {#if !c.system}<button class="small" disabled={!!busy || c.update_running} onclick={() => act(c, 'stop')}>Stop</button>{/if}
                 {:else}

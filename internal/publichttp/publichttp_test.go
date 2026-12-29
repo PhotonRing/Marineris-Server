@@ -62,6 +62,36 @@ func TestInternalAddressesAreRefused(t *testing.T) {
 	resp.Body.Close()
 }
 
+func TestTheRefusedRangesAreNotReached(t *testing.T) {
+	url, roots, addr := server(t, func(http.ResponseWriter, *http.Request) {})
+	var ranges []netip.Prefix
+	c := NewTestClientRefusing(time.Second, func() []netip.Prefix { return ranges }, roots, addr)
+	get := func() error {
+		resp, err := c.Get(url)
+		if err == nil {
+			resp.Body.Close()
+			c.CloseIdleConnections()
+		}
+		return err
+	}
+	if err := get(); err != nil {
+		t.Errorf("without any: %v", err)
+	}
+	ranges = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+	if err := get(); !errors.Is(err, ErrNotPublic) {
+		t.Errorf("of a refused range: %v", err)
+	}
+	ranges = []netip.Prefix{netip.MustParsePrefix("2001:db8:1::/64"), netip.MustParsePrefix("203.0.113.0/24")}
+	for ip, want := range map[string]bool{
+		"2001:db8:1::2": true, "2001:db8:1::2%eth0": true, "203.0.113.9": true, "::ffff:203.0.113.9": true, "64:ff9b::203.0.113.9": true,
+		"2001:db8:2::2": false, "203.0.114.9": false,
+	} {
+		if got := within(ranges, reached(netip.MustParseAddr(ip))); got != want {
+			t.Errorf("%s: refused %v, want %v", ip, got, want)
+		}
+	}
+}
+
 func TestRedirects(t *testing.T) {
 	url, roots, addr := server(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

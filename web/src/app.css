@@ -135,6 +135,18 @@ pre {
   object-fit: contain;
   border-radius: 6px;
 }
+.brand-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+.brand-line .brand {
+  min-width: 0;
+}
+.brand-line .narrow-only {
+  flex: none;
+  margin-top: 0.4rem;
+}
 .brand-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -777,12 +789,31 @@ dialog::backdrop {
   background: transparent;
   color: var(--muted);
 }
-.tabs button.active {
+/* A tab with an address of its own. */
+.tabs a {
+  padding: 0.5rem 0.9rem;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-weight: 500;
+  text-decoration: none;
+}
+.tabs a:hover {
+  color: var(--text);
+}
+.tabs :is(button, a).active {
   color: var(--text);
   border-bottom-color: var(--accent);
 }
 
+@media (min-width: 861px) {
+  .narrow-only {
+    display: none;
+  }
+}
 @media (max-width: 860px) {
+  .wide-only {
+    display: none;
+  }
   .shell {
     grid-template-columns: 1fr;
   }

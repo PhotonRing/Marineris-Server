@@ -7,6 +7,7 @@
   import Modal from '../components/Modal.svelte';
 
   let domains = $state([]);
+  let loaded = $state(false);
   let profiles = $state([]);
   let certs = $state(null);
   let error = $state('');
@@ -18,6 +19,7 @@
   async function load() {
     try {
       [domains, profiles] = await Promise.all([get('/api/domains'), get('/api/dns/profiles')]);
+      loaded = true;
     } catch (err) {
       error = describe(err);
     }
@@ -92,7 +94,7 @@
 
   function certBadge(c) {
     if (!c.ok) return 'error';
-    if (c.staging || c.days_left < 14) return 'warn';
+    if (c.staging || c.late) return 'warn';
     return 'ok';
   }
 </script>
@@ -120,7 +122,7 @@
               <td><div class="row end"><button class="small" onclick={() => edit(d)}>Edit</button><button class="small danger" onclick={() => remove(d)}>Remove</button></div></td>
             </tr>
           {:else}
-            <tr><td colspan="4" class="muted">No domains yet.</td></tr>
+            {#if loaded || !error}<tr><td colspan="4" class="muted">{loaded ? 'No domains yet.' : 'Loading…'}</td></tr>{/if}
           {/each}
         </tbody>
       </table>
@@ -145,6 +147,7 @@
                 <td class="mono small">{c.host}</td>
                 <td>
                   <span class="badge {certBadge(c)}">{c.ok ? (c.staging ? 'staging' : 'valid') : 'problem'}</span>
+                  {#if c.ok && c.late}<span class="badge warn">renewal late</span>{/if}
                   {#if c.wildcard}<span class="badge">wildcard</span>{/if}
                   {#if c.error}<div class="small muted">{c.error}</div>{/if}
                 </td>

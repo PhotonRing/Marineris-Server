@@ -33,10 +33,10 @@ func containersState(cs []docker.Container) string {
 	if len(cs) == 0 {
 		return stateNotDeployed
 	}
-	running := 0
+	running := 0 // or about to: Docker starts again those that end
 	state := stateRunning
 	for _, c := range cs {
-		if c.State == "running" {
+		if c.State == "running" || c.State == "restarting" {
 			running++
 		}
 		switch {
@@ -94,6 +94,8 @@ type stackSummary struct {
 	// AutomaticFailure is the last Automatic update that failed, until it is closed
 	// or an Update succeeds; null without one.
 	AutomaticFailure *updateView `json:"automatic_failure"`
+	// Alerts is its mark, absent without an open Alert about it.
+	Alerts *stackMark `json:"alerts,omitempty"`
 	// UpdateAvailable: one of the services has an Update available.
 	UpdateAvailable bool      `json:"update_available"`
 	LastCheck       checkView `json:"last_check"`
@@ -252,6 +254,11 @@ func (s *Server) handleStackServices(w http.ResponseWriter, r *http.Request, rc 
 			sum.AutomaticFailure = viewUpdate(u)
 		}
 	}
+	marks, err := s.stackMarks(ctx)
+	if err != nil {
+		return err
+	}
+	sum.Alerts = marks[st.Name]
 	sum.UpdateProblem = s.updateProblem(ctx)
 	if err := s.showAutomatic(ctx, rc, st, &sum); err != nil {
 		return err
@@ -730,11 +737,12 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 	if next.FormerVolumes, err = s.Stacks.FormerVolumes(ctx, s.asStored(st), mayHaveVolumes); err != nil {
 		return dockerErr(err)
 	}
+	defer s.services.Changing(newName)()
 	// Without a container too: a stopped stack still has volumes to take along.
 	if err := s.Stacks.Move(ctx, oldName, newName); err != nil {
 		return dockerErr(err)
 	}
-	rerouted, err := s.Store.RenameStack(ctx, st, &next, follow)
+	rerouted, err := s.renameStack(ctx, st, &next, follow)
 	if err != nil {
 		// It keeps its name: so does what its next deployment needs.
 		if berr := s.Stacks.Move(ctx, newName, oldName); berr != nil {
