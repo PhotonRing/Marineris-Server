@@ -25,6 +25,8 @@ rejected-configuration 1
 server-email 3
 webhooks 27
 alerts-sent 208
+service-alerts 112
+service-troubles 42
 portal-from-apps 11
 visitors-hub 45
 overview-audit 1
