@@ -4,6 +4,8 @@
   import { formOf, serviceOptions, settingsBody, thresholdHelp, thresholds } from '../lib/alertsettings.js';
   import { formError } from '../lib/formerror.svelte.js';
   import { toast } from '../lib/state.svelte.js';
+  import AlertDestinations from './AlertDestinations.svelte';
+  import Heartbeat from './Heartbeat.svelte';
   import MultiSelect from './MultiSelect.svelte';
 
   const path = '/api/alerts/settings';
@@ -82,6 +84,8 @@
       <div class="field-error" role="alert">{error.of('left_out')}</div>
     </section>
 
+    <AlertDestinations {settings} bind:form wrong={error.of} />
+
     {#if error.general}<div class="alert error" role="alert">{error.general}</div>{/if}
     <button class="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
   </form>
@@ -91,6 +95,9 @@
 {:else}
   <p class="muted">Loading…</p>
 {/if}
+
+<!-- Apart from the form: its address is saved and called by itself. -->
+<div class="mt"><Heartbeat /></div>
 
 <style>
   .types {

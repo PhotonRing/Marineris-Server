@@ -1,8 +1,9 @@
 <script>
   import { onMount } from 'svelte';
-  import { get, post, del, describe } from '../lib/api.js';
+  import { get, post, put, del, describe } from '../lib/api.js';
   import { app, toast, registerPasskey } from '../lib/state.svelte.js';
   import { passkeysSupported } from '../lib/webauthn.js';
+  import { link } from '../lib/router.js';
   import Modal from '../components/Modal.svelte';
 
   let passkeys = $state([]);
@@ -123,6 +124,23 @@
       toast('Authenticator replaced');
     } catch (err) {
       toast(describe(err), 'error');
+    }
+  }
+
+  let savingEmails = $state(false);
+
+  async function chooseAlertEmails(e) {
+    const box = e.currentTarget;
+    savingEmails = true;
+    try {
+      const { alert_emails: on } = await put('/api/account/alert-emails', { on: box.checked });
+      app.session.alert_emails = on;
+      toast(on ? 'You get the Alerts by e-mail' : 'You no longer get the Alerts by e-mail');
+    } catch (err) {
+      box.checked = app.session.alert_emails;
+      toast(describe(err), 'error');
+    } finally {
+      savingEmails = false;
     }
   }
 
@@ -250,6 +268,24 @@
       <button onclick={revokeOthers}>Log out other sessions</button>
     </div>
   </div>
+
+  {#if app.session.rights?.administrator}
+    <div class="card">
+      <h2>Alerts</h2>
+      <label class="check">
+        <input type="checkbox" role="switch" checked={app.session.alert_emails} disabled={savingEmails} onchange={chooseAlertEmails} aria-describedby="alert-emails-help" />
+        Get the Alerts by e-mail
+      </label>
+      <p class="small muted" id="alert-emails-help">
+        {#if app.session.user.email}
+          Sent to {app.session.user.email}.
+        {:else}
+          You have no e-mail address. When no Administrator has one, the Alerts go to the address of the certificates.
+        {/if}
+        The <a href="/alerts/settings" use:link>Alert settings</a> say which Alerts are sent, and whether e-mail can go out.
+      </p>
+    </div>
+  {/if}
 </div>
 
 <Modal bind:open={codesOpen} title="New recovery codes">

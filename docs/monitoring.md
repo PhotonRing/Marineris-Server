@@ -6,6 +6,7 @@ the measurements.
 
 - [Where to look](#where-to-look)
 - [Choosing what opens an Alert](#choosing-what-opens-an-alert)
+- [Heartbeat: when the whole server is down](#heartbeat-when-the-whole-server-is-down)
 - [What is measured, and how to read it](#what-is-measured-and-how-to-read-it)
 - [How long it is kept](#how-long-it-is-kept)
 - [What it costs](#what-it-costs)
@@ -90,6 +91,26 @@ Nothing is sent when an Alert opens: there is no e-mail yet.
   short peak opens nothing. While nothing is measured, it neither opens nor closes.
 - **Services left out**, such as a test app: they never open an Alert of a service. One stays
   left out when you rename its stack, and is forgotten when you delete the stack.
+
+## Heartbeat: when the whole server is down
+
+Marineris cannot announce its own failure. An outside monitoring service can, such as
+[Healthchecks.io](https://healthchecks.io): Marineris calls it every minute, and it warns you
+when the calls stop.
+
+1. On the service, create a check that expects a call every minute, with a few minutes of
+   grace, and copy its address.
+2. In **Alerts** → **Settings** → **Heartbeat**, paste the address and choose **Save and
+   call**. Marineris asks you to confirm your identity, calls it at once and says how it went.
+
+The address uses HTTPS and is on the internet. It cannot be a route of this server, which
+would stop with it. The Owner can also choose a machine of the local network, over HTTP if
+needed. The address is encrypted: only its scheme and its host are shown.
+
+The card shows the last success and the last failure. A failed call opens no Alert: the
+outside service is the one that warns. The calls also stop when Marineris runs but has not
+finished checking the server for two minutes. They go on while Docker is down, which has its
+own Alert.
 
 ## What is measured, and how to read it
 

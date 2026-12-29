@@ -25,6 +25,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/photonring/marineris-server/internal/alerts"
@@ -246,6 +247,8 @@ type Server struct {
 	// their way (alert_sending.go).
 	outbox  *alerts.Outbox
 	sending sync.WaitGroup
+	// watchEnded is when the last round of watch ended; nil before the first one.
+	watchEnded atomic.Pointer[time.Time]
 	// memory follows the memory for watch (watch_memory.go).
 	memory memoryWatch
 	// components looks after Marineris's own components (watch_components.go).

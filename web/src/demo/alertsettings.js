@@ -12,13 +12,22 @@ const TYPES = [
   ['dns_profile', 'DNS profile test failed', 'The last test of a DNS profile failed.'],
   ['automatic_update_failed', 'Automatic update failed', 'The last Automatic update of a stack failed.'],
 ].map(([id, name, opens]) => ({ id, name, opens }));
+const DESTINATIONS = [{ id: 'email', name: 'E-mail' }];
 const LIMITS = { min: 50, max: 99 };
 
 // closeUnwanted closes the open Alerts of the types that are off.
 export function alertSettings({ db, ok, fail, audit, unconfirmed, closeUnwanted }) {
-  db.alertSettings ??= { off: [], disk_percent: 90, memory_percent: 95, left_out: [] };
+  db.alertSettings ??= { off: [], disk_percent: 90, memory_percent: 95, left_out: [], critical_to: ['email'], warning_to: ['email'] };
   const refuse = (field, why) => fail(400, 'invalid', `${field}: ${why}`, { field });
   const idOf = (c) => (c.stack && c.service ? `${c.stack}/${c.service}` : c.name);
+
+  // Nothing is ever sent: there is no last success.
+  function email() {
+    const admins = db.users.filter((u) => !u.disabled && u.groups.includes('admins') && u.email);
+    const recipients = admins.filter((u) => u.id !== db.user.id || db.session?.alert_emails !== false).length;
+    const problem = !db.email ? 'no_server_email' : recipients ? undefined : 'all_opted_out';
+    return { problem, recipients: problem ? 0 : recipients, to_certificates: false, last_success_at: null };
+  }
 
   function view() {
     const { off, ...st } = db.alertSettings;
@@ -27,14 +36,17 @@ export function alertSettings({ db, ok, fail, audit, unconfirmed, closeUnwanted 
       const [stack, name] = id.includes('/') ? id.split('/') : ['', id];
       return { id, stack, name, gone: !there.has(id) };
     });
-    return { ...st, types: TYPES.map((t) => ({ ...t, on: !off.includes(t.id) })), percent_limits: LIMITS, services, services_known: true };
+    return { ...st, types: TYPES.map((t) => ({ ...t, on: !off.includes(t.id) })), percent_limits: LIMITS, services, services_known: true, destinations: DESTINATIONS, email: email() };
   }
 
+  const names = (ids) => ids.map((id) => DESTINATIONS.find((d) => d.id === id).name).join(', ') || 'web interface only';
   const texts = (st) => [
     ...TYPES.map((t) => [t.name, st.off.includes(t.id) ? 'off' : 'on']),
     ['disk threshold', `${st.disk_percent} %`],
     ['memory threshold', `${st.memory_percent} %`],
     ['services left out', st.left_out.join(', ') || 'none'],
+    ['critical Alerts sent to', names(st.critical_to)],
+    ['warnings sent to', names(st.warning_to)],
   ];
 
   return {
@@ -55,6 +67,11 @@ export function alertSettings({ db, ok, fail, audit, unconfirmed, closeUnwanted 
           if (b[field] === undefined) continue;
           if (!(b[field] >= LIMITS.min && b[field] <= LIMITS.max)) return refuse(field, `must be between ${LIMITS.min} and ${LIMITS.max} %`);
           next[field] = b[field];
+        }
+        for (const field of ['critical_to', 'warning_to']) {
+          if (!b[field]) continue;
+          if (b[field].some((id) => !DESTINATIONS.some((d) => d.id === id))) return refuse(field, 'must be among those offered: open this page again');
+          next[field] = [...new Set(b[field])].sort();
         }
         if (b.left_out) {
           const known = view().services.map((s) => s.id);

@@ -121,6 +121,7 @@ export function seed() {
       method: 'passkey', step_up_ok: true, user: admin,
       rights: { administrator: true, proxy_admin: false, owner: true },
       password_policy: { min_length: 12, min_score: 0 },
+      alert_emails: true,
     },
     authelia: { ...AUTHELIA },
     email: null, // no Server e-mail

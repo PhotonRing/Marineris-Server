@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { failuresOnThePage, oldComposeOnThePage } from './crowdsec-health.js';
-import { alertHistoryByPage, alertSettingsOnThePage, bellOnEveryPage, openAlertsOnThePage } from './alerts.js';
+import { alertHistoryByPage, alertSettingsOnThePage, bellOnEveryPage, heartbeatOnThePage, openAlertsOnThePage } from './alerts.js';
 import { eachPartLoadsByItself } from './status-parts.js';
 import { updatesNeedTheNewCompose } from './updates-old-compose.js';
 import { updateResults, updateThroughSilence } from './updates-states.js';
@@ -482,6 +482,7 @@ test('the Alert settings are saved', async ({ page }) => {
   const problems = watchConsole(page);
   await login(page);
   await alertSettingsOnThePage(page);
+  await heartbeatOnThePage(page);
   expect(problems).toEqual([]);
 });
 

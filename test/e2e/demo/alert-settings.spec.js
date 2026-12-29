@@ -42,6 +42,13 @@ for (const width of [1280, 390]) {
     await services.press('Enter');
     await services.press('Escape');
     await expect(form.getByRole('list', { name: 'Chosen: Services left out' }).getByRole('listitem')).toHaveCount(1);
+    // Where the Alerts go: e-mail for both at first, though this server has none.
+    const chosen = (level) => form.getByRole('list', { name: `Chosen: ${level}` }).getByRole('listitem');
+    await expect(chosen('Critical Alerts')).toHaveText(['E-mail']);
+    await expect(form).toContainText('No e-mail can go out: this server has no Server e-mail.');
+    await form.getByRole('group', { name: 'Warnings' }).getByRole('button', { name: 'Remove E-mail' }).click();
+    await expect(chosen('Warnings')).toHaveCount(0);
+    await expect(form.getByRole('combobox', { name: 'Warnings' })).toHaveAttribute('placeholder', 'Web interface only');
     await type('Automatic update failed').uncheck();
     await save();
     await expect(saved).toBeVisible();
@@ -64,7 +71,28 @@ for (const width of [1280, 390]) {
     await expect(type('Automatic update failed')).not.toBeChecked();
     await expect(form.getByRole('list', { name: 'Chosen: Services left out' })).toContainText('of papers');
     const [last] = await call(page, 'GET', '/api/audit').then((all) => all.filter((a) => a.action === 'alert.settings'));
-    expect(last.details).toMatch(/^Memory nearly full: on → off; Automatic update failed: on → off; disk threshold: 90 % → 85 %; services left out: none → documents\//);
+    expect(last.details).toMatch(/^Memory nearly full: on → off; Automatic update failed: on → off; disk threshold: 90 % → 85 %; services left out: none → documents\/.*; warnings sent to: E-mail → web interface only$/);
+    expect(problems).toEqual([]);
+  });
+}
+
+for (const width of [1280, 390]) {
+  test(`an Administrator turns the Alerts by e-mail off in their Account, at ${width} px`, async ({ page }) => {
+    const problems = watch(page);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('./#/account');
+    const choice = page.getByRole('switch', { name: 'Get the Alerts by e-mail' });
+    await expect(choice).toBeChecked();
+    await expect(choice).toHaveAccessibleDescription(/Sent to admin@mars\.example\./);
+    await choice.click();
+    await expect(page.getByText('You no longer get the Alerts by e-mail')).toBeVisible();
+    await expect(choice).not.toBeChecked();
+    await fits(page);
+    await shot(page, 'account-alert-emails');
+    // Kept on the other pages, and on the way back.
+    await page.goto('./#/alerts');
+    await page.goto('./#/account');
+    await expect(choice).not.toBeChecked();
     expect(problems).toEqual([]);
   });
 }

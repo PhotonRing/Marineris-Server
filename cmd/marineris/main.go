@@ -299,6 +299,7 @@ func serve() error {
 		UI:               webui.Handler(a.cfg.BrandingDir),
 	})
 	go srv.FollowDocker(ctx)
+	go srv.KeepHeartbeat(ctx)
 	history.Start() // srv follows the rounds
 
 	if err := srv.ResumeUpdates(ctx); err != nil {

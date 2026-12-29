@@ -87,10 +87,15 @@ func (s *Server) handleWebhookList(w http.ResponseWriter, r *http.Request, rc *r
 // webhookRequest is what the form sends. When a webhook is changed, an address
 // or a token that is absent stays as it is; an empty token removes it.
 type webhookRequest struct {
-	Name    string  `json:"name"`
-	Format  string  `json:"format"`
+	Name   string `json:"name"`
+	Format string `json:"format"`
+	addressRequest
+	Token *string `json:"token"`
+}
+
+// addressRequest is the address of a webhook or of the Heartbeat.
+type addressRequest struct {
 	Address *string `json:"address"`
-	Token   *string `json:"token"`
 	// Local: the address is on the local network. The Owner's choice.
 	Local *bool `json:"local"`
 }
@@ -111,7 +116,7 @@ func readWebhook(r *http.Request) (webhookRequest, webhooks.Format, error) {
 	return req, f, nil
 }
 
-// errLocalWebhook: someone else than the Owner adds or changes a webhook of the
+// errLocalWebhook: someone else than the Owner adds or changes an address of the
 // local network.
 var errLocalWebhook = errors.New("only the Owner adds or changes a webhook on the local network")
 
@@ -131,7 +136,7 @@ func (s *Server) webhookContext(r *http.Request, rc *reqCtx) (c webhookContext, 
 
 // place sets the address of next and its kind, which only a request that names
 // one of the two changes: a route that is off for now stays a route.
-func (req webhookRequest) place(c webhookContext, next *webhooks.Target) error {
+func (req addressRequest) place(c webhookContext, next *webhooks.Target) error {
 	wasLocal := next.Place == outbound.LocalNetwork
 	local := wasLocal
 	if req.Local != nil {
@@ -266,26 +271,14 @@ func (s *Server) handleWebhookChange(w http.ResponseWriter, r *http.Request, rc 
 // webhookDiff says what changed, for the audit log: of the address and the
 // token, only that they did.
 func webhookDiff(before, after store.Webhook, from, to webhooks.Target) string {
-	_, was := from.Shown()
-	_, host := to.Shown()
-	out := []string{host}
-	if was != "" && was != host {
-		out[0] = was + " → " + host
-	}
+	out := []string{hostDiff(from, to)}
 	if before.Name != after.Name {
 		out = append(out, "name: "+before.Name+" → "+after.Name)
 	}
 	if before.Format != after.Format {
 		out = append(out, "format: "+before.Format+" → "+after.Format)
 	}
-	if from.Address != to.Address {
-		out = append(out, "address changed")
-	}
-	if was, is := from.Place == outbound.LocalNetwork, to.Place == outbound.LocalNetwork; is && !was {
-		out = append(out, "now on the local network")
-	} else if was && !is {
-		out = append(out, "no longer on the local network")
-	}
+	out = append(out, addressDiff(from, to)...)
 	switch {
 	case from.Token == to.Token:
 	case to.Token == "":
@@ -294,6 +287,29 @@ func webhookDiff(before, after store.Webhook, from, to webhooks.Target) string {
 		out = append(out, "token changed")
 	}
 	return strings.Join(out, "; ")
+}
+
+// hostDiff is the host, with the former one when it changed.
+func hostDiff(from, to webhooks.Target) string {
+	_, was := from.Shown()
+	_, host := to.Shown()
+	if was != "" && was != host {
+		return was + " → " + host
+	}
+	return host
+}
+
+func addressDiff(from, to webhooks.Target) []string {
+	var out []string
+	if from.Address != to.Address {
+		out = append(out, "address changed")
+	}
+	if was, is := from.Place == outbound.LocalNetwork, to.Place == outbound.LocalNetwork; is && !was {
+		out = append(out, "now on the local network")
+	} else if was && !is {
+		out = append(out, "no longer on the local network")
+	}
+	return out
 }
 
 func (s *Server) handleWebhookDelete(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {

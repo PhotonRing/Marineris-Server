@@ -350,7 +350,7 @@ server of the Server e-mail, and Marineris:
 - the registries of the images your stacks use, and the servers they name to give an
   anonymous token (`internal/registry`);
 - GitHub, for the latest version of Marineris (`internal/release`);
-- the webhooks that Administrators added (`internal/webhooks`).
+- the webhooks that Administrators added, and the Heartbeat (`internal/webhooks`).
 
 Icons, registries and GitHub are asked through `internal/publichttp`, which connects to
 public addresses only. Webhooks go through `internal/outbound`, which knows three kinds of
@@ -364,6 +364,10 @@ addresses ([ADR 0009](adr/0009-a-webhook-goes-to-one-of-three-kinds-of-addresses
 
 The networks of Docker are asked for before each message to the local network, and once a
 minute by the watch: the last list is used while Docker does not answer.
+
+The Heartbeat follows the same rules, but no route of this server is accepted: it would
+stop with it. Marineris calls its address every minute, only if a round of the watch ended
+within the last two minutes (`internal/api/heartbeat.go`).
 
 Your applications join `marineris-apps`, shared only with Caddy; the stack policy
 refuses your stacks the other networks of Marineris, and the names its containers

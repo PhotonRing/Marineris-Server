@@ -18,6 +18,7 @@ import { askRegistry, checkState, imageToRun, isPinned, refusedSchedule, schedul
 import { MEMORY_TOTAL, DISKS, PROCESSORS } from './usage.js';
 import { isUpdating } from '../lib/stackupdate.js';
 import { alertSettings } from './alertsettings.js';
+import { heartbeatRoutes } from './heartbeat.js';
 import { webhookRoutes } from './webhooks.js';
 import { sharedText, titleError, visibleTextError } from '../lib/titles.js';
 
@@ -990,6 +991,12 @@ const routes = [
   ['POST', '/api/account/recovery-codes', () => { audit('recovery_codes.regenerate', 'admin'); return ok({ recovery_codes: Array.from({ length: 10 }, code) }); }],
   ['POST', '/api/account/totp/begin', () => ok({ totp_secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', otpauth_uri: 'otpauth://totp/Marineris:admin?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Marineris', qr: QR })],
   ['POST', '/api/account/totp/finish', () => { audit('totp.change', 'admin'); return ok({ ok: true }); }],
+  ['PUT', '/api/account/alert-emails', (p, b) => {
+    if (typeof b.on !== 'boolean') return fail(400, 'invalid', 'on: is required', { field: 'on' });
+    if (db.session.alert_emails !== b.on) audit('account.alert_emails', 'admin', b.on ? 'on' : 'off');
+    db.session.alert_emails = b.on;
+    return ok({ alert_emails: b.on });
+  }],
   ['POST', '/api/account/sessions/revoke-others', () => ok({ ok: true })],
 
   ['GET', '/api/hub', () => ok(hub())],
@@ -1447,6 +1454,7 @@ const routes = [
   ['GET', '/api/config/authelia/settings', () => ok({ settings: db.authelia, limits: AUTHELIA_LIMITS })],
   ['PUT', '/api/config/authelia/settings', (p, b) => saveAuthelia(b)],
   ...alerting.routes,
+  ...heartbeatRoutes({ db, ok, fail, notFound, audit, unconfirmed }),
   ...webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newID: () => nextId++ }),
   ...emailRoutes({ db, ok, fail, notFound, audit, applied }),
   ...shield.routes,
