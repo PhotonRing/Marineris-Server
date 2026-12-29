@@ -33,7 +33,7 @@
             <li>
               <div class="spread">
                 <span class="mono small host">{c.host}</span>
-                <span class="badge {c.ok ? 'warn' : 'error'}">{c.ok ? 'ends soon' : 'problem'}</span>
+                <span class="badge {c.ok ? 'warn' : 'error'}">{c.ok ? 'renewal late' : 'problem'}</span>
               </div>
               {#if c.error}<div class="small">{c.error}</div>{/if}
               {#if hasEnd(c)}

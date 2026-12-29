@@ -58,6 +58,9 @@ func (s *Server) watch(ctx context.Context, taken measurements.Taken) {
 	}
 	s.findConfiguration(ctx, taken.DockerErr == nil, found)
 	s.findDNSProfiles(ctx, found)
+	if certificates, judged := s.lateCertificates(taken.At); judged {
+		found[kindCertificate] = certificates
+	}
 	s.tell(ctx, s.alerts.Round(ctx, taken.At, found))
 	s.followAutomaticFailures(ctx, taken.At)
 	s.watchComponents(ctx, taken)

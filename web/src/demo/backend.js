@@ -175,7 +175,7 @@ function certificates() {
   const staging = db.settings.acme_staging;
   return [...hosts].sort().map((host) => {
     const d = db.domains.find((x) => host === x.name || host.endsWith('.' + x.name));
-    if (!d) return { host, ok: false, days_left: 0, staging: false, wildcard: false, trusted: false, error: 'no certificate served' };
+    if (!d) return { host, ok: false, days_left: 0, late: false, staging: false, wildcard: false, trusted: false, error: 'no certificate served' };
     const wildcard = d.wildcard && d.dns_profile_id && host !== d.name && host.split('.').length === d.name.split('.').length + 1;
     const issued = new Date(Date.now() - 20 * 86400000);
     return {
@@ -183,7 +183,7 @@ function certificates() {
       issuer: staging ? '(STAGING) Ersatz Edamame E1' : "Let's Encrypt E6",
       dns_names: wildcard ? [d.name, '*.' + d.name] : [host],
       not_before: issued.toISOString(), not_after: new Date(issued.getTime() + 90 * 86400000).toISOString(),
-      days_left: 69, staging, wildcard: !!wildcard, trusted: !staging,
+      days_left: 69, late: false, staging, wildcard: !!wildcard, trusted: !staging,
     };
   });
 }

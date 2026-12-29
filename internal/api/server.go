@@ -240,6 +240,9 @@ type Server struct {
 	// what changes them, so that an Alert never comes from an older one.
 	failuresMu sync.Mutex
 
+	// certificates checks them for watch (watch_certificates.go).
+	certificates certificateWatch
+
 	// detections holds what CrowdSec noticed lately (detections.go).
 	detections *detectionCache
 
@@ -299,6 +302,7 @@ func New(d Deps) *Server {
 	s.detections = newDetectionCache()
 	s.alerts = alerts.New(d.Store, d.Log)
 	s.components.wait = componentWait
+	s.certificates.checked = make(chan certificateCheck, 1)
 	if d.Measurements != nil {
 		d.Measurements.Follow(s.watch)
 	}

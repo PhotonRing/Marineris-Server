@@ -98,6 +98,12 @@ func sayAlert(a store.Alert) (message, link string) {
 		return "DNS profile \"" + a.Subject + "\" failed its last test.", "/dns"
 	case kindAutomaticUpdate:
 		return "The last Automatic update of the stack " + a.Subject + " failed.", "/stacks/" + a.Subject
+	case kindCertificate:
+		ends := a.Figures.Ends.Format("2 January 2006")
+		if a.Figures.Expired {
+			return fmt.Sprintf("The certificate of %s was not renewed: it expired on %s.", a.Subject, ends), "/domains"
+		}
+		return fmt.Sprintf("The certificate of %s should have been renewed: it ends on %s.", a.Subject, ends), "/domains"
 	}
 	return a.Type + ": " + a.Subject, ""
 }

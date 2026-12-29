@@ -92,7 +92,7 @@
 
   function certBadge(c) {
     if (!c.ok) return 'error';
-    if (c.staging || c.days_left < 14) return 'warn';
+    if (c.staging || c.late) return 'warn';
     return 'ok';
   }
 </script>
@@ -145,6 +145,7 @@
                 <td class="mono small">{c.host}</td>
                 <td>
                   <span class="badge {certBadge(c)}">{c.ok ? (c.staging ? 'staging' : 'valid') : 'problem'}</span>
+                  {#if c.ok && c.late}<span class="badge warn">renewal late</span>{/if}
                   {#if c.wildcard}<span class="badge">wildcard</span>{/if}
                   {#if c.error}<div class="small muted">{c.error}</div>{/if}
                 </td>
