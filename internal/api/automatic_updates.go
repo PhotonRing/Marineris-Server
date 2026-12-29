@@ -132,13 +132,8 @@ func (s *Server) handleAutomaticFailureClose(w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		return err
 	}
-	closed, err := s.Store.CloseAutomaticFailure(r.Context(), st.Name, req.StartedAt)
-	if err != nil {
+	if err := s.closeAutomaticFailure(r, rc, st.Name, req.StartedAt); err != nil {
 		return err
-	}
-	if closed {
-		s.followAutomaticFailures(r.Context(), time.Now())
-		s.audit(r, rc, "stack.automatic_failure.close", st.Name, true, "")
 	}
 	return ok(w, map[string]bool{"ok": true})
 }

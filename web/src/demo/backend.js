@@ -200,7 +200,45 @@ function openAlerts() {
     }),
     ...db.profiles.filter((p) => p.last_test_at && !p.last_test_ok).map((p) => warning(`dns-${p.id}`, p.last_test_at, `DNS profile "${p.name}" failed its last test.`, '/dns')),
   ];
+  for (const a of alerts) {
+    const muted = db.mutedAlerts[a.id];
+    // Another one of the same subject is not muted.
+    if (muted?.opened_at === a.opened_at) Object.assign(a, { muted_by: muted.by, muted_at: muted.at });
+  }
   return alerts.sort((a, b) => (b.level === 'critical') - (a.level === 'critical') || b.opened_at.localeCompare(a.opened_at));
+}
+
+// The failed Automatic update of a stack that the page showed, closed by hand with
+// its Alert.
+function closeFailure(s, startedAt) {
+  if (s.automatic_failure?.started_at !== startedAt) return;
+  const { id, opened_at, muted_by } = openAlerts().find((a) => a.update === s.automatic_failure);
+  db.closedAlerts.unshift({ id, type: 'automatic_update_failed', title: 'Automatic update failed', subject: s.name, level: 'warning', opened_at, closed_at: iso(), why: 'by_hand', closed_by: 'admin', muted_by, link: `/stacks/${s.name}` });
+  delete s.automatic_failure;
+  audit('stack.automatic_failure.close', s.name);
+}
+
+// Mutes an open Alert, or no longer.
+const mute = (muting) => (p) => {
+  const a = openAlerts().find((x) => x.id === p.id);
+  if (!a) return notOpen();
+  if (muting !== !!a.muted_by) {
+    if (muting) db.mutedAlerts[a.id] = { by: 'admin', at: iso(), opened_at: a.opened_at };
+    else delete db.mutedAlerts[a.id];
+    audit(`alert.${muting ? '' : 'un'}mute`, a.message);
+  }
+  return ok({ ok: true });
+};
+const notOpen = () => fail(404, 'not_open', 'this Alert is no longer open');
+
+const ALERTS_PER_PAGE = 50;
+function alertHistory(p, b, q) {
+  const total = db.closedAlerts.length;
+  const pages = Math.max(1, Math.ceil(total / ALERTS_PER_PAGE));
+  const page = Math.min(+(q.get('page') || 1), pages);
+  const alerts = db.closedAlerts.slice((page - 1) * ALERTS_PER_PAGE, page * ALERTS_PER_PAGE)
+    .map((a) => ({ ...a, link: a.link.startsWith('/stacks/') && !db.stacks.some((s) => a.link === `/stacks/${s.name}`) ? '' : a.link }));
+  return ok({ alerts, total, page, pages });
 }
 
 // The mark of a stack: how many Alerts are about it, and the most serious level.
@@ -229,7 +267,7 @@ function suggestions() {
 
 // What the bell shows.
 const bell = () => {
-  const alerts = openAlerts();
+  const alerts = openAlerts().filter((a) => !a.muted_by);
   return { count: alerts.length, critical: alerts.filter((a) => a.level === 'critical').length };
 };
 
@@ -970,6 +1008,16 @@ const routes = [
 
   ['GET', '/api/overview', () => ok(overview())],
   ['GET', '/api/alerts', () => ok({ alerts: openAlerts() })],
+  ['GET', '/api/alerts/history', alertHistory],
+  ['POST', '/api/alerts/{id}/mute', mute(true)],
+  ['POST', '/api/alerts/{id}/unmute', mute(false)],
+  ['POST', '/api/alerts/{id}/close', (p, b) => {
+    const a = openAlerts().find((x) => x.id === p.id);
+    if (!a) return notOpen();
+    if (!a.update) return fail(409, 'closes_by_itself', 'this Alert closes by itself once the problem ends: mute it instead');
+    closeFailure(db.stacks.find((s) => s.name === a.stack), b.started_at);
+    return ok({ ok: true });
+  }],
   ['GET', '/api/measurements/server', (p, b, q) => (knownPeriod(q.get('period')) ? ok(history.server(q.get('period'))) : unknownPeriod())],
   ['GET', '/api/measurements/services', (p, b, q) => {
     if (!knownPeriod(q.get('period'))) return unknownPeriod();
@@ -1283,10 +1331,7 @@ const routes = [
   ['POST', '/api/stacks/{name}/automatic-failure/close', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s) return notFound();
-    if (s.automatic_failure?.started_at === b.started_at) {
-      delete s.automatic_failure;
-      audit('stack.automatic_failure.close', s.name);
-    }
+    closeFailure(s, b.started_at);
     return ok({ ok: true });
   }],
   ['PUT', '/api/stacks/{name}/services/{service}/automatic', (p, b) => {

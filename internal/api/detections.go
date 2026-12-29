@@ -269,12 +269,9 @@ func (s *Server) handleDetectionList(w http.ResponseWriter, r *http.Request, _ *
 			return fieldError("address", err.Error())
 		}
 	}
-	page := 1
-	if v := q.Get("page"); v != "" {
-		var err error
-		if page, err = strconv.Atoi(v); err != nil || page < 1 {
-			return fieldError("page", "must be a number from 1")
-		}
+	page, err := askedPage(r)
+	if err != nil {
+		return err
 	}
 	routes, err := s.Store.ListRoutes(r.Context())
 	if err != nil {
@@ -308,9 +305,7 @@ func (s *Server) handleDetectionList(w http.ResponseWriter, r *http.Request, _ *
 			lastDay++
 		}
 	}
-	// A page that is no more is the last one.
-	pages := max(1, (len(found)+detectionsPerPage-1)/detectionsPerPage)
-	page = min(page, pages)
+	page, pages := pageOf(page, len(found), detectionsPerPage)
 	first := (page - 1) * detectionsPerPage
 	out := []detectionView{}
 	for _, k := range found[first:min(first+detectionsPerPage, len(found))] {
