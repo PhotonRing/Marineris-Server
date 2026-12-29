@@ -346,6 +346,7 @@ func (t *Tracker) Round(ctx context.Context, at time.Time, containers []docker.C
 	if err := t.load(ctx); err != nil {
 		return nil, err
 	}
+	t.setBack(at)
 	t.ask(ctx, at, containers)
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -398,6 +399,51 @@ func (t *Tracker) Round(ctx context.Context, at time.Time, containers []docker.C
 	}
 	slices.SortFunc(out, func(a, b alerts.Finding) int { return strings.Compare(a.Subject, b.Subject) })
 	return out, nil
+}
+
+// setBack brings what is later than a round back to its time: the clock was set
+// back, or it happened since the containers were listed.
+func (t *Tracker) setBack(at time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, l := range t.lives {
+		l.setBack(at)
+	}
+}
+
+func (l *life) setBack(at time.Time) {
+	// The ends keep their distances, as do the signals and the lack of memory that
+	// explain them.
+	var by time.Duration
+	for _, e := range l.ends {
+		by = max(by, e.at.Sub(at))
+	}
+	if l.end != nil {
+		by = max(by, l.end.at.Sub(at))
+	}
+	back := func(when *time.Time, by time.Duration) {
+		if !when.After(at) {
+			return
+		}
+		if *when = when.Add(-by); when.After(at) {
+			*when = at
+		}
+	}
+	for i := range l.ends {
+		back(&l.ends[i].at, by)
+	}
+	if l.end != nil {
+		back(&l.end.at, by)
+		back(&l.end.since, 0)
+	}
+	for signal, when := range l.signals {
+		back(&when, by)
+		l.signals[signal] = when
+	}
+	back(&l.exhausted, by)
+	for _, since := range []*time.Time{&l.started, &l.lost, &l.unhealthy, &l.wasUnhealthy} {
+		back(since, 0)
+	}
 }
 
 // asking is how long the questions of a round to Docker may take.

@@ -451,3 +451,94 @@ func TestThePastAlertsOfServicesAreNamedByType(t *testing.T) {
 		t.Errorf("%q, want %q", got, want)
 	}
 }
+
+// The clock is set back an hour, and the times that are later than now with it: a
+// wait begins again, and what happened keeps its order.
+func TestTheServicesAreWatchedAfterTheClockIsSetBack(t *testing.T) {
+	t.Parallel()
+	setBack := func(m *measured) { m.round(-time.Hour) }
+	for what, test := range map[string]func(*measured){
+		"it stopped": func(m *measured) {
+			m.ends("crash")
+			m.round(10 * time.Second)
+			setBack(m)
+			m.during(2*time.Minute - 10*time.Second)
+			m.wantAlerts("not two minutes yet")
+			m.round(10 * time.Second)
+			m.wantAlerts("two minutes later", webStopped+"3.")
+		},
+		"it runs again": func(m *measured) {
+			m.ends("crash")
+			m.during(3 * time.Minute)
+			m.starts()
+			m.round(10 * time.Second)
+			setBack(m)
+			m.wantAlerts("it only started", webStopped+"3.")
+			m.during(5 * time.Minute)
+			m.wantAlerts("five minutes later")
+		},
+		"it runs again, and its start is not told": func(m *measured) {
+			m.ends("crash")
+			m.during(3 * time.Minute)
+			setBack(m)
+			m.runs(job("running"))
+			m.during(6 * time.Minute)
+			m.wantAlerts("five minutes later")
+		},
+		"it is unhealthy, then healthy": func(m *measured) {
+			m.runs(sick())
+			m.round(10 * time.Second)
+			setBack(m)
+			m.during(2 * time.Minute)
+			m.wantAlerts("two minutes later", jobUnhealthy)
+			m.runs(job("running"))
+			m.round(10 * time.Second)
+			setBack(m)
+			m.during(5*time.Minute + 10*time.Second)
+			m.wantAlerts("five minutes without it")
+		},
+		"nobody saw it end": func(m *measured) {
+			m.docker.events.breaks()
+			m.docker.counters.exited("job-id", 1)
+			m.runs(job("exited"))
+			m.round(10 * time.Second)
+			setBack(m)
+			m.during(2*time.Minute + 10*time.Second)
+			m.wantAlerts("two minutes later", jobLost+"1"+nobodySaw)
+		},
+		"somebody stopped it": func(m *measured) {
+			m.ends("kill")
+			m.round(10 * time.Second)
+			setBack(m)
+			m.during(10 * time.Minute)
+			m.wantAlerts("asked for")
+		},
+		"a signal long before it stopped": func(m *measured) {
+			m.docker.events.adds(docker.Event{ID: "job-id", Action: docker.EventKill, At: m.at.Add(time.Second), Signal: 15})
+			m.during(5 * time.Minute) // it went on
+			m.ends("crash")
+			m.round(10 * time.Second)
+			setBack(m)
+			m.during(2 * time.Minute)
+			m.wantAlerts("not asked for", webStopped+"3.")
+		},
+		"it had ended twice": func(m *measured) {
+			for range 2 {
+				m.ends("crash")
+				m.round(10 * time.Second)
+				m.starts()
+				m.during(8 * time.Minute)
+			}
+			setBack(m)
+			m.during(5 * time.Minute)
+			m.ends("crash")
+			m.round(10 * time.Second)
+			m.wantAlerts("three ends, over more than ten minutes")
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			test(newMeasuredJob(t))
+		})
+	}
+}
