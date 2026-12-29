@@ -166,6 +166,14 @@ _Avoid_: notification (Authelia's messages), event, warning, incident
 An open Alert that an Administrator has silenced: it stays visible, and nothing more is sent about it.
 _Avoid_: acknowledged, closed, ignored
 
+**Webhook**:
+An address outside Marineris that it sends messages to, in the format of the app that receives them. It is used only once it is chosen as a Destination.
+_Avoid_: integration, hook, notifier
+
+**Destination**:
+Where the Alerts of a level are sent: the e-mail of the Administrators, or a Webhook.
+_Avoid_: channel, recipient, target
+
 **Suggestion**:
 Advice about the server's setup (add a first domain, leave the staging certificates). Nothing is broken: it shows on the Status dashboard only and is never sent.
 _Avoid_: Alert, info alert, tip
