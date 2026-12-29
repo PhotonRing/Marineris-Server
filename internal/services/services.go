@@ -122,8 +122,11 @@ func (l *life) asked() bool {
 // Events gives Docker's events to each, as docker.Client.Events.
 type Events func(ctx context.Context, since time.Time, each func(docker.Event)) error
 
+// held is how long a stream lasts when Docker and the socket proxy work.
+const held = time.Minute
+
 // Follow follows Docker's events until ctx ends. A stream that breaks is taken up
-// again where it broke, at once, then after a pause as long as it fails.
+// again where it broke: at once if it had held, after a pause otherwise.
 func (t *Tracker) Follow(ctx context.Context, events Events, pause time.Duration) {
 	var since time.Time
 	failing := false
@@ -139,7 +142,7 @@ func (t *Tracker) Follow(ctx context.Context, events Events, pause time.Duration
 		if since.IsZero() {
 			since = opened
 		}
-		if time.Since(opened) > pause {
+		if time.Since(opened) > held {
 			failing = false
 			continue
 		}
