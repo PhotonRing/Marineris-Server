@@ -5,18 +5,12 @@ import (
 	"slices"
 	"time"
 
-	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/validate"
 )
 
-// The levels of the notices: an Alert is critical or a warning, a Suggestion
-// is always for information.
-const (
-	levelCritical = store.AlertCritical
-	levelWarning  = store.AlertWarning
-	levelInfo     = "info"
-)
+// levelInfo is the level of every Suggestion. An Alert is critical or a warning.
+const levelInfo = "info"
 
 // The codes of the notices the page shows in a way of its own; codeOldCompose
 // is another.
@@ -27,7 +21,7 @@ const (
 
 // notice is an Alert or a Suggestion of the Status dashboard.
 type notice struct {
-	// ID and OpenedAt are those of an Alert that is kept (alerts.go).
+	// ID and OpenedAt are those of an Alert (alerts.go).
 	ID       string     `json:"id,omitempty"`
 	OpenedAt *time.Time `json:"opened_at,omitempty"`
 	Level    string     `json:"level"`
@@ -36,7 +30,8 @@ type notice struct {
 	Link string `json:"link"`
 	// Code: the page adds what to do.
 	Code string `json:"code,omitempty"`
-	// Stack and Update are those of codeAutomaticUpdateFailed.
+	// Stack is the one an Alert is about; Update is that of
+	// codeAutomaticUpdateFailed.
 	Stack  string      `json:"stack,omitempty"`
 	Update *updateView `json:"update,omitempty"`
 	// NewVersion is that of codeNewVersion.
@@ -48,63 +43,25 @@ type inventory struct {
 	domains  []*store.Domain
 	profiles []*store.DNSProfile
 	stacks   int
-	dockerOK bool
 }
 
-// notices are what is wrong on the server, the critical first, and what could
-// be better in its setup. Next to the Alerts that are kept, they are worked out
-// at each call.
-func (s *Server) notices(ctx context.Context, rc *reqCtx, have inventory) (alerts, suggestions []notice, err error) {
-	alerts, suggestions = []notice{}, []notice{}
-	critical := func(message, link string) {
-		alerts = append(alerts, notice{Level: levelCritical, Message: message, Link: link})
-	}
-	warn := func(message, link string) {
-		alerts = append(alerts, notice{Level: levelWarning, Message: message, Link: link})
-	}
+// suggestions are what could be better in the setup of the server, worked out at
+// each call.
+func (s *Server) suggestions(ctx context.Context, rc *reqCtx, have inventory) ([]notice, error) {
+	suggestions := []notice{}
 	suggest := func(message, link string) {
 		suggestions = append(suggestions, notice{Level: levelInfo, Message: message, Link: link})
 	}
 
-	if !have.dockerOK {
-		critical("Docker is not reachable through the socket proxy.", "/containers")
-	}
-	crowdsecProblem, crowdsecOld := s.crowdsecAlert(ctx)
-	if crowdsecProblem != "" {
-		critical(crowdsecProblem, "/crowdsec")
-	}
-
-	failures, err := s.Store.AutomaticFailures(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	for _, u := range failures {
-		alerts = append(alerts, notice{Level: levelWarning, Message: "The last Automatic update of the stack " + u.Stack + " failed.",
-			Link: "/stacks/" + u.Stack, Code: codeAutomaticUpdateFailed, Stack: u.Stack, Update: viewUpdate(u)})
-	}
-	for _, comp := range []string{configmgr.Caddy, configmgr.Authelia} {
-		if vs, err := s.Store.ListConfigVersions(ctx, comp, 1); err == nil && len(vs) == 1 && vs[0].Status != store.ConfigApplied {
-			if _, err := s.hideOverrides(ctx, rc, vs...); err != nil {
-				return nil, nil, err
-			}
-			warn("The last "+comp+" configuration change failed: "+vs[0].Error, "/proxy")
-		}
-	}
-	if s.Configs != nil {
-		if problem := s.Configs.PortalAliasesProblem(); problem != "" {
-			warn(problem+". Marineris tries again every minute.", "/proxy")
-		}
-	}
-
 	version, err := s.newVersion(ctx, rc.settings)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if version != nil {
 		suggestions = append(suggestions, notice{Level: levelInfo, Message: "Marineris " + version.Version + " is available. This server runs " + version.Installed + ".",
 			Link: version.UpgradeRunbook, Code: codeNewVersion, NewVersion: version})
 	}
-	if message, link := oldComposeSuggestion(crowdsecOld, have.stacks > 0 && s.updateProblem(ctx) != ""); message != "" {
+	if message, link := oldComposeSuggestion(s.oldCompose(ctx), have.stacks > 0 && s.updateProblem(ctx) != ""); message != "" {
 		suggestions = append(suggestions, notice{Level: levelInfo, Message: message, Link: link, Code: codeOldCompose})
 	}
 	st := rc.settings
@@ -125,23 +82,7 @@ func (s *Server) notices(ctx context.Context, rc *reqCtx, have inventory) (alert
 	for _, p := range have.profiles {
 		if p.LastTestAt == nil {
 			suggest("DNS profile \""+p.Name+"\" has never been tested.", "/dns")
-		} else if !p.LastTestOK {
-			warn("DNS profile \""+p.Name+"\" failed its last test.", "/dns")
 		}
 	}
-
-	kept, err := s.openAlerts(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	alerts = append(alerts, kept...)
-	slices.SortStableFunc(alerts, func(a, b notice) int { return rank(a.Level) - rank(b.Level) })
-	return alerts, suggestions, nil
-}
-
-func rank(level string) int {
-	if level == levelCritical {
-		return 0
-	}
-	return 1
+	return suggestions, nil
 }

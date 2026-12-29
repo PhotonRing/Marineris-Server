@@ -4,22 +4,24 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 
+	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/services"
 	"github.com/photonring/marineris-server/internal/store"
 )
 
 // handleAlerts lists the open Alerts, the critical first.
-func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
-	list, err := s.openAlerts(r.Context())
+func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	list, err := s.openAlerts(r.Context(), rc)
 	if err != nil {
 		return err
 	}
 	return ok(w, map[string]any{"alerts": list})
 }
 
-// openAlerts are the open Alerts as every page shows them.
-func (s *Server) openAlerts(ctx context.Context) ([]notice, error) {
+// openAlerts are the open Alerts as every page shows them to the signed-in User.
+func (s *Server) openAlerts(ctx context.Context, rc *reqCtx) ([]notice, error) {
 	list, err := s.alerts.Open(ctx)
 	if err != nil {
 		return nil, err
@@ -32,14 +34,37 @@ func (s *Server) openAlerts(ctx context.Context) ([]notice, error) {
 	for _, st := range stored {
 		stacks[st.Name] = true
 	}
+	failures, err := s.Store.AutomaticFailures(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := []notice{}
 	for _, a := range list {
-		n := notice{ID: a.ID, OpenedAt: &a.OpenedAt, Level: a.Level}
+		n := notice{ID: a.ID, OpenedAt: &a.OpenedAt, Level: a.Level, Stack: a.Figures.Stack}
 		n.Message, n.Link = sayAlert(a)
-		if a.Kind == kindService {
+		switch a.Kind {
+		case kindConfigChange, kindAppsNetwork:
+			why, err := s.whyNotApplied(ctx, rc, a)
+			if err != nil {
+				return nil, err
+			}
+			switch {
+			case why == "":
+			case a.Kind == kindAppsNetwork:
+				n.Message = why + ". Marineris tries again every minute."
+			default:
+				n.Message = strings.TrimSuffix(n.Message, ".") + ": " + why
+			}
+		case kindService:
 			// The project of a container made outside Marineris has no page.
-			if of := a.Figures.Stack; stacks[of] {
-				n.Stack, n.Link = of, "/stacks/"+of
+			if stacks[a.Figures.Stack] {
+				n.Link = "/stacks/" + a.Figures.Stack
+			}
+		case kindAutomaticUpdate:
+			for _, u := range failures {
+				if u.Stack == a.Subject {
+					n.Code, n.Update = codeAutomaticUpdateFailed, viewUpdate(u)
+				}
 			}
 		}
 		out = append(out, n)
@@ -47,7 +72,26 @@ func (s *Server) openAlerts(ctx context.Context) ([]notice, error) {
 	return out, nil
 }
 
-// sayAlert is what an Alert says, and the page where one can act.
+// whyNotApplied is the error of a configuration Alert, which is never kept with
+// it: as it is now, and only what the signed-in User may read of an Override. It
+// is "" when the problem has just ended.
+func (s *Server) whyNotApplied(ctx context.Context, rc *reqCtx, a store.Alert) (string, error) {
+	if a.Kind == kindAppsNetwork {
+		if s.Configs == nil {
+			return "", nil
+		}
+		return s.Configs.PortalAliases().Problem, nil
+	}
+	v, err := s.failedChange(ctx, a.Subject)
+	if err != nil || v == nil {
+		return "", err
+	}
+	_, err = s.hideOverrides(ctx, rc, v)
+	return v.Error, err
+}
+
+// sayAlert is what an Alert says without any error text (openAlerts adds those),
+// and the page where one can act.
 func sayAlert(a store.Alert) (message, link string) {
 	switch a.Kind {
 	case kindDataDisk:
@@ -55,6 +99,19 @@ func sayAlert(a store.Alert) (message, link string) {
 	case kindDisk:
 		// Its graph tells since when it fills up.
 		return fmt.Sprintf("The disk %q is %d %% full.", a.Subject, a.Figures.Percent), "/dashboard"
+	case kindComponent:
+		return sayComponent(a)
+	case kindConfigChange:
+		return "The last " + a.Subject + " configuration change failed.", "/proxy"
+	case kindOverride:
+		name := map[string]string{configmgr.Caddy: "Caddy", configmgr.Authelia: "Authelia"}[a.Subject]
+		return "The " + name + " Override is suspended: " + name + " runs without it.", "/proxy"
+	case kindAppsNetwork:
+		return "Caddy is not on the apps network as it should be.", "/proxy"
+	case kindDNSProfile:
+		return "DNS profile \"" + a.Subject + "\" failed its last test.", "/dns"
+	case kindAutomaticUpdate:
+		return "The last Automatic update of the stack " + a.Subject + " failed.", "/stacks/" + a.Subject
 	case kindCertificate:
 		ends := a.Figures.Ends.Format("2 January 2006")
 		if a.Figures.Expired {
@@ -75,4 +132,54 @@ func sayService(subject string) string {
 		return fmt.Sprintf("The container %q", n.Name)
 	}
 	return fmt.Sprintf("The service %q of %q", n.Name, n.Stack)
+}
+
+func sayComponent(a store.Alert) (message, link string) {
+	switch a.Subject {
+	case componentDocker:
+		return "Docker is not reachable through the socket proxy.", "/containers"
+	case componentCaddy:
+		return "Caddy does not answer: your routes may not work.", "/containers"
+	case componentAuthelia:
+		return "Authelia does not answer: nobody can sign in through the portal.", "/containers"
+	case componentValkey:
+		return "Valkey does not work: nobody can sign in through the portal without it.", "/containers"
+	}
+	problem := "CrowdSec does not answer"
+	switch a.Figures.Reason {
+	case codeCrowdSecSlow:
+		problem = "CrowdSec takes too long to answer"
+	case codeCrowdSecRefused:
+		problem = "CrowdSec refuses Marineris's account: restart CrowdSec's container, which registers it again"
+	case codeCrowdSecFailed:
+		problem = "CrowdSec answered with an error; see the log of Marineris"
+	}
+	return problem + ". Your routes still work, but Bans cannot be seen or lifted until this is repaired.", "/crowdsec"
+}
+
+// stackMark is the mark of a stack that open Alerts are about.
+type stackMark struct {
+	// Level is that of the most serious one.
+	Level string `json:"level"`
+	Count int    `json:"count"`
+}
+
+// stackMarks are the marks of the stacks that have one, by name.
+func (s *Server) stackMarks(ctx context.Context) (map[string]*stackMark, error) {
+	list, err := s.alerts.Open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]*stackMark{}
+	for _, a := range list { // the critical first
+		stack := a.Figures.Stack
+		if stack == "" {
+			continue
+		}
+		if out[stack] == nil {
+			out[stack] = &stackMark{Level: a.Level}
+		}
+		out[stack].Count++
+	}
+	return out, nil
 }

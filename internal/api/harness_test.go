@@ -46,6 +46,9 @@ type fakeCaddy struct {
 	refuses string
 	loads   int
 	running []byte
+	// down is why it does not answer; hangs, until who asks gives up.
+	down  error
+	hangs bool
 }
 
 func (f *fakeCaddy) Load(_ context.Context, cfg []byte) error {
@@ -58,7 +61,16 @@ func (f *fakeCaddy) Load(_ context.Context, cfg []byte) error {
 	f.running = cfg
 	return nil
 }
-func (f *fakeCaddy) Healthy(context.Context) error { return nil }
+func (f *fakeCaddy) Healthy(ctx context.Context) error {
+	f.mu.Lock()
+	down, hangs := f.down, f.hangs
+	f.mu.Unlock()
+	if hangs {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return down
+}
 
 // settledLoads waits for the server's background applies, then returns how
 // many configurations were sent to Caddy.
@@ -81,6 +93,8 @@ type fakeDocker struct {
 	onRun func()
 	// system are the containers of Marineris itself, when a test has them.
 	system []docker.Container
+	// valkey is Valkey's container, in the list when it has a name.
+	valkey docker.Container
 	// counters is what the containers use, and has more of them (runs, uses).
 	counters fakeCounters
 	// lastRun is the last helper container started.
@@ -196,6 +210,7 @@ func newFakeDocker() *fakeDocker {
 	return &fakeDocker{
 		engine:          newFakeEngine(),
 		events:          newFakeEvents(),
+		valkey:          docker.Container{ID: "vk", Name: "marineris-valkey", Stack: "marineris", Service: "valkey", State: "running", Health: "healthy", System: true, Ports: []int{}, Networks: []string{}},
 		caddyAt:         docker.AppsEndpoint{Joined: true, Aliases: []string{"marineris-caddy", "caddy"}},
 		autheliaCommand: []string{"/bin/sh", "-c", "X_AUTHELIA_CONFIG=/config/configuration.yml,/secrets/oidc.yml"},
 		crowdsec: docker.Detail{Container: docker.Container{ID: "cs", Name: "marineris-crowdsec", State: "running"},
@@ -221,6 +236,15 @@ func (f *fakeDocker) Action(_ context.Context, ref, action string) error {
 	}
 	return f.engine.acts(ref, action)
 }
+
+func (f *fakeDocker) valkeys() []docker.Container {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.valkey.Name == "" {
+		return nil
+	}
+	return []docker.Container{f.valkey}
+}
 func (f *fakeDocker) Ping(context.Context) error { return nil }
 func (f *fakeDocker) List(ctx context.Context) ([]docker.Container, error) {
 	f.listed.Add(1)
@@ -236,7 +260,7 @@ func (f *fakeDocker) List(ctx context.Context) ([]docker.Container, error) {
 		{ID: "def", Name: "media-jellyfin-1", Stack: "media", Service: "jellyfin", State: "running", Health: "healthy", Ports: []int{8096}, Networks: []string{}},
 		{ID: "ghi", Name: "media-helper-1", Stack: "media", Service: "helper", State: "exited", Ports: []int{}, Networks: []string{}},
 		{ID: "jkl", Name: "tools-app-1", Stack: "tools", Service: "app", State: "running", Ports: []int{80}, Networks: []string{}},
-	}, f.system...), append(f.engine.list(), f.counters.list()...)...), nil
+	}, append(f.valkeys(), f.system...)...), append(f.engine.list(), f.counters.list()...)...), nil
 }
 func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, error) {
 	if f.inspectErr != nil {
@@ -466,6 +490,25 @@ type env struct {
 	// folder "host-disks" for the one of the other disks.
 	procDir string
 	spaces  *fakeSpaces
+	// lastRound is the time of the last round of measurement made by rounds.
+	lastRound time.Time
+}
+
+// grace is how long a component is down before its Alert opens.
+const grace = 2 * time.Minute
+
+// rounds makes a round of measurement, which opens and closes the Alerts, then
+// one more after each of these times.
+func (e *env) rounds(after ...time.Duration) {
+	e.t.Helper()
+	if e.lastRound.IsZero() {
+		e.lastRound = time.Now()
+	}
+	for _, d := range append([]time.Duration{10 * time.Second}, after...) {
+		e.lastRound = e.lastRound.Add(d)
+		e.srv.Measurements.Round(e.t.Context(), e.lastRound)
+		e.srv.components.running.Wait()
+	}
 }
 
 func init() { auth.CheapHashesForTests() }

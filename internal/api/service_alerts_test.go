@@ -206,6 +206,9 @@ func TestAServiceOfAStackLeadsToIt(t *testing.T) {
 	if a := m.openAlerts()[0]; a["link"] != "/stacks/blog" || a["stack"] != "blog" {
 		t.Errorf("leads to %v, stack %v", a["link"], a["stack"])
 	}
+	if raw := string(mustDo(t, m.admin, "GET", "/api/stacks", nil).Raw); !strings.Contains(raw, `{"level":"critical","count":1}`) {
+		t.Errorf("no mark in the list: %s", raw)
+	}
 }
 
 func TestAStopFromMarinerisIsNoAlert(t *testing.T) {
@@ -356,7 +359,7 @@ func TestServicesAreNotJudgedWithoutDocker(t *testing.T) {
 	other.State = "exited"
 	m.runs(other)
 	m.during(10 * time.Minute)
-	m.wantAlerts("Docker does not answer", webStopped+"3.")
+	m.wantAlerts("Docker does not answer", "critical Docker is not reachable through the socket proxy.", webStopped+"3.")
 
 	m.docker.listErr = nil
 	m.round(10 * time.Second)

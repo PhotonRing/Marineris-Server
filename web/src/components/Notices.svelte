@@ -6,7 +6,6 @@
   import Lightbulb from '@lucide/svelte/icons/lightbulb';
   import { isOldCompose } from '../lib/oldcompose.js';
   import { link } from '../lib/router.js';
-  import { app } from '../lib/state.svelte.js';
   import AlertList from './AlertList.svelte';
   import NewVersionNotice from './NewVersionNotice.svelte';
   import OldComposeNotice from './OldComposeNotice.svelte';
@@ -14,9 +13,6 @@
 
   let { overview } = $props();
   const suggestions = $derived(overview.data?.suggestions ?? []);
-
-  // The banner above tells of the Suspended Overrides.
-  const suspended = $derived(!!app.session?.suspended_overrides?.length);
 
   const key = (n) => `${n.code} ${n.message}`;
 </script>
@@ -30,7 +26,7 @@
   <h2 id="alerts-title">Alerts</h2>
   <Part part={overview} what="The Alerts">
     {#snippet children(data)}
-      <AlertList alerts={data.alerts} nothing={suspended ? 'Nothing else is wrong' : 'Nothing is wrong'} onclosed={overview.load} />
+      <AlertList alerts={data.alerts} nothing="Nothing is wrong" onclosed={overview.load} />
     {/snippet}
   </Part>
 </section>

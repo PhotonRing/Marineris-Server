@@ -274,6 +274,7 @@ func TestARestoreThatFailsChangesNothing(t *testing.T) {
 					t.Errorf("audit: %s", got)
 				}
 				// The others learn nothing of the Override.
+				e.rounds()
 				for _, path := range []string{"/api/config/components/" + tc.component + "/history", "/api/overview", "/api/audit", "/api/config/summary"} {
 					if raw := string(bob.do("GET", path, nil).Raw); strings.Contains(raw, marker) {
 						t.Errorf("%s: %s", path, raw)

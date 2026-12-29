@@ -3,8 +3,10 @@ package api
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/photonring/marineris-server/internal/alerts"
+	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/measurements"
 	"github.com/photonring/marineris-server/internal/services"
 	"github.com/photonring/marineris-server/internal/store"
@@ -13,8 +15,12 @@ import (
 
 // The types of Alerts.
 const (
-	alertDiskFull       = "disk_full"
-	alertServiceStopped = services.Stopped
+	alertDiskFull        = "disk_full"
+	alertComponentDown   = "component_down"
+	alertConfiguration   = "configuration"
+	alertDNSProfile      = "dns_profile"
+	alertAutomaticUpdate = codeAutomaticUpdateFailed
+	alertServiceStopped  = services.Stopped
 )
 
 // The kinds of subjects of the Alerts. The disk of the data is apart, without a
@@ -22,6 +28,15 @@ const (
 const (
 	kindDataDisk = "data_disk"
 	kindDisk     = "disk"
+	// By component, whose last change failed, or whose Override is suspended.
+	kindConfigChange = "config_change"
+	kindOverride     = "override"
+	// Caddy's place on the apps network: one, without a name.
+	kindAppsNetwork = "apps_network"
+	kindDNSProfile  = "dns_profile"
+	// A stack, whose last Automatic update failed.
+	kindAutomaticUpdate = "automatic_update"
+	kindComponent       = "component"
 	// A service has one Alert at a time, whatever is wrong with it. Its subject is
 	// a services.Name.
 	kindService = "service"
@@ -36,7 +51,7 @@ const (
 )
 
 // watch finds what is wrong on the server from what a round of measurement has
-// read. The next round waits for it.
+// read. The next round waits for it, but not for the components.
 func (s *Server) watch(ctx context.Context, taken measurements.Taken) {
 	disks := []alerts.Finding{}
 	for _, d := range taken.Server.Disks {
@@ -46,20 +61,35 @@ func (s *Server) watch(ctx context.Context, taken measurements.Taken) {
 		kindDataDisk: {diskFinding("", taken.Server.Data)},
 		kindDisk:     disks,
 	}
+	s.findConfiguration(ctx, taken.DockerErr == nil, found)
+	s.findDNSProfiles(ctx, found)
 	if certificates, judged := s.lateCertificates(taken.At); judged {
 		found[kindCertificate] = certificates
 	}
+	s.tell(ctx, s.alerts.Round(ctx, taken.At, found))
+	s.watchServices(ctx, taken)
+	s.followAutomaticFailures(ctx, taken.At)
+	s.watchComponents(ctx, taken)
+}
+
+// watchServices judges the services, unless Docker did not answer.
+func (s *Server) watchServices(ctx context.Context, taken measurements.Taken) {
+	if taken.DockerErr != nil {
+		return
+	}
 	s.servicesMu.Lock()
 	defer s.servicesMu.Unlock()
-	if taken.Containers != nil {
-		updating, err := s.Store.RunningUpdates(ctx)
-		if err != nil {
-			s.Log.Error("the services are not watched this time: the Updates under way cannot be read", "err", err)
-		} else {
-			found[kindService] = s.services.Round(taken.At, taken.Containers, updating)
-		}
+	updating, err := s.Store.RunningUpdates(ctx)
+	if err != nil {
+		s.Log.Error("the services are not watched this time: the Updates under way cannot be read", "err", err)
+		return
 	}
-	changes := s.alerts.Round(ctx, taken.At, found)
+	found := s.services.Round(taken.At, taken.Containers, updating)
+	s.tell(ctx, s.alerts.Round(ctx, taken.At, alerts.Found{kindService: found}))
+}
+
+// tell says what changed in the Alerts.
+func (s *Server) tell(ctx context.Context, changes []alerts.Change) {
 	for _, c := range changes {
 		a := c.Alert
 		level := slog.LevelWarn
@@ -78,6 +108,8 @@ func (s *Server) FollowDocker(ctx context.Context) {
 
 // renameStack renames a stack in the database, and in its Alerts.
 func (s *Server) renameStack(ctx context.Context, st, next *store.Stack, follow func(container string) string) (rerouted bool, err error) {
+	s.failuresMu.Lock()
+	defer s.failuresMu.Unlock()
 	s.servicesMu.Lock()
 	defer s.servicesMu.Unlock()
 	former := st.Name
@@ -109,4 +141,84 @@ func diskFinding(name string, space sysinfo.Space) alerts.Finding {
 		f.Holds = store.AlertWarning
 	}
 	return f
+}
+
+// findConfiguration adds what is wrong with the configurations of Caddy and
+// Authelia. What cannot be read is left out, and its Alerts stay as they are.
+func (s *Server) findConfiguration(ctx context.Context, dockerOK bool, found alerts.Found) {
+	wrong := func(kind, subject string) {
+		found[kind] = append(found[kind], alerts.Finding{Subject: subject, Type: alertConfiguration, Level: store.AlertWarning})
+	}
+	for _, c := range []string{configmgr.Caddy, configmgr.Authelia} {
+		failed, err := s.failedChange(ctx, c)
+		switch {
+		case err != nil:
+			found[kindConfigChange] = append(found[kindConfigChange], alerts.Finding{Subject: c, Unread: true})
+		case failed != nil:
+			wrong(kindConfigChange, c)
+		default:
+			found[kindConfigChange] = append(found[kindConfigChange], alerts.Finding{Subject: c})
+		}
+	}
+	if list, err := s.Store.ListOverrides(ctx); err == nil {
+		found[kindOverride] = nil
+		for _, o := range list {
+			if o.Suspended {
+				wrong(kindOverride, o.Component)
+			}
+		}
+	}
+	if s.Configs == nil {
+		return
+	}
+	f := alerts.Finding{Type: alertConfiguration}
+	switch check := s.Configs.PortalAliases(); {
+	case !check.Done, check.Unknown && !dockerOK:
+		f.Unread = true
+	case check.Problem != "":
+		f.Level = store.AlertWarning
+		if check.Unknown {
+			f.After = s.Config.AlertGrace // Docker may only have been away
+		}
+	}
+	found[kindAppsNetwork] = []alerts.Finding{f}
+}
+
+// failedChange is the last configuration of Caddy or Authelia when it could not
+// be applied; nil when it was. Its error may quote an Override (hideOverrides).
+func (s *Server) failedChange(ctx context.Context, component string) (*store.ConfigVersion, error) {
+	vs, err := s.Store.ListConfigVersions(ctx, component, 1)
+	if err != nil || len(vs) == 0 || vs[0].Status == store.ConfigApplied {
+		return nil, err
+	}
+	return vs[0], nil
+}
+
+func (s *Server) findDNSProfiles(ctx context.Context, found alerts.Found) {
+	list, err := s.Store.ListDNSProfiles(ctx)
+	if err != nil {
+		return
+	}
+	found[kindDNSProfile] = nil
+	for _, p := range list {
+		if p.LastTestAt != nil && !p.LastTestOK {
+			found[kindDNSProfile] = append(found[kindDNSProfile], alerts.Finding{Subject: p.Name, Type: alertDNSProfile, Level: store.AlertWarning})
+		}
+	}
+}
+
+// followAutomaticFailures brings the Alerts to the Automatic updates that failed,
+// at each round and as soon as one is closed by hand.
+func (s *Server) followAutomaticFailures(ctx context.Context, at time.Time) {
+	s.failuresMu.Lock()
+	defer s.failuresMu.Unlock()
+	failures, err := s.Store.AutomaticFailures(ctx)
+	if err != nil {
+		return
+	}
+	var found []alerts.Finding
+	for _, u := range failures {
+		found = append(found, alerts.Finding{Subject: u.Stack, Type: alertAutomaticUpdate, Level: store.AlertWarning, Figures: store.AlertFigures{Stack: u.Stack}})
+	}
+	s.tell(ctx, s.alerts.Round(ctx, at, alerts.Found{kindAutomaticUpdate: found}))
 }

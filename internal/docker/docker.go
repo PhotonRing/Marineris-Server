@@ -182,6 +182,17 @@ func IsHolder(c container.Summary) bool {
 	return c.Labels[configHashLabel] == HolderHash && c.State == container.StateCreated
 }
 
+// healthIn reads the health of a container in its status ("Up 2 days (healthy)"):
+// before Docker 29, its list says it nowhere else.
+func healthIn(status string) string {
+	for text, health := range map[string]string{"(healthy)": "healthy", "(unhealthy)": "unhealthy", "(health: starting)": "starting"} {
+		if strings.HasSuffix(status, text) {
+			return health
+		}
+	}
+	return ""
+}
+
 // List returns every container, running or not, without the holders: a stack
 // that only has these is stopped, and they are not apps to start.
 func (c *Client) List(ctx context.Context) ([]Container, error) {
@@ -215,6 +226,8 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 		}
 		if s.Health != nil {
 			ct.Health = string(s.Health.Status)
+		} else {
+			ct.Health = healthIn(s.Status)
 		}
 		for _, m := range s.Mounts {
 			if m.Type == mount.TypeBind {

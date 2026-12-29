@@ -133,8 +133,8 @@ Ban or trust the address.
 
 ## When CrowdSec does not answer
 
-Your routes keep working, and the Status dashboard and the CrowdSec page say what is
-wrong. Meanwhile:
+Your routes keep working, and the CrowdSec page says what is wrong. After two minutes, an
+Alert opens too, unless CrowdSec is turned off. Meanwhile:
 
 - Caddy keeps refusing the addresses it knows are banned. **If Caddy restarts, it
   lets everyone in until CrowdSec is back.**

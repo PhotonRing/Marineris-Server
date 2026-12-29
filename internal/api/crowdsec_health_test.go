@@ -12,10 +12,11 @@ import (
 
 // crowdsecNotices are the notices of the Status dashboard that lead to the
 // CrowdSec page: level, then message.
-func crowdsecNotices(t *testing.T, c *client) string {
-	t.Helper()
+func (e *env) crowdsecNotices(c *client) string {
+	e.t.Helper()
+	e.rounds(grace)
 	var out []string
-	for _, n := range noticesIn(t, c, "alerts", "suggestions") {
+	for _, n := range noticesIn(e.t, c, "alerts", "suggestions") {
 		if n["link"] == "/crowdsec" {
 			out = append(out, fmt.Sprintf("%s: %s", n["level"], n["message"]))
 		}
@@ -47,7 +48,7 @@ func TestTheStatusDashboardAndThePageSayWhyCrowdSecCannotBeAsked(t *testing.T) {
 			t.Parallel()
 			e, bob := crowdsecEnv(t)
 			e.crowdsec.add(0, fakeBan{value: "198.51.100.7", reason: "one", left: time.Hour})
-			if got := crowdsecNotices(t, bob); got != "" {
+			if got := e.crowdsecNotices(bob); got != "" {
 				t.Errorf("at first the Status dashboard says: %s", got)
 			}
 			e.crowdsecClient.Timeout = 200 * time.Millisecond
@@ -55,7 +56,7 @@ func TestTheStatusDashboardAndThePageSayWhyCrowdSecCannotBeAsked(t *testing.T) {
 			if got := crowdsecStatus(t, bob); got != "enabled=true answering=false problem="+tc.code {
 				t.Errorf("status: %s", got)
 			}
-			if got := crowdsecNotices(t, bob); !strings.HasPrefix(got, tc.says) || strings.Contains(got, "\n") {
+			if got := e.crowdsecNotices(bob); !strings.HasPrefix(got, tc.says) || strings.Contains(got, "\n") {
 				t.Errorf("the Status dashboard says: %q", got)
 			}
 			if tc.code != "crowdsec_failed" {
@@ -77,7 +78,7 @@ func TestTheStatusDashboardAndThePageSayWhyCrowdSecCannotBeAsked(t *testing.T) {
 			e.crowdsecClient.Timeout = crowdsec.Timeout
 			e.crowdsec.set(func(f *fakeCrowdSec) { f.down, f.slow, f.password, f.fails = false, 0, "machine-password", "" })
 			e.crowdsecAppliesTheFile()
-			if got := crowdsecStatus(t, bob) + crowdsecNotices(t, bob); got != "enabled=true answering=true problem=" {
+			if got := crowdsecStatus(t, bob) + e.crowdsecNotices(bob); got != "enabled=true answering=true problem=" {
 				t.Errorf("once repaired: %s", got)
 			}
 			if got := trusted(t, bob); !strings.Contains(got, "192.0.2.1") || strings.Contains(got, "applied=false") {
@@ -87,30 +88,16 @@ func TestTheStatusDashboardAndThePageSayWhyCrowdSecCannotBeAsked(t *testing.T) {
 	}
 }
 
-// The Status dashboard has a limit of its own, shorter than the page's, and does not
-// read the Community list.
-func TestTheStatusDashboardDoesNotWaitForCrowdSec(t *testing.T) {
-	t.Parallel()
-	e, bob := crowdsecEnv(t)
-	if got := crowdsecNotices(t, bob); got != "" || e.crowdsec.called("GET /v1/decisions") != 0 {
-		t.Errorf("it says %q, and read the decisions %d times", got, e.crowdsec.called("GET /v1/decisions"))
-	}
-	e.crowdsec.set(func(f *fakeCrowdSec) { f.slow = time.Minute })
-	start := time.Now()
-	if got := crowdsecNotices(t, bob); !strings.HasPrefix(got, "critical: CrowdSec takes too long") {
-		t.Errorf("it says %q", got)
-	}
-	if took := time.Since(start); took > crowdsec.Timeout-time.Second {
-		t.Errorf("the Status dashboard took %s", took)
-	}
-}
-
 func TestCrowdSecTurnedOffIsNotAFailure(t *testing.T) {
 	t.Parallel()
 	e, bob := crowdsecEnv(t)
 	e.setCrowdSec(false)
-	if got := crowdsecStatus(t, bob) + crowdsecNotices(t, bob); got != "enabled=false answering=true problem=" {
+	if got := crowdsecStatus(t, bob) + e.crowdsecNotices(bob); got != "enabled=false answering=true problem=" {
 		t.Error(got)
+	}
+	e.crowdsec.set(func(f *fakeCrowdSec) { f.down = true })
+	if got := e.crowdsecNotices(bob); got != "" {
+		t.Errorf("stopped too: %s", got)
 	}
 }
 
@@ -138,7 +125,7 @@ func TestAnOldComposeFileIsNotAFailure(t *testing.T) {
 			if got := crowdsecStatus(t, bob); got != "enabled=true answering=false problem=old_compose" {
 				t.Errorf("status: %s", got)
 			}
-			if got := crowdsecNotices(t, bob); !strings.HasPrefix(got, "info: compose.yml is older than this version") || strings.Contains(got, "\n") {
+			if got := e.crowdsecNotices(bob); !strings.HasPrefix(got, "info: compose.yml is older than this version") || strings.Contains(got, "\n") {
 				t.Errorf("the Status dashboard says: %q", got)
 			}
 			r := trust(bob, "192.0.2.1", "", nil)

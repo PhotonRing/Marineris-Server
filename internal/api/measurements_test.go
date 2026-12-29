@@ -86,6 +86,7 @@ func (m *measured) round(after time.Duration) {
 	m.docker.counters.mu.Unlock()
 	m.docker.events.settle()
 	m.srv.Measurements.Round(m.t.Context(), m.at)
+	m.srv.components.running.Wait()
 }
 
 // spans is what each period is drawn from: the seconds between two points, and

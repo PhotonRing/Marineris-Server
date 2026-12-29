@@ -109,10 +109,12 @@ func TestEachNoticeIsAnAlertOrASuggestion(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e, owner := appliedEnv(t)
+			e.rounds(grace)
 			for _, n := range noticesIn(t, owner, "alerts") {
 				t.Errorf("at first: %v", n)
 			}
 			tc.breaks(e, owner)
+			e.rounds(grace)
 			if got := toldOf(t, owner, tc.part); !strings.HasPrefix(got, tc.want) || strings.Contains(got, "\n") {
 				t.Errorf("told %q, want %q", got, tc.want)
 			}
@@ -126,6 +128,7 @@ func TestTheCriticalAlertsComeFirst(t *testing.T) {
 	autheliaChangeFails(e, owner)
 	e.docker.listErr = errors.New("the daemon does not answer")
 	e.crowdsec.set(func(f *fakeCrowdSec) { f.down = true })
+	e.rounds(grace)
 	var levels []string
 	for _, n := range noticesIn(t, owner, "alerts") {
 		levels = append(levels, n["level"].(string))
@@ -142,6 +145,7 @@ func TestAFailedAutomaticUpdateIsAnAlert(t *testing.T) {
 	n.choose("app")
 	n.newer("app", unhealthy)
 	n.night()
+	n.rounds()
 	const want = "alerts warning /stacks/blog automatic_update_failed: The last Automatic update of the stack blog failed."
 	if got := toldOf(t, n.admin, "Automatic update"); got != want {
 		t.Errorf("told %q, want %q", got, want)

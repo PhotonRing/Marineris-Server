@@ -16,12 +16,11 @@
     critical: { name: 'Critical', tone: 'error', icon: OctagonAlert },
     warning: { name: 'Warning', tone: 'warning', icon: TriangleAlert },
   };
-  const key = (a) => a.id ?? `${a.code} ${a.stack} ${a.message}`;
 </script>
 
 {#if alerts.length}
   <ul class="stack">
-    {#each alerts as a (key(a))}
+    {#each alerts as a (a.id)}
       {@const level = levels[a.level]}
       <li class="alert {level.tone}">
         <span class="level {level.tone}"><level.icon size={18} aria-hidden="true" />{level.name}</span>

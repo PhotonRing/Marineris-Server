@@ -30,8 +30,10 @@ type Alert struct {
 type AlertFigures struct {
 	// Percent is how full a disk is, without its decimals.
 	Percent int `json:"percent,omitempty"`
-	// Stack is the one it is about, if any: the Compose project of a container.
+	// Stack is the one it is about, if any: that stack then has a mark.
 	Stack string `json:"stack,omitempty"`
+	// Reason tells apart what may be wrong: one of Marineris's own codes.
+	Reason string `json:"reason,omitempty"`
 	// ExitCode is that of a container that ended.
 	ExitCode int `json:"exit_code,omitempty"`
 	// Ends is the end of a certificate, in UTC; Expired once it has passed.

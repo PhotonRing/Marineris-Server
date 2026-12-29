@@ -812,9 +812,12 @@ func portalStaysReachable(t *testing.T, a *api, secret string) {
 		}
 		return nil
 	})
-	if raw := fmt.Sprint(a.must("GET", "/api/overview", nil)["alerts"]); strings.Contains(raw, "apps network") {
-		t.Errorf("alerts once fixed: %s", raw)
-	}
+	waitFor(t, "the end of the Alert on the apps network", time.Minute, func() error {
+		if raw := fmt.Sprint(a.must("GET", "/api/overview", nil)["alerts"]); strings.Contains(raw, "apps network") {
+			return fmt.Errorf("alerts: %s", raw)
+		}
+		return nil
+	})
 	a.must("DELETE", fmt.Sprintf("/api/oidc-clients/%v", client["id"]), nil)
 }
 

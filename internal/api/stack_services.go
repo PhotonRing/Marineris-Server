@@ -94,6 +94,8 @@ type stackSummary struct {
 	// AutomaticFailure is the last Automatic update that failed, until it is closed
 	// or an Update succeeds; null without one.
 	AutomaticFailure *updateView `json:"automatic_failure"`
+	// Alerts is its mark, absent without an open Alert about it.
+	Alerts *stackMark `json:"alerts,omitempty"`
 	// UpdateAvailable: one of the services has an Update available.
 	UpdateAvailable bool      `json:"update_available"`
 	LastCheck       checkView `json:"last_check"`
@@ -252,6 +254,11 @@ func (s *Server) handleStackServices(w http.ResponseWriter, r *http.Request, rc 
 			sum.AutomaticFailure = viewUpdate(u)
 		}
 	}
+	marks, err := s.stackMarks(ctx)
+	if err != nil {
+		return err
+	}
+	sum.Alerts = marks[st.Name]
 	sum.UpdateProblem = s.updateProblem(ctx)
 	if err := s.showAutomatic(ctx, rc, st, &sum); err != nil {
 		return err
