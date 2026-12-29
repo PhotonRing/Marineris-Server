@@ -1,0 +1,1 @@
+{"version":1,"server":"Mars","event":"resolved","link":"https://marineris.example.com/alerts","alerts":[{"id":"39","event":"resolved","level":"warning","type":"memory_full","title":"Memory nearly full","subject":"Mars","value":"","opened_at":"2026-12-29T03:12:00+01:00","resolved_at":"2026-12-29T04:12:00+01:00"}]}

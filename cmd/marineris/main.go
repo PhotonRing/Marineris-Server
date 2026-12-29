@@ -41,6 +41,7 @@ import (
 	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/sysinfo"
+	"github.com/photonring/marineris-server/internal/webhooks"
 	"github.com/photonring/marineris-server/internal/webui"
 )
 
@@ -285,6 +286,7 @@ func serve() error {
 		CrowdSec:         crowdsecAPI,
 		Registry:         registry.New(),
 		Releases:         release.New(),
+		Webhooks:         webhooks.New(),
 		Certs:            certs.NewChecker(a.cfg.CaddyTLSAddr),
 		Icons:            icons.NewFetcher(),
 		Stats:            sampler,

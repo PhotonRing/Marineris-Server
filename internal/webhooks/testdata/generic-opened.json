@@ -1,0 +1,1 @@
+{"version":1,"server":"Mars","event":"opened","link":"https://marineris.example.com/alerts","alerts":[{"id":"41","event":"opened","level":"critical","type":"service_stopped","title":"Service stopped","subject":"media / jellyfin","value":"exit code 137, out of memory","opened_at":"2026-12-29T04:12:00+01:00","resolved_at":null}]}

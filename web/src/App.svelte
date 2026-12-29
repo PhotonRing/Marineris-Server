@@ -26,6 +26,7 @@
   import CrowdSec from './pages/CrowdSec.svelte';
   import Config from './pages/Config.svelte';
   import Audit from './pages/Audit.svelte';
+  import Webhooks from './pages/Webhooks.svelte';
   import Settings from './pages/Settings.svelte';
   import Account from './pages/Account.svelte';
   import NotAllowed from './pages/NotAllowed.svelte';
@@ -47,6 +48,7 @@
   import ShieldBan from '@lucide/svelte/icons/shield-ban';
   import FileCog from '@lucide/svelte/icons/file-cog';
   import ScrollText from '@lucide/svelte/icons/scroll-text';
+  import Webhook from '@lucide/svelte/icons/webhook';
   import Settings2 from '@lucide/svelte/icons/settings';
   import CircleUserRound from '@lucide/svelte/icons/circle-user-round';
   import Sun from '@lucide/svelte/icons/sun';
@@ -73,6 +75,7 @@
     { path: '/groups', label: 'Groups', icon: UsersRound, component: Groups, admin: true },
     { path: '/proxy', label: 'Proxy & SSO', icon: FileCog, component: Config, admin: true },
     { path: '/audit', label: 'Audit log', icon: ScrollText, component: Audit, admin: true },
+    { path: '/webhooks', label: 'Webhooks', icon: Webhook, component: Webhooks, admin: true },
     { path: '/settings', label: 'Settings', icon: Settings2, component: Settings, admin: true },
     { path: '/account', label: 'Account', icon: CircleUserRound, component: Account },
   ];

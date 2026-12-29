@@ -2,11 +2,11 @@ import { expect } from '@playwright/test';
 import { shots } from './crowdsec-health.js';
 
 const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
-const films = { id: 'b', level: 'warning', message: 'The disk "films" is 91 % full.', link: '/dashboard', opened_at: ago(3 * 1440) };
-const data = { id: 'a', level: 'critical', message: "The disk of Marineris's data is 96 % full.", link: '/storage', opened_at: ago(20) };
-
 // The open Alerts, from answers made up here: the disks of this computer are what they are.
 export async function openAlertsOnThePage(page) {
+  // Made now: the ages would grow with the tests that run before this one.
+  const films = { id: 'b', level: 'warning', message: 'The disk "films" is 91 % full.', link: '/dashboard', opened_at: ago(3 * 1440) };
+  const data = { id: 'a', level: 'critical', message: "The disk of Marineris's data is 96 % full.", link: '/storage', opened_at: ago(20) };
   let alerts = [data, films];
   const overview = await (await page.request.get('/api/overview')).json();
   await page.route('**/api/alerts', (r) => r.fulfill({ json: { alerts } }));
