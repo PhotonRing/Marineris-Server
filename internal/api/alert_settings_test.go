@@ -51,7 +51,7 @@ func TestTheAlertSettingsHaveDefaults(t *testing.T) {
 			t.Errorf("%+v", a)
 		}
 	}
-	if want := []string{"service_stopped", "service_looping", "service_unhealthy", "disk_full", "memory_full", "certificate_late", "component_down", "configuration", "dns_profile", "automatic_update_failed"}; !slices.Equal(types, want) {
+	if want := []string{"service_stopped", "service_looping", "service_unhealthy", "disk_full", "memory_full", "certificate_late", "component_down", "configuration", "dns_profile", "automatic_update_failed", "sending_fails"}; !slices.Equal(types, want) {
 		t.Errorf("types %q, want %q", types, want)
 	}
 	// The general settings do not have them.

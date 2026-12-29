@@ -35,6 +35,7 @@ var alertTypes = []alertType{
 	{alertConfiguration, "Configuration not applied", "A change of Caddy or Authelia failed, an Override is suspended, or Caddy is not on the apps network."},
 	{alertDNSProfile, "DNS profile test failed", "The last test of a DNS profile failed."},
 	{alertAutomaticUpdate, "Automatic update failed", "The last Automatic update of a stack failed."},
+	{alertSendingFails, "Sending fails", "Nothing has got through to a destination of the Alerts for an hour. The others are told."},
 }
 
 // The thresholds that can be chosen, in percent.
@@ -68,9 +69,17 @@ type destinationView struct {
 	Name string `json:"name"`
 }
 
-// destinations are all those that can be chosen.
-func destinations() []destinationView {
-	return []destinationView{{store.DestinationEmail, "E-mail"}}
+// destinations are all those that can be chosen: e-mail, then the webhooks by name.
+func (s *Server) destinations(ctx context.Context) ([]destinationView, error) {
+	list, err := s.Store.ListWebhooks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []destinationView{{store.DestinationEmail, "E-mail"}}
+	for _, w := range list {
+		out = append(out, destinationView{store.DestinationWebhook(w.ID), w.Name})
+	}
+	return out, nil
 }
 
 // alertEmailView says whether the Alerts can go out by e-mail.
@@ -100,8 +109,12 @@ type watchedService struct {
 
 func (s *Server) alertSettingsView(ctx context.Context, all store.Settings) (alertSettingsView, error) {
 	st := all.Alerts
+	offered, err := s.destinations(ctx)
+	if err != nil {
+		return alertSettingsView{}, err
+	}
 	v := alertSettingsView{
-		Destinations: destinations(), CriticalTo: append([]string{}, st.CriticalTo...), WarningTo: append([]string{}, st.WarningTo...),
+		Destinations: offered, CriticalTo: append([]string{}, st.CriticalTo...), WarningTo: append([]string{}, st.WarningTo...),
 		DiskPercent: st.DiskPercent, MemoryPercent: st.MemoryPercent, PercentLimits: map[string]int{"min": minThreshold, "max": maxThreshold},
 		LeftOut: append([]string{}, st.LeftOut...), Services: []watchedService{},
 	}
@@ -169,8 +182,8 @@ func (req alertSettingsRequest) addsService(st store.AlertSettings) bool {
 }
 
 // apply gives the settings after the request. there are the services that may be
-// left out, beside those that already are.
-func (req alertSettingsRequest) apply(st store.AlertSettings, there []services.Name) (store.AlertSettings, error) {
+// left out, beside those that already are; offered, the Destinations.
+func (req alertSettingsRequest) apply(st store.AlertSettings, there []services.Name, offered []destinationView) (store.AlertSettings, error) {
 	next := st
 	next.Off = slices.Clone(st.Off)
 	for id, on := range req.Types {
@@ -206,7 +219,7 @@ func (req alertSettingsRequest) apply(st store.AlertSettings, there []services.N
 		}
 		*level.into = slices.Compact(slices.Sorted(slices.Values(*level.asked)))
 		for _, id := range *level.into {
-			if destinationName(id) == "" {
+			if destinationName(offered, id) == "" {
 				return st, fieldError(level.field, "must be among those offered: open this page again")
 			}
 		}
@@ -224,7 +237,7 @@ func (req alertSettingsRequest) apply(st store.AlertSettings, there []services.N
 }
 
 // alertSettingTexts are the settings in words, always in the same order.
-func alertSettingTexts(st store.AlertSettings) [][2]string {
+func alertSettingTexts(st store.AlertSettings, offered []destinationView) [][2]string {
 	var out [][2]string
 	for _, t := range alertTypes {
 		state := "on"
@@ -237,22 +250,22 @@ func alertSettingTexts(st store.AlertSettings) [][2]string {
 		[2]string{"disk threshold", fmt.Sprintf("%d %%", st.DiskPercent)},
 		[2]string{"memory threshold", fmt.Sprintf("%d %%", st.MemoryPercent)},
 		[2]string{"services left out", cmp.Or(strings.Join(st.LeftOut, ", "), "none")},
-		[2]string{"critical Alerts sent to", destinationNames(st.CriticalTo)},
-		[2]string{"warnings sent to", destinationNames(st.WarningTo)},
+		[2]string{"critical Alerts sent to", destinationNames(offered, st.CriticalTo)},
+		[2]string{"warnings sent to", destinationNames(offered, st.WarningTo)},
 	)
 }
 
-func destinationNames(ids []string) string {
+func destinationNames(offered []destinationView, ids []string) string {
 	var names []string
 	for _, id := range ids {
-		names = append(names, cmp.Or(destinationName(id), id))
+		names = append(names, cmp.Or(destinationName(offered, id), id))
 	}
 	return cmp.Or(strings.Join(names, ", "), "web interface only")
 }
 
 // destinationName is "" for a Destination that cannot be chosen.
-func destinationName(id string) string {
-	for _, d := range destinations() {
+func destinationName(offered []destinationView, id string) string {
+	for _, d := range offered {
 		if d.ID == id {
 			return d.Name
 		}
@@ -261,10 +274,10 @@ func destinationName(id string) string {
 }
 
 // alertSettingsDiff lists the settings that changed, for the audit log.
-func alertSettingsDiff(a, b store.AlertSettings) string {
+func alertSettingsDiff(a, b store.AlertSettings, offered []destinationView) string {
 	var out []string
-	after := alertSettingTexts(b)
-	for i, was := range alertSettingTexts(a) {
+	after := alertSettingTexts(b, offered)
+	for i, was := range alertSettingTexts(a, offered) {
 		if was != after[i] {
 			out = append(out, was[0]+": "+was[1]+" → "+after[i][1])
 		}
@@ -286,7 +299,9 @@ func (s *Server) handleAlertSettingsPut(w http.ResponseWriter, r *http.Request, 
 			return err
 		}
 	}
-	diff, st, err := s.saveAlertSettings(context.WithoutCancel(r.Context()), func(st store.AlertSettings) (store.AlertSettings, error) { return req.apply(st, there) })
+	diff, st, err := s.saveAlertSettings(context.WithoutCancel(r.Context()), func(st store.AlertSettings, offered []destinationView) (store.AlertSettings, error) {
+		return req.apply(st, there, offered)
+	})
 	if err != nil {
 		return err
 	}
@@ -296,15 +311,19 @@ func (s *Server) handleAlertSettingsPut(w http.ResponseWriter, r *http.Request, 
 	return s.answerAlertSettings(w, r, st)
 }
 
-func (s *Server) saveAlertSettings(ctx context.Context, change func(store.AlertSettings) (store.AlertSettings, error)) (diff string, after store.Settings, err error) {
+func (s *Server) saveAlertSettings(ctx context.Context, change func(st store.AlertSettings, offered []destinationView) (store.AlertSettings, error)) (diff string, after store.Settings, err error) {
 	s.alertsMu.Lock()
 	defer s.alertsMu.Unlock()
+	offered, err := s.destinations(ctx)
+	if err != nil {
+		return "", after, err
+	}
 	st, err := s.Store.UpdateSettings(ctx, func(st *store.Settings) error {
-		next, err := change(st.Alerts)
+		next, err := change(st.Alerts, offered)
 		if err != nil {
 			return err
 		}
-		diff, st.Alerts = alertSettingsDiff(st.Alerts, next), next
+		diff, st.Alerts = alertSettingsDiff(st.Alerts, next, offered), next
 		return nil
 	})
 	if err != nil {

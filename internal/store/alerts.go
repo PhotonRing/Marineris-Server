@@ -56,6 +56,10 @@ type AlertFigures struct {
 	Stack string `json:"stack,omitempty"`
 	// Reason tells apart what may be wrong: one of Marineris's own codes.
 	Reason string `json:"reason,omitempty"`
+	// Name is that of a webhook, whose subject is a number.
+	Name string `json:"name,omitempty"`
+	// Status is the code of the last refusal of a Destination.
+	Status int `json:"status,omitempty"`
 	// ExitCode is that of a container that ended.
 	ExitCode int `json:"exit_code,omitempty"`
 	// OutOfMemory: it ended because its memory was exhausted.

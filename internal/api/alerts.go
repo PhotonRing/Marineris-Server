@@ -121,6 +121,11 @@ func sayAlert(a store.Alert) (message, link string) {
 		return fmt.Sprintf("The certificate of %s should have been renewed: it ends on %s.", a.Subject, ends), "/domains"
 	case kindService:
 		return sayServiceAlert(a), "/containers"
+	case kindDestination:
+		if _, webhook := store.WebhookOf(a.Subject); webhook {
+			return fmt.Sprintf("The webhook %q does not get the Alerts: %s. Once it is repaired, send it a test.", a.Figures.Name, whyBroken(a)), "/webhooks"
+		}
+		return "The Alerts do not go out by e-mail: " + whyBroken(a) + ". Once it is repaired, send a test e-mail.", "/proxy"
 	}
 	return a.Type + ": " + a.Subject, ""
 }

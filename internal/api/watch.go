@@ -21,6 +21,7 @@ const (
 	alertConfiguration   = "configuration"
 	alertDNSProfile      = "dns_profile"
 	alertAutomaticUpdate = codeAutomaticUpdateFailed
+	alertSendingFails    = "sending_fails"
 )
 
 // The kinds of subjects of the Alerts. The disk of the data is apart, without a
@@ -42,6 +43,8 @@ const (
 	// A service has one Alert at a time, whatever is wrong with it. Its subject is
 	// a services.Name.
 	kindService = "service"
+	// A Destination, by its ID in the settings.
+	kindDestination = "destination"
 )
 
 // A disk alerts from the threshold of the settings on, and is critical from
@@ -74,6 +77,9 @@ func (s *Server) watch(ctx context.Context, taken measurements.Taken) {
 	s.findDNSProfiles(ctx, found)
 	if certificates, judged := s.lateCertificates(taken.At, st.Alerts.Watches(alertCertificateLate)); judged {
 		found[kindCertificate] = certificates
+	}
+	if broken, err := s.brokenDestinations(ctx, st.Alerts); err == nil {
+		found[kindDestination] = broken
 	}
 	s.judge(ctx, taken.At, found)
 	s.watchServices(ctx, taken, st.Alerts)
@@ -152,7 +158,7 @@ func (s *Server) tell(ctx context.Context, at time.Time, st store.AlertSettings,
 		s.Log.Log(ctx, level, "Alert "+string(c.Event), "type", a.Type, "level", a.Level, "kind", a.Kind, "subject", a.Subject)
 	}
 	if len(changes) > 0 {
-		s.outbox.Add(ctx, at, changes, st.SentTo)
+		s.outbox.Add(ctx, at, changes, sentTo(st))
 	}
 }
 

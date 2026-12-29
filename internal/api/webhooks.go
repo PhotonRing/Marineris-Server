@@ -29,13 +29,13 @@ type webhookView struct {
 	Place         outbound.Place `json:"place"`
 	TokenSet      bool           `json:"token_set"`
 	LastSuccessAt *time.Time     `json:"last_success_at"`
-	// Used: some Alerts are sent to it. None is sent to a webhook yet.
+	// Used: some Alerts are sent to it.
 	Used bool `json:"used"`
 }
 
-func (s *Server) webhookView(w *store.Webhook, hosts outbound.Hosts) webhookView {
+func (s *Server) webhookView(w *store.Webhook, hosts outbound.Hosts, st store.Settings) webhookView {
 	t := s.webhookTarget(w)
-	v := webhookView{ID: w.ID, Name: w.Name, Format: w.Format, TokenSet: t.Token != "", LastSuccessAt: w.LastSuccessAt}
+	v := webhookView{ID: w.ID, Name: w.Name, Format: w.Format, TokenSet: t.Token != "", LastSuccessAt: w.LastSuccessAt, Used: st.Alerts.Uses(store.DestinationWebhook(w.ID))}
 	v.Scheme, v.Host = t.Shown()
 	v.Place = hosts.Now(t.Address, t.Place)
 	return v
@@ -79,7 +79,7 @@ func (s *Server) handleWebhookList(w http.ResponseWriter, r *http.Request, rc *r
 	}
 	views := []webhookView{}
 	for _, wh := range list {
-		views = append(views, s.webhookView(wh, hosts))
+		views = append(views, s.webhookView(wh, hosts, rc.settings))
 	}
 	return ok(w, map[string]any{"formats": webhooks.Formats, "webhooks": views})
 }
@@ -223,7 +223,7 @@ func (s *Server) handleWebhookAdd(w http.ResponseWriter, r *http.Request, rc *re
 		host += "; on the local network"
 	}
 	s.audit(r, rc, "webhook.add", wh.Name, true, host)
-	return ok(w, s.webhookView(wh, with.hosts))
+	return ok(w, s.webhookView(wh, with.hosts, rc.settings))
 }
 
 func (s *Server) handleWebhookChange(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -265,7 +265,7 @@ func (s *Server) handleWebhookChange(w http.ResponseWriter, r *http.Request, rc 
 		return err
 	}
 	s.audit(r, rc, "webhook.change", wh.Name, true, details)
-	return ok(w, s.webhookView(wh, with.hosts))
+	return ok(w, s.webhookView(wh, with.hosts, rc.settings))
 }
 
 // webhookDiff says what changed, for the audit log: of the address and the
@@ -317,12 +317,24 @@ func (s *Server) handleWebhookDelete(w http.ResponseWriter, r *http.Request, rc 
 	if err != nil {
 		return err
 	}
-	if err := s.Store.DeleteWebhook(r.Context(), wh.ID); err != nil {
+	used, err := s.deleteWebhook(r.Context(), wh.ID)
+	if err != nil {
 		return err
 	}
 	_, host := s.webhookTarget(wh).Shown()
+	if used {
+		host += "; no longer a destination of the Alerts"
+	}
 	s.audit(r, rc, "webhook.delete", wh.Name, true, host)
 	return ok(w, map[string]bool{"ok": true})
+}
+
+// deleteWebhook keeps apart from a change of the Alert settings, which could
+// choose the webhook as it goes.
+func (s *Server) deleteWebhook(ctx context.Context, id int64) (used bool, err error) {
+	s.alertsMu.Lock()
+	defer s.alertsMu.Unlock()
+	return s.Store.DeleteWebhook(ctx, id)
 }
 
 // webhookOf is the webhook a request names.
@@ -379,8 +391,12 @@ func (s *Server) sendToWebhook(ctx context.Context, wh *store.Webhook, m message
 	}
 	res := s.Webhooks.Send(ctx, hosts, f, t, m)
 	if res.OK {
-		if err := s.Store.RecordWebhookSuccess(context.WithoutCancel(ctx), wh); err != nil {
+		current, err := s.Store.RecordWebhookSuccess(context.WithoutCancel(ctx), wh)
+		if err != nil {
 			s.Log.Error("the success of a webhook was not recorded", "webhook", wh.ID, "err", err)
+		}
+		if current || err != nil {
+			s.outbox.Works(ctx, store.DestinationWebhook(wh.ID))
 		}
 	}
 	return res, nil
