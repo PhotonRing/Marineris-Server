@@ -13,7 +13,6 @@ import (
 	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/message"
 	"github.com/photonring/marineris-server/internal/outbound"
-	"github.com/photonring/marineris-server/internal/services"
 	"github.com/photonring/marineris-server/internal/store"
 )
 
@@ -266,43 +265,6 @@ func alertMessage(st store.Settings, changes []alerts.Change) message.Message {
 		m.Alerts = append(m.Alerts, out)
 	}
 	return m
-}
-
-// alertValue is the figure of an open Alert, "" when it has none. Once it is
-// closed, the last one is no longer true.
-func alertValue(a store.Alert) string {
-	switch a.Kind {
-	case kindDataDisk, kindDisk, kindMemory:
-		return fmt.Sprintf("%d %%", a.Figures.Percent)
-	case kindCertificate:
-		if a.Figures.Expired {
-			return "expired on " + a.Figures.Ends.Format("2 January 2006")
-		}
-		return "ends on " + a.Figures.Ends.Format("2 January 2006")
-	case kindService:
-		if a.Type != services.Unhealthy {
-			return exitValue(a.Figures)
-		}
-	case kindDestination:
-		return whyBroken(a)
-	}
-	return ""
-}
-
-func whyBroken(a store.Alert) string {
-	return sayFailure(a.Subject, alerts.Failure{Status: a.Figures.Status, Why: a.Figures.Reason})
-}
-
-// exitValue is how a container ended.
-func exitValue(f store.AlertFigures) string {
-	value := fmt.Sprintf("exit code %d", f.ExitCode)
-	if f.OutOfMemory {
-		value += ", out of memory"
-	}
-	if f.Unseen {
-		value += ", nobody saw why"
-	}
-	return value
 }
 
 // handleAlertEmails is the choice of an Administrator to get the Alerts by e-mail.

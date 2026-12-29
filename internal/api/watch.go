@@ -24,29 +24,6 @@ const (
 	alertSendingFails    = "sending_fails"
 )
 
-// The kinds of subjects of the Alerts. The disk of the data is apart, without a
-// name: another one may be called "Data" too.
-const (
-	kindDataDisk = "data_disk"
-	kindDisk     = "disk"
-	// The memory of the server: one, without a name.
-	kindMemory = "memory"
-	// By component, whose last change failed, or whose Override is suspended.
-	kindConfigChange = "config_change"
-	kindOverride     = "override"
-	// Caddy's place on the apps network: one, without a name.
-	kindAppsNetwork = "apps_network"
-	kindDNSProfile  = "dns_profile"
-	// A stack, whose last Automatic update failed.
-	kindAutomaticUpdate = "automatic_update"
-	kindComponent       = "component"
-	// A service has one Alert at a time, whatever is wrong with it. Its subject is
-	// a services.Name.
-	kindService = "service"
-	// A Destination, by its ID in the settings.
-	kindDestination = "destination"
-)
-
 // A disk alerts from the threshold of the settings on, and is critical from
 // diskCritical percent on, or from the threshold when that is higher. Each level
 // ends diskMargin points lower.

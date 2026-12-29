@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/photonring/marineris-server/internal/alerts"
-	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/services"
 	"github.com/photonring/marineris-server/internal/store"
 )
@@ -70,68 +69,6 @@ func (s *Server) handleAlertHistory(w http.ResponseWriter, r *http.Request, _ *r
 		out = append(out, v)
 	}
 	return ok(w, map[string]any{"alerts": out, "total": total, "page": page, "pages": pages})
-}
-
-func stackPage(name string) string { return "/stacks/" + name }
-
-// alertTitle names what is wrong, in a few words.
-func alertTitle(a store.Alert) string {
-	switch a.Kind {
-	case kindDataDisk, kindDisk:
-		return "Disk nearly full"
-	case kindMemory:
-		return "Memory nearly full"
-	case kindComponent:
-		return "Component down"
-	case kindConfigChange:
-		return "Configuration change failed"
-	case kindOverride:
-		return "Override suspended"
-	case kindAppsNetwork:
-		return "Not on the apps network"
-	case kindDNSProfile:
-		return "DNS profile test failed"
-	case kindAutomaticUpdate:
-		return "Automatic update failed"
-	case kindCertificate:
-		return "Certificate renewal late"
-	case kindService:
-		switch a.Type {
-		case services.Looping:
-			return "Service restarting in a loop"
-		case services.Unhealthy:
-			return "Service unhealthy"
-		}
-		return "Service stopped"
-	case kindDestination:
-		return "Sending fails"
-	}
-	return a.Type
-}
-
-// alertSubject names what an Alert is about.
-func alertSubject(a store.Alert) string {
-	switch a.Kind {
-	case kindDataDisk:
-		return "Marineris's data"
-	case kindMemory:
-		return "The server"
-	case kindAppsNetwork:
-		return componentNames[componentCaddy]
-	case kindComponent, kindConfigChange, kindOverride:
-		return componentNames[a.Subject]
-	case kindService:
-		if n := services.ParseName(a.Subject); n.Stack != "" {
-			return n.Name + " of " + n.Stack
-		}
-	case kindDestination:
-		return a.Figures.Name
-	}
-	return a.Subject
-}
-
-var componentNames = map[string]string{
-	componentDocker: "Docker", configmgr.Caddy: "Caddy", configmgr.Authelia: "Authelia", componentValkey: "Valkey", componentCrowdSec: "CrowdSec",
 }
 
 var errAlertNotOpen = &Error{Status: http.StatusNotFound, Code: "not_open", Message: alerts.ErrNotOpen.Error()}
