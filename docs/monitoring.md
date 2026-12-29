@@ -351,15 +351,17 @@ of history:
 
 | | Cost |
 |---|---|
-| Processor, Marineris | 0.3 % of **one** processor, everything Marineris does included. With the page open: 0.4 % |
-| Processor, Docker answering | 1 % of one processor |
-| Memory, Marineris | 35 MB, and 42 MB at most while the graphs are read |
+| Processor, Marineris | Less than 0.5 % of **one** processor, everything Marineris does included. A third of it is the watch for the Alerts |
+| Processor, Docker answering | 1.5 to 2 % of one processor |
+| Memory, Marineris | 45 MB. The Alerts add about 1 MB. More for a few minutes after Marineris checks a password: that takes 64 MB, on purpose |
 | One round of measurements | less than 0.05 seconds, every 10 seconds |
-| Disk | **about 60 MB for 30 services**, or 2 MB for each one. It stops growing after 90 days |
+| Disk, measurements | **about 60 MB for 30 services**, or 2 MB for each one. It stops growing after 90 days |
+| Disk, Alerts | Next to nothing: 1 MB for 3000 Alerts, deleted 90 days after they closed |
 
-The history is in a file of its own, `measurements.db`, in Marineris's data folder
+The history of the measurements is in a file of its own, `measurements.db`, in Marineris's data folder
 (`/opt/marineris/data`). It holds nothing else, and losing it is harmless: **you may leave
-it out of your backups** ([how](runbooks/backup-restore.md#backup)).
+it out of your backups** ([how](runbooks/backup-restore.md#backup)). The Alerts, their settings and
+the webhooks are in the main database, which has to be in them.
 
 ## Following other disks
 
