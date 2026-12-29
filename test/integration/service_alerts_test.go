@@ -107,13 +107,17 @@ func servicesThatStopAreAlerts(t *testing.T, a *api) {
 
 // servicesInTroubleAreAlerts runs services that restart in a loop, are unhealthy or
 // exhaust their memory, as Docker does it.
+//
+// "loops" runs for 10 seconds: Docker then starts it again at once each time. For
+// one that ends sooner it waits twice as long at each restart, and three ends soon
+// no longer fit in the time these tests give a loop (25 seconds, for 10 minutes).
 func servicesInTroubleAreAlerts(t *testing.T, a *api) {
 	const stack = "it-troubles"
 	t.Cleanup(func() { _, _, _ = a.do("DELETE", "/api/stacks/"+stack+"?volumes=true", nil) })
 	a.must("POST", "/api/stacks", map[string]any{"name": stack, "compose": `services:
   loops:
     image: busybox:1.37.0
-    command: [sh, -c, "sleep 1; exit 0"]
+    command: [sleep, "10"]
     restart: always
   sick:
     image: busybox:1.37.0
