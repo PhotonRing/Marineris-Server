@@ -47,3 +47,84 @@ export async function openAlertsOnThePage(page) {
   await shots(page, 'alerts-none');
   await page.unrouteAll();
 }
+
+const bell = (page) => page.getByRole('link', { name: /open Alerts?(, \d+ critical)?$/ });
+
+// The bell of every page, from figures made up here.
+export async function bellOnEveryPage(page) {
+  let figures = { count: 0, critical: 0 };
+  const administrator = { administrator: true, proxy_admin: false, owner: true };
+  let rights = administrator;
+  await page.route('**/api/auth/session', async (r) => {
+    const response = await r.fetch();
+    await r.fulfill({ response, json: { ...(await response.json()), rights, open_alerts: figures } });
+  });
+  await page.goto('/hub');
+  await expect(bell(page)).toHaveAccessibleName('No open Alerts');
+  await expect(bell(page)).toHaveText('');
+  await shots(page, 'bell-none');
+
+  // Read again when a page opens.
+  figures = { count: 1, critical: 0 };
+  await page.getByRole('link', { name: 'Audit log', exact: true }).click();
+  await expect(bell(page)).toHaveAccessibleName('1 open Alert');
+  await expect(bell(page)).toHaveText('1');
+  const colour = () => bell(page).evaluate((e) => getComputedStyle(e).color);
+  const drawing = () => bell(page).locator('svg').innerHTML();
+  const [calm, still] = [await colour(), await drawing()];
+  await shots(page, 'bell-warning');
+  // And after a change.
+  figures = { count: 3, critical: 1 };
+  await page.goto('/settings');
+  await expect(bell(page)).toHaveAccessibleName('3 open Alerts, 1 critical');
+  figures = { count: 2, critical: 1 };
+  await page.getByRole('button', { name: 'Save branding' }).click();
+  await expect(bell(page)).toHaveAccessibleName('2 open Alerts, 1 critical');
+  expect(await colour()).not.toBe(calm);
+  expect(await drawing()).not.toBe(still);
+
+  // On a phone, it is in sight as soon as a page opens.
+  figures = { count: 13, critical: 2 };
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 900 });
+  const places = await page.locator('.nav a').evaluateAll((all) => all.map((a) => a.getAttribute('href')));
+  expect(places.length).toBeGreaterThan(14);
+  for (const place of places) {
+    await page.goto(place);
+    await expect(bell(page)).toHaveAccessibleName('13 open Alerts, 2 critical');
+    await expect(bell(page)).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize(size);
+  for (const [name, place] of [['hub', '/hub'], ['certificates', '/domains'], ['alerts', '/alerts']]) {
+    await page.goto(place);
+    await expect(bell(page)).toBeVisible();
+    for (const theme of ['one', 'other']) {
+      await shots(page, `bell-${name}-${theme}`);
+      await page.getByRole('button', { name: 'Toggle theme' }).click();
+    }
+  }
+
+  // By keyboard.
+  await page.goto('/hub');
+  await bell(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1, name: 'Alerts' })).toBeVisible();
+
+  // A page left open asks for nothing: a forgotten tab still signs out.
+  await page.clock.install();
+  await page.goto('/audit');
+  await expect(bell(page)).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  const asked = [];
+  page.on('request', (r) => asked.push(r.url()));
+  await page.clock.runFor(2 * 3600_000);
+  await page.evaluate(() => fetch('/api/meta')); // what was asked before is known by now
+  expect(asked.filter((url) => !url.endsWith('/api/meta'))).toEqual([]);
+
+  // For Administrators only, whatever the answer holds.
+  rights = { administrator: false, proxy_admin: true, owner: false };
+  await page.goto('/hub');
+  await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
+  await expect(bell(page)).toHaveCount(0);
+  await page.unrouteAll();
+}

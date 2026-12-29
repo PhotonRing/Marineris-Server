@@ -299,6 +299,9 @@ time, it opens them, changes their level and closes them. It knows neither Docke
 - **What cannot be read changes nothing**: the Alert of a disk that hangs stays as it is.
 - **A level ends 2 points under its threshold**, so that a disk that wavers around it has
   one Alert.
+- **The bell of every page** comes with the session (`GET /api/auth/session`), for
+  Administrators only. The page reads it again when it opens and after a change, never by a
+  timer, which would keep the session of a forgotten tab alive.
 
 The other Alerts of the Status dashboard, and the Suggestions, are worked out when the page
 asks (`internal/api/notices.go`), and are not kept.

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { failuresOnThePage, oldComposeOnThePage } from './crowdsec-health.js';
-import { openAlertsOnThePage } from './alerts.js';
+import { bellOnEveryPage, openAlertsOnThePage } from './alerts.js';
 import { eachPartLoadsByItself } from './status-parts.js';
 import { updatesNeedTheNewCompose } from './updates-old-compose.js';
 import { updateResults, updateThroughSilence } from './updates-states.js';
@@ -447,6 +447,13 @@ test('the Alerts page shows the open Alerts, and follows them', async ({ page })
   const problems = watchConsole(page);
   await login(page);
   await openAlertsOnThePage(page);
+  expect(problems).toEqual([]);
+});
+
+test('the bell counts the open Alerts on every page, for Administrators, and a page left open asks for nothing', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page);
+  await bellOnEveryPage(page);
   expect(problems).toEqual([]);
 });
 

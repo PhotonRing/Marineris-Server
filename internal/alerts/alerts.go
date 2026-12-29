@@ -158,6 +158,22 @@ func (k *Keeper) Open(ctx context.Context) ([]store.Alert, error) {
 	}), nil
 }
 
+// Count tells how many Alerts the bell shows, and how many of them are critical.
+func (k *Keeper) Count(ctx context.Context) (count, critical int, err error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if err := k.load(ctx); err != nil {
+		return 0, 0, err
+	}
+	for _, a := range k.open {
+		count++
+		if a.Level == store.AlertCritical {
+			critical++
+		}
+	}
+	return count, critical, nil
+}
+
 func (k *Keeper) load(ctx context.Context) error {
 	if k.open != nil {
 		return nil

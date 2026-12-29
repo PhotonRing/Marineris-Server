@@ -87,14 +87,14 @@ export async function loadSession() {
 }
 
 // refreshSession reads again what the session says of rights, Suspended
-// Overrides and the new version of Marineris, which any change, by anyone, may
-// alter. Only for those who are told of them. A failure keeps what is known.
+// Overrides, open Alerts and the new version of Marineris, which any change, by
+// anyone, may alter. Only for those who are told of them. A failure keeps what is known.
 export async function refreshSession() {
   const known = app.session;
   if (!known?.rights?.administrator && !known?.rights?.proxy_admin) return;
   try {
     const s = await get('/api/auth/session');
-    if (app.session === known) Object.assign(app.session, { rights: s.rights, suspended_overrides: s.suspended_overrides, new_version: s.new_version });
+    if (app.session === known) Object.assign(app.session, { rights: s.rights, suspended_overrides: s.suspended_overrides, new_version: s.new_version, open_alerts: s.open_alerts });
   } catch {
     // Signed out: api.js has told the app.
   }

@@ -143,8 +143,11 @@ test('the Alerts page has the same Alerts, and closes one', async ({ page }) => 
     await fits(page);
     await shot(page, 'alerts');
   }
+  // The bell counts it, until it is closed.
+  await expect(page.getByRole('link', { name: '1 open Alert', exact: true })).toBeVisible();
   await open.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(open).toHaveText('No Alert is open');
+  await expect(page.getByRole('link', { name: 'No open Alerts', exact: true })).toBeVisible();
   await page.goto('./#/dashboard');
   await expect(alerts(page).getByRole('listitem')).toHaveCount(0);
   expect(problems).toEqual([]);
