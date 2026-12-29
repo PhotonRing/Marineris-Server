@@ -81,6 +81,8 @@ func (s *Server) watch(ctx context.Context, taken measurements.Taken) {
 	s.watchServices(ctx, taken, st.Alerts)
 	s.followAutomaticFailures(ctx, taken.At)
 	s.watchComponents(ctx, taken)
+	ended := time.Now()
+	s.watchEnded.Store(&ended)
 }
 
 // judge brings the Alerts to what was found, but for what the settings leave out,

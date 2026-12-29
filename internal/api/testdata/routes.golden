@@ -1,5 +1,6 @@
 DELETE /api/account/authelia-passkeys/{id}        stepup  user   both
 DELETE /api/account/passkeys/{id}                 stepup  user   both
+DELETE /api/alerts/heartbeat                      stepup  admin  both
 DELETE /api/branding/{asset}                      stepup  admin  both
 DELETE /api/config/email                          stepup  proxy  both
 DELETE /api/config/overrides/{component}          stepup  proxy  both
@@ -23,6 +24,7 @@ DELETE /api/webhooks/{id}                         stepup  admin  both
 GET    /api/account/authelia-passkeys             authed  user   both
 GET    /api/account/passkeys                      authed  user   both
 GET    /api/alerts                                authed  admin  both
+GET    /api/alerts/heartbeat                      authed  admin  both
 GET    /api/alerts/history                        authed  admin  both
 GET    /api/alerts/settings                       authed  admin  both
 GET    /api/audit                                 authed  admin  both
@@ -153,6 +155,7 @@ POST   /marineris-link/api/read                   ticket  anyone edge
 POST   /marineris-link/api/totp                   ticket  anyone edge
 POST   /marineris-passkey/api/begin               ticket  anyone edge
 POST   /marineris-passkey/api/finish              ticket  anyone edge
+PUT    /api/alerts/heartbeat                      stepup  admin  both
 PUT    /api/alerts/settings                       stepup  admin  both
 PUT    /api/branding                              stepup  admin  both
 PUT    /api/branding/{asset}                      stepup  admin  both

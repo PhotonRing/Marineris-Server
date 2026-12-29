@@ -25,6 +25,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/photonring/marineris-server/internal/alerts"
@@ -242,6 +243,8 @@ type Server struct {
 	// alertsMu keeps a round and a change of the Alert settings apart, so that what
 	// was turned off does not open again (judge). It is taken last.
 	alertsMu sync.Mutex
+	// watchEnded is when the last round of watch ended; nil before the first one.
+	watchEnded atomic.Pointer[time.Time]
 	// memory follows the memory for watch (watch_memory.go).
 	memory memoryWatch
 	// components looks after Marineris's own components (watch_components.go).

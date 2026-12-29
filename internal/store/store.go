@@ -437,6 +437,15 @@ CREATE TABLE webhooks (
 	target          TEXT NOT NULL,
 	last_success_at TIMESTAMP
 );
+-- The Heartbeat: one row while it is on.
+CREATE TABLE heartbeat (
+	id                  INTEGER PRIMARY KEY CHECK (id = 1),
+	target              TEXT NOT NULL,
+	last_success_at     TIMESTAMP,
+	last_failure_at     TIMESTAMP,
+	last_failure_status INTEGER NOT NULL DEFAULT 0,
+	last_failure_why    TEXT NOT NULL DEFAULT ''
+);
 `,
 }
 

@@ -35,17 +35,25 @@ func sealContext(id int64) string { return fmt.Sprintf("webhook:%d", id) }
 
 // Seal encrypts the target of the webhook in row id.
 func Seal(box *secrets.Box, id int64, t Target) (string, error) {
-	b, err := json.Marshal(t)
-	if err != nil {
-		return "", err
-	}
-	return box.Seal(b, sealContext(id))
+	return seal(box, sealContext(id), t)
 }
 
 // Open decrypts it.
 func Open(box *secrets.Box, id int64, sealed string) (Target, error) {
+	return open(box, sealContext(id), sealed)
+}
+
+func seal(box *secrets.Box, context string, t Target) (string, error) {
+	b, err := json.Marshal(t)
+	if err != nil {
+		return "", err
+	}
+	return box.Seal(b, context)
+}
+
+func open(box *secrets.Box, context, sealed string) (Target, error) {
 	var t Target
-	b, err := box.Open(sealed, sealContext(id))
+	b, err := box.Open(sealed, context)
 	if err != nil {
 		return t, err
 	}
