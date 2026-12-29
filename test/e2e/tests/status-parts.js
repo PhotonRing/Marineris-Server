@@ -99,6 +99,13 @@ export async function eachPartLoadsByItself(page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   await page.setViewportSize({ width: 1280, height: 720 });
 
+  // Domains & certificates agrees on which one is late.
+  await page.goto('/domains');
+  await expect(page.getByText('renewal late')).toHaveCount(1);
+  await expect(page.getByRole('row').filter({ hasText: 'cloud.example.com' })).toContainText('renewal late');
+  await shots(page, 'domains-late');
+  await page.goto('/dashboard');
+
   const crowdsec = region(page, 'CrowdSec');
   const status = answers['**/api/crowdsec/status'];
   for (const [change, words] of [

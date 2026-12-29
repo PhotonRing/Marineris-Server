@@ -16,6 +16,6 @@ test('a certificate is fine when the server finds it neither late nor in error',
 test('the soonest end comes first, after the hosts that serve no certificate', () => {
   // Go writes the time it does not have as the year 1.
   const zero = { not_after: '0001-01-01T00:00:00Z' };
-  assert.deepEqual(hosts([cert('late', 60, { ok: false }), cert('soon', 3), none('z', zero), cert('expired', -2, { ok: false }), none('b')]), ['b', 'z', 'expired', 'soon', 'late']);
+  assert.deepEqual(hosts([cert('late', 60, { ok: false }), cert('soon', 3, { late: true }), none('z', zero), cert('expired', -2, { ok: false }), none('b')]), ['b', 'z', 'expired', 'soon', 'late']);
   assert.ok(!hasEnd(none('z', zero)) && !hasEnd(none('b')) && hasEnd(cert('soon', 3)));
 });
