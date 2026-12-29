@@ -66,6 +66,7 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('./#/stacks/media');
     await ofService(page, 'jellyfin').check();
+    await expect(page.locator('.toast', { hasText: 'jellyfin is updated automatically from now on' })).toBeVisible();
     await service(page, 'compose').click();
     const file = page.getByLabel('compose.yaml', { exact: true });
     const before = await file.inputValue();

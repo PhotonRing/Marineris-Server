@@ -83,6 +83,9 @@ type Container struct {
 	Stack    string   `json:"stack,omitempty"`
 	Service  string   `json:"service,omitempty"` // compose service
 	Networks []string `json:"networks"`
+	// NetworkMode is "host", "none", "container:" and the ID or the name of
+	// another container, or a network. Inspect leaves it empty.
+	NetworkMode string `json:"-"`
 	// System is set for the containers of Marineris itself (own). They can be
 	// restarted but never stopped or removed from the UI, so the admin cannot
 	// lock themselves out.
@@ -195,6 +198,7 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 			Service:      s.Labels[ServiceLabel],
 			System:       c.own(name, s.Labels, projects),
 			Helper:       s.Labels[HelperLabel] == "true",
+			NetworkMode:  s.HostConfig.NetworkMode,
 			ProjectDir:   s.Labels[projectDirLabel],
 			ProjectFiles: projectFiles(s.Labels),
 		}

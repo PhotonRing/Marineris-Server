@@ -117,21 +117,6 @@ func (s *Server) updateStackAutomatically(ctx context.Context, name string) erro
 	return err
 }
 
-// automaticFailure is an Automatic update that failed, for the Dashboard.
-type automaticFailure struct {
-	Stack  string      `json:"stack"`
-	Update *updateView `json:"update"`
-}
-
-func (s *Server) automaticFailures(ctx context.Context) ([]automaticFailure, error) {
-	failures, err := s.Store.AutomaticFailures(ctx)
-	out := []automaticFailure{}
-	for _, u := range failures {
-		out = append(out, automaticFailure{u.Stack, viewUpdate(u)})
-	}
-	return out, err
-}
-
 // handleAutomaticFailureClose closes, for every Administrator, the notice of an
 // Automatic update that failed.
 func (s *Server) handleAutomaticFailureClose(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {

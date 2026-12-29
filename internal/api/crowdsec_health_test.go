@@ -10,14 +10,14 @@ import (
 	"github.com/photonring/marineris-server/internal/crowdsec"
 )
 
-// crowdsecAlerts are the alerts of the Dashboard that lead to the CrowdSec
-// page: level, then message.
-func crowdsecAlerts(t *testing.T, c *client) string {
+// crowdsecNotices are the notices of the Status dashboard that lead to the
+// CrowdSec page: level, then message.
+func crowdsecNotices(t *testing.T, c *client) string {
 	t.Helper()
 	var out []string
-	for _, a := range mustDo(t, c, "GET", "/api/overview", nil).Body["alerts"].([]any) {
-		if m := a.(map[string]any); m["link"] == "/crowdsec" {
-			out = append(out, fmt.Sprintf("%s: %s", m["level"], m["message"]))
+	for _, n := range noticesIn(t, c, "alerts", "suggestions") {
+		if n["link"] == "/crowdsec" {
+			out = append(out, fmt.Sprintf("%s: %s", n["level"], n["message"]))
 		}
 	}
 	return strings.Join(out, "\n")
@@ -29,34 +29,34 @@ func crowdsecStatus(t *testing.T, c *client) string {
 	return fmt.Sprintf("enabled=%v answering=%v problem=%v", st["enabled"], st["answering"], st["problem"])
 }
 
-// What fails is named, on the page and on the Dashboard. Bans cannot be
+// What fails is named, on the page and on the Status dashboard. Bans cannot be
 // changed meanwhile; Trusted addresses and sharing are saved, and the switch
 // works.
-func TestTheDashboardAndThePageSayWhyCrowdSecCannotBeAsked(t *testing.T) {
+func TestTheStatusDashboardAndThePageSayWhyCrowdSecCannotBeAsked(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		breaks     func(*fakeCrowdSec)
 		code, says string
 	}{
-		"stopped":          {func(f *fakeCrowdSec) { f.down = true }, "crowdsec_not_answering", "warning: CrowdSec does not answer. Your routes still work"},
-		"slow":             {func(f *fakeCrowdSec) { f.slow = time.Minute }, "crowdsec_slow", "warning: CrowdSec takes too long to answer. Your routes still work"},
-		"another password": {func(f *fakeCrowdSec) { f.password = "other"; clear(f.tokens) }, "crowdsec_refused", "warning: CrowdSec refuses Marineris's account"},
-		"an error":         {func(f *fakeCrowdSec) { f.fails = "GET /v1/heartbeat" }, "crowdsec_failed", "warning: CrowdSec answered with an error"},
+		"stopped":          {func(f *fakeCrowdSec) { f.down = true }, "crowdsec_not_answering", "critical: CrowdSec does not answer. Your routes still work"},
+		"slow":             {func(f *fakeCrowdSec) { f.slow = time.Minute }, "crowdsec_slow", "critical: CrowdSec takes too long to answer. Your routes still work"},
+		"another password": {func(f *fakeCrowdSec) { f.password = "other"; clear(f.tokens) }, "crowdsec_refused", "critical: CrowdSec refuses Marineris's account"},
+		"an error":         {func(f *fakeCrowdSec) { f.fails = "GET /v1/heartbeat" }, "crowdsec_failed", "critical: CrowdSec answered with an error"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e, bob := crowdsecEnv(t)
 			e.crowdsec.add(0, fakeBan{value: "198.51.100.7", reason: "one", left: time.Hour})
-			if got := crowdsecAlerts(t, bob); got != "" {
-				t.Errorf("at first the Dashboard says: %s", got)
+			if got := crowdsecNotices(t, bob); got != "" {
+				t.Errorf("at first the Status dashboard says: %s", got)
 			}
 			e.crowdsecClient.Timeout = 200 * time.Millisecond
 			e.crowdsec.set(tc.breaks)
 			if got := crowdsecStatus(t, bob); got != "enabled=true answering=false problem="+tc.code {
 				t.Errorf("status: %s", got)
 			}
-			if got := crowdsecAlerts(t, bob); !strings.HasPrefix(got, tc.says) || strings.Contains(got, "\n") {
-				t.Errorf("the Dashboard says: %q", got)
+			if got := crowdsecNotices(t, bob); !strings.HasPrefix(got, tc.says) || strings.Contains(got, "\n") {
+				t.Errorf("the Status dashboard says: %q", got)
 			}
 			if tc.code != "crowdsec_failed" {
 				for what, r := range map[string]resp{"lift": lift(bob, "198.51.100.7"), "ban": bob.do("POST", bansPath, map[string]string{"address": "198.51.100.8"})} {
@@ -77,7 +77,7 @@ func TestTheDashboardAndThePageSayWhyCrowdSecCannotBeAsked(t *testing.T) {
 			e.crowdsecClient.Timeout = crowdsec.Timeout
 			e.crowdsec.set(func(f *fakeCrowdSec) { f.down, f.slow, f.password, f.fails = false, 0, "machine-password", "" })
 			e.crowdsecAppliesTheFile()
-			if got := crowdsecStatus(t, bob) + crowdsecAlerts(t, bob); got != "enabled=true answering=true problem=" {
+			if got := crowdsecStatus(t, bob) + crowdsecNotices(t, bob); got != "enabled=true answering=true problem=" {
 				t.Errorf("once repaired: %s", got)
 			}
 			if got := trusted(t, bob); !strings.Contains(got, "192.0.2.1") || strings.Contains(got, "applied=false") {
@@ -87,21 +87,21 @@ func TestTheDashboardAndThePageSayWhyCrowdSecCannotBeAsked(t *testing.T) {
 	}
 }
 
-// The Dashboard has a limit of its own, shorter than the page's, and does not
+// The Status dashboard has a limit of its own, shorter than the page's, and does not
 // read the Community list.
-func TestTheDashboardDoesNotWaitForCrowdSec(t *testing.T) {
+func TestTheStatusDashboardDoesNotWaitForCrowdSec(t *testing.T) {
 	t.Parallel()
 	e, bob := crowdsecEnv(t)
-	if got := crowdsecAlerts(t, bob); got != "" || e.crowdsec.called("GET /v1/decisions") != 0 {
+	if got := crowdsecNotices(t, bob); got != "" || e.crowdsec.called("GET /v1/decisions") != 0 {
 		t.Errorf("it says %q, and read the decisions %d times", got, e.crowdsec.called("GET /v1/decisions"))
 	}
 	e.crowdsec.set(func(f *fakeCrowdSec) { f.slow = time.Minute })
 	start := time.Now()
-	if got := crowdsecAlerts(t, bob); !strings.HasPrefix(got, "warning: CrowdSec takes too long") {
+	if got := crowdsecNotices(t, bob); !strings.HasPrefix(got, "critical: CrowdSec takes too long") {
 		t.Errorf("it says %q", got)
 	}
 	if took := time.Since(start); took > crowdsec.Timeout-time.Second {
-		t.Errorf("the Dashboard took %s", took)
+		t.Errorf("the Status dashboard took %s", took)
 	}
 }
 
@@ -109,7 +109,7 @@ func TestCrowdSecTurnedOffIsNotAFailure(t *testing.T) {
 	t.Parallel()
 	e, bob := crowdsecEnv(t)
 	e.setCrowdSec(false)
-	if got := crowdsecStatus(t, bob) + crowdsecAlerts(t, bob); got != "enabled=false answering=true problem=" {
+	if got := crowdsecStatus(t, bob) + crowdsecNotices(t, bob); got != "enabled=false answering=true problem=" {
 		t.Error(got)
 	}
 }
@@ -138,8 +138,8 @@ func TestAnOldComposeFileIsNotAFailure(t *testing.T) {
 			if got := crowdsecStatus(t, bob); got != "enabled=true answering=false problem=old_compose" {
 				t.Errorf("status: %s", got)
 			}
-			if got := crowdsecAlerts(t, bob); !strings.HasPrefix(got, "info: compose.yml is older than this version") || strings.Contains(got, "\n") {
-				t.Errorf("the Dashboard says: %q", got)
+			if got := crowdsecNotices(t, bob); !strings.HasPrefix(got, "info: compose.yml is older than this version") || strings.Contains(got, "\n") {
+				t.Errorf("the Status dashboard says: %q", got)
 			}
 			r := trust(bob, "192.0.2.1", "", nil)
 			if r.Status != 409 || r.code() != "old_compose" || !strings.Contains(fmt.Sprint(r.Body["error"]), "docker compose up -d") {

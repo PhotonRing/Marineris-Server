@@ -369,7 +369,7 @@ func TestOverrideTextNeverReachesOtherAdministrators(t *testing.T) {
 	check("refused by validation")
 	alerts := func(c *client) string { return fmt.Sprint(c.do("GET", "/api/overview", nil).Body["alerts"]) }
 	if !strings.Contains(alerts(owner), "configuration change failed") || !strings.Contains(alerts(bob), "configuration change failed") {
-		t.Errorf("Dashboard: Owner %s, bob %s", alerts(owner), alerts(bob))
+		t.Errorf("Status dashboard: Owner %s, bob %s", alerts(owner), alerts(bob))
 	}
 	e.autheliaRefuses("")
 

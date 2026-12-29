@@ -1,6 +1,6 @@
 <script>
-  // An Automatic update of a stack that failed: told on the Dashboard and on the
-  // page of the stack until an Administrator closes it, or an update succeeds. Its
+  // An Automatic update of a stack that failed: told on the Status dashboard and
+  // on the page of the stack until an Administrator closes it, or an update succeeds. Its
   // text is in a region that is always there, as in UpdateProgress.
   import { post, describe } from '../lib/api.js';
   import { link } from '../lib/router.js';
@@ -9,8 +9,8 @@
   import { describeFailure } from '../lib/stackupdate.js';
 
   // update is null without a failure. linked: with a link to the stack. onlogs shows the logs of a service that
-  // logsOf says has some.
-  let { stack, update, onclosed, linked = false, logsOf = () => false, onlogs } = $props();
+  // logsOf says has some. bare: without a frame, in a list.
+  let { stack, update, onclosed, linked = false, bare = false, logsOf = () => false, onlogs } = $props();
   let said = $derived(update && describeFailure(update));
   let busy = $state(false);
 
@@ -28,7 +28,7 @@
   }
 </script>
 
-<div class={['failure', said && 'alert', said?.tone]} role={said ? 'group' : undefined} aria-label={said ? `Automatic update of ${stack}` : undefined}>
+<div class={['failure', said && !bare && ['alert', said.tone]]} role={said ? 'group' : undefined} aria-label={said ? `Automatic update of ${stack}` : undefined}>
   <div role="status">
     {#if said}
       <strong>{#if linked}<a href="/stacks/{encodeURIComponent(stack)}" use:link>{stack}</a>{' · '}{/if}{said.title}</strong>

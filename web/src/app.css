@@ -13,6 +13,9 @@
   --ok: #6cc070;
   --warn: #e3b341;
   --error: #ef5b4c;
+  /* Not the accent, which Settings change: it could be unreadable as a thin line. */
+  --graph: #338ced;
+  --graph-2: #e76624;
   --radius: 10px;
   --shadow: 0 6px 24px rgb(0 0 0 / 28%);
   color-scheme: dark;
@@ -36,6 +39,8 @@
   --ok: #2f8a3a;
   --warn: #9a6a00;
   --error: #c4352a;
+  --graph: #257de0;
+  --graph-2: #e0601c;
   --shadow: 0 6px 24px rgb(20 20 30 / 8%);
   color-scheme: light;
 }
@@ -262,6 +267,155 @@ pre {
 .stat .label {
   color: var(--muted);
   font-size: 0.85rem;
+}
+
+/* Graphs ----------------------------------------------------------------- */
+.graphs {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+}
+.graph {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  min-width: 0;
+}
+.graph-title {
+  color: var(--muted);
+}
+.graph-figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.75rem;
+}
+.graph-others {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.75rem;
+}
+.graph-now {
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+.graph-key {
+  align-self: center;
+  flex: none;
+  width: 20px;
+  height: 4px;
+  overflow: visible;
+}
+.graph-name {
+  min-width: 1.8rem;
+}
+.graph-area {
+  margin-top: auto; /* side by side, the drawings are level */
+  display: grid;
+  grid-template-columns: minmax(3.4rem, auto) minmax(0, 1fr);
+  gap: 0.4rem 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+/* Each figure is level with its line of the grid. */
+.graph-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: right;
+  white-space: nowrap;
+}
+.graph-scale span {
+  line-height: 0;
+}
+.graph-times {
+  grid-column: 2;
+  flex-wrap: nowrap;
+}
+.graph-times span:last-child {
+  text-align: right;
+}
+.graph-plot {
+  position: relative;
+  height: 160px;
+}
+.graph-plot > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible; /* half of a line drawn on an edge */
+}
+.graph-grid,
+.graph-limit,
+.graph-line {
+  vector-effect: non-scaling-stroke;
+}
+.graph-grid {
+  stroke: var(--border);
+}
+.graph-limit {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+.graph-line {
+  fill: none;
+  stroke: var(--graph);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.graph-line.second {
+  stroke: var(--graph-2);
+  stroke-dasharray: 3 5;
+}
+/* Above the drawing: it takes the pointer and the keyboard. */
+.graph-reader {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  cursor: crosshair;
+  touch-action: pan-y; /* the page still scrolls under a finger */
+}
+.graph-reader:focus-visible {
+  outline-offset: 5px;
+}
+.graph-cross {
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  margin-left: -0.5px;
+  background: var(--muted);
+}
+.graph-dot {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--graph);
+}
+.graph-dot.second {
+  background: var(--graph-2);
+}
+.graph-readout {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  margin-left: 10px;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.graph-readout.before {
+  margin-left: -10px;
+  transform: translateX(-100%);
 }
 
 /* Forms ------------------------------------------------------------------ */

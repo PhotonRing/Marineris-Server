@@ -18,6 +18,74 @@ the list of commits and the image digests — then deletes merged branches.
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-24
+
+Marineris now measures your server and every app on it, and keeps 90 days of history.
+The Dashboard becomes the **Status dashboard**: what is wrong first, then graphs, the
+services using the most, certificates and CrowdSec. Read the guide:
+[Monitoring](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/monitoring.md).
+
+**Upgrading from 0.2.8: this time, changing the image tags is enough.** `compose.yml` did
+not change.
+
+1. In `deploy/.env`, set `MARINERIS_IMAGE` and `MARINERIS_CADDY_IMAGE` to the `0.2.9`
+   tags.
+2. In `deploy`, run `sudo docker compose pull && sudo docker compose up -d` (details in the
+   [upgrade runbook](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/runbooks/upgrade.md)).
+3. If you use CrowdSec, run `sudo docker restart marineris-crowdsec` once (see "Fixed"
+   below).
+
+If you come from a version older than 0.2.8, follow the steps of 0.2.8 first: it needs its
+new `compose.yml`.
+
+On start:
+
+- Marineris and Caddy are created again: your sites are unreachable for a moment. Nobody is
+  signed out, and your stacks are not touched.
+- Measurements start by themselves, without a new container and without a new right on
+  Docker. The graphs fill up from then on.
+- **A new file, `measurements.db`, appears in the data folder.** It grows for 90 days, up to
+  about 60 MB for 30 services. It holds only the measurements: you may leave it out of your
+  backups.
+- If you had chosen the Dashboard as your home page, you land on the Status dashboard.
+
+### Added
+
+- **Graphs of the server**: processor, memory, network and disk, over 1 hour, 24 hours, 7
+  days or 90 days. Read the exact value and time with the mouse, by touch or with the
+  keyboard. A time without measurements stays empty.
+- **A "Metrics" tab for each service of a stack**, with its processor, memory and network. A
+  service that uses the network of another one says so and leads there. The page of the stack
+  shows what the whole stack uses now.
+- **A "Metrics" button on every container**, those outside your stacks and Marineris's own
+  included.
+- **The services using the most** processor or memory over the period you choose.
+- The history goes on after an Update, "Recreate" or "Apply changes". It follows a stack you
+  rename, and is deleted with the stack.
+- **Other disks**: a few lines in a `compose.override.yml` are enough to follow them
+  ([how](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/monitoring.md#following-other-disks)).
+  Marineris sees only an empty folder of each.
+
+### Changed
+
+- **The Dashboard is now the Status dashboard.** Problems (Alerts) come first, the critical
+  ones on top; advice about your setup (Suggestions) comes below. The counters are now one
+  line at the bottom. Nothing is sent by e-mail yet: that comes with the next version.
+- Certificates that end soon or have a problem, the Bans in force and the Detections of the
+  last 24 hours are on that page too.
+
+### Fixed
+
+- **On a new installation, CrowdSec could detect no attack until its next start.** It could
+  start before Caddy had written its first log, and then never read it. Bans made by hand
+  worked. On a server already installed, restarting CrowdSec once is enough. You may also
+  replace `crowdsec/acquis.yaml` with the one of this version.
+
+**If you use Marineris's API** in scripts of your own: in `GET /api/overview`, `alerts` holds
+only problems (`critical` or `warning`) and the rest moved to `suggestions`.
+`automatic_failures` is gone: a failed Automatic update is now an alert, with the code
+`automatic_update_failed`.
+
 ## [0.2.8] - 2026-12-23
 
 Updates of your apps: Marineris tells you when an app of a stack has a newer image,

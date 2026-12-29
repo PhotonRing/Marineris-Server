@@ -193,7 +193,7 @@ cannot change the clients themselves.
 |---|---|
 | "Authelia's container does not read the file with the OIDC signing key" when you create a client | Your `compose.yml` is older than 0.2.5. Update it ([Upgrade](runbooks/upgrade.md), step 4), then create the client again. Nothing was changed |
 | The app says that the certificate is not trusted | Certificates are still *staging*: switch to production in **Settings** |
-| The app cannot reach the issuer | Its container must be on the `marineris-apps` network. Look at the **Dashboard** too: it shows an error when Marineris could not make the portal reachable from there. Some apps also refuse private addresses, which the portal has on that network: allow them in the app |
+| The app cannot reach the issuer | Its container must be on the `marineris-apps` network. Look at the **Status dashboard** too: it shows an error when Marineris could not make the portal reachable from there. Some apps also refuse private addresses, which the portal has on that network: allow them in the app |
 | The app says that the issuer is wrong | Paste it again from the instructions, exactly as shown |
 | The portal says that the redirect address "does not match any of the OAuth 2.0 Client's pre-registered" ones | The app uses another Callback address: add it to the client exactly as the app sends it |
 | "address mismatch" in the list of clients | A Callback address is not at the address of the route. If the app has moved, change it in the client and in the app |

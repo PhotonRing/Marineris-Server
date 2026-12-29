@@ -22,7 +22,7 @@ This page is about your apps. Marineris itself is upgraded by hand: see
 
 **Install the `compose.yml` of version 0.2.8 or later.** With an older one, you see
 which apps have an Update, but Marineris refuses to make it, because it could not
-bring the previous image back. The Dashboard and the Stacks page then say what to do.
+bring the previous image back. The Status dashboard and the Stacks page then say what to do.
 See step 4 of [Upgrade](runbooks/upgrade.md).
 
 **Back up the data of the apps that matter to you**, before an Update and before you
@@ -134,7 +134,7 @@ whose data is backed up. Think twice about a database, and about an app that fol
 `latest`: a new major version would be installed at night.
 
 - **When one fails**, the services updated with it get their previous images back, and a
-  notice stays on the Dashboard and the page of the stack until an Administrator closes
+  notice stays on the Status dashboard and the page of the stack until an Administrator closes
   it, or an Update succeeds. There is no e-mail yet.
 - **An image that failed, or that you returned from, is not tried again.** The next one
   published under the tag is.
@@ -148,7 +148,7 @@ The audit log keeps the choices, and each Update with its result.
 
 ## New versions of Marineris
 
-The Dashboard says when a new version of Marineris is out, with a dot in the menu and
+The Status dashboard says when a new version of Marineris is out, with a dot in the menu and
 links to the release notes and to the upgrade runbook. **Marineris never installs it by
 itself.** An Administrator can hide the notice until the next version.
 

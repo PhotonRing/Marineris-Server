@@ -120,7 +120,11 @@ func duration(s string) (time.Duration, error) {
 
 // Paths derived from DataDir.
 
-func (c *Config) DBPath() string         { return filepath.Join(c.DataDir, "marineris.db") }
+func (c *Config) DBPath() string { return filepath.Join(c.DataDir, "marineris.db") }
+
+// MeasurementsPath is the file of the measurements (package measurements).
+func (c *Config) MeasurementsPath() string { return filepath.Join(c.DataDir, "measurements.db") }
+
 func (c *Config) SecretsDir() string     { return filepath.Join(c.DataDir, "secrets") }
 func (c *Config) MasterKeyPath() string  { return filepath.Join(c.SecretsDir(), "master.key") }
 func (c *Config) SetupTokenPath() string { return filepath.Join(c.SecretsDir(), "setup-token") }

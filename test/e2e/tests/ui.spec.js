@@ -1,9 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { failuresOnThePage, oldComposeOnThePage } from './crowdsec-health.js';
+import { eachPartLoadsByItself } from './status-parts.js';
 import { updatesNeedTheNewCompose } from './updates-old-compose.js';
 import { updateResults, updateThroughSilence } from './updates-states.js';
 import { searchesOnThePage } from './crowdsec-search.js';
 import { PASSWORD, noUpdates, setupToken, totp, watchConsole } from './helpers.js';
+import { otherDisks } from './other-disks.js';
 import { portalInFront, visitorsWithoutAuthelia } from './visitors.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -53,15 +55,31 @@ test('setup wizard', async ({ page }) => {
   // The hub is the default home page.
   await expect(page.getByRole('heading', { level: 2, name: 'Marineris' })).toBeVisible();
   await expect(page.getByText('No apps yet')).toBeVisible();
-  await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await page.getByRole('link', { name: 'Status dashboard', exact: true }).click();
   await expect(page.getByText(/staging CA/)).toBeVisible();
+  // This computer, measured since the server started.
+  // The processor and the network take two measurements, ten seconds apart.
+  await expect(page.getByRole('region', { name: 'Server', exact: true }).getByText('Processor', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: /^Memory from .* Now: [\d.]+ [KMGT]B\./ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /^Disk: Data from .* Now: [\d.]+ [KMGT]B\./ })).toBeVisible();
+  // The host's counters are not mounted here, as they are by compose.yml.
+  await expect(page.getByText("Only what goes through Marineris's own container")).toBeVisible();
+  for (const [name, asked] of [['90 days', '90d'], ['1 hour', '1h']]) {
+    const answer = page.waitForResponse((r) => r.url().endsWith(`/api/measurements/server?period=${asked}`));
+    await page.getByRole('radio', { name, exact: true }).check();
+    expect((await answer).status()).toBe(200);
+  }
+  await expect(page.getByRole('img', { name: /^Memory from / })).toBeVisible();
+  // No Docker here: no service is measured.
+  await expect(page.getByRole('region', { name: 'Services using the most' })).toContainText('No service was measured during this time.');
+  await otherDisks(page);
   expect(problems).toEqual([]);
 });
 
 test('every page renders without errors or CSP violations', async ({ page }) => {
   const problems = watchConsole(page);
   await login(page);
-  for (const name of ['Dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'CrowdSec', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
+  for (const name of ['Status dashboard', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'CrowdSec', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
     await page.getByRole('link', { name, exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   }
@@ -409,7 +427,7 @@ test('Trusted addresses while CrowdSec does not answer: nothing is guessed, and 
   expect(problems).toEqual([]);
 });
 
-test('the Dashboard and the CrowdSec page say why CrowdSec cannot be asked, or that compose.yml is old', async ({ page }) => {
+test('the Status dashboard and the CrowdSec page say why CrowdSec cannot be asked, or that compose.yml is old', async ({ page }) => {
   const problems = watchConsole(page);
   await login(page);
   await failuresOnThePage(page);
@@ -417,7 +435,14 @@ test('the Dashboard and the CrowdSec page say why CrowdSec cannot be asked, or t
   expect(problems).toEqual([]);
 });
 
-test('with an old compose.yml, the Dashboard and the Stacks pages say what Updates need', async ({ page }) => {
+test('each part of the Status dashboard loads by itself, with its own error', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page);
+  await eachPartLoadsByItself(page);
+  expect(problems).toEqual([]);
+});
+
+test('with an old compose.yml, the Status dashboard and the Stacks pages say what Updates need', async ({ page }) => {
   const problems = watchConsole(page);
   await login(page);
   await updatesNeedTheNewCompose(page);

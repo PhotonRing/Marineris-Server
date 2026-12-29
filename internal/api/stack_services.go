@@ -742,6 +742,10 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 		}
 		return err
 	}
+	// Before the deployment: from then on, the containers of that name are its own.
+	if err := s.Measurements.RenameProject(ctx, oldName, newName); err != nil {
+		s.Log.Error("the measurements of a stack did not follow its new name", "stack", newName, "former", oldName, "err", err)
+	}
 	if err := s.Stacks.Remove(oldName); err != nil {
 		s.Log.Warn("removing the old stack folder failed", "stack", oldName, "err", err)
 	}
