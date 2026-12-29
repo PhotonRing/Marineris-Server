@@ -811,6 +811,8 @@ func (e *env) completeSetup() (*client, string) {
 	if r.Status != 200 {
 		e.t.Fatalf("setup finish: %d %s", r.Status, r.Raw)
 	}
+	// It goes on restarting Authelia, which a test would take for its own doing.
+	e.srv.Wait()
 	// The edge clients here talk to Marineris directly, not through Caddy and
 	// Authelia: test Marineris's own sign-in (sso_test.go tests Authelia's).
 	e.setAutheliaProtection(false)
