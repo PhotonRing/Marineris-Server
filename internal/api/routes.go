@@ -212,6 +212,13 @@ func (s *Server) table() []Route {
 		{D, "/api/dns/profiles/{id}", StepUp, Administrator, false, s.handleDNSDelete},
 		{P, "/api/dns/profiles/{id}/test", Authed, Administrator, false, s.handleDNSTest},
 
+		// Webhooks
+		{G, "/api/webhooks", Authed, Administrator, false, s.handleWebhookList},
+		{P, "/api/webhooks", StepUp, Administrator, false, s.handleWebhookAdd},
+		{U, "/api/webhooks/{id}", StepUp, Administrator, false, s.handleWebhookChange},
+		{D, "/api/webhooks/{id}", StepUp, Administrator, false, s.handleWebhookDelete},
+		{P, "/api/webhooks/{id}/test", Authed, Administrator, false, s.handleWebhookTest},
+
 		// Domains and certificates
 		{G, "/api/domains", Authed, Administrator, false, s.handleDomainList},
 		{P, "/api/domains", Authed, Administrator, false, s.handleDomainCreate},

@@ -44,6 +44,7 @@ import (
 	"github.com/photonring/marineris-server/internal/sysinfo"
 	"github.com/photonring/marineris-server/internal/updatecheck"
 	"github.com/photonring/marineris-server/internal/updates"
+	"github.com/photonring/marineris-server/internal/webhooks"
 )
 
 // Listener names.
@@ -183,6 +184,8 @@ type Deps struct {
 	Registry updatecheck.Registry
 	// Releases is asked for the latest version of Marineris.
 	Releases Releases
+	// Webhooks sends their messages.
+	Webhooks *webhooks.Client
 	// UpdateClock is what the Updates wait by: the system's clock when nil.
 	UpdateClock updates.Clock
 	Log         *slog.Logger
