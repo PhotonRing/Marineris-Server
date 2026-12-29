@@ -89,7 +89,7 @@ type emailSuccess struct {
 }
 
 func (e ServerEmail) fingerprint() string {
-	b, _ := json.Marshal(e)
+	b, _ := json.Marshal(e) //nolint:gosec // only its hash is kept, and the password is sealed
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }

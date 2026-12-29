@@ -336,6 +336,9 @@ Marineris may be the next to stop. A container that ran and no longer does, with
 that tells how it ended, is inspected after two minutes for its exit code. One that was never
 seen running is left alone.
 
+The Suggestions of the Status dashboard are worked out when the page asks
+(`internal/api/notices.go`), and are not kept.
+
 ### Sending them
 
 `alerts.Outbox` knows, for each Destination, which Alerts it was told of and what it has yet
@@ -349,9 +352,6 @@ to be told (the table `alert_news`). `internal/api/alert_sending.go` writes and 
   rounds, so a slow server holds up neither the watch nor another Destination.
 - **The end of an Alert** goes only where its opening was sent.
 - **As for the Alerts, memory counts**: a full disk does not stop the sending.
-
-The Suggestions of the Status dashboard are worked out when the page asks
-(`internal/api/notices.go`), and are not kept.
 
 ## Networks
 
