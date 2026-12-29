@@ -17,7 +17,7 @@
 
 <section class="card" aria-labelledby="al-destinations">
   <h2 id="al-destinations">Where Alerts are sent</h2>
-  <p class="small muted">What opens, becomes critical or ends within a minute is one message. Nothing is sent about a muted Alert.</p>
+  <p class="small muted">What opens, becomes critical or ends within a minute is one message, and what stays open is recalled once a day. Nothing is sent about a muted Alert.</p>
   <div class="grid">
     {#each levels as { field, label } (field)}
       <div class="field" role="group" aria-labelledby="al-{field}">
@@ -32,6 +32,10 @@
       </div>
     {/each}
   </div>
+  <p class="small muted">
+    A message that does not get through is tried again for an hour. The other destinations are then told.
+    Add more in <a href="/webhooks" use:link>Webhooks</a>: ntfy, Gotify, Discord or your own script.
+  </p>
   <div class={email.works ? 'small muted' : 'alert warning'}>
     {email.text}
     {#if email.page}<a href={email.page.path} use:link>{email.page.name}</a>.{/if}

@@ -22,7 +22,7 @@ const (
 
 // Title sums the message up on one line.
 func (m Message) Title() string {
-	var critical, over int
+	var critical, over, still int
 	for _, a := range m.Alerts {
 		switch {
 		case a.Event == Resolved:
@@ -30,6 +30,13 @@ func (m Message) Title() string {
 		case a.Level == Critical:
 			critical++
 		}
+		if a.Event == Reminder {
+			still++
+		}
+	}
+	alerts := "Alerts"
+	if still == len(m.Alerts) {
+		alerts = "Alerts still open"
 	}
 	title := ""
 	switch n := len(m.Alerts); {
@@ -40,9 +47,9 @@ func (m Message) Title() string {
 	case over == n:
 		title = fmt.Sprintf("%d Alerts resolved on %s", n, m.Server)
 	case critical > 0:
-		title = fmt.Sprintf("%d Alerts on %s, %d critical", n, m.Server, critical)
+		title = fmt.Sprintf("%d %s on %s, %d critical", n, alerts, m.Server, critical)
 	default:
-		title = fmt.Sprintf("%d Alerts on %s", n, m.Server)
+		title = fmt.Sprintf("%d %s on %s", n, alerts, m.Server)
 	}
 	return line(title, maxTitle)
 }

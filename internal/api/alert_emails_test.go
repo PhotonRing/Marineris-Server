@@ -435,24 +435,22 @@ func TestASlowSMTPServerDoesNotHoldUpTheWatch(t *testing.T) {
 	}
 }
 
-func TestARefusedEmailIsTriedOnce(t *testing.T) {
+func TestARefusedEmailIsTriedAgain(t *testing.T) {
 	t.Parallel()
 	m := newMailed(t, nil)
 	m.saveEmail(m.admin, map[string]any{"password": "wrong-One"})
 	m.disk("", 91)
 	m.round(time.Minute)
-	m.round(time.Hour)
-	if got := strings.Count(m.log.String(), "the SMTP server answered 535"); got != 1 || strings.Contains(m.log.String(), "wrong-One") {
+	m.round(time.Minute)
+	if got := strings.Count(m.log.String(), "the SMTP server answers 535"); got != 2 || strings.Contains(m.log.String(), "wrong-One") {
 		t.Errorf("tried %d times: %s", got, m.log.String())
 	}
-	// It was not told of the Alert: nor is it of its end.
-	m.saveEmail(m.admin, nil)
-	m.disk("", 50)
-	m.round(time.Hour)
-	m.wantMails("its end")
 	if alertSettingsOf(t, m.admin).Email.LastSuccessAt != nil {
 		t.Error("a success")
 	}
+	m.saveEmail(m.admin, nil)
+	m.round(2 * time.Minute)
+	m.wantMails("once the password is right", mailWarning)
 }
 
 func TestWhatWaitsSurvivesARestart(t *testing.T) {

@@ -7,6 +7,8 @@ the measurements.
 - [Where to look](#where-to-look)
 - [Choosing what opens an Alert](#choosing-what-opens-an-alert)
 - [Alerts by e-mail](#alerts-by-e-mail)
+- [Alerts sent to webhooks](#alerts-sent-to-webhooks)
+- [Reminders, and messages that do not get through](#reminders-and-messages-that-do-not-get-through)
 - [Heartbeat: when the whole server is down](#heartbeat-when-the-whole-server-is-down)
 - [What is measured, and how to read it](#what-is-measured-and-how-to-read-it)
 - [How long it is kept](#how-long-it-is-kept)
@@ -76,7 +78,8 @@ nobody saw why. Exit codes 0, 130 and 143 open nothing: they look like a stop th
 for. So a service without a restart policy that the server's shutdown ended this way stays
 down without an Alert.
 
-Alerts also go out [by e-mail](#alerts-by-e-mail), once the server has a Server e-mail.
+Alerts also go out [by e-mail](#alerts-by-e-mail), once the server has a Server e-mail, and to
+the [webhooks](#alerts-sent-to-webhooks) you choose.
 
 ## Choosing what opens an Alert
 
@@ -116,8 +119,37 @@ as "92 %" or "exit code 137", the times, and a link to the Alerts page when the 
 has a public address. It never holds logs, IP addresses, Usernames or error texts: open the
 page for those. The times are in the time zone of the daily check for Updates.
 
-A message that the SMTP server refuses is not sent again. The log of Marineris says that it
-failed; send a test e-mail from **Proxy & SSO** to see why.
+When e-mails do not go out, send a test e-mail from **Proxy & SSO** to see why.
+
+## Alerts sent to webhooks
+
+Add a webhook in **Webhooks** and send it a test. Nothing else is sent to it until you choose it
+in **Alerts** → **Settings** → **Where Alerts are sent**, for the critical Alerts, for the
+warnings, or for both. The messages say the same as the e-mails, at the same times.
+
+- An Alert goes to every destination of its level. One that becomes critical goes to those of the
+  critical Alerts, as a new one.
+- Its end goes where the Alert was sent, and nowhere else.
+- Deleting a webhook takes it out of both levels. If it was the only destination of a level, those
+  Alerts are then on the web interface only.
+
+## Reminders, and messages that do not get through
+
+**Once a day**, each destination gets one message with all of its Alerts that are still open, but
+the muted ones. It comes a day after it was last told of one of them. A destination you have just
+chosen gets the Alerts that are already open this way too.
+
+**A message that fails is sent again** 1, 3, 7, 15, 30 and 60 minutes after the first try,
+whatever the refusal: you may be repairing a route or a token meanwhile. Each try says how things
+are then, and a restart of Marineris loses nothing. After the last one it is dropped, and an Alert
+that is still open is in the reminder of the next day.
+
+**After an hour of failures**, the warning **Sending fails** opens. It says which destination
+fails and why, such as "it answers HTTP 403". It is sent to the other destinations of the
+warnings: choose at least two there, or the warning is on the web interface only. It closes as
+soon as something gets through, a test included: once the destination is repaired, send a test. It
+also closes when no level uses the destination any more. Having no way to send e-mail at all, such
+as no Server e-mail, opens nothing: the settings say so.
 
 ## Heartbeat: when the whole server is down
 

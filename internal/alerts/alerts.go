@@ -49,6 +49,8 @@ const (
 	Opened Event = "opened"
 	Rose   Event = "rose"
 	Closed Event = "closed"
+	// Reminded: it is still open. Only an Outbox says so.
+	Reminded Event = "reminded"
 )
 
 // Change is an Alert that opened, rose to a higher level or closed.

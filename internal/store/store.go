@@ -440,8 +440,9 @@ CREATE TABLE container_states (
 	unseen        BOOLEAN NOT NULL,
 	ended_at      TIMESTAMP
 );
+-- The number of a deleted webhook is never given again: a Destination is known by it.
 CREATE TABLE webhooks (
-	id              INTEGER PRIMARY KEY,
+	id              INTEGER PRIMARY KEY AUTOINCREMENT,
 	name            TEXT NOT NULL UNIQUE COLLATE NOCASE,
 	format          TEXT NOT NULL,
 	target          TEXT NOT NULL,
@@ -454,7 +455,19 @@ CREATE TABLE alert_news (
 	event       TEXT NOT NULL,
 	since       TIMESTAMP NOT NULL,
 	sent_at     TIMESTAMP,
+	-- How many times it failed, and when it is tried again.
+	tries       INTEGER NOT NULL DEFAULT 0,
+	retry_at    TIMESTAMP,
 	PRIMARY KEY (destination, alert_id)
+);
+-- How each Destination does. Without a row: nothing failed, and nothing was recalled.
+CREATE TABLE alert_destinations (
+	destination    TEXT PRIMARY KEY,
+	failing_since  TIMESTAMP,
+	broken         BOOLEAN NOT NULL,
+	failure_status INTEGER NOT NULL,
+	failure_why    TEXT NOT NULL,
+	reminded_at    TIMESTAMP
 );
 ALTER TABLE users ADD COLUMN alert_emails INTEGER NOT NULL DEFAULT 1;
 -- The Heartbeat: one row while it is on.

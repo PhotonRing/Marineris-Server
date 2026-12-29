@@ -103,6 +103,8 @@ func alertTitle(a store.Alert) string {
 			return "Service unhealthy"
 		}
 		return "Service stopped"
+	case kindDestination:
+		return "Sending fails"
 	}
 	return a.Type
 }
@@ -122,6 +124,8 @@ func alertSubject(a store.Alert) string {
 		if n := services.ParseName(a.Subject); n.Stack != "" {
 			return n.Name + " of " + n.Stack
 		}
+	case kindDestination:
+		return a.Figures.Name
 	}
 	return a.Subject
 }

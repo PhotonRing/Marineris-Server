@@ -1,8 +1,10 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
+	"slices"
 	"time"
 )
 
@@ -73,10 +75,14 @@ func (s *Store) UpdateWebhook(ctx context.Context, id int64, change func(*Webhoo
 }
 
 // RecordWebhookSuccess notes that a message sent to w was taken now. It does
-// nothing when w has another target since, or is gone.
-func (s *Store) RecordWebhookSuccess(ctx context.Context, w *Webhook) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE webhooks SET last_success_at = ? WHERE id = ? AND target = ?`, s.now(), w.ID, w.Target)
-	return err
+// nothing, and says so, when w has another target since, or is gone.
+func (s *Store) RecordWebhookSuccess(ctx context.Context, w *Webhook) (current bool, err error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE webhooks SET last_success_at = ? WHERE id = ? AND target = ?`, s.now(), w.ID, w.Target)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // GetWebhook returns a webhook by ID.
@@ -102,7 +108,32 @@ func (s *Store) ListWebhooks(ctx context.Context) ([]*Webhook, error) {
 	return out, rows.Err()
 }
 
-// DeleteWebhook deletes a webhook.
-func (s *Store) DeleteWebhook(ctx context.Context, id int64) error {
-	return s.execOne(ctx, `DELETE FROM webhooks WHERE id = ?`, id)
+// DeleteWebhook deletes a webhook, and takes it out of the Destinations of the
+// Alerts. It tells whether it was one.
+func (s *Store) DeleteWebhook(ctx context.Context, id int64) (used bool, err error) {
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `DELETE FROM webhooks WHERE id = ?`, id)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return cmp.Or(err, ErrNotFound)
+		}
+		st, err := readSettings(ctx, tx)
+		if err != nil {
+			return err
+		}
+		destination := DestinationWebhook(id)
+		if used = st.Alerts.Uses(destination); !used {
+			return nil
+		}
+		_, err = updateSettings(ctx, tx, func(st *Settings) error {
+			for _, level := range []*[]string{&st.Alerts.CriticalTo, &st.Alerts.WarningTo} {
+				*level = slices.DeleteFunc(*level, func(d string) bool { return d == destination })
+			}
+			return nil
+		})
+		return err
+	})
+	return used, err
 }

@@ -11,8 +11,8 @@ const TYPES = [
   ['configuration', 'Configuration not applied', 'A change of Caddy or Authelia failed, an Override is suspended, or Caddy is not on the apps network.'],
   ['dns_profile', 'DNS profile test failed', 'The last test of a DNS profile failed.'],
   ['automatic_update_failed', 'Automatic update failed', 'The last Automatic update of a stack failed.'],
+  ['sending_fails', 'Sending fails', 'Nothing has got through to a destination of the Alerts for an hour. The others are told.'],
 ].map(([id, name, opens]) => ({ id, name, opens }));
-const DESTINATIONS = [{ id: 'email', name: 'E-mail' }];
 const LIMITS = { min: 50, max: 99 };
 
 // closeUnwanted closes the open Alerts of the types that are off.
@@ -20,6 +20,11 @@ export function alertSettings({ db, ok, fail, audit, unconfirmed, closeUnwanted 
   db.alertSettings ??= { off: [], disk_percent: 90, memory_percent: 95, left_out: [], critical_to: ['email'], warning_to: ['email'] };
   const refuse = (field, why) => fail(400, 'invalid', `${field}: ${why}`, { field });
   const idOf = (c) => (c.stack && c.service ? `${c.stack}/${c.service}` : c.name);
+
+  const destinations = () => [
+    { id: 'email', name: 'E-mail' },
+    ...(db.webhooks ?? []).map(({ id, name }) => ({ id: `webhook:${id}`, name })).sort((a, b) => a.name.localeCompare(b.name)),
+  ];
 
   // Nothing is ever sent: there is no last success.
   function email() {
@@ -36,10 +41,10 @@ export function alertSettings({ db, ok, fail, audit, unconfirmed, closeUnwanted 
       const [stack, name] = id.includes('/') ? id.split('/') : ['', id];
       return { id, stack, name, gone: !there.has(id) };
     });
-    return { ...st, types: TYPES.map((t) => ({ ...t, on: !off.includes(t.id) })), percent_limits: LIMITS, services, services_known: true, destinations: DESTINATIONS, email: email() };
+    return { ...st, types: TYPES.map((t) => ({ ...t, on: !off.includes(t.id) })), percent_limits: LIMITS, services, services_known: true, destinations: destinations(), email: email() };
   }
 
-  const names = (ids) => ids.map((id) => DESTINATIONS.find((d) => d.id === id).name).join(', ') || 'web interface only';
+  const names = (ids) => ids.map((id) => destinations().find((d) => d.id === id).name).join(', ') || 'web interface only';
   const texts = (st) => [
     ...TYPES.map((t) => [t.name, st.off.includes(t.id) ? 'off' : 'on']),
     ['disk threshold', `${st.disk_percent} %`],
@@ -56,6 +61,11 @@ export function alertSettings({ db, ok, fail, audit, unconfirmed, closeUnwanted 
       const st = db.alertSettings;
       st.left_out = st.left_out.flatMap((id) => (!id.startsWith(`${stack}/`) ? [id] : to ? [to + id.slice(stack.length)] : [])).sort();
     },
+    uses: (id) => [db.alertSettings.critical_to, db.alertSettings.warning_to].some((to) => to.includes(id)),
+    // A deleted webhook leaves both levels.
+    forget(id) {
+      for (const field of ['critical_to', 'warning_to']) db.alertSettings[field] = db.alertSettings[field].filter((d) => d !== id);
+    },
     routes: [
       ['GET', '/api/alerts/settings', () => ok(view())],
       ['PUT', '/api/alerts/settings', (p, b) => {
@@ -70,7 +80,7 @@ export function alertSettings({ db, ok, fail, audit, unconfirmed, closeUnwanted 
         }
         for (const field of ['critical_to', 'warning_to']) {
           if (!b[field]) continue;
-          if (b[field].some((id) => !DESTINATIONS.some((d) => d.id === id))) return refuse(field, 'must be among those offered: open this page again');
+          if (b[field].some((id) => !destinations().some((d) => d.id === id))) return refuse(field, 'must be among those offered: open this page again');
           next[field] = [...new Set(b[field])].sort();
         }
         if (b.left_out) {
