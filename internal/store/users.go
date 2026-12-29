@@ -283,6 +283,12 @@ func (s *Store) SetTOTP(ctx context.Context, id int64, sealed string) error {
 	return s.execOne(ctx, `UPDATE users SET totp_secret = ?, totp_last_step = 0, updated_at = ? WHERE id = ?`, sealed, s.now(), id)
 }
 
+// SetAlertEmails records whether a User gets the Alerts by e-mail while they are
+// an Administrator.
+func (s *Store) SetAlertEmails(ctx context.Context, id int64, on bool) error {
+	return s.execOne(ctx, `UPDATE users SET alert_emails = ? WHERE id = ?`, on, id)
+}
+
 // SetAutheliaTOTP records the fingerprint of the TOTP secret registered in
 // Authelia for a user.
 func (s *Store) SetAutheliaTOTP(ctx context.Context, id int64, fingerprint string) error {

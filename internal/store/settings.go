@@ -2,11 +2,14 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
+	"time"
 )
 
 // RateLimit limits requests per client IP. Zero Events disables it.
@@ -95,6 +98,19 @@ type AlertSettings struct {
 
 // Watches tells whether a type of Alert is on.
 func (a AlertSettings) Watches(alertType string) bool { return !slices.Contains(a.Off, alertType) }
+
+// SentTo are the Destinations of the Alerts of a level.
+func (a AlertSettings) SentTo(level string) []string {
+	if level == AlertCritical {
+		return a.CriticalTo
+	}
+	return a.WarningTo
+}
+
+// Uses tells whether the Alerts of some level are sent to a Destination.
+func (a AlertSettings) Uses(destination string) bool {
+	return slices.Contains(a.CriticalTo, destination) || slices.Contains(a.WarningTo, destination)
+}
 
 // DefaultAlertSettings turn every type on, and send all of them by e-mail.
 func DefaultAlertSettings() AlertSettings {
@@ -266,4 +282,45 @@ func moveLeftOut(ctx context.Context, tx *sql.Tx, stack, to string) error {
 		return nil
 	})
 	return err
+}
+
+// emailSuccessKey is the settings row of the last message that the Server e-mail
+// took. It is kept out of Settings, which are saved by people.
+const emailSuccessKey = "server_email_success"
+
+type emailSuccess struct {
+	At time.Time `json:"at"`
+	// Account is the fingerprint of the one that worked: another one has not yet.
+	Account string `json:"account"`
+}
+
+func (e ServerEmail) fingerprint() string {
+	b, _ := json.Marshal(e) //nolint:gosec // only its hash is kept, and the password is sealed
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// RecordEmailSuccess notes that a message sent through e was taken now.
+func (s *Store) RecordEmailSuccess(ctx context.Context, e ServerEmail) error {
+	b, err := json.Marshal(emailSuccess{s.now(), e.fingerprint()})
+	if err != nil {
+		return err
+	}
+	return saveText(ctx, s.db, emailSuccessKey, string(b))
+}
+
+// EmailSuccess is when e, as it is now, last took a message; nil if it never did.
+func (s *Store) EmailSuccess(ctx context.Context, e ServerEmail) (*time.Time, error) {
+	text, err := s.savedText(ctx, emailSuccessKey)
+	if err != nil || text == "" {
+		return nil, err
+	}
+	var last emailSuccess
+	if err := json.Unmarshal([]byte(text), &last); err != nil {
+		return nil, err
+	}
+	if last.Account != e.fingerprint() {
+		return nil, nil
+	}
+	return &last.At, nil
 }
