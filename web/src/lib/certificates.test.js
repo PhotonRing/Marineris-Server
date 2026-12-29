@@ -6,8 +6,8 @@ const cert = (host, days_left, more) => ({ host, ok: true, days_left, not_after:
 const none = (host, more) => ({ host, ok: false, days_left: 0, error: 'no certificate served', ...more });
 const hosts = (list) => certificatesToWatch(list).watched.map((c) => c.host);
 
-test('a certificate is fine from 30 days on, without an error', () => {
-  const { fine, watched } = certificatesToWatch([cert('a', 30), cert('b', 29), cert('c', 80), cert('d', 80, { ok: false, error: 'not trusted' })]);
+test('a certificate is fine when the server finds it neither late nor in error', () => {
+  const { fine, watched } = certificatesToWatch([cert('a', 5), cert('b', 29, { late: true }), cert('c', 80), cert('d', 80, { ok: false, error: 'not trusted' })]);
   assert.equal(fine, 2);
   assert.deepEqual(watched.map((c) => c.host), ['b', 'd']);
   assert.deepEqual(certificatesToWatch([]), { fine: 0, watched: [] });

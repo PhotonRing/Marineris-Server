@@ -3,7 +3,7 @@ import { shots } from './crowdsec-health.js';
 
 const DAY = 86400000;
 const at = (days) => new Date(Date.now() + days * DAY + 3600000).toISOString();
-const fine = (host) => ({ host, ok: true, issuer: "Let's Encrypt E6", not_after: at(69), days_left: 69, staging: false, wildcard: false, trusted: true });
+const fine = (host) => ({ host, ok: true, issuer: "Let's Encrypt E6", not_after: at(69), days_left: 69, late: false, staging: false, wildcard: false, trusted: true });
 
 const figures = (current, average, highest) => ({ current, average, highest });
 const services = [
@@ -12,9 +12,9 @@ const services = [
 
 const certificates = [
   fine('app.example.com'),
-  { ...fine('cloud.example.com'), not_after: at(12), days_left: 12 },
-  { host: 'new.example.com', ok: false, not_before: '0001-01-01T00:00:00Z', not_after: '0001-01-01T00:00:00Z', days_left: 0, staging: false, wildcard: false, trusted: false, error: 'no certificate served: remote error: tls: internal error' },
-  { ...fine('old.example.com'), ok: false, not_after: at(-3), days_left: -2, trusted: false, error: 'certificate expired' },
+  { ...fine('cloud.example.com'), not_after: at(12), days_left: 12, late: true },
+  { host: 'new.example.com', ok: false, not_before: '0001-01-01T00:00:00Z', not_after: '0001-01-01T00:00:00Z', days_left: 0, late: false, staging: false, wildcard: false, trusted: false, error: 'no certificate served: remote error: tls: internal error' },
+  { ...fine('old.example.com'), ok: false, not_after: at(-3), days_left: -2, late: true, trusted: false, error: 'certificate expired' },
   fine('photos.example.com'),
 ];
 
@@ -89,7 +89,7 @@ export async function eachPartLoadsByItself(page) {
   await expect(lines.nth(0)).toContainText('no certificate served');
   await expect(lines.nth(0)).not.toContainText('End');
   await expect(lines.nth(1)).toContainText(/old\.example\.com.*problem.*certificate expired.*Ended 3 days ago/s);
-  await expect(lines.nth(2)).toContainText(/cloud\.example\.com.*ends soon.*Ends in 12 days/s);
+  await expect(lines.nth(2)).toContainText(/cloud\.example\.com.*renewal late.*Ends in 12 days/s);
   for (const theme of ['one', 'other']) {
     await shots(page, `parts-${theme}`);
     await page.getByRole('button', { name: 'Toggle theme' }).click();
