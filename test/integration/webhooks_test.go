@@ -31,7 +31,7 @@ networks:
     external: true
     name: marineris-apps
 `
-	routes := map[string]map[string]any{}
+	routes, ids := map[string]map[string]any{}, map[string]any{}
 	for name, how := range map[string][2]string{
 		"ntfy":   {"binwiederhier/ntfy:v2.40.0", "command: [serve]"},
 		"gotify": {"gotify/server:3.2.0", "environment: {GOTIFY_DEFAULTUSER_PASS: it-gotify-password}"},
@@ -42,7 +42,7 @@ networks:
 		a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
 		routes[name] = map[string]any{"name": name, "host": name + "." + zone, "kind": "container",
 			"target": map[string]any{"container": "it-" + name, "port": 80}, "auth": "none", "enabled": true}
-		routes[name]["id"] = a.must("POST", "/api/routes", routes[name])["id"]
+		ids[name] = a.must("POST", "/api/routes", routes[name])["id"]
 	}
 	add := func(body map[string]any) string {
 		t.Helper()
@@ -59,8 +59,10 @@ networks:
 	serves := func(name string) {
 		t.Helper()
 		waitFor(t, name+" behind its route", 3*time.Minute, func() error {
-			if iss, err := servedIssuer(name + "." + zone); err != nil || !strings.Contains(strings.ToLower(iss), "pebble") {
-				return fmt.Errorf("certificate of %q: %v", iss, err)
+			if iss, err := servedIssuer(name + "." + zone); err != nil {
+				return err
+			} else if !strings.Contains(strings.ToLower(iss), "pebble") {
+				return fmt.Errorf("issuer %q", iss)
 			}
 			if status, out, _ := edgeGet(t, "https://"+name+"."+zone+"/", nil); status != 200 {
 				return fmt.Errorf("%d %s", status, out)
@@ -132,7 +134,7 @@ networks:
 
 	// The route stops being Public.
 	routes["ntfy"]["auth"] = "authelia"
-	a.must("PUT", fmt.Sprintf("/api/routes/%v", routes["ntfy"]["id"]), routes["ntfy"])
+	a.must("PUT", fmt.Sprintf("/api/routes/%v", ids["ntfy"]), routes["ntfy"])
 	if got := why(phone); got != "HTTP 0, its route is not Public" {
 		t.Errorf("a route with a sign-in: %q", got)
 	}
