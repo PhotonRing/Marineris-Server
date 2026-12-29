@@ -19,11 +19,8 @@ import (
 
 // The types of the Alert of a service.
 const (
-	// Stopped: it ended by itself.
-	Stopped = "service_stopped"
-	// Restarting: it ends again and again.
-	Restarting = "service_restarting"
-	// Unhealthy: it runs, and its health check fails.
+	Stopped   = "service_stopped" // it ended by itself
+	Looping   = "service_looping" // it ends again and again
 	Unhealthy = "service_unhealthy"
 )
 

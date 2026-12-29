@@ -2,7 +2,7 @@
 // internal/api/alert_settings.go.
 const TYPES = [
   ['service_stopped', 'Service stopped', 'A service ended by itself with an error, and is still down two minutes later.'],
-  ['service_restarting', 'Service restarting in a loop', 'A service ended by itself three times within ten minutes.'],
+  ['service_looping', 'Service restarting in a loop', 'A service ended by itself three times within ten minutes.'],
   ['service_unhealthy', 'Service unhealthy', 'The health check of a service has failed for two minutes.'],
   ['disk_full', 'Disk nearly full', 'A disk reaches the threshold.'],
   ['memory_full', 'Memory nearly full', 'The memory is above the threshold, on average over ten minutes.'],
