@@ -64,7 +64,6 @@ export function placeOf(db, address, local, { routesRefused = false } = {}) {
 }
 
 export function webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newID, alerting }) {
-  db.webhooks ??= [];
   // Address and token stay in the page, as they stay in the real server.
   const view = ({ address, token, ...w }) => {
     const { protocol, host } = new URL(address);
@@ -170,8 +169,9 @@ export function webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newI
         return ok({ ok: false, status: 0, why });
       }
       w.last_success_at = new Date().toISOString();
-      audit('webhook.test', w.name, `${view(w).host}: HTTP 200`);
-      return ok({ ok: true, status: 200 });
+      const status = w.format === 'discord' ? 204 : 200; // what each app answers
+      audit('webhook.test', w.name, `${view(w).host}: HTTP ${status}`);
+      return ok({ ok: true, status });
     }],
   ];
 }

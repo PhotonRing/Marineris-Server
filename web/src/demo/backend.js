@@ -17,6 +17,7 @@ import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from '
 import { askRegistry, checkState, imageToRun, isPinned, refusedSchedule, scheduleText } from './updatecheck.js';
 import { MEMORY_TOTAL, DISKS, PROCESSORS } from './usage.js';
 import { isUpdating } from '../lib/stackupdate.js';
+import { alertsOf } from './alerts.js';
 import { alertSettings } from './alertsettings.js';
 import { heartbeatRoutes } from './heartbeat.js';
 import { webhookRoutes } from './webhooks.js';
@@ -169,6 +170,16 @@ function validateRoute(b, self) {
 // The hosts of the sign-in portal, one per domain.
 const portalHosts = () => db.domains.map((d) => `${db.settings.auth_subdomain}.${d.name}`);
 
+const DAY = 86400000;
+
+// When a certificate was issued, in ms: first with its domain or its route, then
+// every 60 days, a third of its 90 days before its end. One that was renewed late
+// is known.
+function issuedAt(name, first) {
+  const from = Date.parse(db.renewedLate[name] ?? first.created_at);
+  return from + Math.floor((Date.now() - from) / (60 * DAY)) * 60 * DAY;
+}
+
 function certificates() {
   const hosts = new Set();
   if (db.settings.ui_host) hosts.add(db.settings.ui_host);
@@ -178,95 +189,23 @@ function certificates() {
   return [...hosts].sort().map((host) => {
     const d = db.domains.find((x) => host === x.name || host.endsWith('.' + x.name));
     if (!d) return { host, ok: false, days_left: 0, late: false, staging: false, wildcard: false, trusted: false, error: 'no certificate served' };
-    const wildcard = d.wildcard && d.dns_profile_id && host !== d.name && host.split('.').length === d.name.split('.').length + 1;
-    const issued = new Date(Date.now() - 20 * 86400000);
+    // The wildcard certificate of a domain has its bare name too.
+    const wildcard = d.wildcard && d.dns_profile_id && (host === d.name || host.split('.').length === d.name.split('.').length + 1);
+    const names = wildcard ? [`*.${d.name}`, d.name] : [host];
+    const issued = issuedAt(names[0], (!wildcard && db.routes.find((r) => r.host === host)) || d);
+    const ends = issued + 90 * DAY;
     return {
       host, ok: true,
       issuer: staging ? '(STAGING) Ersatz Edamame E1' : "Let's Encrypt E6",
-      dns_names: wildcard ? [d.name, '*.' + d.name] : [host],
-      not_before: issued.toISOString(), not_after: new Date(issued.getTime() + 90 * 86400000).toISOString(),
-      days_left: 69, late: false, staging, wildcard: !!wildcard, trusted: !staging,
+      dns_names: names,
+      not_before: new Date(issued).toISOString(), not_after: new Date(ends).toISOString(),
+      days_left: Math.floor((ends - Date.now()) / DAY), late: false, staging, wildcard: !!wildcard, trusted: !staging,
     };
   });
 }
 
-// The open Alerts, the critical first, then the latest (internal/api/alerts.go).
-function openAlerts() {
-  return problems().filter((a) => !alerting.isOff(typeOf(a))).map(({ title, subject, ...a }) => a);
-}
-
-// By the first part of its ID.
-const typeOf = (a) => ({ update: 'automatic_update_failed', override: 'configuration', dns: 'dns_profile' })[a.id.split('-')[0]];
-
-const alerting = alertSettings({ db, ok, fail, audit, unconfirmed, closeUnwanted: (off) => {
-  const wanted = openAlerts().map((a) => a.id);
-  for (const a of problems()) {
-    if (wanted.includes(a.id) && off.includes(typeOf(a))) {
-      db.closedAlerts.unshift({ id: `${a.id}-${iso()}`, type: typeOf(a), title: a.title, subject: a.subject, level: a.level, opened_at: a.opened_at, closed_at: iso(), why: 'type_off', muted_by: a.muted_by, link: a.link });
-      delete db.mutedAlerts[a.id];
-    }
-  }
-} });
-
-// What is wrong, whether or not its type is on, with what the history says of it.
-function problems() {
-  const warning = (id, opened_at, message, link, more) => ({ id, opened_at, level: 'warning', message, link, ...more });
-  const alerts = [
-    ...db.stacks.filter((s) => s.automatic_failure).map((s) => warning(`update-${s.automatic_failure.started_at}`, s.automatic_failure.ended_at,
-      `The last Automatic update of the stack ${s.name} failed.`, `/stacks/${s.name}`, { title: 'Automatic update failed', subject: s.name, code: 'automatic_update_failed', stack: s.name, update: s.automatic_failure })),
-    ...Object.entries(db.overrides).filter(([, o]) => o.suspended).map(([component, o]) => {
-      const name = { caddy: 'Caddy', authelia: 'Authelia' }[component];
-      return warning(`override-${component}`, o.updated_at, `The ${name} Override is suspended: ${name} runs without it.`, '/proxy', { title: 'Override suspended', subject: name });
-    }),
-    ...db.profiles.filter((p) => p.last_test_at && !p.last_test_ok).map((p) => warning(`dns-${p.id}`, p.last_test_at, `DNS profile "${p.name}" failed its last test.`, '/dns', { title: 'DNS profile test failed', subject: p.name })),
-  ];
-  for (const a of alerts) {
-    const muted = db.mutedAlerts[a.id];
-    // Another one of the same subject is not muted.
-    if (muted?.opened_at === a.opened_at) Object.assign(a, { muted_by: muted.by, muted_at: muted.at });
-  }
-  return alerts.sort((a, b) => (b.level === 'critical') - (a.level === 'critical') || b.opened_at.localeCompare(a.opened_at));
-}
-
-// The failed Automatic update of a stack that the page showed, closed by hand with
-// its Alert.
-function closeFailure(s, startedAt) {
-  if (s.automatic_failure?.started_at !== startedAt) return;
-  const open = openAlerts().find((a) => a.update === s.automatic_failure); // unless its type is off
-  const { id, opened_at, muted_by } = open ?? {};
-  if (open) db.closedAlerts.unshift({ id, type: 'automatic_update_failed', title: 'Automatic update failed', subject: s.name, level: 'warning', opened_at, closed_at: iso(), why: 'by_hand', closed_by: 'admin', muted_by, link: `/stacks/${s.name}` });
-  delete s.automatic_failure;
-  audit('stack.automatic_failure.close', s.name);
-}
-
-// Mutes an open Alert, or no longer.
-const mute = (muting) => (p) => {
-  const a = openAlerts().find((x) => x.id === p.id);
-  if (!a) return notOpen();
-  if (muting !== !!a.muted_by) {
-    if (muting) db.mutedAlerts[a.id] = { by: 'admin', at: iso(), opened_at: a.opened_at };
-    else delete db.mutedAlerts[a.id];
-    audit(`alert.${muting ? '' : 'un'}mute`, a.message);
-  }
-  return ok({ ok: true });
-};
-const notOpen = () => fail(404, 'not_open', 'this Alert is no longer open');
-
-const ALERTS_PER_PAGE = 50;
-function alertHistory(p, b, q) {
-  const total = db.closedAlerts.length;
-  const pages = Math.max(1, Math.ceil(total / ALERTS_PER_PAGE));
-  const page = Math.min(+(q.get('page') || 1), pages);
-  const alerts = db.closedAlerts.slice((page - 1) * ALERTS_PER_PAGE, page * ALERTS_PER_PAGE)
-    .map((a) => ({ ...a, link: a.link.startsWith('/stacks/') && !db.stacks.some((s) => a.link === `/stacks/${s.name}`) ? '' : a.link }));
-  return ok({ alerts, total, page, pages });
-}
-
-// The mark of a stack: how many Alerts are about it, and the most serious level.
-function alertMark(stack) {
-  const about = openAlerts().filter((a) => a.stack === stack);
-  return about.length ? { alerts: { level: about[0].level, count: about.length } } : {};
-}
+const alerting = alertSettings({ db, ok, fail, audit, unconfirmed });
+const alerts = alertsOf({ db, ok, fail, audit, newID: () => nextId++ });
 
 // What could be better (internal/api/notices.go).
 function suggestions() {
@@ -286,18 +225,12 @@ function suggestions() {
   return suggestions;
 }
 
-// What the bell shows.
-const bell = () => {
-  const alerts = openAlerts().filter((a) => !a.muted_by);
-  return { count: alerts.length, critical: alerts.filter((a) => a.level === 'critical').length };
-};
-
 // The version to announce, or null.
 const newVersion = () => (db.settings.update_check_enabled ? db.newVersion : null);
 
 function overview() {
   return {
-    alerts: openAlerts(), suggestions: suggestions(), acme_staging: db.settings.acme_staging,
+    alerts: alerts.open(), suggestions: suggestions(), acme_staging: db.settings.acme_staging,
     containers: { running: db.containers.filter((c) => c.state === 'running').length, total: db.containers.length },
     dns_profiles: db.profiles.length, docker_ok: true, domains: db.domains.length,
     routes: { enabled: db.routes.filter((r) => r.enabled).length, total: db.routes.length },
@@ -636,7 +569,7 @@ function containersState(cs) {
   const running = cs.filter((c) => c.state === 'running').length;
   if (!running) return 'stopped';
   if (cs.some((c) => c.health === 'unhealthy')) return 'unhealthy';
-  if (cs.some((c) => c.health === 'starting')) return 'starting';
+  if (cs.some((c) => c.health === 'starting' || c.state === 'restarting')) return 'starting';
   return running < cs.length ? 'partial' : 'running';
 }
 
@@ -742,7 +675,7 @@ function stackServices(s) {
   let state = containersState(services.flatMap((v) => v.containers));
   if ((state === 'running' || state === 'starting') && services.some((v) => !v.containers.length)) state = 'partial';
   const available = services.some((v) => v.update_check?.state === 'update_available');
-  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pendingChanges(s), update: s.update || null, automatic_failure: s.automatic_failure || null, ...alertMark(s.name), automatic_skipped: automaticSkipped(s, services), update_available: available, last_check: { ...db.lastCheck }, may_choose_automatic: !unsafe || !!db.session?.rights?.owner };
+  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pendingChanges(s), update: s.update || null, automatic_failure: s.automatic_failure || null, ...alerts.mark(s.name), automatic_skipped: automaticSkipped(s, services), update_available: available, last_check: { ...db.lastCheck }, may_choose_automatic: !unsafe || !!db.session?.rights?.owner };
 }
 
 // The name of Marineris's own Compose project: same rule and message as
@@ -757,7 +690,7 @@ function stackView(s) {
   return {
     name: s.name, containers: own.length, running: own.filter((c) => c.state === 'running').length, created_at: s.created_at, updated_at: s.updated_at, deployed_at: s.deployed_at,
     state: sum.state, main: sum.main, icon: sum.icon, services: sum.services.length, pending_changes: sum.pending_changes, update_available: sum.update_available,
-    ...alertMark(s.name), update_running: isUpdating(s), reserved: s.name === OWN_PROJECT, policy: stackReview(s).policy, locked: !!s.acceptances.length,
+    ...alerts.mark(s.name), update_running: isUpdating(s), reserved: s.name === OWN_PROJECT, policy: stackReview(s).policy, locked: !!s.acceptances.length,
   };
 }
 
@@ -899,7 +832,7 @@ function containerDetail(c) {
     labels: { 'com.docker.compose.project': c.stack || '', 'com.docker.compose.service': c.name, ...(c.system ? { 'io.marineris.system': 'true' } : {}) },
     mounts: c.name === 'jellyfin' ? [...volumes, '/srv/media:/media (bind, read-only)'] : volumes,
     restart_policy: 'unless-stopped', exposed_ports: c.ports,
-    started_at: new Date(c.created * 1000).toISOString(), exit_code: 0,
+    started_at: new Date(c.created * 1000).toISOString(), exit_code: c.state === 'restarting' ? 1 : 0,
   };
 }
 
@@ -915,6 +848,13 @@ function logs(c) {
       `${t(300)} {"level":"INFO","msg":"certificate status checked","hosts":${certificates().length}}`,
       `${t(5)} {"level":"INFO","msg":"login","user":"admin","method":"passkey"}`,
     ].join('\n');
+  }
+  // Why it restarts in a loop, Docker waiting a minute between two tries.
+  if (c.state === 'restarting') {
+    return [145, 85, 25].flatMap((s) => [
+      `${t(s + 6)} scanner: looking for the network scanner at 192.168.1.35`,
+      `${t(s)} scanner: 192.168.1.35 does not answer (is it turned on?), giving up`,
+    ]).join('\n');
   }
   return [`${t(3600)} ${c.name}: started`, `${t(1800)} ${c.name}: ready`, `${t(60)} ${c.name}: healthy`].join('\n');
 }
@@ -980,7 +920,7 @@ const routes = [
     return ok({ user: db.user, csrf_token: 'demo', method: 'totp' });
   }],
   ['POST', '/api/auth/passkey/begin', () => notInDemo('Signing in with a passkey')],
-  ['GET', '/api/auth/session', () => (db.session ? ok({ ...db.session, ...override.suspended(), new_version: newVersion(), open_alerts: bell() }) : unauthenticated())],
+  ['GET', '/api/auth/session', () => (db.session ? ok({ ...db.session, ...override.suspended(), new_version: newVersion(), open_alerts: alerts.bell() }) : unauthenticated())],
   ['POST', '/api/auth/logout', () => { db.session = null; return ok({ ok: true }); }],
   ['POST', '/api/auth/reauth', () => { confirmedAt = Date.now(); return ok({ ok: true }); }],
 
@@ -1034,17 +974,6 @@ const routes = [
   ['DELETE', '/api/routes/{id}/icon', (p) => { db.icons.delete(+p.id); const r = db.routes.find((x) => x.id === +p.id); if (r) Object.assign(r.hub, { has_icon: false, icon_link: '' }); return ok({ ok: true }); }],
 
   ['GET', '/api/overview', () => ok(overview())],
-  ['GET', '/api/alerts', () => ok({ alerts: openAlerts() })],
-  ['GET', '/api/alerts/history', alertHistory],
-  ['POST', '/api/alerts/{id}/mute', mute(true)],
-  ['POST', '/api/alerts/{id}/unmute', mute(false)],
-  ['POST', '/api/alerts/{id}/close', (p, b) => {
-    const a = openAlerts().find((x) => x.id === p.id);
-    if (!a) return notOpen();
-    if (!a.update) return fail(409, 'closes_by_itself', 'this Alert closes by itself once the problem ends: mute it instead');
-    closeFailure(db.stacks.find((s) => s.name === a.stack), b.started_at);
-    return ok({ ok: true });
-  }],
   ['GET', '/api/measurements/server', (p, b, q) => (knownPeriod(q.get('period')) ? ok(history.server(q.get('period'))) : unknownPeriod())],
   ['GET', '/api/measurements/services', (p, b, q) => {
     if (!knownPeriod(q.get('period'))) return unknownPeriod();
@@ -1088,7 +1017,7 @@ const routes = [
     }
     const prof = { id: nextId++, name: b.name, provider: b.provider, created_at: iso(), updated_at: iso(), last_test_at: null, last_test_ok: false, last_test_msg: '', config, domains: [] };
     db.profiles.push(prof);
-    audit('dns.create', prof.name, prof.provider);
+    audit('dns_profile.create', prof.name, prof.provider);
     return ok(prof);
   }],
   ['PUT', '/api/dns/profiles/{id}', (p, b) => {
@@ -1110,7 +1039,7 @@ const routes = [
     const zone = b.zone || prof.domains[0] || 'example.org';
     const steps = [`✓ create TXT _marineris-check.${zone}`, '✓ read back through DNS', '✓ delete TXT'];
     Object.assign(prof, { last_test_at: iso(), last_test_ok: true, last_test_msg: steps.join('\n') });
-    audit('dns.test', prof.name, 'ok (simulated in the demo)');
+    audit('dns_profile.test', `${prof.name} / ${zone}`);
     return ok({ ok: true, steps });
   }],
 
@@ -1295,6 +1224,7 @@ const routes = [
     for (const v of db.volumes) if (v.stack === from) v.stack = to;
     history.rename(from, to);
     alerting.move(from, to);
+    alerts.move(from, to);
     s.name = to;
     for (const r of db.routes) if (r.hub.icon_link === from || r.hub.icon_link?.startsWith(`${from}/`)) r.hub.icon_link = to + r.hub.icon_link.slice(from.length);
     audit('stack.rename', from, `renamed to ${to}`);
@@ -1359,7 +1289,7 @@ const routes = [
   ['POST', '/api/stacks/{name}/automatic-failure/close', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s) return notFound();
-    closeFailure(s, b.started_at);
+    alerts.closeFailure(s, b.started_at);
     return ok({ ok: true });
   }],
   ['PUT', '/api/stacks/{name}/services/{service}/automatic', (p, b) => {
@@ -1419,6 +1349,7 @@ const routes = [
     db.stacks = db.stacks.filter((x) => x.name !== p.name);
     history.forget(p.name);
     alerting.move(p.name);
+    alerts.move(p.name);
     db.containers = db.containers.filter((c) => c.stack !== p.name);
     const kept = q.get('volumes') === 'true' ? removeVolumesOf(p.name) : [];
     audit('stack.delete', p.name);
@@ -1453,6 +1384,7 @@ const routes = [
   ['GET', '/api/config/summary', () => ok(configSummary())],
   ['GET', '/api/config/authelia/settings', () => ok({ settings: db.authelia, limits: AUTHELIA_LIMITS })],
   ['PUT', '/api/config/authelia/settings', (p, b) => saveAuthelia(b)],
+  ...alerts.routes,
   ...alerting.routes,
   ...heartbeatRoutes({ db, ok, fail, notFound, audit, unconfirmed }),
   ...webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newID: () => nextId++, alerting }),
@@ -1708,6 +1640,7 @@ export async function handle(method, url, body) {
     if (!open && !db.session) return unauthenticated();
     const answer = crossesUpdate(method, r.pattern, params) || r.fn(params, body || {}, new URLSearchParams(qs));
     history.observe();
+    alerts.observe();
     return answer;
   }
   return notFound();

@@ -15,15 +15,13 @@ const TYPES = [
 ].map(([id, name, opens]) => ({ id, name, opens }));
 const LIMITS = { min: 50, max: 99 };
 
-// closeUnwanted closes the open Alerts of the types that are off.
-export function alertSettings({ db, ok, fail, audit, unconfirmed, closeUnwanted }) {
-  db.alertSettings ??= { off: [], disk_percent: 90, memory_percent: 95, left_out: [], critical_to: ['email'], warning_to: ['email'] };
+export function alertSettings({ db, ok, fail, audit, unconfirmed }) {
   const refuse = (field, why) => fail(400, 'invalid', `${field}: ${why}`, { field });
   const idOf = (c) => (c.stack && c.service ? `${c.stack}/${c.service}` : c.name);
 
   const destinations = () => [
     { id: 'email', name: 'E-mail' },
-    ...(db.webhooks ?? []).map(({ id, name }) => ({ id: `webhook:${id}`, name })).sort((a, b) => a.name.localeCompare(b.name)),
+    ...db.webhooks.map(({ id, name }) => ({ id: `webhook:${id}`, name })).sort((a, b) => a.name.localeCompare(b.name)),
   ];
 
   // Nothing is ever sent: there is no last success.
@@ -55,7 +53,6 @@ export function alertSettings({ db, ok, fail, audit, unconfirmed, closeUnwanted 
   ];
 
   return {
-    isOff: (type) => db.alertSettings.off.includes(type),
     // The services left out follow their stack, and go with it (without to).
     move(stack, to) {
       const st = db.alertSettings;
@@ -91,7 +88,6 @@ export function alertSettings({ db, ok, fail, audit, unconfirmed, closeUnwanted 
         }
         const [was, now] = [texts(before), texts(next)];
         const diff = was.flatMap(([name, text], i) => (text === now[i][1] ? [] : [`${name}: ${text} → ${now[i][1]}`])).join('; ');
-        closeUnwanted(next.off);
         db.alertSettings = next;
         if (diff) audit('alert.settings', '', diff);
         return ok(view());
