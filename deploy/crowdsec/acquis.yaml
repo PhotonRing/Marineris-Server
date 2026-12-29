@@ -1,5 +1,8 @@
 # Caddy access logs (JSON), written by Marineris' generated Caddy config.
 filenames:
   - /var/log/caddy/access.log
+# On a new installation, CrowdSec starts before this file exists: without this,
+# it would never read it until its next start.
+force_inotify: true
 labels:
   type: caddy

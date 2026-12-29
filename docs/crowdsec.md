@@ -133,7 +133,7 @@ Ban or trust the address.
 
 ## When CrowdSec does not answer
 
-Your routes keep working, and the Dashboard and the CrowdSec page say what is
+Your routes keep working, and the Status dashboard and the CrowdSec page say what is
 wrong. Meanwhile:
 
 - Caddy keeps refusing the addresses it knows are banned. **If Caddy restarts, it

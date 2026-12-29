@@ -363,7 +363,7 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 }
 
-func TestTheVersionIsOnlyOnTheDashboard(t *testing.T) {
+func TestTheVersionIsOnlyOnTheStatusDashboard(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	noVersion := func(who string, c *client) {
@@ -378,7 +378,7 @@ func TestTheVersionIsOnlyOnTheDashboard(t *testing.T) {
 	noVersion("not signed in", e.edgeClient())
 	noVersion("the Owner", owner)
 	if got := mustDo(t, owner, "GET", "/api/overview", nil).Body["version"]; got != "test" {
-		t.Errorf("on the Dashboard: %v", got)
+		t.Errorf("on the Status dashboard: %v", got)
 	}
 }
 

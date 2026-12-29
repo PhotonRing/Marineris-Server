@@ -36,6 +36,7 @@ import (
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/icons"
+	"github.com/photonring/marineris-server/internal/measurements"
 	"github.com/photonring/marineris-server/internal/secrets"
 	"github.com/photonring/marineris-server/internal/setup"
 	"github.com/photonring/marineris-server/internal/stacks"
@@ -173,10 +174,11 @@ type Deps struct {
 	Docker DockerAPI
 	Stacks StacksAPI
 	// CrowdSec is nil when Marineris is not on its network.
-	CrowdSec CrowdSecAPI
-	Certs    *certs.Checker
-	Icons    *icons.Fetcher
-	Stats    StatsSource
+	CrowdSec     CrowdSecAPI
+	Certs        *certs.Checker
+	Icons        *icons.Fetcher
+	Stats        StatsSource
+	Measurements *measurements.History
 	// Registry is asked whether the images of the stacks have changed.
 	Registry updatecheck.Registry
 	// Releases is asked for the latest version of Marineris.

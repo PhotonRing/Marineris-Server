@@ -13,12 +13,12 @@ export async function shots(page, name) {
 
 const answers = (page, status) => page.route('**/api/crowdsec/status', (r) => r.fulfill({ json: { community_count: null, sharing: true, sharing_applied: true, answering: false, ...status } }));
 
-// serve.sh starts no CrowdSec: the Dashboard warns and leads to the page. The
+// serve.sh starts no CrowdSec: the Status dashboard has an Alert and leads to the page. The
 // other failures come from answers made up here.
 export async function failuresOnThePage(page) {
   await page.goto('/dashboard');
-  const alert = page.locator('.alert.warning').filter({ hasText: 'CrowdSec does not answer. Your routes still work' });
-  await expect(alert).toBeVisible();
+  const alert = page.getByRole('region', { name: 'Alerts' }).getByRole('listitem').filter({ hasText: 'CrowdSec does not answer. Your routes still work' });
+  await expect(alert).toContainText('Critical');
   await shots(page, 'dashboard-down');
   await alert.getByRole('link').click();
   await expect(page.getByRole('status').filter({ hasText: 'CrowdSec does not answer.' })).toBeVisible();
@@ -42,7 +42,8 @@ export async function failuresOnThePage(page) {
 export async function oldComposeOnThePage(page) {
   const overview = await (await page.request.get('/api/overview')).json();
   const says = 'compose.yml is older than this version of Marineris. Everything runs as before, but the CrowdSec page needs the new one.';
-  overview.alerts = [...overview.alerts.filter((a) => a.link !== '/crowdsec'), { level: 'info', message: says, link: '/crowdsec', code: 'old_compose' }];
+  overview.alerts = [];
+  overview.suggestions = [...overview.suggestions, { level: 'info', message: says, link: '/crowdsec', code: 'old_compose' }];
   await page.route('**/api/overview', (r) => r.fulfill({ json: overview }));
   const old = { status: 409, json: { code: 'old_compose', error: 'compose.yml is older than this version of Marineris' } };
   await page.route('**/api/crowdsec/bans', (r) => r.fulfill(old));
@@ -52,10 +53,11 @@ export async function oldComposeOnThePage(page) {
   await answers(page, { enabled: true, problem: 'old_compose' });
 
   await page.goto('/dashboard');
-  const alert = page.locator('.alert').filter({ hasText: says });
-  await expect(alert).toContainText('replace compose.yml');
+  await expect(page.getByRole('region', { name: 'Alerts' })).toContainText('Nothing is wrong');
+  const suggestion = page.getByRole('region', { name: 'Suggestions' }).getByRole('listitem').filter({ hasText: says });
+  await expect(suggestion).toContainText('replace compose.yml');
   await shots(page, 'dashboard-old');
-  await alert.getByRole('link', { name: 'open' }).click();
+  await suggestion.getByRole('link', { name: 'open' }).click();
   const notice = page.getByRole('status').filter({ hasText: 'Update compose.yml to use this page.' });
   await expect(notice).toContainText('docker compose up -d');
   await expect(page.getByText('does not answer')).toHaveCount(0);

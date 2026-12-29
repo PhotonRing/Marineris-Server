@@ -225,7 +225,7 @@ func TestTheReasonOfASuspensionReachesOnlyThoseWhoSeeOverrides(t *testing.T) {
 		}
 		seen("the server log", []byte(e.log.String()))
 		if alerts := string(owner.do("GET", "/api/overview", nil).Raw); strings.Contains(alerts, "configuration change failed") {
-			t.Errorf("%s: the Dashboard reports a failure: %s", step, alerts)
+			t.Errorf("%s: the Status dashboard reports a failure: %s", step, alerts)
 		}
 	}
 	spa := func(name string) map[string]any { return routeTo(name, "spa", map[string]any{"folder": name}) }
