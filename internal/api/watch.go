@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/photonring/marineris-server/internal/alerts"
@@ -165,8 +166,7 @@ func (s *Server) findDNSProfiles(ctx context.Context, found alerts.Found) {
 	}
 }
 
-// followAutomaticFailures brings the Alerts to the Automatic updates that failed,
-// at each round and as soon as one is closed by hand.
+// followAutomaticFailures brings the Alerts to the Automatic updates that failed.
 func (s *Server) followAutomaticFailures(ctx context.Context, at time.Time) {
 	s.failuresMu.Lock()
 	defer s.failuresMu.Unlock()
@@ -179,6 +179,35 @@ func (s *Server) followAutomaticFailures(ctx context.Context, at time.Time) {
 		found = append(found, alerts.Finding{Subject: u.Stack, Type: alertAutomaticUpdate, Level: store.AlertWarning, Figures: store.AlertFigures{Stack: u.Stack}})
 	}
 	s.tell(ctx, s.alerts.Round(ctx, at, alerts.Found{kindAutomaticUpdate: found}))
+}
+
+// closeAutomaticFailure closes, for every Administrator, the notice of an
+// Automatic update that failed and its Alert: that of the stack that began at
+// this time. Another may have failed since, which stays.
+func (s *Server) closeAutomaticFailure(r *http.Request, rc *reqCtx, stack string, startedAt time.Time) error {
+	s.failuresMu.Lock()
+	defer s.failuresMu.Unlock()
+	ctx := r.Context()
+	closed, err := s.Store.CloseAutomaticFailure(ctx, stack, startedAt)
+	if err != nil || !closed {
+		return err
+	}
+	s.tell(ctx, s.alerts.Close(ctx, time.Now(), store.ClosedByHand, rc.actor(), func(a store.Alert) bool {
+		return a.Kind == kindAutomaticUpdate && a.Subject == stack
+	}))
+	s.audit(r, rc, "stack.automatic_failure.close", stack, true, "")
+	return nil
+}
+
+// deleteStack deletes a stack from the database, and takes it off its Alerts.
+func (s *Server) deleteStack(ctx context.Context, name string) error {
+	s.failuresMu.Lock()
+	defer s.failuresMu.Unlock()
+	if err := s.Store.DeleteStack(ctx, name); err != nil {
+		return err
+	}
+	s.alerts.ForgetStack(ctx, name)
+	return nil
 }
 
 // renameStack renames a stack in the database, and in its Alerts.

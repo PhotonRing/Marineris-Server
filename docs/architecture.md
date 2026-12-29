@@ -305,6 +305,12 @@ time, it opens them, changes their level and closes them. It knows neither Docke
 - **No error text is kept.** The page adds the one of a failed change when it is read, and
   shows it to those who may see it.
 - **An Alert that names a stack** gives it a mark, in the list and on its page.
+- **Muted or closed by hand**, it says by whom. The module closes an Alert with the reason,
+  a code (`ClosedEnded`, `ClosedByHand`), which the History tab puts into words. A muted
+  Alert stays marked so once it is closed.
+- **The history** is the closed Alerts, deleted 90 days later. They follow the rename of
+  their stack, and are taken off it when it is deleted: a later stack of the same name has
+  nothing to do with them.
 - **A level ends 2 points under its threshold**, so that a disk that wavers around it has
   one Alert.
 - **The bell of every page** comes with the session (`GET /api/auth/session`), for

@@ -9,15 +9,16 @@
   import { describeFailure } from '../lib/stackupdate.js';
 
   // update is null without a failure. linked: with a link to the stack. onlogs shows the logs of a service that
-  // logsOf says has some. bare: without a frame, in a list.
-  let { stack, update, onclosed, linked = false, bare = false, logsOf = () => false, onlogs } = $props();
+  // logsOf says has some. bare: without a frame, in a list. alert is the ID of its
+  // Alert, when that is what is shown; children are other buttons.
+  let { stack, update, alert = '', onclosed, children, linked = false, bare = false, logsOf = () => false, onlogs } = $props();
   let said = $derived(update && describeFailure(update));
   let busy = $state(false);
 
   async function close() {
     busy = true;
     try {
-      await post(`/api/stacks/${encodeURIComponent(stack)}/automatic-failure/close`, { started_at: update.started_at });
+      await post(alert ? `/api/alerts/${encodeURIComponent(alert)}/close` : `/api/stacks/${encodeURIComponent(stack)}/automatic-failure/close`, { started_at: update.started_at });
       toast('Closed for every Administrator');
       await onclosed();
     } catch (err) {
@@ -39,6 +40,7 @@
     <div class="row">
       {#each said.logs.filter(logsOf) as name (name)}<button class="small" onclick={() => onlogs(name)}>Logs of {name}</button>{/each}
       <button class="small" onclick={close} disabled={busy} title="Close this notice for every Administrator">Close</button>
+      {@render children?.()}
       <span class="muted small">Ended {fromNow(update.ended_at)}</span>
     </div>
   {/if}

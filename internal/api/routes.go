@@ -164,6 +164,10 @@ func (s *Server) table() []Route {
 		// Overview, settings, audit
 		{G, "/api/overview", Authed, Administrator, false, s.handleOverview},
 		{G, "/api/alerts", Authed, Administrator, false, s.handleAlerts},
+		{G, "/api/alerts/history", Authed, Administrator, false, s.handleAlertHistory},
+		{P, "/api/alerts/{id}/mute", Authed, Administrator, false, s.handleAlertMute(true)},
+		{P, "/api/alerts/{id}/unmute", Authed, Administrator, false, s.handleAlertMute(false)},
+		{P, "/api/alerts/{id}/close", Authed, Administrator, false, s.handleAlertClose},
 		{G, "/api/measurements/server", Authed, Administrator, false, s.handleServerMeasurements},
 		{G, "/api/measurements/services", Authed, Administrator, false, s.handleServicesMeasurements},
 		{G, "/api/settings", Authed, Administrator, false, s.handleSettingsGet},

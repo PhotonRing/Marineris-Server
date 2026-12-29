@@ -1,15 +1,19 @@
 <script>
-  // The open Alerts, the same as on the Status dashboard.
-  import AlertList from '../components/AlertList.svelte';
-  import Part from '../components/Part.svelte';
-  import { partOf } from '../lib/part.svelte.js';
+  // The Alerts, one tab per address: a link or a reload opens the same one.
+  import AlertHistory from '../components/AlertHistory.svelte';
+  import OpenAlerts from '../components/OpenAlerts.svelte';
+  import { link, path } from '../lib/router.js';
 
-  // An Alert opens and closes while the page is there.
-  const open = partOf('/api/alerts', 60);
+  const tabs = [
+    { path: '/alerts', label: 'Open', component: OpenAlerts },
+    { path: '/alerts/history', label: 'History', component: AlertHistory },
+  ];
+  const tab = $derived(tabs.find((t) => t.path === $path) ?? tabs[0]);
 </script>
 
-<section aria-label="Open Alerts">
-  <Part part={open} what="The Alerts">
-    {#snippet children(data)}<AlertList alerts={data.alerts} nothing="No Alert is open" onclosed={open.load} />{/snippet}
-  </Part>
-</section>
+<nav class="tabs" aria-label="Alerts">
+  {#each tabs as t (t.path)}
+    <a href={t.path} use:link class:active={tab === t} aria-current={tab === t ? 'page' : undefined}>{t.label}</a>
+  {/each}
+</nav>
+<tab.component />

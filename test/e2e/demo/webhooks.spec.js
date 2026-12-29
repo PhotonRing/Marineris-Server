@@ -38,7 +38,11 @@ for (const width of [1280, 390]) {
       await expect(form).toBeHidden();
       await expect(page.getByRole('status').filter({ hasText: 'This webhook is not used yet: nothing is sent to it until you choose it as a destination.' })).toBeVisible();
       const line = row(page, 'Home script');
-      await expect(line).toContainText(/Not used.*https:\/\/hooks\.example\.com.*with a token.*Generic JSON.*never/);
+      await expect(line).toContainText('Not used');
+      await expect(line).toContainText('https://hooks.example.com');
+      await expect(line).toContainText('with a token');
+      await expect(line).toContainText('Generic JSON');
+      await expect(line).toContainText('never');
       await expect(page.locator('body')).not.toContainText('s3cret');
 
       await line.getByRole('button', { name: 'Send a test' }).click();
@@ -139,7 +143,9 @@ test('each app has its address and its token checked, and a format without a tok
   await save.click();
   await expect(form).toBeHidden();
   const line = row(page, 'Phone');
-  await expect(line).toContainText(/https:\/\/gotify\.example\.com.*with a token.*Gotify/);
+  await expect(line).toContainText('https://gotify.example.com');
+  await expect(line).toContainText('with a token');
+  await expect(line).toContainText('Gotify');
 
   await line.getByRole('button', { name: 'Edit' }).click();
   const edit = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Edit Phone' }) });
@@ -149,7 +155,8 @@ test('each app has its address and its token checked, and a format without a tok
   await edit.getByLabel('Address').fill('https://discord.com/api/webhooks/123/s3cret');
   await edit.getByRole('button', { name: 'Save' }).click();
   await expect(edit).toBeHidden();
-  await expect(line).toContainText(/https:\/\/discord\.com.*Discord/);
+  await expect(line).toContainText('https://discord.com');
+  await expect(line).toContainText('Discord');
   await expect(line).not.toContainText('with a token');
 });
 

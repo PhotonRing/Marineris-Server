@@ -26,7 +26,7 @@
   <h2 id="alerts-title">Alerts</h2>
   <Part part={overview} what="The Alerts">
     {#snippet children(data)}
-      <AlertList alerts={data.alerts} nothing="Nothing is wrong" onclosed={overview.load} />
+      <AlertList alerts={data.alerts} nothing="Nothing is wrong" onchanged={overview.load} />
     {/snippet}
   </Part>
 </section>

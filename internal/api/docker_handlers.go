@@ -613,7 +613,7 @@ func (s *Server) handleStackDelete(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return err
 	}
-	if err := s.Store.DeleteStack(ctx, name); err != nil {
+	if err := s.deleteStack(ctx, name); err != nil {
 		return err
 	}
 	if !own {
