@@ -2,7 +2,12 @@
 // internal/api/webhooks.go. Nothing is sent: a test always works.
 const NAME = /^[\p{L}\p{N}]([\p{L}\p{N} ._()-]{0,62}[\p{L}\p{N}._()-])?$/u;
 const HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
-const FORMATS = [{ id: 'generic', name: 'Generic JSON', token: 'optional' }];
+const FORMATS = [
+  { id: 'ntfy', name: 'ntfy', token: 'optional' },
+  { id: 'gotify', name: 'Gotify', token: 'required' },
+  { id: 'discord', name: 'Discord', token: 'none' },
+  { id: 'generic', name: 'Generic JSON', token: 'optional' },
+];
 
 // Like validate.WebhookAddress, except that it takes no IP address.
 export function addressError(address) {
@@ -20,6 +25,15 @@ export function addressError(address) {
   return '';
 }
 
+// Like Format.CheckAddress (internal/webhooks), for an address that addressError accepts.
+export function formatAddressError(format, address) {
+  const [, path, query] = address.match(/^https:\/\/[^/?]+([^?]*)(\?.*)?$/);
+  if (format === 'ntfy' && (query !== undefined || !/^\/[-_A-Za-z0-9]{1,64}$/.test(path))) return 'must be that of a topic, like https://ntfy.sh/my-topic';
+  if (format === 'gotify' && (query !== undefined || /\/message\/*$/.test(path))) return 'must be that of the server, like https://gotify.example.com, without /message';
+  if (format === 'discord' && !/^\/api(\/v\d+)?\/webhooks\/\d+\/[-_A-Za-z0-9]+$/.test(path)) return 'must be that of a Discord webhook, like https://discord.com/api/webhooks/123/abc';
+  return '';
+}
+
 export function webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newID }) {
   db.webhooks ??= [];
   // Address and token stay in the page, as they stay in the real server.
@@ -31,12 +45,17 @@ export function webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newI
   function read(b, saved = { address: '', token: '' }) {
     const next = { ...saved, name: (b.name || '').trim(), format: b.format };
     if (!NAME.test(next.name)) return refuse('name', "must be 1-64 characters: letters, digits, spaces, '.', '_', '(', ')' or '-', starting with a letter or digit");
-    if (!FORMATS.some((f) => f.id === next.format)) return refuse('format', 'must be one of those offered');
+    const tokens = FORMATS.find((f) => f.id === next.format)?.token;
+    if (!tokens) return refuse('format', 'must be one of those offered');
     if (b.address !== undefined) next.address = b.address.trim();
-    const wrong = addressError(next.address);
+    const wrong = addressError(next.address) || formatAddressError(next.format, next.address);
     if (wrong) return refuse('address', wrong);
-    if (b.token !== undefined) next.token = b.token.trim();
-    else if (saved.token && next.address !== saved.address) return refuse('token', 'enter the token again, or remove it: the address changed');
+    if (tokens === 'none') {
+      if (b.token?.trim()) return refuse('token', 'this format has none: its address is enough');
+      next.token = '';
+    } else if (b.token !== undefined) next.token = b.token.trim();
+    else if (saved.token && next.address !== saved.address) return refuse('token', `enter the token again${tokens === 'required' ? '' : ', or remove it'}: the address changed`);
+    if (!next.token && tokens === 'required') return refuse('token', 'is required');
     if (next.token && !/^[!-~]{1,1024}$/.test(next.token)) return refuse('token', 'must be 1-1024 characters: letters, digits or punctuation, without spaces or accents');
     if (db.webhooks.some((w) => w.id !== saved.id && w.name.toLowerCase() === next.name.toLowerCase())) return { err: fail(409, 'conflict', 'an item with the same name already exists') };
     if (next.address !== saved.address || next.token !== saved.token || next.format !== saved.format) next.last_success_at = null;
@@ -50,6 +69,7 @@ export function webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newI
     return [
       was === host ? host : `${was} → ${host}`,
       ...(from.name === to.name ? [] : [`name: ${from.name} → ${to.name}`]),
+      ...(from.format === to.format ? [] : [`format: ${from.format} → ${to.format}`]),
       ...(from.address === to.address ? [] : ['address changed']),
       ...(from.token === to.token ? [] : [token]),
     ].join('; ');

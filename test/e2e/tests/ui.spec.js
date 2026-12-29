@@ -102,6 +102,7 @@ test('a webhook that leads nowhere is added, tested and deleted', async ({ page 
   await page.getByRole('button', { name: 'New webhook' }).click();
   const form = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'New webhook' }) });
   await form.getByLabel('Name').fill('Nowhere');
+  await form.getByLabel('Format').selectOption('Generic JSON');
   await form.getByLabel('Address').fill('https://hooks.invalid/in/s3cret');
   await form.getByRole('button', { name: 'Add webhook' }).click();
   await expect(form).toBeHidden();
