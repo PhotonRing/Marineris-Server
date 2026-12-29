@@ -6,6 +6,7 @@ the measurements.
 
 - [Where to look](#where-to-look)
 - [Choosing what opens an Alert](#choosing-what-opens-an-alert)
+- [Alerts by e-mail](#alerts-by-e-mail)
 - [Heartbeat: when the whole server is down](#heartbeat-when-the-whole-server-is-down)
 - [What is measured, and how to read it](#what-is-measured-and-how-to-read-it)
 - [How long it is kept](#how-long-it-is-kept)
@@ -75,7 +76,7 @@ nobody saw why. Exit codes 0, 130 and 143 open nothing: they look like a stop th
 for. So a service without a restart policy that the server's shutdown ended this way stays
 down without an Alert.
 
-Nothing is sent when an Alert opens: there is no e-mail yet.
+Alerts also go out [by e-mail](#alerts-by-e-mail), once the server has a Server e-mail.
 
 ## Choosing what opens an Alert
 
@@ -91,6 +92,32 @@ Nothing is sent when an Alert opens: there is no e-mail yet.
   short peak opens nothing. While nothing is measured, it neither opens nor closes.
 - **Services left out**, such as a test app: they never open an Alert of a service. One stays
   left out when you rename its stack, and is forgotten when you delete the stack.
+
+## Alerts by e-mail
+
+There is nothing to set up beyond the Server e-mail (**Proxy & SSO**): Marineris then sends
+its Alerts to its Administrators.
+
+- **Who gets them**: every Administrator who has an e-mail address and is not disabled, one
+  message each. Each of them can turn these e-mails off in **Account** → **Alerts**. When no
+  Administrator has an address, they go to the address of the certificates.
+- **Which ones**: **Alerts** → **Settings** → **Where Alerts are sent**, for the critical
+  Alerts and for the warnings apart. A field left empty means the web interface only. The
+  same card says whether e-mail can go out, why not, and when one last did.
+- **When**: about a minute after an Alert opens or becomes critical, and after it ends. What
+  happens within that minute is one message. An Alert that is already over by then gives a
+  single message, "Resolved", with both times. One about a configuration, an Override or a DNS
+  profile waits until it is two minutes old, and says nothing if it is corrected before.
+- **What is never sent**: anything about a muted Alert, its end included, and the end of an
+  Alert closed because you turned its type off or left its service out.
+
+A message holds the name of the server, the level, what is wrong and with what, a figure such
+as "92 %" or "exit code 137", the times, and a link to the Alerts page when the web interface
+has a public address. It never holds logs, IP addresses, Usernames or error texts: open the
+page for those. The times are in the time zone of the daily check for Updates.
+
+A message that the SMTP server refuses is not sent again. The log of Marineris says that it
+failed; send a test e-mail from **Proxy & SSO** to see why.
 
 ## Heartbeat: when the whole server is down
 

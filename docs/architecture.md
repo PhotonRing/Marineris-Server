@@ -336,6 +336,20 @@ Marineris may be the next to stop. A container that ran and no longer does, with
 that tells how it ended, is inspected after two minutes for its exit code. One that was never
 seen running is left alone.
 
+### Sending them
+
+`alerts.Outbox` knows, for each Destination, which Alerts it was told of and what it has yet
+to be told (the table `alert_news`). `internal/api/alert_sending.go` writes and sends it.
+
+- **What waits is what to say, not a text.** The message is written when it goes, with the
+  Alert and the settings as they are then. It survives a restart; one cut short by the end of
+  Marineris is sent again.
+- **After each round**, a Destination gets one message at most, a minute after the first thing
+  that waits and never sooner than a minute after the last one. It is sent apart from the
+  rounds, so a slow server holds up neither the watch nor another Destination.
+- **The end of an Alert** goes only where its opening was sent.
+- **As for the Alerts, memory counts**: a full disk does not stop the sending.
+
 The Suggestions of the Status dashboard are worked out when the page asks
 (`internal/api/notices.go`), and are not kept.
 
@@ -345,7 +359,7 @@ All networks except `edge` (Caddy's internet side), `crowdsec` (hub updates)
 and `outbound` are `internal: true`. Through `outbound`, Authelia reaches the SMTP
 server of the Server e-mail, and Marineris:
 
-- the APIs of the DNS providers, and the SMTP server for test e-mails;
+- the APIs of the DNS providers, and the SMTP server for the Alerts and the test e-mails;
 - the servers of remote icons and the dashboard-icons CDN;
 - the registries of the images your stacks use, and the servers they name to give an
   anonymous token (`internal/registry`);
