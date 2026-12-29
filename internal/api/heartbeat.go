@@ -214,14 +214,12 @@ func (s *Server) callHeartbeat(ctx context.Context, h *store.Heartbeat) (webhook
 		return webhooks.Result{}, err
 	}
 	res := s.Webhooks.Beat(ctx, hosts, t)
-	if ctx.Err() != nil {
-		return res, nil // Marineris is stopping: no answer means nothing
-	}
 	var failure *store.HeartbeatFailure
 	if !res.OK {
 		failure = &store.HeartbeatFailure{Status: res.Status, Why: string(res.Why)}
 	}
-	if err := s.Store.RecordHeartbeat(ctx, h.Target, failure); err != nil {
+	// Once ctx has ended, Marineris is stopping: no answer means nothing.
+	if err := s.Store.RecordHeartbeat(ctx, h.Target, failure); err != nil && ctx.Err() == nil {
 		s.Log.Error("how the Heartbeat went was not recorded", "err", err)
 	}
 	return res, nil
