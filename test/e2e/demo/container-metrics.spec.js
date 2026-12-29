@@ -27,7 +27,7 @@ for (const width of [1280, 390]) {
       await expect(img(page, /^Memory from .* Limit: 512\.0 MB\.$/)).toBeVisible();
       await expect(img(page, /^Network from .* In: now [\d.]+ [KM]?B\/s/)).toBeVisible();
       await expect(dialog(page)).not.toContainText('added up');
-      expect(page.url()).toMatch(/#\/containers\/marineris\/metrics$/);
+      await expect(page).toHaveURL(/#\/containers\/marineris\/metrics$/);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       expect(await dialog(page).evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
       await shot(page, `container-metrics-${theme}`);
@@ -70,7 +70,7 @@ test('a container of a stack leads to the Metrics tab of its service', async ({ 
   // By its address too, which does not stay in the history.
   await page.goto('./#/containers/jellyfin/metrics');
   await expect(page.getByRole('heading', { name: 'jellyfin' })).toBeVisible();
-  expect(page.url()).toMatch(/#\/stacks\/media\/services\/jellyfin\/metrics$/);
+  await expect(page).toHaveURL(/#\/stacks\/media\/services\/jellyfin\/metrics$/);
 });
 
 test('the graphs close with the page as it was', async ({ page }) => {
@@ -84,16 +84,17 @@ test('the graphs close with the page as it was', async ({ page }) => {
   await expect(dialog(page).getByText('Nothing was measured during this time.')).toHaveCount(3);
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toHaveCount(0);
+  // The address follows just after: the browser tells later that a dialog closed.
+  await expect(page).toHaveURL(/#\/containers$/);
   await expect(metrics(page, 'whoami')).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
-  expect(page.url()).toMatch(/#\/containers$/);
 
   // The browser's own buttons open and close them.
   await page.goBack();
   await expect(dialog(page)).toBeVisible();
   await page.goBack();
   await expect(dialog(page)).toHaveCount(0);
-  expect(page.url()).toMatch(/#\/containers$/);
+  await expect(page).toHaveURL(/#\/containers$/);
   await metrics(page, 'marineris-caddy').click();
   await dialog(page).getByRole('button', { name: 'Close' }).click();
   await expect(dialog(page)).toHaveCount(0);
