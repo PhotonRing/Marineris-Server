@@ -6,6 +6,7 @@
   import HubHead from '../components/HubHead.svelte';
   import HubTiles from '../components/HubTiles.svelte';
   import { get, describe } from '../lib/api.js';
+  import { bytes } from '../lib/figures.js';
   import { link } from '../lib/router.js';
   import { app } from '../lib/state.svelte.js';
 
@@ -52,12 +53,6 @@
     return `Your local time. Server: ${s.timezone} (${off})`;
   }
 
-  function bytes(n) {
-    if (!n) return '0 B';
-    const u = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.min(Math.floor(Math.log(n) / Math.log(1024)), u.length - 1);
-    return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${u[i]}`;
-  }
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
   function uptime(s) {
     const d = Math.floor(s / 86400);

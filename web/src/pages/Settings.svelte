@@ -156,7 +156,7 @@
           <label for="hp">Page shown after login</label>
           <select id="hp" bind:value={s.home_page}>
             <option value="hub">Hub — your apps and server widgets</option>
-            <option value="dashboard">Dashboard — status and alerts</option>
+            <option value="dashboard">Status dashboard — what is wrong and the server's state</option>
           </select>
         </div>
         <TitleField id="ht" label="Hub title" bind:value={s.hub_title} check={titleError} maxlength="64" />

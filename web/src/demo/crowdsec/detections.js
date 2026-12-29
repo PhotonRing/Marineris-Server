@@ -55,7 +55,8 @@ export function demoDetections({ db, ok, fail }) {
       && (!route || d.hosts.some((h) => String(target(h).route_id) === route)));
     const pages = Math.max(1, Math.ceil(found.length / PER_PAGE));
     const page = Math.min(Number(query.get('page') || 1), pages);
-    return ok({ detections: found.slice((page - 1) * PER_PAGE, page * PER_PAGE).map(shown), total: found.length, page, pages });
+    const last_day = found.filter((d) => d.at > Date.now() - 24 * 60 * MINUTE).length;
+    return ok({ detections: found.slice((page - 1) * PER_PAGE, page * PER_PAGE).map(shown), total: found.length, last_day, page, pages });
   }
 
   // Like handleDetection in internal/api/detection.go.

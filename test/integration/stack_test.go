@@ -502,6 +502,12 @@ networks:
 		})
 	})
 
+	// --- What a service uses, before and after "Recreate" ------------------
+	part("service-metrics", func(t *testing.T) { servicesAreMeasured(t, a) })
+
+	// --- Marineris's own containers, and those made outside it -------------
+	part("container-metrics", func(t *testing.T) { containersOutsideTheStacksAreMeasured(t, a) })
+
 	// --- An Update, and one whose Previous image comes back ----------------
 	part("stack-update", func(t *testing.T) { imagesAreUpdatedAndReturned(t, a) })
 
@@ -510,6 +516,9 @@ networks:
 	part("stack-update-cut-short", func(t *testing.T) { anUpdateCutShortIsConcluded(t, a) })
 	part("stack-update-cleaning", func(t *testing.T) { replacedImagesAreDeleted(t, a) })
 	part("old-compose-file", func(t *testing.T) { anOlderComposeFileIsNoticed(t, a) })
+
+	// --- Other disks, added in compose.override.yml ------------------------
+	part("other-disks", func(t *testing.T) { otherDisksAreFollowed(t, a) })
 
 	// --- Volumes without a name keep their data ----------------------------
 	part("unnamed-volumes", func(t *testing.T) { unnamedVolumesAreKept(t, a) })

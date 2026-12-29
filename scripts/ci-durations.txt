@@ -10,6 +10,7 @@ stack-update-whole 90
 stack-update-cut-short 65
 stack-update-cleaning 27
 old-compose-file 39
+other-disks 7
 unnamed-volumes 7
 routes-follow-rename 9
 crowdsec-command-line-bans 128
@@ -18,7 +19,7 @@ crowdsec-trusted 90
 crowdsec-stopped 18
 crowdsec-sharing 49
 crowdsec-banned-page 34
-crowdsec-detections 3
+crowdsec-detections 11
 crowdsec-switch 28
 rejected-configuration 1
 server-email 3
@@ -33,3 +34,5 @@ stack/oidc.spec.js 214
 stack/public-client.spec.js 150
 stack/users.spec.js 94
 stack/visitors.spec.js 236
+service-metrics 84
+container-metrics 16
