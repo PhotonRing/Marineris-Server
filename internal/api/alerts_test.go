@@ -75,8 +75,10 @@ func (m *measured) changes() string {
 // restartMarineris starts Marineris again on the same data.
 func (m *measured) restartMarineris() {
 	m.t.Helper()
+	m.unfollow()
 	m.restart(nil)
 	m.srv = New(m.srv.Deps)
+	m.followDocker()
 	local := httptest.NewServer(m.srv.Handler(Local))
 	m.t.Cleanup(local.Close)
 	m.t.Cleanup(m.srv.Wait)

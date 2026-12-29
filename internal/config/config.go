@@ -53,8 +53,8 @@ type Config struct {
 	SessionIdle time.Duration
 	SessionMax  time.Duration
 
-	// AlertGrace is how long a component has to be down before an Alert opens:
-	// two minutes. Only the tests change it.
+	// AlertGrace is how long a component or a service has to be down before an
+	// Alert opens: two minutes. Only the tests change it.
 	AlertGrace time.Duration
 }
 

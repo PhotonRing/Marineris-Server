@@ -9,6 +9,7 @@ import (
 	"github.com/photonring/marineris-server/internal/alerts"
 	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/measurements"
+	"github.com/photonring/marineris-server/internal/services"
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/sysinfo"
 )
@@ -20,6 +21,7 @@ const (
 	alertConfiguration   = "configuration"
 	alertDNSProfile      = "dns_profile"
 	alertAutomaticUpdate = codeAutomaticUpdateFailed
+	alertServiceStopped  = services.Stopped
 )
 
 // The kinds of subjects of the Alerts. The disk of the data is apart, without a
@@ -36,6 +38,9 @@ const (
 	// A stack, whose last Automatic update failed.
 	kindAutomaticUpdate = "automatic_update"
 	kindComponent       = "component"
+	// A service has one Alert at a time, whatever is wrong with it. Its subject is
+	// a services.Name.
+	kindService = "service"
 )
 
 // A disk alerts from diskWarning percent on, and is critical from diskCritical
@@ -63,8 +68,25 @@ func (s *Server) watch(ctx context.Context, taken measurements.Taken) {
 		found[kindCertificate] = certificates
 	}
 	s.tell(ctx, s.alerts.Round(ctx, taken.At, found))
+	s.watchServices(ctx, taken)
 	s.followAutomaticFailures(ctx, taken.At)
 	s.watchComponents(ctx, taken)
+}
+
+// watchServices judges the services, unless Docker did not answer.
+func (s *Server) watchServices(ctx context.Context, taken measurements.Taken) {
+	if taken.DockerErr != nil {
+		return
+	}
+	s.servicesMu.Lock()
+	defer s.servicesMu.Unlock()
+	updating, err := s.Store.RunningUpdates(ctx)
+	if err != nil {
+		s.Log.Error("the services are not watched this time: the Updates under way cannot be read", "err", err)
+		return
+	}
+	found := s.services.Round(taken.At, taken.Containers, updating)
+	s.tell(ctx, s.alerts.Round(ctx, taken.At, alerts.Found{kindService: found}))
 }
 
 // tell says what changed in the Alerts.
@@ -77,6 +99,26 @@ func (s *Server) tell(ctx context.Context, changes []alerts.Change) {
 		}
 		s.Log.Log(ctx, level, "Alert "+string(c.Event), "type", a.Type, "level", a.Level, "kind", a.Kind, "subject", a.Subject)
 	}
+}
+
+// FollowDocker follows what happens to the containers, for the Alerts of the
+// services, until ctx ends.
+func (s *Server) FollowDocker(ctx context.Context) {
+	s.services.Follow(ctx, s.Docker.Events, s.eventsPause)
+}
+
+// renameStack renames a stack in the database, and in its Alerts.
+func (s *Server) renameStack(ctx context.Context, st, next *store.Stack, follow func(container string) string) (rerouted bool, err error) {
+	s.failuresMu.Lock()
+	defer s.failuresMu.Unlock()
+	s.servicesMu.Lock()
+	defer s.servicesMu.Unlock()
+	former := st.Name
+	if rerouted, err = s.Store.RenameStack(ctx, st, next, follow); err == nil {
+		s.services.Rename(former, next.Name)
+		s.alerts.RenameStack(ctx, former, next.Name)
+	}
+	return rerouted, err
 }
 
 // diskFinding tells how full a disk is. One without its space did not answer, or
@@ -208,15 +250,4 @@ func (s *Server) deleteStack(ctx context.Context, name string) error {
 	}
 	s.alerts.ForgetStack(ctx, name)
 	return nil
-}
-
-// renameStack renames a stack in the database, and in its Alerts.
-func (s *Server) renameStack(ctx context.Context, st, next *store.Stack, follow func(container string) string) (rerouted bool, err error) {
-	s.failuresMu.Lock()
-	defer s.failuresMu.Unlock()
-	former := st.Name
-	if rerouted, err = s.Store.RenameStack(ctx, st, next, follow); err == nil {
-		s.alerts.RenameStack(ctx, former, next.Name)
-	}
-	return rerouted, err
 }

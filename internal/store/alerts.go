@@ -52,6 +52,8 @@ type AlertFigures struct {
 	Stack string `json:"stack,omitempty"`
 	// Reason tells apart what may be wrong: one of Marineris's own codes.
 	Reason string `json:"reason,omitempty"`
+	// ExitCode is that of a container that ended.
+	ExitCode int `json:"exit_code,omitempty"`
 	// Ends is the end of a certificate, in UTC; Expired once it has passed.
 	Ends    time.Time `json:"ends,omitzero"`
 	Expired bool      `json:"expired,omitempty"`

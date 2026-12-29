@@ -134,6 +134,8 @@ type fakeDocker struct {
 	networksErr error
 	// engine has the images, and the containers made from them.
 	engine *fakeEngine
+	// events is what happens to the containers, as the test says.
+	events *fakeEvents
 }
 
 func (f *fakeDocker) AppsEndpoint(_ context.Context, ref string) (docker.AppsEndpoint, error) {
@@ -219,6 +221,7 @@ func newFakeDocker() *fakeDocker {
 			{ID: "n3", Name: "marineris-apps", Driver: "bridge", Scope: "local", Stack: "marineris",
 				Subnets: []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16"), netip.MustParsePrefix("fd42:4110:6713::/64")}},
 		},
+		events:          newFakeEvents(),
 		valkey:          docker.Container{ID: "vk", Name: "marineris-valkey", Stack: "marineris", Service: "valkey", State: "running", Health: "healthy", System: true, Ports: []int{}, Networks: []string{}},
 		caddyAt:         docker.AppsEndpoint{Joined: true, Aliases: []string{"marineris-caddy", "caddy"}},
 		autheliaCommand: []string{"/bin/sh", "-c", "X_AUTHELIA_CONFIG=/config/configuration.yml,/secrets/oidc.yml"},

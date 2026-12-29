@@ -134,7 +134,8 @@ func (s *Server) asStored(st *store.Stack) stacks.StoredStack {
 // decided is done: none decides on a stack another one is changing. An Update
 // takes the turn to start only: once recorded, it refuses the others by itself.
 // A deployment can keep the turn for minutes, while it downloads images. Call
-// the function returned to end the change; more than once is fine.
+// the function returned to end the change; more than once is fine. No Alert opens
+// about what ends in the meantime.
 func (s *Server) changingStack(ctx context.Context, stack string) (end func(), err error) {
 	if end, err = s.stackChanges.begin(ctx, stack); err != nil {
 		return nil, err
@@ -149,7 +150,8 @@ func (s *Server) changingStack(ctx context.Context, stack string) (end func(), e
 		end()
 		return nil, err
 	}
-	return end, nil
+	release, changed := end, s.services.Changing(stack)
+	return func() { changed(); release() }, nil
 }
 
 // turns lets one caller at a time in, per name.

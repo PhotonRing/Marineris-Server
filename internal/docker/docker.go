@@ -38,6 +38,7 @@ const (
 	projectFilesLabel = "com.docker.compose.project.config_files"
 	projectEnvLabel   = "com.docker.compose.project.environment_file"
 	configHashLabel   = "com.docker.compose.config-hash"
+	oneOffLabel       = "com.docker.compose.oneoff"
 )
 
 // ErrProtected is returned for forbidden actions on system containers.
@@ -45,7 +46,9 @@ var ErrProtected = errors.New("docker: this is a Marineris system container; onl
 
 // Client is a Docker API client.
 type Client struct {
-	api         *client.Client
+	api *client.Client
+	// streams is api without its time limit, for the answers that never end.
+	streams     *client.Client
 	appsNetwork string
 	ownNames    []string
 }
@@ -57,7 +60,11 @@ func New(host, appsNetwork string, ownNames []string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{api: api, appsNetwork: appsNetwork, ownNames: ownNames}, nil
+	streams, err := client.New(client.WithHost(host))
+	if err != nil {
+		return nil, err
+	}
+	return &Client{api: api, streams: streams, appsNetwork: appsNetwork, ownNames: ownNames}, nil
 }
 
 // API exposes the underlying client.
@@ -75,14 +82,17 @@ type Container struct {
 	Name  string `json:"name"`
 	Image string `json:"image"`
 	// ImageID is the image it runs, wherever the name points to by now.
-	ImageID  string   `json:"-"`
-	State    string   `json:"state"`
-	Status   string   `json:"status"`
-	Health   string   `json:"health,omitempty"`
-	Created  int64    `json:"created"`
-	Ports    []int    `json:"ports"`
-	Stack    string   `json:"stack,omitempty"`
-	Service  string   `json:"service,omitempty"` // compose service
+	ImageID string `json:"-"`
+	State   string `json:"state"`
+	Status  string `json:"status"`
+	Health  string `json:"health,omitempty"`
+	Created int64  `json:"created"`
+	Ports   []int  `json:"ports"`
+	Stack   string `json:"stack,omitempty"`
+	Service string `json:"service,omitempty"` // compose service
+	// OneOff is set for a container of "docker compose run": it has the image of
+	// its service, for a task of its own.
+	OneOff   bool     `json:"-"`
 	Networks []string `json:"networks"`
 	// NetworkMode is "host", "none", "container:" and the ID or the name of
 	// another container, or a network. Inspect leaves it empty.
@@ -208,6 +218,7 @@ func (c *Client) List(ctx context.Context) ([]Container, error) {
 			Created:      s.Created,
 			Stack:        s.Labels[ProjectLabel],
 			Service:      s.Labels[ServiceLabel],
+			OneOff:       s.Labels[oneOffLabel] == "True",
 			System:       c.own(name, s.Labels, projects),
 			Helper:       s.Labels[HelperLabel] == "true",
 			NetworkMode:  s.HostConfig.NetworkMode,

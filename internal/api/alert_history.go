@@ -8,6 +8,7 @@ import (
 
 	"github.com/photonring/marineris-server/internal/alerts"
 	"github.com/photonring/marineris-server/internal/configmgr"
+	"github.com/photonring/marineris-server/internal/services"
 	"github.com/photonring/marineris-server/internal/store"
 )
 
@@ -61,8 +62,9 @@ func (s *Server) handleAlertHistory(w http.ResponseWriter, r *http.Request, _ *r
 	for _, a := range list {
 		v := pastAlert{ID: a.ID, Type: a.Type, Title: alertTitle(a), Subject: alertSubject(a), Level: a.Level, OpenedAt: a.OpenedAt, ClosedAt: *a.ClosedAt,
 			Why: a.ClosedWhy, ClosedBy: a.ClosedBy, MutedBy: a.MutedBy}
-		// A deleted stack is no longer in the figures.
-		if _, v.Link = sayAlert(a); a.Figures.Stack != "" || strings.HasPrefix(v.Link, stackPage("")) {
+		// A deleted stack is no longer in the figures. A service keeps its name.
+		ofService := a.Kind == kindService && services.ParseName(a.Subject).Stack != ""
+		if _, v.Link = sayAlert(a); a.Figures.Stack != "" || ofService || strings.HasPrefix(v.Link, stackPage("")) {
 			v.Link = pageOfStack[a.Figures.Stack]
 		}
 		out = append(out, v)
@@ -91,6 +93,8 @@ func alertTitle(a store.Alert) string {
 		return "Automatic update failed"
 	case kindCertificate:
 		return "Certificate renewal late"
+	case kindService:
+		return "Service stopped"
 	}
 	return a.Type
 }
@@ -104,6 +108,10 @@ func alertSubject(a store.Alert) string {
 		return componentNames[componentCaddy]
 	case kindComponent, kindConfigChange, kindOverride:
 		return componentNames[a.Subject]
+	case kindService:
+		if n := services.ParseName(a.Subject); n.Stack != "" {
+			return n.Name + " of " + n.Stack
+		}
 	}
 	return a.Subject
 }

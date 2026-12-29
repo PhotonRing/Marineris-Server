@@ -27,13 +27,26 @@ type measured struct {
 	at time.Time
 	// told is how many changes of the Alerts were read (changes).
 	told int
+	// unfollow ends the server's stream of Docker's events.
+	unfollow func()
 }
 
 func newMeasured(t *testing.T) *measured {
 	t.Helper()
 	e := newEnv(t)
 	admin, _ := e.completeSetup()
-	return &measured{env: e, admin: admin, at: time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)}
+	return measuredFrom(e, admin)
+}
+
+func measuredFrom(e *env, admin *client) *measured {
+	m := &measured{env: e, admin: admin, at: time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)}
+	m.followDocker()
+	return m
+}
+
+func (m *measured) followDocker() {
+	m.unfollow = m.docker.events.follow(m.srv)
+	m.t.Cleanup(m.unfollow)
 }
 
 const gib = 1 << 30
@@ -71,6 +84,7 @@ func (m *measured) round(after time.Duration) {
 	m.docker.counters.mu.Lock()
 	m.docker.counters.now = m.at
 	m.docker.counters.mu.Unlock()
+	m.docker.events.settle()
 	m.srv.Measurements.Round(m.t.Context(), m.at)
 	m.srv.components.running.Wait()
 }

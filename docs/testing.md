@@ -89,6 +89,9 @@ One line per behaviour: a new test adds its own line, next to its subject.
   service to look at.
 - The measurements of the containers outside the stacks: every one of Marineris's own, one on
   the network of the server, and the two of an outside project's service, added up.
+- A service that crashes is an Alert, until it runs again, also when the socket proxy
+  restarted before it; `docker stop`, `docker kill`, a stop from Marineris and a task that
+  ends are none.
 - An Unsafe stack that waits for the Owner, is accepted, then deploys.
 - A file written in a volume without a name, still there after "Recreate", after
   "Apply changes", after a rename, and after "Stop" then "Deploy"; the same for a named volume,

@@ -49,6 +49,11 @@ For a problem you know of, choose **Mute**. The Alert stays on the pages, with t
 who muted it, and the bell no longer counts it. **Unmute** undoes that. Muting ends when
 the Alert closes: if the problem comes back, it opens a new one.
 
+A service that stops by itself, with an exit code other than 0, is an Alert after two
+minutes; so is a container that no stack has. What somebody asked for opens nothing: a stop,
+in Marineris or with `docker stop`, a deployment, an Update. The Alert closes once the service
+has run for five minutes, or is stopped or removed.
+
 Nothing is sent when an Alert opens: there is no e-mail yet.
 
 ## What is measured, and how to read it
