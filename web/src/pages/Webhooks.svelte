@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
   import { get, post, del, describe } from '../lib/api.js';
   import { fromNow } from '../lib/fromnow.js';
-  import { toast } from '../lib/state.svelte.js';
+  import { app, toast } from '../lib/state.svelte.js';
   import { outcome } from '../lib/webhooks.js';
   import WebhookForm from '../components/WebhookForm.svelte';
 
@@ -27,6 +27,9 @@
     }
   }
   onMount(load);
+
+  let isOwner = $derived(!!app.session?.rights?.owner);
+  const lockedOut = (w) => w.place === 'local' && !isOwner;
 
   async function saved(webhook, isNew) {
     delete tested[webhook.id]; // it was about the former address
@@ -65,7 +68,7 @@
   <div class="spread">
     <p class="muted small intro">
       Addresses outside Marineris that it sends messages to, in the format of the app that receives them. Addresses and
-      tokens are encrypted, and never shown again.
+      tokens are encrypted, and never shown again. Only the Owner adds or changes one on the local network.
     </p>
     <button class="primary" onclick={() => (editing = { webhook: null })} disabled={!loaded}>New webhook</button>
   </div>
@@ -75,6 +78,11 @@
       <div class="alert">
         <strong>{added.name}</strong> is added. This webhook is not used yet: nothing is sent to it until you choose it as a destination.
       </div>
+      {#if added.place === 'route'}
+        <div class="alert warning">
+          <strong>{added.name}</strong> is on this server: it cannot announce a failure of Caddy or of the server. Add another destination for those.
+        </div>
+      {/if}
     {/if}
   </div>
   {#if loaded && !webhooks.length}
@@ -95,6 +103,8 @@
               </td>
               <td class="mono small address">
                 {#if w.host}{w.scheme}://{w.host}{#if w.token_set}<div class="muted">with a token</div>{/if}
+                  {#if w.place === 'route'}<div class="muted place">Route of this server: cannot announce a failure of Caddy or of the server</div>
+                  {:else if w.place === 'local'}<div class="muted place">Local network{w.scheme === 'http' ? ', not encrypted' : ''}</div>{/if}
                 {:else}<span class="badge error" title="Edit the webhook and enter its address again">unreadable</span>{/if}
               </td>
               <td class="small" data-label="Format:">{formats.find((f) => f.id === w.format)?.name ?? w.format}</td>
@@ -104,7 +114,7 @@
               <td>
                 <div class="row end actions">
                   <button class="small" onclick={() => test(w)} disabled={!!testing}>{testing === w.id ? 'Sending…' : 'Send a test'}</button>
-                  <button class="small" onclick={() => (editing = { webhook: w })} disabled={!!testing}>Edit</button>
+                  <button class="small" onclick={() => (editing = { webhook: w })} disabled={!!testing || lockedOut(w)} title={lockedOut(w) ? 'Only the Owner changes a webhook on the local network' : undefined}>Edit</button>
                   <button class="small danger" onclick={() => remove(w)} disabled={!!testing}>Delete</button>
                 </div>
                 <div class="small result" class:failed={tested[w.id] && !tested[w.id].ok} role="status">{tested[w.id]?.text ?? ''}</div>
@@ -125,6 +135,10 @@
   }
   .address {
     overflow-wrap: anywhere;
+  }
+  .place {
+    font-family: system-ui, sans-serif;
+    max-width: 22rem;
   }
   .result {
     text-align: right;

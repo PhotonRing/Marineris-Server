@@ -55,6 +55,20 @@ func Cover(names []string, host string) bool {
 	return (&x509.Certificate{DNSNames: names}).VerifyHostname(host) == nil
 }
 
+func issuer(c *x509.Certificate) string {
+	if len(c.Issuer.Organization) == 0 {
+		return c.Issuer.CommonName
+	}
+	return strings.TrimSpace(c.Issuer.Organization[0] + " " + c.Issuer.CommonName)
+}
+
+// Staging tells whether a certificate comes from the staging servers of Let's
+// Encrypt: nothing trusts it.
+func Staging(c *x509.Certificate) bool {
+	by := strings.ToUpper(issuer(c))
+	return strings.Contains(by, "STAGING") || strings.Contains(by, "FAKE")
+}
+
 // Checker inspects certificates through a TLS endpoint.
 type Checker struct {
 	// Addr is Caddy's TLS listener (host:port).
@@ -105,17 +119,14 @@ func (c *Checker) Check(ctx context.Context, host string) Status {
 		return st
 	}
 	leaf := chain[0]
-	st.Issuer = leaf.Issuer.CommonName
-	if len(leaf.Issuer.Organization) > 0 {
-		st.Issuer = strings.TrimSpace(leaf.Issuer.Organization[0] + " " + leaf.Issuer.CommonName)
-	}
+	st.Issuer = issuer(leaf)
 	st.Subject = leaf.Subject.CommonName
 	st.DNSNames = leaf.DNSNames
 	st.NotBefore, st.NotAfter = leaf.NotBefore, leaf.NotAfter
 	now := c.Now()
 	st.DaysLeft = int(leaf.NotAfter.Sub(now).Hours() / 24)
 	st.Late = st.LateAt(now)
-	st.Staging = strings.Contains(strings.ToUpper(st.Issuer), "STAGING") || strings.Contains(strings.ToUpper(st.Issuer), "FAKE")
+	st.Staging = Staging(leaf)
 	for _, n := range leaf.DNSNames {
 		if strings.HasPrefix(n, "*.") {
 			st.Wildcard = true

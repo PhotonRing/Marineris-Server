@@ -11,29 +11,24 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/photonring/marineris-server/internal/message"
-	"github.com/photonring/marineris-server/internal/publichttp"
+	"github.com/photonring/marineris-server/internal/outbound"
 	"github.com/photonring/marineris-server/internal/secrets"
 )
 
-const (
-	timeout = 15 * time.Second
-	// maxAnswer is how much of an answer is read, to use the connection again.
-	maxAnswer = 4 << 10
-	userAgent = "Marineris"
-)
+const userAgent = "Marineris"
 
 // Target is where a webhook leads, and the token that goes there. The two are
 // sealed together: a token only ever goes with the address it was typed for.
 type Target struct {
 	Address string `json:"address"`
 	Token   string `json:"token,omitempty"`
+	// Place is the kind of the address when it was typed (package outbound).
+	Place outbound.Place `json:"place"`
 }
 
 func sealContext(id int64) string { return fmt.Sprintf("webhook:%d", id) }
@@ -73,9 +68,14 @@ type Result struct {
 	OK bool `json:"ok"`
 	// Status is that of the answer; 0 when there was none.
 	Status int `json:"status"`
+	// Why there was none, when it is known.
+	Why outbound.Reason `json:"-"`
 }
 
 func (r Result) String() string {
+	if r.Why != "" {
+		return "not sent, " + r.Why.Text()
+	}
 	if r.Status == 0 {
 		return "no answer"
 	}
@@ -83,39 +83,25 @@ func (r Result) String() string {
 }
 
 // Client sends the messages.
-type Client struct{ http *http.Client }
+type Client struct{ out *outbound.Client }
 
-// New returns a Client that reaches public addresses only.
-func New() *Client { return NewWithHTTP(publichttp.NewClient(timeout)) }
+// New returns a Client that sends through out.
+func New(out *outbound.Client) *Client { return &Client{out: out} }
 
-// NewWithHTTP is New for tests, which give it a publichttp.NewTestClient that
-// reaches their own server.
-func NewWithHTTP(c *http.Client) *Client {
-	own := *c
-	// A redirect would take the message, and its token, where nobody chose.
-	own.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Client{http: &own}
-}
-
-// Send sends a message once. Whatever goes wrong before an answer is a Result
-// without a status.
-func (c *Client) Send(ctx context.Context, f Format, t Target, m message.Message) Result {
+// Send sends a message once. hosts are those of this server at this moment.
+// Whatever goes wrong before an answer is a Result without a status.
+func (c *Client) Send(ctx context.Context, hosts outbound.Hosts, f Format, t Target, m message.Message) Result {
 	out, err := f.write(t, m)
 	if err != nil {
 		return Result{}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, out.address, bytes.NewReader(out.body))
-	if err != nil || req.URL.Scheme != "https" {
+	if err != nil {
 		return Result{}
 	}
 	req.Header = out.header
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", userAgent)
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return Result{}
-	}
-	defer resp.Body.Close()
-	_, _ = io.CopyN(io.Discard, resp.Body, maxAnswer)
-	return Result{OK: resp.StatusCode >= 200 && resp.StatusCode <= 299, Status: resp.StatusCode}
+	a := c.out.Do(req, t.Place, hosts)
+	return Result{OK: a.OK(), Status: a.Status, Why: a.Why}
 }

@@ -34,6 +34,7 @@ import (
 	"github.com/photonring/marineris-server/internal/icons"
 	"github.com/photonring/marineris-server/internal/measurements"
 	"github.com/photonring/marineris-server/internal/netguard"
+	"github.com/photonring/marineris-server/internal/outbound"
 	"github.com/photonring/marineris-server/internal/registry"
 	"github.com/photonring/marineris-server/internal/release"
 	"github.com/photonring/marineris-server/internal/secrets"
@@ -270,6 +271,7 @@ func serve() error {
 		log.Warn("compose.yml is older than this version: the CrowdSec page shows what to update")
 	}
 
+	out := outbound.New(outbound.Options{Timeout: 15 * time.Second, CaddyAddr: a.cfg.CaddyTLSAddr, DockerNetworks: docker.SubnetsOf(dk.Networks)})
 	srv := api.New(api.Deps{
 		Config:           a.cfg,
 		Store:            a.store,
@@ -286,7 +288,8 @@ func serve() error {
 		CrowdSec:         crowdsecAPI,
 		Registry:         registry.New(),
 		Releases:         release.New(),
-		Webhooks:         webhooks.New(),
+		Webhooks:         webhooks.New(out),
+		Outbound:         out,
 		Certs:            certs.NewChecker(a.cfg.CaddyTLSAddr),
 		Icons:            icons.NewFetcher(),
 		Stats:            sampler,

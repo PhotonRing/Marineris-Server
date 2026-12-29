@@ -119,6 +119,10 @@ One line per behaviour: a new test adds its own line, next to its subject.
   recreated, removed, an allowlist made by hand untouched.
 - Sharing turned off as CrowdSec itself reports it (also on new, empty volumes,
   with only the database left to know the choice) and on again.
+- ntfy and Gotify, run as stacks behind Public routes, that receive the test of a webhook
+  and show it, once their certificates are trusted; a route that is no longer Public; no
+  webhook of the local network that reaches a network of Docker, also while Docker does not
+  answer.
 - A rejected configuration rolled back with traffic intact.
 - The portal reached from a container that is only on the apps network, again
   after Caddy's container is recreated, and still without a way out to the

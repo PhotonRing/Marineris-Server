@@ -7,6 +7,11 @@ services:
     environment:
       # Two minutes otherwise.
       MARINERIS_ALERT_GRACE: 5s
+      # Empty but for the part "webhooks", which puts Pebble's root there: Marineris
+      # then trusts the certificates of the routes, as those of a real authority.
+      SSL_CERT_DIR: /it-certs/trusted
+    volumes:
+      - ${IT_CERTS}:/it-certs:ro
 
   caddy:
     # The tests only come from this machine. GitHub's runners may hold port 443

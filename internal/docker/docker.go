@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"slices"
 	"sort"
 	"strconv"
@@ -401,7 +402,12 @@ func (c *Client) Action(ctx context.Context, ref, action string) error {
 		if action == "start" {
 			_, err = c.api.ContainerStart(ctx, ref, client.ContainerStartOptions{})
 		} else {
-			_, err = c.api.ContainerStop(ctx, ref, client.ContainerStopOptions{})
+			if _, err = c.api.ContainerStop(ctx, ref, client.ContainerStopOptions{}); err == nil {
+				// Docker answers before its list shows the container stopped, and an
+				// inspection waits for that: a start that follows at once must know
+				// that it starts it. One removed as it stops is not found, rightly.
+				_, _ = c.api.ContainerInspect(ctx, ref, client.ContainerInspectOptions{})
+			}
 		}
 		return err
 	case "restart":
@@ -536,6 +542,8 @@ type Network struct {
 	Scope    string `json:"scope"`
 	Internal bool   `json:"internal"`
 	Stack    string `json:"stack,omitempty"`
+	// Subnets are the ranges its containers have their addresses in.
+	Subnets []netip.Prefix `json:"-"`
 }
 
 // Networks lists networks.
@@ -546,10 +554,32 @@ func (c *Client) Networks(ctx context.Context) ([]Network, error) {
 	}
 	out := []Network{}
 	for _, n := range res.Items {
-		out = append(out, Network{ID: n.ID, Name: n.Name, Driver: n.Driver, Scope: n.Scope, Internal: n.Internal, Stack: n.Labels[ProjectLabel]})
+		nw := Network{ID: n.ID, Name: n.Name, Driver: n.Driver, Scope: n.Scope, Internal: n.Internal, Stack: n.Labels[ProjectLabel]}
+		for _, c := range n.IPAM.Config {
+			if c.Subnet.IsValid() {
+				nw.Subnets = append(nw.Subnets, c.Subnet)
+			}
+		}
+		out = append(out, nw)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
+}
+
+// SubnetsOf lists the ranges of every network that networks lists (Networks),
+// whatever uses it.
+func SubnetsOf(networks func(context.Context) ([]Network, error)) func(context.Context) ([]netip.Prefix, error) {
+	return func(ctx context.Context) ([]netip.Prefix, error) {
+		list, err := networks(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var out []netip.Prefix
+		for _, n := range list {
+			out = append(out, n.Subnets...)
+		}
+		return out, nil
+	}
 }
 
 // Volume is a summary of a Docker volume.

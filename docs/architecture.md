@@ -346,8 +346,18 @@ server of the Server e-mail, and Marineris:
 - GitHub, for the latest version of Marineris (`internal/release`);
 - the webhooks that Administrators added (`internal/webhooks`).
 
-Icons, registries, GitHub and webhooks are asked through `internal/publichttp`, which connects to
-public addresses only.
+Icons, registries and GitHub are asked through `internal/publichttp`, which connects to
+public addresses only. Webhooks go through `internal/outbound`, which knows three kinds of
+addresses ([ADR 0009](adr/0009-a-webhook-goes-to-one-of-three-kinds-of-addresses.md)):
+
+| Kind | How it is reached | Who chooses it |
+|---|---|---|
+| The internet | HTTPS, public addresses only | any Administrator |
+| A route of this server, on and Public | HTTPS, straight to Caddy, with a verified certificate | any Administrator |
+| The local network or a VPN | HTTP or HTTPS, private addresses that are none of Docker's | the Owner |
+
+The networks of Docker are asked for before each message to the local network, and once a
+minute by the watch: the last list is used while Docker does not answer.
 
 Your applications join `marineris-apps`, shared only with Caddy; the stack policy
 refuses your stacks the other networks of Marineris, and the names its containers

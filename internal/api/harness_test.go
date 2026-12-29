@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,6 +32,7 @@ import (
 	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/sysinfo"
+	"github.com/photonring/marineris-server/internal/webhooks"
 )
 
 const (
@@ -127,6 +129,9 @@ type fakeDocker struct {
 	imagesFixed bool
 	imagesErr   error
 	imagesAsked int
+	// networks are those Docker lists; networksErr fails the list.
+	networks    []docker.Network
+	networksErr error
 	// engine has the images, and the containers made from them.
 	engine *fakeEngine
 	// events is what happens to the containers, as the test says.
@@ -208,7 +213,14 @@ func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string,
 // newFakeDocker is a server started from this version's compose.yml.
 func newFakeDocker() *fakeDocker {
 	return &fakeDocker{
-		engine:          newFakeEngine(),
+		engine: newFakeEngine(),
+		// As Docker 29 lists them, and a network with IPv6.
+		networks: []docker.Network{
+			{ID: "n1", Name: "none", Driver: "null", Scope: "local"},
+			{ID: "n2", Name: "bridge", Driver: "bridge", Scope: "local", Subnets: []netip.Prefix{netip.MustParsePrefix("172.17.0.0/16")}},
+			{ID: "n3", Name: "marineris-apps", Driver: "bridge", Scope: "local", Stack: "marineris",
+				Subnets: []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16"), netip.MustParsePrefix("fd42:4110:6713::/64")}},
+		},
 		events:          newFakeEvents(),
 		valkey:          docker.Container{ID: "vk", Name: "marineris-valkey", Stack: "marineris", Service: "valkey", State: "running", Health: "healthy", System: true, Ports: []int{}, Networks: []string{}},
 		caddyAt:         docker.AppsEndpoint{Joined: true, Aliases: []string{"marineris-caddy", "caddy"}},
@@ -295,7 +307,12 @@ func (f *fakeDocker) ConnectToApps(_ context.Context, ref string) error {
 	return nil
 }
 func (f *fakeDocker) Networks(context.Context) ([]docker.Network, error) {
-	return []docker.Network{}, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.networksErr != nil {
+		return nil, f.networksErr
+	}
+	return f.networks, nil
 }
 func (f *fakeDocker) Volumes(context.Context) ([]docker.Volume, error) { return []docker.Volume{}, nil }
 func (f *fakeDocker) RemoveVolume(context.Context, string) error       { return nil }
@@ -619,6 +636,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	fgh := newFakeGitHub(t)
 	frc := newFakeReceiver(t)
 	fcs := newFakeCrowdSec(t)
+	reach := frc.outbound(fd)
 	csc := crowdsec.New(fcs.URL, func() (string, error) { return "machine-password", nil })
 	csc.BouncerKey = func() (string, error) { return "bouncer-key", nil }
 	cm := configmgr.New(cfg, st, box, fc, fd, log)
@@ -641,7 +659,8 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		Configs:          cm, Docker: fd, Stacks: fs, CrowdSec: csc,
 		Registry:    freg.client(),
 		Releases:    fgh.client(),
-		Webhooks:    frc.client(),
+		Webhooks:    webhooks.New(reach),
+		Outbound:    reach,
 		UpdateClock: fd.engine.clock,
 
 		Measurements: history,

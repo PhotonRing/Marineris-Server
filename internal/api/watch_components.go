@@ -55,7 +55,8 @@ func (s *Server) watchComponents(ctx context.Context, taken measurements.Taken) 
 }
 
 // findComponents asks them all at the same time. CrowdSec turned off is not down,
-// whether or not it runs.
+// whether or not it runs. Docker is asked for its networks at the same time: when
+// it stops answering, the last ones known are still refused to the webhooks.
 func (s *Server) findComponents(ctx context.Context, taken measurements.Taken, crowdsecOn bool) []alerts.Finding {
 	limited, cancel := context.WithTimeout(ctx, s.components.wait)
 	defer cancel()
@@ -64,6 +65,9 @@ func (s *Server) findComponents(ctx context.Context, taken measurements.Taken, c
 		reason                    string
 		asked                     sync.WaitGroup
 	)
+	if taken.DockerErr == nil && s.Outbound != nil {
+		asked.Go(func() { s.Outbound.Learn(limited, taken.At) })
+	}
 	if s.Configs != nil {
 		asked.Go(func() { caddy = s.Configs.Healthy(limited, configmgr.Caddy) })
 		asked.Go(func() { authelia = s.Configs.Healthy(limited, configmgr.Authelia) })

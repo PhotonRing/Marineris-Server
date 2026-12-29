@@ -15,7 +15,7 @@ A User who is a member of the `admins` Group. Administrators manage the server; 
 _Avoid_: admin role
 
 **Owner**:
-The one Administrator who holds the server: the User created at first-run setup, until they hand ownership to another Administrator. No one else can change, disable, delete or reset the Owner, and only the Owner makes Users Administrators or Proxy & SSO Administrators, or stops them being one. Only the Owner accepts an Unsafe stack.
+The one Administrator who holds the server: the User created at first-run setup, until they hand ownership to another Administrator. No one else can change, disable, delete or reset the Owner, and only the Owner makes Users Administrators or Proxy & SSO Administrators, or stops them being one. Only the Owner accepts an Unsafe stack, and adds or changes a Webhook on the local network.
 _Avoid_: super user, root, super admin
 
 **Proxy & SSO Administrator**:

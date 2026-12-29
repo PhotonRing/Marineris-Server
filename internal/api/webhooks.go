@@ -2,11 +2,13 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/photonring/marineris-server/internal/message"
+	"github.com/photonring/marineris-server/internal/outbound"
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/validate"
 	"github.com/photonring/marineris-server/internal/webhooks"
@@ -20,19 +22,40 @@ type webhookView struct {
 	Name   string `json:"name"`
 	Format string `json:"format"`
 	// Scheme and Host are empty when the stored address cannot be read.
-	Scheme        string     `json:"scheme"`
-	Host          string     `json:"host"`
-	TokenSet      bool       `json:"token_set"`
-	LastSuccessAt *time.Time `json:"last_success_at"`
+	Scheme string `json:"scheme"`
+	Host   string `json:"host"`
+	// Place is where the address is now: the internet, a route of this server or
+	// the local network (package outbound).
+	Place         outbound.Place `json:"place"`
+	TokenSet      bool           `json:"token_set"`
+	LastSuccessAt *time.Time     `json:"last_success_at"`
 	// Used: some Alerts are sent to it. None is sent to a webhook yet.
 	Used bool `json:"used"`
 }
 
-func (s *Server) webhookView(w *store.Webhook) webhookView {
+func (s *Server) webhookView(w *store.Webhook, hosts outbound.Hosts) webhookView {
 	t := s.webhookTarget(w)
 	v := webhookView{ID: w.ID, Name: w.Name, Format: w.Format, TokenSet: t.Token != "", LastSuccessAt: w.LastSuccessAt}
 	v.Scheme, v.Host = t.Shown()
+	v.Place = hosts.Now(t.Address, t.Place)
 	return v
+}
+
+// ownHosts are the hosts of this server at this moment.
+func (s *Server) ownHosts(ctx context.Context) (outbound.Hosts, error) {
+	st, err := s.Store.GetSettings(ctx)
+	if err != nil {
+		return outbound.Hosts{}, err
+	}
+	reserved, err := s.portalHosts(ctx, st)
+	if err != nil {
+		return outbound.Hosts{}, err
+	}
+	if st.UIHost != "" {
+		reserved[st.UIHost] = true
+	}
+	routes, err := s.Store.ListRoutes(ctx)
+	return outbound.Hosts{Reserved: reserved, Routes: routes}, err
 }
 
 // webhookTarget opens the target of a webhook: without an address when it
@@ -50,9 +73,13 @@ func (s *Server) handleWebhookList(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return err
 	}
+	hosts, err := s.ownHosts(r.Context())
+	if err != nil {
+		return err
+	}
 	views := []webhookView{}
 	for _, wh := range list {
-		views = append(views, s.webhookView(wh))
+		views = append(views, s.webhookView(wh, hosts))
 	}
 	return ok(w, map[string]any{"formats": webhooks.Formats, "webhooks": views})
 }
@@ -64,6 +91,8 @@ type webhookRequest struct {
 	Format  string  `json:"format"`
 	Address *string `json:"address"`
 	Token   *string `json:"token"`
+	// Local: the address is on the local network. The Owner's choice.
+	Local *bool `json:"local"`
 }
 
 func readWebhook(r *http.Request) (webhookRequest, webhooks.Format, error) {
@@ -82,15 +111,58 @@ func readWebhook(r *http.Request) (webhookRequest, webhooks.Format, error) {
 	return req, f, nil
 }
 
-// target is where the webhook leads after the request, in its format, given
-// where it led.
-func (req webhookRequest) target(f webhooks.Format, saved webhooks.Target) (webhooks.Target, error) {
-	next := saved
+// errLocalWebhook: someone else than the Owner adds or changes a webhook of the
+// local network.
+var errLocalWebhook = errors.New("only the Owner adds or changes a webhook on the local network")
+
+// webhookContext is what a request is judged with.
+type webhookContext struct {
+	hosts outbound.Hosts
+	owner bool
+}
+
+func (s *Server) webhookContext(r *http.Request, rc *reqCtx) (c webhookContext, err error) {
+	if c.owner, err = s.allowed(r.Context(), rc.user, Owner); err != nil {
+		return c, err
+	}
+	c.hosts, err = s.ownHosts(r.Context())
+	return c, err
+}
+
+// place sets the address of next and its kind, which only a request that names
+// one of the two changes: a route that is off for now stays a route.
+func (req webhookRequest) place(c webhookContext, next *webhooks.Target) error {
+	wasLocal := next.Place == outbound.LocalNetwork
+	local := wasLocal
+	if req.Local != nil {
+		local = *req.Local
+	}
+	if (local || wasLocal) && !c.owner {
+		return errLocalWebhook
+	}
 	if req.Address != nil {
 		next.Address = strings.TrimSpace(*req.Address)
 	}
-	if err := validate.WebhookAddress(next.Address); err != nil {
-		return next, fieldError("address", err.Error())
+	check := validate.WebhookAddress
+	if local {
+		check = validate.LocalWebhookAddress
+	}
+	err := check(next.Address)
+	if err == nil && (req.Address != nil || local != wasLocal) {
+		next.Place, err = c.hosts.Place(next.Address, local)
+	}
+	if err != nil {
+		return fieldError("address", err.Error())
+	}
+	return nil
+}
+
+// target is where the webhook leads after the request, in its format, given
+// where it led.
+func (req webhookRequest) target(c webhookContext, f webhooks.Format, saved webhooks.Target) (webhooks.Target, error) {
+	next := saved
+	if err := req.place(c, &next); err != nil {
+		return next, err
 	}
 	if err := f.CheckAddress(next.Address); err != nil {
 		return next, fieldError("address", err.Error())
@@ -126,7 +198,14 @@ func (s *Server) handleWebhookAdd(w http.ResponseWriter, r *http.Request, rc *re
 	if err != nil {
 		return err
 	}
-	target, err := req.target(format, webhooks.Target{})
+	with, err := s.webhookContext(r, rc)
+	if err != nil {
+		return err
+	}
+	target, err := req.target(with, format, webhooks.Target{})
+	if errors.Is(err, errLocalWebhook) {
+		return s.refuseToNonOwner(r, rc, errNotAllowed.Code, req.Name, err.Error())
+	}
 	if err != nil {
 		return err
 	}
@@ -135,8 +214,11 @@ func (s *Server) handleWebhookAdd(w http.ResponseWriter, r *http.Request, rc *re
 		return err
 	}
 	_, host := target.Shown()
+	if target.Place == outbound.LocalNetwork {
+		host += "; on the local network"
+	}
 	s.audit(r, rc, "webhook.add", wh.Name, true, host)
-	return ok(w, s.webhookView(wh))
+	return ok(w, s.webhookView(wh, with.hosts))
 }
 
 func (s *Server) handleWebhookChange(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -148,10 +230,15 @@ func (s *Server) handleWebhookChange(w http.ResponseWriter, r *http.Request, rc 
 	if err != nil {
 		return err
 	}
-	var details string
+	with, err := s.webhookContext(r, rc)
+	if err != nil {
+		return err
+	}
+	var details, name string
 	wh, err := s.Store.UpdateWebhook(r.Context(), id, func(wh *store.Webhook) error {
 		before, saved := *wh, s.webhookTarget(wh)
-		next, err := req.target(format, saved)
+		name = wh.Name
+		next, err := req.target(with, format, saved)
 		if err != nil {
 			return err
 		}
@@ -166,11 +253,14 @@ func (s *Server) handleWebhookChange(w http.ResponseWriter, r *http.Request, rc 
 		details = webhookDiff(before, *wh, saved, next)
 		return nil
 	})
+	if errors.Is(err, errLocalWebhook) {
+		return s.refuseToNonOwner(r, rc, errNotAllowed.Code, name, err.Error())
+	}
 	if err != nil {
 		return err
 	}
 	s.audit(r, rc, "webhook.change", wh.Name, true, details)
-	return ok(w, s.webhookView(wh))
+	return ok(w, s.webhookView(wh, with.hosts))
 }
 
 // webhookDiff says what changed, for the audit log: of the address and the
@@ -190,6 +280,11 @@ func webhookDiff(before, after store.Webhook, from, to webhooks.Target) string {
 	}
 	if from.Address != to.Address {
 		out = append(out, "address changed")
+	}
+	if was, is := from.Place == outbound.LocalNetwork, to.Place == outbound.LocalNetwork; is && !was {
+		out = append(out, "now on the local network")
+	} else if was && !is {
+		out = append(out, "no longer on the local network")
 	}
 	switch {
 	case from.Token == to.Token:
@@ -235,7 +330,13 @@ func (s *Server) handleWebhookTest(w http.ResponseWriter, r *http.Request, rc *r
 	}
 	_, host := s.webhookTarget(wh).Shown()
 	s.audit(r, rc, "webhook.test", wh.Name, res.OK, host+": "+res.String())
-	return ok(w, res)
+	return ok(w, webhookTestView{res, res.Why.Text()})
+}
+
+type webhookTestView struct {
+	webhooks.Result
+	// Why nothing was sent, when it is known.
+	Why string `json:"why,omitempty"`
 }
 
 // newMessage starts a message of this server. As it is, it is a test.
@@ -248,15 +349,19 @@ func newMessage(st store.Settings) message.Message {
 }
 
 // sendToWebhook sends a message to a webhook once, and notes that it worked.
-// The error only says that the webhook cannot be read; how the receiver took the
-// message is in the Result.
+// The error says that the webhook, or what it is judged with, cannot be read; how
+// the receiver took the message, or why it was not sent, is in the Result.
 func (s *Server) sendToWebhook(ctx context.Context, wh *store.Webhook, m message.Message) (webhooks.Result, error) {
 	f, known := webhooks.FormatOf(wh.Format)
 	t := s.webhookTarget(wh)
 	if !known || t.Address == "" {
 		return webhooks.Result{}, &Error{Status: http.StatusConflict, Code: "unreadable", Message: "the stored address cannot be read: edit the webhook and enter it again"}
 	}
-	res := s.Webhooks.Send(ctx, f, t, m)
+	hosts, err := s.ownHosts(ctx)
+	if err != nil {
+		return webhooks.Result{}, err
+	}
+	res := s.Webhooks.Send(ctx, hosts, f, t, m)
 	if res.OK {
 		if err := s.Store.RecordWebhookSuccess(context.WithoutCancel(ctx), wh); err != nil {
 			s.Log.Error("the success of a webhook was not recorded", "webhook", wh.ID, "err", err)

@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -154,5 +155,17 @@ func TestTheListTellsTheHealthOnEveryVersionOfDocker(t *testing.T) {
 	}
 	if want := map[string]string{"a": "unhealthy", "b": "healthy", "c": "starting", "d": "", "e": "unhealthy"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("health: %v, want %v", got, want)
+	}
+}
+
+// What Docker 29.10 answers, with the fields that do not matter here left out.
+func TestTheRangesOfTheNetworks(t *testing.T) {
+	c := daemon(t, map[string]string{"/networks": `[
+			{"Name":"none","Id":"4c","Scope":"local","Driver":"null","IPAM":{"Driver":"default","Options":null,"Config":null}},
+			{"Name":"bridge","Id":"b0","Scope":"local","Driver":"bridge","IPAM":{"Driver":"default","Options":null,"Config":[{"Subnet":"172.17.0.0/16","Gateway":"172.17.0.1"}]}},
+			{"Name":"app","Id":"98","Scope":"local","Driver":"bridge","IPAM":{"Driver":"default","Options":{},"Config":[{"Subnet":"172.18.0.0/16","Gateway":"172.18.0.1"},{"Subnet":"fd42:4110:6713::/64","Gateway":"fd42:4110:6713::1"}]}}]`})
+	got, err := SubnetsOf(c.Networks)(t.Context())
+	if want := "[172.18.0.0/16 fd42:4110:6713::/64 172.17.0.0/16]"; err != nil || fmt.Sprint(got) != want {
+		t.Errorf("%v %v, want %s", got, err, want)
 	}
 }
