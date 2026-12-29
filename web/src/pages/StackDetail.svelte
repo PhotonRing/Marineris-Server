@@ -19,6 +19,7 @@
   import { path, navigate, link } from '../lib/router.js';
   import { readStackAddress } from '../lib/stackaddress.js';
   import { app, toast } from '../lib/state.svelte.js';
+  import { isUp } from '../lib/containerstate.js';
   import { fromNow } from '../lib/fromnow.js';
   import { isPassing, isUpdating, returnOff, sayFollowers, stackUpdateOff, updateOff } from '../lib/stackupdate.js';
   import { describeOff, describeSkipped, isUnsafe, serviceChoice, stackChoice } from '../lib/automatic.js';
@@ -396,8 +397,8 @@
   let noUpdate = $derived(svc ? updateOff(summary, svc) : '');
   let noReturn = $derived(svc ? returnOff(summary, svc) : '');
   const stopNote = 'Stopping it removes its containers: it then needs a deployment to run again.';
-  let anyRunning = $derived(!!summary?.services.some((s) => s.containers.some((c) => c.state === 'running')));
-  let anyStopped = $derived(!!summary?.services.some((s) => s.containers.some((c) => c.state !== 'running')));
+  let anyRunning = $derived(!!summary?.services.some((s) => s.containers.some(isUp)));
+  let anyStopped = $derived(!!summary?.services.some((s) => s.containers.some((c) => !isUp(c))));
   const serviceAction = (action, done) => run(action, () => post(`${base}/services/${encodeURIComponent(selected)}/${action}`), done);
 
   async function saveService(deploy) {
@@ -489,7 +490,7 @@
     }
   }
 
-  const running = (s) => s?.containers.some((c) => c.state === 'running');
+  const running = (s) => s?.containers.some(isUp);
 </script>
 
 <div class="stack">

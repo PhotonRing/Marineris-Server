@@ -1,6 +1,7 @@
 // The Alerts of the demo, and what they must agree with.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'vite';
 
 const NOW = Date.parse('2026-12-29T15:00:00Z');
@@ -102,6 +103,24 @@ test('the Automatic updates of the history failed at the time of the daily check
       for (const a of failed) assert.equal(new Date(a.opened_at).toLocaleTimeString('sv', { timeZone }).slice(0, 4), time.slice(0, 4));
     });
   }
+});
+
+// Recorded by TestGoldenAlertTypes (internal/api).
+test('the settings offer the types and thresholds of the server, in its words', async (t) => {
+  const { get } = await demo(t);
+  const { types, percent_limits } = await get('/api/alerts/settings');
+  assert.deepEqual({ types, percent_limits }, JSON.parse(readFileSync(new URL('../../../internal/api/testdata/alert_types.golden.json', import.meta.url), 'utf8')));
+});
+
+test('a service that restarts in a loop is starting, never stopped', async (t) => {
+  const { get, post } = await demo(t);
+  const states = async () => {
+    const { state, services } = await get('/api/stacks/documents/services');
+    return [state, services.find((s) => s.name === 'scanner').state];
+  };
+  assert.deepEqual(await states(), ['starting', 'starting']);
+  await post('/api/stacks/documents/services/scanner/stop');
+  assert.deepEqual(await states(), ['partial', 'stopped']);
 });
 
 test('a stack has the mark of its Alerts, in the list and on its page', async (t) => {

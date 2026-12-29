@@ -7,6 +7,7 @@
   import Modal from '../components/Modal.svelte';
 
   let domains = $state([]);
+  let loaded = $state(false);
   let profiles = $state([]);
   let certs = $state(null);
   let error = $state('');
@@ -18,6 +19,7 @@
   async function load() {
     try {
       [domains, profiles] = await Promise.all([get('/api/domains'), get('/api/dns/profiles')]);
+      loaded = true;
     } catch (err) {
       error = describe(err);
     }
@@ -120,7 +122,7 @@
               <td><div class="row end"><button class="small" onclick={() => edit(d)}>Edit</button><button class="small danger" onclick={() => remove(d)}>Remove</button></div></td>
             </tr>
           {:else}
-            <tr><td colspan="4" class="muted">No domains yet.</td></tr>
+            {#if loaded || !error}<tr><td colspan="4" class="muted">{loaded ? 'No domains yet.' : 'Loading…'}</td></tr>{/if}
           {/each}
         </tbody>
       </table>

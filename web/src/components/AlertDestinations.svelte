@@ -26,14 +26,14 @@
           options={destinationOptions(settings.destinations)}
           bind:value={form[field]}
           {label}
-          placeholder={form[field].length ? 'Add a destination…' : 'Web interface only'}
+          placeholder={form[field].length ? 'Add a Destination…' : 'Web interface only'}
         />
         <div class="field-error" role="alert">{wrong(field)}</div>
       </div>
     {/each}
   </div>
   <p class="small muted">
-    A message that does not get through is tried again for an hour. The other destinations are then told.
+    A message that does not get through is tried again for an hour. The other Destinations are then told.
     Add more in <a href="/webhooks" use:link>Webhooks</a>: ntfy, Gotify, Discord or your own script.
   </p>
   <div class={email.works ? 'small muted' : 'alert warning'}>

@@ -23,6 +23,7 @@
 `;
 
   let list = $state([]);
+  let loaded = $state(false);
   let error = $state('');
   let editorOpen = $state(false);
   let editing = $state(null); // existing stack name or null for new
@@ -46,6 +47,7 @@
   async function load() {
     try {
       list = await get('/api/stacks');
+      loaded = true;
       error = '';
     } catch (err) {
       // An update goes on while Marineris does not answer for a moment.
@@ -205,7 +207,9 @@
             </td>
           </tr>
         {:else}
-          <tr><td colspan="5" class="muted">No stacks yet. Import a docker-compose file with “New stack”.</td></tr>
+          {#if loaded || !error}
+            <tr><td colspan="5" class="muted">{loaded ? 'No stacks yet. Import a docker-compose file with “New stack”.' : 'Loading…'}</td></tr>
+          {/if}
         {/each}
       </tbody>
     </table>
