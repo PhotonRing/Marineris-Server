@@ -87,6 +87,7 @@
   // non-Administrators). /stacks/<name> is the page of one stack
   // (highlighted as Stacks in the menu; lib/stackaddress.js has the rest of
   // the address),
+  // /alerts/history a tab of the Alerts page,
   // /containers/<name>/metrics the Containers page with the graphs of one, and
   // /oidc-clients/new/<route> the OIDC clients page with a new one. An admin page opened by someone
   // else shows that they may not open it.
@@ -97,6 +98,8 @@
       ? { path: $path, nav: '/users', label: 'User', component: UserDetail, admin: true }
       : $path.startsWith('/containers/')
       ? pages.find((p) => p.path === '/containers')
+      : $path.startsWith('/alerts/')
+      ? pages.find((p) => p.path === '/alerts')
       : $path.startsWith('/oidc-clients/')
       ? pages.find((p) => p.path === '/oidc-clients')
       : pages.find((p) => p.path === ($path === '/' ? (isAdmin && app.home === 'dashboard' ? '/dashboard' : '/hub') : $path)) || pages[0];

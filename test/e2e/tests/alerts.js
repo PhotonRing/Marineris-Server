@@ -128,3 +128,30 @@ export async function bellOnEveryPage(page) {
   await expect(bell(page)).toHaveCount(0);
   await page.unrouteAll();
 }
+
+// The history, from answers made up here: two pages, and one that cannot be read.
+export async function alertHistoryByPage(page) {
+  const line = (i) => ({ id: `${i}`, type: 'disk_full', title: 'Disk nearly full', subject: `disk ${i}`, level: i % 2 ? 'warning' : 'critical', opened_at: ago(100 + i), closed_at: ago(i), why: 'ended', link: '/dashboard' });
+  let broken = false;
+  await page.route('**/api/alerts/history?*', (r) => {
+    if (broken) return r.fulfill({ status: 500, json: { error: 'internal error', code: 'internal' } });
+    const asked = +new URL(r.request().url()).searchParams.get('page');
+    return r.fulfill({ json: { alerts: asked === 1 ? [line(1), line(2)] : [line(3)], total: 3, page: asked, pages: 2 } });
+  });
+  // Its address opens it.
+  await page.goto('/alerts/history');
+  const past = page.getByRole('region', { name: 'Alert history' });
+  await expect(past.locator('tbody tr')).toContainText([/disk 1.*Warning.*Ended by itself/s, /disk 2.*Critical/s]);
+  await expect(past.getByRole('status')).toHaveText('3 Alerts, page 1 of 2');
+  await expect(past.getByRole('button', { name: 'Newer' })).toBeDisabled();
+  await past.getByRole('button', { name: 'Older' }).click();
+  await expect(past.locator('tbody tr')).toContainText([/disk 3/]);
+  await expect(past.getByRole('button', { name: 'Older' })).toBeDisabled();
+  broken = true;
+  await past.getByRole('button', { name: 'Newer' }).click();
+  await expect(past.getByRole('alert')).toContainText('The history cannot be read: internal error');
+  broken = false;
+  await past.getByRole('button', { name: 'Try again' }).click();
+  await expect(past.getByRole('status')).toHaveText('3 Alerts, page 2 of 2');
+  await page.unrouteAll();
+}

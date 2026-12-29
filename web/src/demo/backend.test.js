@@ -307,3 +307,24 @@ test('a stack has the mark of its Alerts, in the list and on its page', async (t
   await handle('POST', '/api/stacks/documents/automatic-failure/close', { started_at: (await page('documents')).automatic_failure.started_at });
   assert.deepEqual(await listed(), []);
 });
+
+test('an Alert is muted, unmuted and closed by hand, and joins the history', async (t) => {
+  const handle = await demo(t);
+  const open = async () => (await handle('GET', '/api/alerts')).data.alerts;
+  const bell = async () => (await handle('GET', '/api/auth/session')).data.open_alerts.count;
+  const [failure, override] = await open();
+  const path = (a, action) => `/api/alerts/${encodeURIComponent(a.id)}/${action}`;
+  assert.equal((await handle('POST', path(override, 'mute'))).status, 200);
+  assert.deepEqual([(await open()).map((a) => a.muted_by), await bell()], [[undefined, 'admin'], 1]);
+  await handle('POST', path(override, 'unmute'));
+  assert.deepEqual([(await open()).map((a) => a.muted_by), await bell()], [[undefined, undefined], 2]);
+  assert.equal((await handle('POST', path(override, 'close'), {})).status, 409);
+
+  const past = async () => (await handle('GET', '/api/alerts/history?page=1')).data;
+  const { total } = await past();
+  await handle('POST', path(failure, 'close'), { started_at: failure.update.started_at });
+  const after = await past();
+  assert.deepEqual([after.total, after.alerts[0].subject, after.alerts[0].why, after.alerts[0].closed_by], [total + 1, 'documents', 'by_hand', 'admin']);
+  assert.equal((await handle('POST', path(failure, 'mute'))).status, 404);
+  assert.equal(after.alerts.find((a) => a.subject === 'wiki').link, ''); // a deleted stack
+});
