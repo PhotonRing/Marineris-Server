@@ -73,6 +73,13 @@
   container, over 1 hour to 90 days, without anything to install. The **Status
   dashboard** shows first what is wrong, then which services use the most, the
   certificates and CrowdSec. See [Monitoring](docs/monitoring.md).
+- **Alerts.** Told when a service stops by itself, restarts in a loop or is unhealthy, when a
+  disk or the memory is nearly full, when a certificate is not renewed, when a part of Marineris
+  is down or an Automatic update failed: on a bell at the top of every page, by e-mail, and to
+  **ntfy, Gotify, Discord** or your own program (webhooks). A stop you asked for opens nothing.
+  Choose what opens an Alert and where the critical ones and the warnings go, mute one, and look
+  back over 90 days. A **Heartbeat** lets an outside service warn you when the whole server is
+  down. See [Alerts](docs/monitoring.md#alerts-what-opens-each-one-and-what-to-do).
 - **Updates of your apps.** Once a day, Marineris looks for newer images and shows
   "Update available". One button updates a service or a whole stack, recreating
   only what changed. If the new version does not start properly, **the previous
@@ -175,7 +182,7 @@ Full guide: [docs/install.md](docs/install.md).
 - [Installation](docs/install.md)
 - [Single sign-on for your apps](docs/oidc-clients.md) (OIDC clients)
 - [Updates of your apps](docs/updates.md) (what is checked, what comes back, Automatic updates)
-- [Monitoring](docs/monitoring.md) (what is measured, how to read it, other disks)
+- [Monitoring](docs/monitoring.md) (what is measured, how to read it, Alerts, webhooks, Heartbeat, other disks)
 - [The shield](docs/crowdsec.md) (CrowdSec: Bans, Detections, Trusted addresses)
 - [Architecture](docs/architecture.md) and [threat model](docs/threat-model.md)
 - [Testing strategy](docs/testing.md)

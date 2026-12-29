@@ -5,9 +5,10 @@ history for 90 days. There is nothing to install or to turn on. Only Administrat
 the measurements.
 
 - [Where to look](#where-to-look)
+- [Alerts: what opens each one, and what to do](#alerts-what-opens-each-one-and-what-to-do)
 - [Choosing what opens an Alert](#choosing-what-opens-an-alert)
 - [Alerts by e-mail](#alerts-by-e-mail)
-- [Alerts sent to webhooks](#alerts-sent-to-webhooks)
+- [Alerts sent to webhooks](#alerts-sent-to-webhooks) (ntfy, Gotify, Discord or your own program)
 - [Reminders, and messages that do not get through](#reminders-and-messages-that-do-not-get-through)
 - [Heartbeat: when the whole server is down](#heartbeat-when-the-whole-server-is-down)
 - [What is measured, and how to read it](#what-is-measured-and-how-to-read-it)
@@ -46,40 +47,86 @@ open, it can be out of date.
 
 The Status dashboard can be your home page: **Settings** → **Home page**.
 
-An Alert opens and closes by itself, within about ten seconds. When Docker, Caddy, Authelia,
-Valkey or CrowdSec does not answer, it opens after two minutes: a restart is not a failure.
-Only the one of a failed Automatic update can be closed by hand, with its notice: it is
-about something that already happened.
+## Alerts: what opens each one, and what to do
 
-For a problem you know of, choose **Mute**. The Alert stays on the pages, with the name of
-who muted it, and the bell no longer counts it. **Unmute** undoes that. Muting ends when
-the Alert closes: if the problem comes back, it opens a new one.
+An Alert opens by itself, and closes by itself once the problem is over. Every Administrator
+sees the same ones, and each one leads to the page where you can act. Alerts also go out
+[by e-mail](#alerts-by-e-mail), once the server has a Server e-mail, and to the
+[webhooks](#alerts-sent-to-webhooks) you choose.
 
-A service that stops by itself, with an exit code other than 0, is an Alert after two
-minutes; so is a container that no stack has. What somebody asked for opens nothing: a stop,
-in Marineris or with `docker stop`, a deployment, an Update. The Alert closes once the service
-has run for five minutes, or is stopped or removed.
+| Alert | Opens | Level | What to do |
+|---|---|---|---|
+| **Service stopped** | Two minutes after a service ended by itself, with an exit code other than 0 | critical | Read its logs on the page of its stack, correct the cause, then start it |
+| **Service restarting in a loop** | When a service ended three times within ten minutes without being asked to | critical | Read its logs. Stop the stack while you look for the cause, if you need to |
+| **Service unhealthy** | When the health check of a service has failed for two minutes | warning | Read its logs: it runs, but says itself that it does not work |
+| **Disk nearly full** | At once, from 90 % on | warning, critical from 95 % | Delete what you no longer need. **Volumes & networks** shows the volumes; `sudo docker system df` says what the images take |
+| **Memory nearly full** | When the average over ten minutes is above 95 % | warning | Look on the Status dashboard for the services that use the most. Stop one, or give it a memory limit |
+| **Certificate renewal late** | When less than a sixth of its lifetime is left, looked at every hour. Caddy should have renewed it long before | warning, critical in its last seven days | [Certificate problems](runbooks/certificates.md) |
+| **Component down** | When Docker, Caddy, Authelia, Valkey (the sign-in sessions) or CrowdSec has not worked for two minutes | critical | [Below](#a-component-is-down) |
+| **Configuration change failed**, **Override suspended**, **Not on the apps network** (Caddy) | At once | warning | Open **Proxy & SSO**, which says why. The previous configuration still runs, and Marineris tries again by itself for the apps network |
+| **DNS profile test failed** | When the last test of a profile failed | warning | Correct the profile in **DNS profiles**, then choose **Test** |
+| **Automatic update failed** | At once | warning | [Updates of your apps](updates.md). Close it by hand, or update the stack |
+| **Sending fails** | When every message to a destination has failed for an hour | warning | [Below](#reminders-and-messages-that-do-not-get-through) |
 
-Two other problems of a service are Alerts:
+"At once" means at the next check: there is one every ten seconds. The thresholds are those of a
+new installation: [you choose them](#choosing-what-opens-an-alert). In the settings, the three Alerts
+about **Proxy & SSO** are one type, "Configuration not applied".
 
-- It **restarts in a loop** (critical): it ended three times within ten minutes without being
-  asked to, whatever the exit code. A task that is done, with exit code 0, does not count,
-  unless Docker starts it again by itself. Read its logs, then correct or stop it.
-- It is **unhealthy** (warning): its own health check has failed for two minutes. The Alert
-  closes after five minutes without a failure.
+What cannot be read changes nothing. While Docker does not answer, there is one Alert, about
+Docker, and those of the services stay as they are. A disk that hangs keeps its Alert, and so
+does a certificate while Caddy does not answer.
 
-A service has one Alert at a time, which changes when the problem does. "Out of memory" says
-that the container, or one of its processes, was ended for lack of memory: raise its memory
-limit, or find out what uses so much.
+**Mute** an Alert about a problem you know of. It stays on the pages, with the name of who
+muted it, but the bell no longer counts it and nothing more is sent about it. **Unmute**
+undoes that. Muting ends when the Alert closes: if the problem comes back, it opens a new one.
+
+**Close** exists for a failed Automatic update only: it is about something that already
+happened. Closing it closes its notice on the page of the stack too.
+
+### The Alerts of a service
+
+Every container is watched, those that are in no stack included. Marineris's own are not:
+"Component down" is about them.
+
+- **What somebody asked for opens nothing**: a stop, in Marineris or with `docker stop` or
+  `docker kill`, a deployment, "Recreate", a rename, an Update. Nor does a task that ends with
+  exit code 0.
+- **A loop** counts the ends with an error. An end with exit code 0 counts only when Docker
+  itself starts the container again, because of its restart policy: a task that something else
+  runs every few minutes is not a loop.
+- **"Out of memory"** says that the container, or one of its processes, was ended for lack of
+  memory: raise its memory limit, or find out what uses so much.
+- **One Alert at a time** for each service. It changes when the problem does.
+- **It closes** once the service has run for five minutes without the problem, or is stopped
+  on purpose or removed.
 
 Marineris remembers what it last saw of each container. One that ran before Marineris, Docker
 or the server started again, and no longer does two minutes later, is an Alert that says that
-nobody saw why. Exit codes 0, 130 and 143 open nothing: they look like a stop that was asked
-for. So a service without a restart policy that the server's shutdown ended this way stays
-down without an Alert.
+nobody saw why. A container that Marineris never saw running, such as one you stopped months
+ago, opens nothing.
 
-Alerts also go out [by e-mail](#alerts-by-e-mail), once the server has a Server e-mail, and to
-the [webhooks](#alerts-sent-to-webhooks) you choose.
+**A limit.** When nobody saw a container end, the exit codes 0, 130 and 143 open nothing: they
+look like a stop that was asked for. Shutting the server down ends most containers this way. A
+service **without a restart policy** then stays down without an Alert: give
+`restart: unless-stopped` to those that have to come back.
+
+### A component is down
+
+The names of the containers are `marineris-caddy`, `marineris-authelia`, `marineris-valkey`,
+`marineris-crowdsec` and, for Docker, `marineris-socket-proxy`, through which Marineris reaches
+it. On the server, see how they do, read the log of the one concerned, and start again what is
+stopped:
+
+```sh
+cd /opt/marineris/src/deploy
+sudo docker compose ps -a
+sudo docker logs --tail 50 marineris-authelia
+sudo docker compose up -d
+```
+
+Without Authelia or Valkey, nobody signs in through the portal: use the
+[break-glass access](runbooks/break-glass.md) to open Marineris. CrowdSec that you turned off
+is not down.
 
 ## Choosing what opens an Alert
 
@@ -123,15 +170,103 @@ When e-mails do not go out, send a test e-mail from **Proxy & SSO** to see why.
 
 ## Alerts sent to webhooks
 
-Add a webhook in **Webhooks** and send it a test. Nothing else is sent to it until you choose it
-in **Alerts** → **Settings** → **Where Alerts are sent**, for the critical Alerts, for the
-warnings, or for both. The messages say the same as the e-mails, at the same times.
+A webhook is an address outside Marineris that it sends messages to, in the format of the app
+that receives them.
+
+1. In **Webhooks**, choose **New webhook**: its format, its address, and a token if it has one.
+   Marineris asks you to confirm your identity. The address and the token are encrypted: only
+   the scheme and the host are shown afterwards.
+2. Choose **Send a test**. The page says how it went.
+3. In **Alerts** → **Settings** → **Where Alerts are sent**, choose it for the critical Alerts,
+   for the warnings, or for both. **Until then, nothing but tests is sent to it**, and it is
+   marked "Not used".
+
+The messages say the same as the e-mails, at the same times.
 
 - An Alert goes to every destination of its level. One that becomes critical goes to those of the
   critical Alerts, as a new one.
 - Its end goes where the Alert was sent, and nowhere else.
 - Deleting a webhook takes it out of both levels. If it was the only destination of a level, those
   Alerts are then on the web interface only.
+
+### The formats
+
+| Format | Address | Token | Priority: critical, warning, resolved |
+|---|---|---|---|
+| **ntfy** | That of the topic: `https://ntfy.sh/my-topic` | An access token, if the topic asks for one | 5, 3, 3 |
+| **Gotify** | That of the server, without `/message`: `https://gotify.example.com` | That of an application (**Apps** in Gotify). Required | 8, 5, 2 |
+| **Discord** | The webhook URL of a channel: its settings → **Integrations** → **Webhooks** | None: it is in the address | A colour: red, orange, green. Nobody is mentioned |
+| **Generic JSON** | Any: that of your program | Optional, sent as `Authorization: Bearer …` | See [below](#generic-json) |
+
+- On ntfy.sh and other open servers, **whoever knows the name of a topic can read it**: choose one
+  that is hard to guess, or a topic that asks for a token.
+- A message about several Alerts has the priority of the most serious one that is still open. One
+  that is too long for the app is cut after a whole Alert, and says how many are left out.
+- In ntfy and Gotify, choosing the message opens the Alerts page; in Discord, its title does. This
+  needs a public address for the web interface.
+- Any answer from 200 to 299 is a success. Redirects are not followed.
+
+### Where a webhook may lead
+
+| Address | How | Who adds it |
+|---|---|---|
+| **The internet** | HTTPS only | any Administrator |
+| **A route of this server**, such as your own ntfy or Gotify | HTTPS only. The route has to be on and **Public**, each time a message goes: the app signs in by its own token. Its certificate has to be a real one, not one of the staging servers | any Administrator |
+| **The local network or a VPN** | Tick **On the local network**. HTTP is accepted, but what is sent can then be read on the way, the token included | the Owner |
+
+- **A webhook on this server cannot announce that Caddy or the server is down**, since it goes
+  through them. Choose another destination too, and set up a [Heartbeat](#heartbeat-when-the-whole-server-is-down).
+- Never reached: the web interface, the sign-in portals, and the networks of Docker. To send to an
+  app that runs here, give it a Public route.
+- Every Administrator may test a webhook of the local network, choose it as a destination or delete
+  it.
+
+### Generic JSON
+
+Marineris sends a `POST` with a body like this one:
+
+```json
+{
+  "version": 1,
+  "server": "Mars",
+  "event": "opened",
+  "link": "https://marineris.example.com/alerts",
+  "alerts": [
+    {
+      "id": "41",
+      "event": "opened",
+      "level": "critical",
+      "type": "service_stopped",
+      "title": "Service stopped",
+      "subject": "jellyfin of media",
+      "value": "exit code 137, out of memory",
+      "opened_at": "2026-12-29T04:12:00+01:00",
+      "resolved_at": null
+    }
+  ]
+}
+```
+
+| Field | What it holds |
+|---|---|
+| `version` | `1` |
+| `server` | The title of the Hub |
+| `event` | That of the whole message: `opened` if one of its Alerts opened, else `reminder`, else `resolved`. `test` for a test, whose `alerts` is empty |
+| `link` | The Alerts page; empty when the web interface has no public address |
+| `alerts[].id` | The same from the opening of an Alert to its end. When the problem comes back, the new Alert has another one |
+| `alerts[].event` | `opened`: it opened or became critical. `resolved`: it is over. `reminder`: it is still open |
+| `alerts[].level` | `critical` or `warning` |
+| `alerts[].type` | One of the types below |
+| `alerts[].title`, `subject`, `value` | The words of the other formats: what is wrong, with what, and a figure. `value` is empty when there is none, and once the Alert is over |
+| `alerts[].opened_at`, `resolved_at` | RFC 3339. `resolved_at` is `null` while the Alert is open |
+
+The types: `service_stopped`, `service_looping`, `service_unhealthy`, `disk_full`, `memory_full`,
+`certificate_late`, `component_down`, `configuration`, `dns_profile`, `automatic_update_failed` and
+`sending_fails`.
+
+**You can rely on this format**: within version 1, fields and types may be added, never removed nor
+given another meaning. Ignore those you do not know, and decide on `type`, `level` and `event`, not on
+the texts. The same message can come twice, when Marineris stopped before it had the answer.
 
 ## Reminders, and messages that do not get through
 
@@ -158,11 +293,14 @@ Marineris cannot announce its own failure. An outside monitoring service can, su
 when the calls stop.
 
 1. On the service, create a check that expects a call every minute, with a few minutes of
-   grace, and copy its address.
+   grace, and copy its address. On Healthchecks.io: **Period** 1 minute, **Grace Time**
+   5 minutes, so that an upgrade of Marineris warns nobody. The address looks like
+   `https://hc-ping.com/…`.
 2. In **Alerts** → **Settings** → **Heartbeat**, paste the address and choose **Save and
    call**. Marineris asks you to confirm your identity, calls it at once and says how it went.
 
-The address uses HTTPS and is on the internet. It cannot be a route of this server, which
+Marineris makes a `GET` that says nothing but that it was made. The address uses HTTPS and is
+on the internet. It cannot be a route of this server, which
 would stop with it. The Owner can also choose a machine of the local network, over HTTP if
 needed. The address is encrypted: only its scheme and its host are shown.
 

@@ -533,6 +533,9 @@ networks:
 	// --- Webhooks to apps behind routes, and none to the inside ------------
 	part("webhooks", func(t *testing.T) { webhooksReachAppsBehindRoutes(t, a, secret) })
 
+	// --- Alerts sent to ntfy, and the Heartbeat ----------------------------
+	part("alerts-sent", func(t *testing.T) { alertsReachAPhone(t, a, secret) })
+
 	// --- CrowdSec: Bans enforced at the edge, seen and lifted --------------
 	crowdsecPart("crowdsec-command-line-bans", func(t *testing.T) {
 		cur := a.must("GET", "/api/config/components/caddy/current", nil)

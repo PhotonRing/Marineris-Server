@@ -24,6 +24,7 @@ crowdsec-switch 28
 rejected-configuration 1
 server-email 3
 webhooks 27
+alerts-sent 208
 portal-from-apps 11
 visitors-hub 45
 overview-audit 1

@@ -37,7 +37,8 @@
 ## Data and source of truth
 
 Everything an administrator edits lives in SQLite (`data/marineris.db`, mode
-0600). Credentials (DNS API keys, TOTP secrets, the SMTP password, the OIDC signing key, stack `.env`), what
+0600). Credentials (DNS API keys, TOTP secrets, the SMTP password, the OIDC signing key, stack `.env`, the addresses
+and tokens of the webhooks, the address of the Heartbeat), what
 the Owner accepted of each Unsafe stack, the Overrides and the configuration history are sealed with AES-256-GCM using the master key
 `data/secrets/master.key` (0600). Each sealed value is bound to its row (the
 GCM additional data), so ciphertexts cannot be swapped between rows.
@@ -259,7 +260,8 @@ names without a file extension, asked for within seconds, for a crawl. After a s
 is deployed, Marineris looks up an icon for each service that has none on the
 dashboard-icons CDN (cdn.jsdelivr.net), by its `io.marineris.icon` label or
 its image name. The only other requests it makes to the internet by itself are those of the
-daily check ([Updates](#updates)).
+daily check ([Updates](#updates)), and those an Administrator set up: the Alerts it sends
+([Sending them](#sending-them)) and the Heartbeat. [Networks](#networks) lists them all.
 
 ## Measurements
 
@@ -326,8 +328,8 @@ time, it opens them, changes their level and closes them. It knows neither Docke
 
 `internal/services` follows the containers, and knows since when each one runs or is down. Docker's
 exit codes do not tell a crash from a stop that was asked for: its events do (`stop`, `kill`).
-They come as one stream through the socket proxy, taken up again where it broke, and never
-at intervals: Docker remembers only the last 250 or so. What ends while Marineris changes a
+They come as one stream (`GET /events`, which the socket proxy already let through: no new right),
+taken up again where it broke, and never at intervals: Docker remembers only the last 250 or so. What ends while Marineris changes a
 stack (`changingStack`, or an Update) does not count.
 
 What was last seen of each container that ran (running, stopped on request, ended and how) is

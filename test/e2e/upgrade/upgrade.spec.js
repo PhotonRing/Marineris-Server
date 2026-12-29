@@ -19,6 +19,8 @@ const STACK = 'upgrade-app';
 const OLDER = 'busybox:1.36.1';
 const NAME = 'busybox:1.37.0';
 const compose = `services:\n  app:\n    image: ${NAME}\n    command: [sleep, infinity]\n    stop_grace_period: 1s\n`;
+// It ended with an error before the upgrade: nobody has to hear of it.
+const ENDED = 'upgrade-ended';
 const runs = () => docker('inspect', '-f', '{{.Image}}', docker('ps', '-q', '--filter', `label=com.docker.compose.project=${STACK}`));
 
 const image = () => execFileSync('docker', ['inspect', '-f', '{{.Image}}', 'marineris'], { encoding: 'utf8' }).trim();
@@ -35,10 +37,13 @@ test.beforeAll(() => {
     // Marineris deletes an image it replaced once it has no name.
     if (own[name]) docker('tag', own[name], `marineris-upgrade-kept:${name.split(':')[1]}`);
   }
+  docker('create', '--name', ENDED, '--network', 'none', '--entrypoint', 'sh', 'marineris-caddy:demo', '-c', 'exit 1');
+  docker('start', ENDED);
   docker('pull', '-q', OLDER);
   docker('tag', OLDER, NAME);
 });
 test.afterAll(() => {
+  if (docker('ps', '-aq', '--filter', `name=^${ENDED}$`)) docker('rm', '-f', ENDED);
   const left = docker('ps', '-aq', '--filter', `label=com.docker.compose.project=${STACK}`);
   if (left) docker('rm', '-f', '-v', ...left.split('\n'));
   if (docker('network', 'ls', '-q', '--filter', `name=^${STACK}_default$`)) docker('network', 'rm', `${STACK}_default`);
@@ -71,6 +76,7 @@ test('an upgrade keeps the routes, the settings and the open sessions', async ({
   build('marineris:demo', checkout);
   build('marineris-caddy:demo', `${checkout}/deploy/caddy`);
   start(`${OLD_DEPLOY}/demo/demo.sh`);
+  const upgraded = Date.now();
   expect(image()).not.toBe(before.image);
   ({ ctx, call } = await ownerAPI());
   // The check is on, and nothing is automatic.
@@ -97,6 +103,11 @@ test('an upgrade keeps the routes, the settings and the open sessions', async ({
     await expect.poll(() => known(path, 'cpu', 'memory', 'in'), { message: path, timeout: 60_000 }).toEqual(['cpu', 'memory', 'in']);
   }
   expect((await call('GET', '/api/measurements/server?period=1h')).network.container_only).toBe(false);
+  // Nothing is wrong: no Alert opened, in the time the slowest one takes (two
+  // minutes, then a round), nor closed since.
+  const alerts = async () => [...(await call('GET', '/api/alerts')).alerts, ...(await call('GET', '/api/alerts/history')).alerts];
+  await new Promise((done) => setTimeout(done, upgraded + 150_000 - Date.now()));
+  expect(await alerts()).toEqual([]);
   await ctx.dispose();
 
   // The new compose file too.
@@ -108,6 +119,7 @@ test('an upgrade keeps the routes, the settings and the open sessions', async ({
   await call('POST', `/api/stacks/${STACK}/update`);
   await expect.poll(async () => (await app()).update.outcome, { timeout: 5 * 60_000 }).toBe('updated');
   expect(runs()).not.toBe(older);
+  expect(await alerts()).toEqual([]);
   expect(await routes(call)).toEqual(before.routes);
   // Settings may be added, not changed.
   expect(await call('GET', '/api/settings')).toMatchObject(before.settings);
