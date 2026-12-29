@@ -162,13 +162,6 @@ var fileCases = []struct {
 	{volume("v: {external: true, name: s_disk}"), finding{Unsafe, "volumes.v.driver_opts", "{device: /dev/sdb1, type: ext4}"}},
 	{volume("etc: {}"), finding{Refused, "volumes.etc.driver_opts", "{device: /etc, o: bind, type: none}"}},
 	{volume("cloud: {external: true}"), finding{Unsafe, "volumes.cloud.driver", "rclone"}},
-	// Compose gives Docker the volumes of a hook as they are written when the
-	// file does not declare them.
-	{undeclared("'marineris_caddy-admin:/v'"), finding{Refused, "pre_start.volumes", "marineris_caddy-admin:/v:rw"}},
-	{undeclared("{type: volume, source: marineris_caddy-admin, target: /v, volume: {subpath: a}}"), finding{Refused, "pre_start.volumes", "marineris_caddy-admin:/v:rw"}},
-	{undeclared("{type: volume, source: /etc, target: /v}"), finding{Refused, "pre_start.volumes", "/etc:/v:rw"}},
-	{undeclared("'s_disk:/v'"), finding{Unsafe, "pre_start.volumes.s_disk.driver_opts", "{device: /dev/sdb1, type: ext4}"}},
-	{undeclared("'cloud:/v'"), finding{Unsafe, "pre_start.volumes.cloud.driver", "rclone"}},
 	{"services: {a: {image: x}}\nnetworks: {default: {labels: {io.marineris.system: 'true'}}}", finding{Refused, "networks.default.labels", "io.marineris.system=true"}},
 	{"services: {a: {image: x}}\nnetworks: {default: {driver: other}}", finding{Unsafe, "networks.default.driver", "other"}},
 	{"services: {a: {image: x}}\nnetworks: {default: {ipam: {driver: other}}}", finding{Unsafe, "networks.default.ipam.driver", "other"}},
@@ -182,8 +175,26 @@ func volume(declared string) string {
 	return "services: {a: {image: x}}\nvolumes: {" + declared + "}"
 }
 
-func undeclared(mount string) string {
+// hooked is a stack whose pre_start hook has these mounts.
+func hooked(mount string) string {
 	return "services: {a: {image: x, pre_start: [{command: [x], volumes: [" + mount + "]}]}}"
+}
+
+// Compose would give Docker the name as it is written, whoever the volume
+// belongs to.
+func TestAHookCannotUseAVolumeTheFileDoesNotDeclare(t *testing.T) {
+	for _, mount := range []string{
+		"'marineris_caddy-admin:/v'",
+		"{type: volume, source: marineris_caddy-admin, target: /v, volume: {subpath: a}}",
+		"{type: volume, source: /etc, target: /v}",
+		"'s_disk:/v'",
+		"'new:/v'",
+	} {
+		vs := checkCompose(t, hooked(mount))
+		if len(vs) != 1 || vs[0].Level != Refused || !vs[0].Partial || !strings.Contains(vs[0].Message, "undefined volume") {
+			t.Errorf("%s: findings %+v", mount, vs)
+		}
+	}
 }
 
 // The hosts of the sign-in portal on the server of these tests.
@@ -286,7 +297,7 @@ networks:
 `,
 	volume("media: {}, nas: {}, new: {}, vpn_data: {external: true}, v: {driver_opts: {type: none, o: 'bind,ro', device: /srv/films}}"),
 	volume("own: {driver: local, driver_opts: {type: none, o: bind, device: ./data}}"),
-	undeclared("'vpn_data:/v', 's_nas:/n', 'new:/w', ./data:/d, /srv/media:/m, /v2"),
+	hooked("'vpn_data:/v', 'nas:/n', 'new:/w', ./data:/d, /srv/media:/m, /v2") + "\nvolumes: {vpn_data: {external: true}, nas: {}, new: {}}",
 	"services: {caddy: {image: x, container_name: caddy, hostname: caddy}, valkey: {image: x, container_name: valkey, networks: {default: {aliases: [valkey, cache]}}}}",
 	"services: {my-authelia: {image: x, container_name: marinerisk, hostname: app.marineris.example, networks: {default: {aliases: [crowdsec-ui, authelia2]}}}}",
 	"services: {auth: {image: x, container_name: auth, hostname: app.example.com, networks: {default: {aliases: [auth.example.net, auth.example.com.lan, my-auth.example.com]}}}}",

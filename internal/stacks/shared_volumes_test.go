@@ -81,10 +81,10 @@ func TestDeletingAStackLeavesTheVolumesOfOthers(t *testing.T) {
 			stop(s.t, s.m, "series")
 			s.save("series", ownCompose)
 		}, series},
-		"used by a hook that does not declare it": {func(s *testServer) {
+		"in a file refused for its hook": {func(s *testServer) {
 			old(s)
 			s.save("series", "services: {app: {image: x, pre_start: [{command: [a], volumes: ['films_data:/d']}]}}\n")
-		}, series},
+		}, unread},
 		"in a file that cannot be read": {func(s *testServer) { old(s); s.save("series", "services: [") }, unread},
 		"in a file whose .env cannot be read": {func(s *testServer) {
 			old(s)

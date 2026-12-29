@@ -83,16 +83,6 @@ func volumesUsed(project *types.Project) map[string]bool {
 	for _, v := range project.Volumes {
 		out[v.Name] = out[v.Name] || !bool(v.External)
 	}
-	for _, s := range project.Services {
-		for _, hook := range s.PreStart {
-			for _, v := range hook.Volumes { // one it does not declare: checkMounts
-				_, declared := project.Volumes[v.Source]
-				if _, found := out[v.Source]; v.Type == types.VolumeTypeVolume && v.Source != "" && !declared && !found {
-					out[v.Source] = false
-				}
-			}
-		}
-	}
 	return out
 }
 

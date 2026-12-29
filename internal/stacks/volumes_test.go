@@ -17,8 +17,8 @@ func TestStacksCannotUseMarinerisVolumes(t *testing.T) {
 				"external, name": volume("v: {external: true, name: " + name + "}"),
 				"name":           volume("v: {name: " + name + "}"),
 				"interpolated":   volume("v: {external: true, name: \"${P}_" + key + "\"}"),
-				"pre_start hook": undeclared("'" + name + ":/v'"),
-				"subpath":        undeclared("{type: volume, source: " + name + ", target: /v, volume: {subpath: a}}"),
+				"pre_start hook": hooked("v:/v") + "\nvolumes: {v: {external: true, name: " + name + "}}",
+				"subpath":        hooked("{type: volume, source: v, target: /v, volume: {subpath: a}}") + "\nvolumes: {v: {external: true, name: " + name + "}}",
 			} {
 				if got := refusals(t, m, "s", y, "P="+project); !strings.Contains(got, name) || !strings.Contains(got, "reserved for Marineris itself") {
 					t.Errorf("%s, %s: refusals %q", name, form, got)
@@ -47,7 +47,7 @@ func TestStacksCannotCreateVolumesUnderMarinerisNames(t *testing.T) {
 		for form, y := range map[string]string{
 			"name":           volume("v: {name: " + name + "}"),
 			"external":       volume("v: {external: true, name: " + name + "}"),
-			"pre_start hook": undeclared("'" + name + ":/v'"),
+			"pre_start hook": hooked("v:/v") + "\nvolumes: {v: {external: true, name: " + name + "}}",
 		} {
 			if got := refusals(t, m, "s", y, ""); strings.Contains(got, "reserved for Marineris itself") != reserved {
 				t.Errorf("%s, %s: refusals %q, want reserved %v", name, form, got, reserved)
@@ -92,7 +92,7 @@ func TestStacksCannotMountTheDataOfMarineris(t *testing.T) {
 		for form, y := range map[string]string{
 			"service, short": "services: {a: {image: x, volumes: ['" + path + ":/d']}}",
 			"service, long":  "services: {a: {image: x, volumes: [{type: bind, source: " + path + ", target: /d}]}}",
-			"pre_start hook": undeclared("'" + path + ":/d'"),
+			"pre_start hook": hooked("'" + path + ":/d'"),
 			"volume":         volume("v: {driver_opts: {type: none, o: bind, device: " + path + "}}"),
 		} {
 			vs := withoutHook(t, y, mustCheck(t, m, y))
