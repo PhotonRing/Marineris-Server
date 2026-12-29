@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/services"
 	"github.com/photonring/marineris-server/internal/store"
 )
@@ -40,7 +39,7 @@ func (s *Server) openAlerts(ctx context.Context, rc *reqCtx) ([]notice, error) {
 	}
 	out := []notice{}
 	for _, a := range list {
-		n := notice{ID: a.ID, OpenedAt: &a.OpenedAt, Level: a.Level, Stack: a.Figures.Stack}
+		n := notice{ID: a.ID, OpenedAt: &a.OpenedAt, MutedAt: a.MutedAt, MutedBy: a.MutedBy, Level: a.Level, Stack: a.Figures.Stack}
 		n.Message, n.Link = sayAlert(a)
 		switch a.Kind {
 		case kindConfigChange, kindAppsNetwork:
@@ -104,14 +103,14 @@ func sayAlert(a store.Alert) (message, link string) {
 	case kindConfigChange:
 		return "The last " + a.Subject + " configuration change failed.", "/proxy"
 	case kindOverride:
-		name := map[string]string{configmgr.Caddy: "Caddy", configmgr.Authelia: "Authelia"}[a.Subject]
+		name := componentNames[a.Subject]
 		return "The " + name + " Override is suspended: " + name + " runs without it.", "/proxy"
 	case kindAppsNetwork:
 		return "Caddy is not on the apps network as it should be.", "/proxy"
 	case kindDNSProfile:
 		return "DNS profile \"" + a.Subject + "\" failed its last test.", "/dns"
 	case kindAutomaticUpdate:
-		return "The last Automatic update of the stack " + a.Subject + " failed.", "/stacks/" + a.Subject
+		return "The last Automatic update of the stack " + a.Subject + " failed.", stackPage(a.Subject)
 	case kindCertificate:
 		ends := a.Figures.Ends.Format("2 January 2006")
 		if a.Figures.Expired {

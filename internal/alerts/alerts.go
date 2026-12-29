@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"errors"
 	"log/slog"
 	"maps"
 	"slices"
@@ -60,7 +61,18 @@ type Change struct {
 type Store interface {
 	OpenAlerts(ctx context.Context) ([]store.Alert, error)
 	SaveAlerts(ctx context.Context, alerts []store.Alert) error
+	DeleteAlertsClosedBefore(ctx context.Context, at time.Time) error
 }
+
+// ErrNotOpen: the Alert closed meanwhile, or never was.
+var ErrNotOpen = errors.New("this Alert is no longer open")
+
+// kept is how long an Alert stays in the history once it is closed. The history
+// is cleaned every hour.
+const (
+	kept     = 90 * 24 * time.Hour
+	cleaning = time.Hour
+)
 
 type subject struct{ kind, name string }
 
@@ -79,6 +91,8 @@ type Keeper struct {
 	unsaved map[string]store.Alert
 	// failing: the store could not be used the last time.
 	failing bool
+	// cleaned is when the history last was.
+	cleaned time.Time
 }
 
 // New reads nothing yet: the open Alerts are read when they are first needed.
@@ -112,6 +126,7 @@ func (k *Keeper) Round(ctx context.Context, at time.Time, found Found) []Change 
 		maps.DeleteFunc(k.wrong, func(s subject, _ time.Time) bool { return s.kind == kind && !there[s.name] })
 	}
 	k.save(ctx)
+	k.clean(ctx, at)
 	return changes
 }
 
@@ -133,7 +148,7 @@ func (k *Keeper) settle(at time.Time, kind string, f Finding) []Change {
 	case !open:
 		a = store.Alert{ID: rand.Text(), Kind: kind, Subject: f.Subject, Type: f.Type, Level: level, Figures: f.Figures, OpenedAt: at}
 	case level == "":
-		a.ClosedAt = &at
+		return []Change{k.close(s, at, store.ClosedEnded, "")}
 	default:
 		a.Type, a.Level, a.Figures = f.Type, level, f.Figures
 	}
@@ -141,10 +156,6 @@ func (k *Keeper) settle(at time.Time, kind string, f Finding) []Change {
 		return nil
 	}
 	k.unsaved[a.ID] = a
-	if a.ClosedAt != nil {
-		delete(k.open, s)
-		return []Change{{Closed, a}}
-	}
 	k.open[s] = a
 	switch {
 	case !open:
@@ -153,6 +164,70 @@ func (k *Keeper) settle(at time.Time, kind string, f Finding) []Change {
 		return []Change{{Rose, a}}
 	}
 	return nil
+}
+
+// close ends an open Alert. The next one of its subject is another, not muted.
+func (k *Keeper) close(s subject, at time.Time, why, by string) Change {
+	a := k.open[s]
+	a.ClosedAt, a.ClosedWhy, a.ClosedBy = &at, why, by
+	delete(k.open, s)
+	k.unsaved[a.ID] = a
+	return Change{Closed, a}
+}
+
+// Close closes the open Alerts that which chooses, whatever the rounds find, and
+// tells which ones. why is one of the Closed codes of the store; by is the User
+// who closed them by hand, or "". A problem that a later round still finds opens
+// a new one.
+func (k *Keeper) Close(ctx context.Context, at time.Time, why, by string, which func(store.Alert) bool) []Change {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if err := k.load(ctx); err != nil {
+		k.report(err)
+		return nil
+	}
+	at = at.UTC().Truncate(time.Second)
+	var changes []Change
+	for s, a := range maps.Clone(k.open) {
+		if which(a) {
+			changes = append(changes, k.close(s, at, why, by))
+		}
+	}
+	k.save(ctx)
+	return changes
+}
+
+// Mute silences an open Alert until it closes, and tells whether it was not yet:
+// it stays that of who muted it first.
+func (k *Keeper) Mute(ctx context.Context, at time.Time, id, by string) (store.Alert, bool, error) {
+	at = at.UTC().Truncate(time.Second)
+	return k.setMuted(ctx, id, &at, by)
+}
+
+// Unmute ends that, and tells whether the Alert was muted.
+func (k *Keeper) Unmute(ctx context.Context, id string) (store.Alert, bool, error) {
+	return k.setMuted(ctx, id, nil, "")
+}
+
+func (k *Keeper) setMuted(ctx context.Context, id string, at *time.Time, by string) (store.Alert, bool, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if err := k.load(ctx); err != nil {
+		return store.Alert{}, false, err
+	}
+	for s, a := range k.open {
+		if a.ID != id {
+			continue
+		}
+		if a.Muted() == (at != nil) {
+			return a, false, nil
+		}
+		a.MutedAt, a.MutedBy = at, by
+		k.open[s], k.unsaved[a.ID] = a, a
+		k.save(ctx)
+		return a, true, nil
+	}
+	return store.Alert{}, false, ErrNotOpen
 }
 
 // waits tells whether a subject without an Alert has not been wrong for long
@@ -194,6 +269,24 @@ func (k *Keeper) RenameStack(ctx context.Context, from, to string) {
 	k.save(ctx)
 }
 
+// ForgetStack takes a deleted stack off its open Alerts, which keep its name: a
+// later stack of that name has nothing to do with them.
+func (k *Keeper) ForgetStack(ctx context.Context, name string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if err := k.load(ctx); err != nil {
+		k.report(err)
+		return
+	}
+	for s, a := range k.open {
+		if a.Figures.Stack == name {
+			a.Figures.Stack = ""
+			k.open[s], k.unsaved[a.ID] = a, a
+		}
+	}
+	k.save(ctx)
+}
+
 // Open returns the open Alerts: the critical first, then the latest.
 func (k *Keeper) Open(ctx context.Context) ([]store.Alert, error) {
 	k.mu.Lock()
@@ -206,7 +299,8 @@ func (k *Keeper) Open(ctx context.Context) ([]store.Alert, error) {
 	}), nil
 }
 
-// Count tells how many Alerts the bell shows, and how many of them are critical.
+// Count tells how many Alerts the bell shows, and how many of them are critical:
+// not the muted ones.
 func (k *Keeper) Count(ctx context.Context) (count, critical int, err error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -214,6 +308,9 @@ func (k *Keeper) Count(ctx context.Context) (count, critical int, err error) {
 		return 0, 0, err
 	}
 	for _, a := range k.open {
+		if a.Muted() {
+			continue
+		}
 		count++
 		if a.Level == store.AlertCritical {
 			critical++
@@ -249,6 +346,20 @@ func (k *Keeper) save(ctx context.Context) {
 		clear(k.unsaved)
 	}
 	k.report(err)
+}
+
+// clean deletes from the store what the history no longer keeps.
+func (k *Keeper) clean(ctx context.Context, at time.Time) {
+	if since := at.Sub(k.cleaned); since >= 0 && since < cleaning {
+		return
+	}
+	err := k.store.DeleteAlertsClosedBefore(ctx, at.Add(-kept))
+	if err == nil {
+		k.cleaned = at
+	}
+	if err != nil || len(k.unsaved) == 0 {
+		k.report(err)
+	}
 }
 
 // report logs a failure once, until the store works again.

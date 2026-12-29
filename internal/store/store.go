@@ -422,8 +422,14 @@ CREATE TABLE alerts (
 	level     TEXT NOT NULL,
 	figures   TEXT NOT NULL,
 	opened_at TIMESTAMP NOT NULL,
-	closed_at TIMESTAMP
+	muted_at  TIMESTAMP,
+	muted_by  TEXT NOT NULL DEFAULT '',
+	closed_at TIMESTAMP,
+	-- One of the Closed codes, and who closed it by hand.
+	closed_why TEXT NOT NULL DEFAULT '',
+	closed_by  TEXT NOT NULL DEFAULT ''
 );
+CREATE INDEX alerts_closed ON alerts(closed_at);
 CREATE TABLE webhooks (
 	id              INTEGER PRIMARY KEY,
 	name            TEXT NOT NULL UNIQUE COLLATE NOCASE,

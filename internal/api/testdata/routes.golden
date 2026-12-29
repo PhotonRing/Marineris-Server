@@ -23,6 +23,7 @@ DELETE /api/webhooks/{id}                         stepup  admin  both
 GET    /api/account/authelia-passkeys             authed  user   both
 GET    /api/account/passkeys                      authed  user   both
 GET    /api/alerts                                authed  admin  both
+GET    /api/alerts/history                        authed  admin  both
 GET    /api/audit                                 authed  admin  both
 GET    /api/auth/session                          authed  user   both
 GET    /api/branding/{asset}                      public  anyone both
@@ -87,6 +88,9 @@ POST   /api/account/recovery-codes                stepup  user   both
 POST   /api/account/sessions/revoke-others        authed  user   both
 POST   /api/account/totp/begin                    stepup  user   both
 POST   /api/account/totp/finish                   stepup  user   both
+POST   /api/alerts/{id}/close                     authed  admin  both
+POST   /api/alerts/{id}/mute                      authed  admin  both
+POST   /api/alerts/{id}/unmute                    authed  admin  both
 POST   /api/auth/login                            public  anyone both
 POST   /api/auth/login/mfa                        public  anyone both
 POST   /api/auth/logout                           authed  user   both

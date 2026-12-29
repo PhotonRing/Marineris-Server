@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -333,15 +334,50 @@ func TestAChangeKeepsTheAlertItRepairs(t *testing.T) {
 	}
 }
 
-func TestADeletedStackHasNoAlert(t *testing.T) {
+// pastServices are the closed Alerts, each as "title: subject link".
+func (m *measured) pastServices() []string {
+	m.t.Helper()
+	var page struct{ Alerts []pastAlert }
+	if err := json.Unmarshal(mustDo(m.t, m.admin, "GET", "/api/alerts/history", nil).Raw, &page); err != nil {
+		m.t.Fatal(err)
+	}
+	out := []string{}
+	for _, a := range page.Alerts {
+		out = append(out, a.Title+": "+a.Subject+" "+a.Link)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestThePastAlertsOfServices(t *testing.T) {
 	t.Parallel()
 	m := newMeasuredBlog(t)
+	m.runs(job("running"))
 	m.round(0)
+	want := func(what string, want ...string) {
+		t.Helper()
+		if got := m.pastServices(); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", what, got, want)
+		}
+	}
+	m.crashApp()
+	m.ends("crash")
+	m.during(3 * time.Minute)
+	m.engine.halt("blog", "", "app")
+	m.docker.counters.gone("job")
+	m.during(6 * time.Minute)
+	want("over", "Service stopped: app of blog /stacks/blog", "Service stopped: job /containers")
+
+	// One is still open when the stack goes.
 	m.crashApp()
 	m.during(3 * time.Minute)
 	mustDo(t, m.admin, "DELETE", "/api/stacks/blog", nil)
 	m.during(20 * time.Second)
 	m.wantAlerts("deleted")
+	gone := []string{"Service stopped: app of blog ", "Service stopped: app of blog ", "Service stopped: job /containers"}
+	want("deleted", gone...)
+	m.create("blog", appCompose)
+	want("another stack of that name", gone...)
 }
 
 func TestServicesAreNotJudgedWithoutDocker(t *testing.T) {

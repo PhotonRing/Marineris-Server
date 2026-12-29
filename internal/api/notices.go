@@ -24,8 +24,11 @@ type notice struct {
 	// ID and OpenedAt are those of an Alert (alerts.go).
 	ID       string     `json:"id,omitempty"`
 	OpenedAt *time.Time `json:"opened_at,omitempty"`
-	Level    string     `json:"level"`
-	Message  string     `json:"message"`
+	// MutedAt and MutedBy are absent unless the Alert is muted.
+	MutedAt *time.Time `json:"muted_at,omitempty"`
+	MutedBy string     `json:"muted_by,omitempty"`
+	Level   string     `json:"level"`
+	Message string     `json:"message"`
 	// Link is the page where one can act.
 	Link string `json:"link"`
 	// Code: the page adds what to do.

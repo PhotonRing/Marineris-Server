@@ -292,6 +292,14 @@ export function seed() {
       .map(([action, target, details, minutes, actor = 'admin', success = true], i, all) => ({
         id: all.length - i, at: ago(minutes), actor, ip: actor === 'admin' ? '203.0.113.24' : '', action, target, success, details,
       })),
+    // By ID, and those that are over, the last closed first.
+    mutedAlerts: {},
+    closedAlerts: [
+      { id: 'past-3', type: 'component_down', title: 'Component down', subject: 'CrowdSec', level: 'critical', opened_at: ago(8655), closed_at: ago(8640), why: 'ended', link: '/crowdsec' },
+      { id: 'past-2', type: 'automatic_update_failed', title: 'Automatic update failed', subject: 'media', level: 'warning', opened_at: ago(30300), closed_at: ago(29800), why: 'by_hand', closed_by: 'admin', link: '/stacks/media' },
+      { id: 'past-1', type: 'disk_full', title: 'Disk nearly full', subject: "Marineris's data", level: 'warning', opened_at: ago(64000), closed_at: ago(61200), why: 'ended', muted_by: 'admin', link: '/storage' },
+      { id: 'past-0', type: 'automatic_update_failed', title: 'Automatic update failed', subject: 'wiki', level: 'warning', opened_at: ago(90300), closed_at: ago(89000), why: 'ended', link: '/stacks/wiki' },
+    ],
     brand: { name: '', accent: '', images: { favicon: '', logo: '', background: '' } },
     passkeys: [{ id: 'ZGVtby1sYXB0b3A', name: 'Laptop', created_at: ago(215000), last_used_at: ago(5) }],
     started: now - (3 * 86400 + 4 * 3600) * 1000,
