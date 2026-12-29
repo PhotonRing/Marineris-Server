@@ -16,6 +16,12 @@ test('a changed webhook leaves out what stays', () => {
   assert.deepEqual(webhookBody({ ...form, token: 'typed before', removeToken: true }, saved), { name: 'Script', format: 'generic', token: '' });
 });
 
+test('a format without a token sends none, and one that needs it does not remove it', () => {
+  const typed = { ...form, token: 'typed before', removeToken: true };
+  assert.deepEqual(webhookBody(typed, saved, 'none'), { name: 'Script', format: 'generic' });
+  assert.deepEqual(webhookBody(typed, saved, 'required'), { name: 'Script', format: 'generic', token: 'typed before' });
+});
+
 test('a test says the status of the answer, or that there was none', () => {
   assert.deepEqual(outcome({ ok: true, status: 204 }), { ok: true, text: 'Test sent: the webhook answered HTTP 204.' });
   assert.deepEqual(outcome({ ok: false, status: 404 }), { ok: false, text: 'The test failed: the webhook answered HTTP 404.' });

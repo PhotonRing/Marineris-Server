@@ -12,6 +12,9 @@ import (
 // What a format does with a token.
 const (
 	TokenOptional = "optional"
+	TokenRequired = "required"
+	// TokenNone: the address is all it takes.
+	TokenNone = "none"
 )
 
 // Format is how the messages are written for an app.
@@ -19,6 +22,9 @@ type Format struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Token string `json:"token"`
+	// address says what is wrong with an address that is valid but not for this
+	// app, without repeating it; nil when any will do.
+	address func(string) error
 	// write makes the request that carries a message.
 	write func(Target, message.Message) (request, error)
 }
@@ -32,6 +38,9 @@ type request struct {
 
 // Formats are those offered, in the order of the form.
 var Formats = []Format{
+	{ID: "ntfy", Name: "ntfy", Token: TokenOptional, address: ntfyAddress, write: ntfy},
+	{ID: "gotify", Name: "Gotify", Token: TokenRequired, address: gotifyAddress, write: gotify},
+	{ID: "discord", Name: "Discord", Token: TokenNone, address: discordAddress, write: discord},
 	{ID: "generic", Name: "Generic JSON", Token: TokenOptional, write: generic},
 }
 
@@ -43,6 +52,15 @@ func FormatOf(id string) (Format, bool) {
 		}
 	}
 	return Format{}, false
+}
+
+// CheckAddress says whether the app can be written to at an address that
+// validate.WebhookAddress accepts.
+func (f Format) CheckAddress(address string) error {
+	if f.address == nil {
+		return nil
+	}
+	return f.address(address)
 }
 
 // genericBody is a promise to the scripts that read it: fields may be added,

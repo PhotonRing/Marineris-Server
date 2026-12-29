@@ -102,6 +102,7 @@ test('a webhook that leads nowhere is added, tested and deleted', async ({ page 
   await page.getByRole('button', { name: 'New webhook' }).click();
   const form = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'New webhook' }) });
   await form.getByLabel('Name').fill('Nowhere');
+  await form.getByLabel('Format').selectOption('Generic JSON');
   await form.getByLabel('Address').fill('https://hooks.invalid/in/s3cret');
   await form.getByRole('button', { name: 'Add webhook' }).click();
   await expect(form).toBeHidden();
@@ -109,7 +110,8 @@ test('a webhook that leads nowhere is added, tested and deleted', async ({ page 
   const line = page.getByRole('row').filter({ hasText: 'Nowhere' });
   await line.getByRole('button', { name: 'Send a test' }).click();
   await expect(line.getByRole('status')).toHaveText('The test failed: no answer.', { timeout: 20000 });
-  await expect(line).toContainText(/https:\/\/hooks\.invalid.*never/);
+  await expect(line).toContainText('https://hooks.invalid');
+  await expect(line).toContainText('never');
   await line.getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByRole('heading', { name: 'No webhooks yet' })).toBeVisible();
 });
