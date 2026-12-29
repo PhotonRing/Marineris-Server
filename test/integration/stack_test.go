@@ -447,6 +447,21 @@ networks:
 		})
 	}
 
+	// --- Overview and audit ---------------------------------------------
+	// First: the changes of the other parts fill the only page of that log.
+	part("overview-audit", func(t *testing.T) {
+		ov := a.must("GET", "/api/overview", nil)
+		if ov["docker_ok"] != true {
+			t.Fatalf("docker not reachable through the proxy: %v", ov)
+		}
+		_, _, auditRaw := a.do("GET", "/api/audit", nil)
+		for _, action := range []string{"setup.finish", "route.create", "stack.deploy", "settings.update"} {
+			if !strings.Contains(string(auditRaw), action) {
+				t.Errorf("audit log misses %s", action)
+			}
+		}
+	})
+
 	// --- Signing in survives Authelia's restarts (sessions in Valkey) ------
 	part("sessions", func(t *testing.T) { sessionSurvivesRestarts(t, a, secret) })
 
@@ -594,22 +609,7 @@ networks:
 	// --- The Hub, opened to people who are not signed in -------------------
 	part("visitors-hub", func(t *testing.T) { hubIsOpenedToVisitors(t, a, secret) })
 
-	// --- Overview and audit ---------------------------------------------
-	part("overview-audit", func(t *testing.T) {
-		ov := a.must("GET", "/api/overview", nil)
-		if ov["docker_ok"] != true {
-			t.Fatalf("docker not reachable through the proxy: %v", ov)
-		}
-		_, _, auditRaw := a.do("GET", "/api/audit", nil)
-		for _, action := range []string{"setup.finish", "route.create", "stack.deploy", "settings.update"} {
-			if !strings.Contains(string(auditRaw), action) {
-				t.Errorf("audit log misses %s", action)
-			}
-		}
-	})
-
 	// --- A large Hub, reloaded --------------------------------------------
-	// After the audit: its many changes fill the first page of that log.
 	crowdsecPart("large-hub", func(t *testing.T) { aLargeHubIsReloaded(t, a, secret) })
 }
 

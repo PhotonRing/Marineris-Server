@@ -18,7 +18,7 @@ the list of commits and the image digests — then deletes merged branches.
 
 ## [Unreleased]
 
-## [0.2.10] - 2026-12-29
+## [0.2.10] - 2026-12-30
 
 Marineris now tells you when something goes wrong: a service that stops, a disk nearly full,
 a certificate renewed too late, one of its own parts that no longer answers. These are the
