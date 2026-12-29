@@ -155,3 +155,30 @@ export async function alertHistoryByPage(page) {
   await expect(past.getByRole('status')).toHaveText('3 Alerts, page 2 of 2');
   await page.unrouteAll();
 }
+
+// The settings, saved on the server, then without Docker.
+export async function alertSettingsOnThePage(page) {
+  await page.goto('/alerts/settings');
+  const form = page.getByRole('form', { name: 'Alert settings' });
+  const dns = form.getByRole('checkbox', { name: 'DNS profile test failed' });
+  await expect(dns).toBeChecked();
+  await dns.uncheck();
+  await form.locator('#al-disk_percent').fill('80');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Alert settings saved')).toBeVisible();
+  await page.reload();
+  await expect(dns).not.toBeChecked();
+  await expect(form.locator('#al-disk_percent')).toHaveValue('80');
+  await dns.check();
+  await form.locator('#al-disk_percent').fill('90');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Alert settings saved')).toBeVisible();
+
+  const answer = await (await page.request.get('/api/alerts/settings')).json();
+  const wiki = { id: 'wiki/db', stack: 'wiki', name: 'db', gone: false };
+  await page.route('**/api/alerts/settings', (r) => r.fulfill({ json: { ...answer, left_out: [wiki.id], services: [wiki], services_known: false } }));
+  await page.reload();
+  await expect(form).toContainText('Docker does not answer: only the services already left out are listed.');
+  await expect(form.getByRole('list', { name: 'Chosen: Services left out' })).toContainText('db of wiki');
+  await page.unrouteAll();
+}

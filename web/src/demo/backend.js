@@ -17,6 +17,7 @@ import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from '
 import { askRegistry, checkState, imageToRun, isPinned, refusedSchedule, scheduleText } from './updatecheck.js';
 import { MEMORY_TOTAL, DISKS, PROCESSORS } from './usage.js';
 import { isUpdating } from '../lib/stackupdate.js';
+import { alertSettings } from './alertsettings.js';
 import { webhookRoutes } from './webhooks.js';
 import { sharedText, titleError, visibleTextError } from '../lib/titles.js';
 
@@ -190,15 +191,33 @@ function certificates() {
 
 // The open Alerts, the critical first, then the latest (internal/api/alerts.go).
 function openAlerts() {
+  return problems().filter((a) => !alerting.isOff(typeOf(a))).map(({ title, subject, ...a }) => a);
+}
+
+// By the first part of its ID.
+const typeOf = (a) => ({ update: 'automatic_update_failed', override: 'configuration', dns: 'dns_profile' })[a.id.split('-')[0]];
+
+const alerting = alertSettings({ db, ok, fail, audit, unconfirmed, closeUnwanted: (off) => {
+  const wanted = openAlerts().map((a) => a.id);
+  for (const a of problems()) {
+    if (wanted.includes(a.id) && off.includes(typeOf(a))) {
+      db.closedAlerts.unshift({ id: `${a.id}-${iso()}`, type: typeOf(a), title: a.title, subject: a.subject, level: a.level, opened_at: a.opened_at, closed_at: iso(), why: 'type_off', muted_by: a.muted_by, link: a.link });
+      delete db.mutedAlerts[a.id];
+    }
+  }
+} });
+
+// What is wrong, whether or not its type is on, with what the history says of it.
+function problems() {
   const warning = (id, opened_at, message, link, more) => ({ id, opened_at, level: 'warning', message, link, ...more });
   const alerts = [
     ...db.stacks.filter((s) => s.automatic_failure).map((s) => warning(`update-${s.automatic_failure.started_at}`, s.automatic_failure.ended_at,
-      `The last Automatic update of the stack ${s.name} failed.`, `/stacks/${s.name}`, { code: 'automatic_update_failed', stack: s.name, update: s.automatic_failure })),
+      `The last Automatic update of the stack ${s.name} failed.`, `/stacks/${s.name}`, { title: 'Automatic update failed', subject: s.name, code: 'automatic_update_failed', stack: s.name, update: s.automatic_failure })),
     ...Object.entries(db.overrides).filter(([, o]) => o.suspended).map(([component, o]) => {
       const name = { caddy: 'Caddy', authelia: 'Authelia' }[component];
-      return warning(`override-${component}`, o.updated_at, `The ${name} Override is suspended: ${name} runs without it.`, '/proxy');
+      return warning(`override-${component}`, o.updated_at, `The ${name} Override is suspended: ${name} runs without it.`, '/proxy', { title: 'Override suspended', subject: name });
     }),
-    ...db.profiles.filter((p) => p.last_test_at && !p.last_test_ok).map((p) => warning(`dns-${p.id}`, p.last_test_at, `DNS profile "${p.name}" failed its last test.`, '/dns')),
+    ...db.profiles.filter((p) => p.last_test_at && !p.last_test_ok).map((p) => warning(`dns-${p.id}`, p.last_test_at, `DNS profile "${p.name}" failed its last test.`, '/dns', { title: 'DNS profile test failed', subject: p.name })),
   ];
   for (const a of alerts) {
     const muted = db.mutedAlerts[a.id];
@@ -212,8 +231,9 @@ function openAlerts() {
 // its Alert.
 function closeFailure(s, startedAt) {
   if (s.automatic_failure?.started_at !== startedAt) return;
-  const { id, opened_at, muted_by } = openAlerts().find((a) => a.update === s.automatic_failure);
-  db.closedAlerts.unshift({ id, type: 'automatic_update_failed', title: 'Automatic update failed', subject: s.name, level: 'warning', opened_at, closed_at: iso(), why: 'by_hand', closed_by: 'admin', muted_by, link: `/stacks/${s.name}` });
+  const open = openAlerts().find((a) => a.update === s.automatic_failure); // unless its type is off
+  const { id, opened_at, muted_by } = open ?? {};
+  if (open) db.closedAlerts.unshift({ id, type: 'automatic_update_failed', title: 'Automatic update failed', subject: s.name, level: 'warning', opened_at, closed_at: iso(), why: 'by_hand', closed_by: 'admin', muted_by, link: `/stacks/${s.name}` });
   delete s.automatic_failure;
   audit('stack.automatic_failure.close', s.name);
 }
@@ -1267,6 +1287,7 @@ const routes = [
     for (const [k, v] of [...db.serviceIcons]) if (k.startsWith(`${from}/`)) { db.serviceIcons.delete(k); db.serviceIcons.set(to + k.slice(from.length), v); }
     for (const v of db.volumes) if (v.stack === from) v.stack = to;
     history.rename(from, to);
+    alerting.move(from, to);
     s.name = to;
     for (const r of db.routes) if (r.hub.icon_link === from || r.hub.icon_link?.startsWith(`${from}/`)) r.hub.icon_link = to + r.hub.icon_link.slice(from.length);
     audit('stack.rename', from, `renamed to ${to}`);
@@ -1390,6 +1411,7 @@ const routes = [
     if (locked) return locked;
     db.stacks = db.stacks.filter((x) => x.name !== p.name);
     history.forget(p.name);
+    alerting.move(p.name);
     db.containers = db.containers.filter((c) => c.stack !== p.name);
     const kept = q.get('volumes') === 'true' ? removeVolumesOf(p.name) : [];
     audit('stack.delete', p.name);
@@ -1424,6 +1446,7 @@ const routes = [
   ['GET', '/api/config/summary', () => ok(configSummary())],
   ['GET', '/api/config/authelia/settings', () => ok({ settings: db.authelia, limits: AUTHELIA_LIMITS })],
   ['PUT', '/api/config/authelia/settings', (p, b) => saveAuthelia(b)],
+  ...alerting.routes,
   ...webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newID: () => nextId++ }),
   ...emailRoutes({ db, ok, fail, notFound, audit, applied }),
   ...shield.routes,
