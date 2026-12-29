@@ -1,0 +1,250 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/photonring/marineris-server/internal/message"
+	"github.com/photonring/marineris-server/internal/store"
+	"github.com/photonring/marineris-server/internal/validate"
+	"github.com/photonring/marineris-server/internal/webhooks"
+)
+
+// The webhooks. Their addresses and tokens go to their receivers and nowhere
+// else: the answers, the audit log and the log have the scheme and the host.
+
+type webhookView struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Format string `json:"format"`
+	// Scheme and Host are empty when the stored address cannot be read.
+	Scheme        string     `json:"scheme"`
+	Host          string     `json:"host"`
+	TokenSet      bool       `json:"token_set"`
+	LastSuccessAt *time.Time `json:"last_success_at"`
+	// Used: some Alerts are sent to it. None is sent to a webhook yet.
+	Used bool `json:"used"`
+}
+
+func (s *Server) webhookView(w *store.Webhook) webhookView {
+	t := s.webhookTarget(w)
+	v := webhookView{ID: w.ID, Name: w.Name, Format: w.Format, TokenSet: t.Token != "", LastSuccessAt: w.LastSuccessAt}
+	v.Scheme, v.Host = t.Shown()
+	return v
+}
+
+// webhookTarget opens the target of a webhook: without an address when it
+// cannot be read (another master key).
+func (s *Server) webhookTarget(w *store.Webhook) webhooks.Target {
+	t, err := webhooks.Open(s.Box, w.ID, w.Target)
+	if err != nil {
+		return webhooks.Target{}
+	}
+	return t
+}
+
+func (s *Server) handleWebhookList(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	list, err := s.Store.ListWebhooks(r.Context())
+	if err != nil {
+		return err
+	}
+	views := []webhookView{}
+	for _, wh := range list {
+		views = append(views, s.webhookView(wh))
+	}
+	return ok(w, map[string]any{"formats": webhooks.Formats, "webhooks": views})
+}
+
+// webhookRequest is what the form sends. When a webhook is changed, an address
+// or a token that is absent stays as it is; an empty token removes it.
+type webhookRequest struct {
+	Name    string  `json:"name"`
+	Format  string  `json:"format"`
+	Address *string `json:"address"`
+	Token   *string `json:"token"`
+}
+
+func readWebhook(r *http.Request) (webhookRequest, error) {
+	var req webhookRequest
+	if err := decode(r, &req); err != nil {
+		return req, err
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if err := validate.DisplayName(req.Name); err != nil {
+		return req, fieldError("name", err.Error())
+	}
+	if _, known := webhooks.FormatOf(req.Format); !known {
+		return req, fieldError("format", "must be one of those offered")
+	}
+	return req, nil
+}
+
+// target is where the webhook leads after the request, given where it led.
+func (req webhookRequest) target(saved webhooks.Target) (webhooks.Target, error) {
+	next := saved
+	if req.Address != nil {
+		next.Address = strings.TrimSpace(*req.Address)
+	}
+	if err := validate.WebhookAddress(next.Address); err != nil {
+		return next, fieldError("address", err.Error())
+	}
+	switch {
+	case req.Token != nil:
+		next.Token = strings.TrimSpace(*req.Token)
+	case saved.Token != "" && next.Address != saved.Address:
+		// Sent elsewhere, the saved token would be revealed.
+		return next, fieldError("token", "enter the token again, or remove it: the address changed")
+	}
+	if next.Token != "" {
+		if err := validate.WebhookToken(next.Token); err != nil {
+			return next, fieldError("token", err.Error())
+		}
+	}
+	return next, nil
+}
+
+func (s *Server) handleWebhookAdd(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	req, err := readWebhook(r)
+	if err != nil {
+		return err
+	}
+	target, err := req.target(webhooks.Target{})
+	if err != nil {
+		return err
+	}
+	wh := &store.Webhook{Name: req.Name, Format: req.Format}
+	if err := s.Store.CreateWebhook(r.Context(), wh, func(id int64) (string, error) { return webhooks.Seal(s.Box, id, target) }); err != nil {
+		return err
+	}
+	_, host := target.Shown()
+	s.audit(r, rc, "webhook.add", wh.Name, true, host)
+	return ok(w, s.webhookView(wh))
+}
+
+func (s *Server) handleWebhookChange(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	id, err := idParam(r)
+	if err != nil {
+		return err
+	}
+	req, err := readWebhook(r)
+	if err != nil {
+		return err
+	}
+	var details string
+	wh, err := s.Store.UpdateWebhook(r.Context(), id, func(wh *store.Webhook) error {
+		before, saved := *wh, s.webhookTarget(wh)
+		next, err := req.target(saved)
+		if err != nil {
+			return err
+		}
+		wh.Name, wh.Format = req.Name, req.Format
+		if next != saved || wh.Format != before.Format {
+			// What worked was something else.
+			wh.LastSuccessAt = nil
+			if wh.Target, err = webhooks.Seal(s.Box, id, next); err != nil {
+				return err
+			}
+		}
+		details = webhookDiff(before, *wh, saved, next)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.audit(r, rc, "webhook.change", wh.Name, true, details)
+	return ok(w, s.webhookView(wh))
+}
+
+// webhookDiff says what changed, for the audit log: of the address and the
+// token, only that they did.
+func webhookDiff(before, after store.Webhook, from, to webhooks.Target) string {
+	_, was := from.Shown()
+	_, host := to.Shown()
+	out := []string{host}
+	if was != "" && was != host {
+		out[0] = was + " → " + host
+	}
+	if before.Name != after.Name {
+		out = append(out, "name: "+before.Name+" → "+after.Name)
+	}
+	if before.Format != after.Format {
+		out = append(out, "format: "+before.Format+" → "+after.Format)
+	}
+	if from.Address != to.Address {
+		out = append(out, "address changed")
+	}
+	switch {
+	case from.Token == to.Token:
+	case to.Token == "":
+		out = append(out, "token removed")
+	default:
+		out = append(out, "token changed")
+	}
+	return strings.Join(out, "; ")
+}
+
+func (s *Server) handleWebhookDelete(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	wh, err := s.webhookOf(r)
+	if err != nil {
+		return err
+	}
+	if err := s.Store.DeleteWebhook(r.Context(), wh.ID); err != nil {
+		return err
+	}
+	_, host := s.webhookTarget(wh).Shown()
+	s.audit(r, rc, "webhook.delete", wh.Name, true, host)
+	return ok(w, map[string]bool{"ok": true})
+}
+
+// webhookOf is the webhook a request names.
+func (s *Server) webhookOf(r *http.Request) (*store.Webhook, error) {
+	id, err := idParam(r)
+	if err != nil {
+		return nil, err
+	}
+	return s.Store.GetWebhook(r.Context(), id)
+}
+
+// handleWebhookTest sends a test to the saved address: no step-up.
+func (s *Server) handleWebhookTest(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	wh, err := s.webhookOf(r)
+	if err != nil {
+		return err
+	}
+	res, err := s.sendToWebhook(r.Context(), wh, newMessage(rc.settings))
+	if err != nil {
+		return err
+	}
+	_, host := s.webhookTarget(wh).Shown()
+	s.audit(r, rc, "webhook.test", wh.Name, res.OK, host+": "+res.String())
+	return ok(w, res)
+}
+
+// newMessage starts a message of this server. As it is, it is a test.
+func newMessage(st store.Settings) message.Message {
+	m := message.Message{Server: st.HubTitle}
+	if st.UIHost != "" {
+		m.Link = "https://" + st.UIHost + "/alerts"
+	}
+	return m
+}
+
+// sendToWebhook sends a message to a webhook once, and notes that it worked.
+// The error only says that the webhook cannot be read; how the receiver took the
+// message is in the Result.
+func (s *Server) sendToWebhook(ctx context.Context, wh *store.Webhook, m message.Message) (webhooks.Result, error) {
+	f, known := webhooks.FormatOf(wh.Format)
+	t := s.webhookTarget(wh)
+	if !known || t.Address == "" {
+		return webhooks.Result{}, &Error{Status: http.StatusConflict, Code: "unreadable", Message: "the stored address cannot be read: edit the webhook and enter it again"}
+	}
+	res := s.Webhooks.Send(ctx, f, t, m)
+	if res.OK {
+		if err := s.Store.RecordWebhookSuccess(context.WithoutCancel(ctx), wh); err != nil {
+			s.Log.Error("the success of a webhook was not recorded", "webhook", wh.ID, "err", err)
+		}
+	}
+	return res, nil
+}

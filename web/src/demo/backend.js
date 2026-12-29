@@ -17,6 +17,7 @@ import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from '
 import { askRegistry, checkState, imageToRun, isPinned, refusedSchedule, scheduleText } from './updatecheck.js';
 import { MEMORY_TOTAL, DISKS, PROCESSORS } from './usage.js';
 import { isUpdating } from '../lib/stackupdate.js';
+import { webhookRoutes } from './webhooks.js';
 import { sharedText, titleError, visibleTextError } from '../lib/titles.js';
 
 const BIND_ROOTS = ['/srv', '/mnt', '/media'];
@@ -225,6 +226,12 @@ function suggestions() {
   }
   return suggestions;
 }
+
+// What the bell shows.
+const bell = () => {
+  const alerts = openAlerts();
+  return { count: alerts.length, critical: alerts.filter((a) => a.level === 'critical').length };
+};
 
 // The version to announce, or null.
 const newVersion = () => (db.settings.update_check_enabled ? db.newVersion : null);
@@ -914,7 +921,7 @@ const routes = [
     return ok({ user: db.user, csrf_token: 'demo', method: 'totp' });
   }],
   ['POST', '/api/auth/passkey/begin', () => notInDemo('Signing in with a passkey')],
-  ['GET', '/api/auth/session', () => (db.session ? ok({ ...db.session, ...override.suspended(), new_version: newVersion() }) : unauthenticated())],
+  ['GET', '/api/auth/session', () => (db.session ? ok({ ...db.session, ...override.suspended(), new_version: newVersion(), open_alerts: bell() }) : unauthenticated())],
   ['POST', '/api/auth/logout', () => { db.session = null; return ok({ ok: true }); }],
   ['POST', '/api/auth/reauth', () => { confirmedAt = Date.now(); return ok({ ok: true }); }],
 
@@ -1372,6 +1379,7 @@ const routes = [
   ['GET', '/api/config/summary', () => ok(configSummary())],
   ['GET', '/api/config/authelia/settings', () => ok({ settings: db.authelia, limits: AUTHELIA_LIMITS })],
   ['PUT', '/api/config/authelia/settings', (p, b) => saveAuthelia(b)],
+  ...webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newID: () => nextId++ }),
   ...emailRoutes({ db, ok, fail, notFound, audit, applied }),
   ...shield.routes,
   ...oidc.routes,

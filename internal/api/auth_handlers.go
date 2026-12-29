@@ -424,6 +424,12 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request, rc *reqCt
 		if out["new_version"], err = s.newVersion(r.Context(), rc.settings); err != nil {
 			return err
 		}
+		// For the bell of every page.
+		count, critical, err := s.alerts.Count(r.Context())
+		if err != nil {
+			return err
+		}
+		out["open_alerts"] = map[string]int{"count": count, "critical": critical}
 	}
 	seesOverrides, err := s.seesOverrides(r.Context(), rc)
 	if err != nil {

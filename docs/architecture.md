@@ -307,6 +307,9 @@ time, it opens them, changes their level and closes them. It knows neither Docke
 - **An Alert that names a stack** gives it a mark, in the list and on its page.
 - **A level ends 2 points under its threshold**, so that a disk that wavers around it has
   one Alert.
+- **The bell of every page** comes with the session (`GET /api/auth/session`), for
+  Administrators only. The page reads it again when it opens and after a change, never by a
+  timer, which would keep the session of a forgotten tab alive.
 
 The Suggestions of the Status dashboard are worked out when the page asks
 (`internal/api/notices.go`), and are not kept.
@@ -321,9 +324,10 @@ server of the Server e-mail, and Marineris:
 - the servers of remote icons and the dashboard-icons CDN;
 - the registries of the images your stacks use, and the servers they name to give an
   anonymous token (`internal/registry`);
-- GitHub, for the latest version of Marineris (`internal/release`).
+- GitHub, for the latest version of Marineris (`internal/release`);
+- the webhooks that Administrators added (`internal/webhooks`).
 
-Icons, registries and GitHub are asked through `internal/publichttp`, which connects to
+Icons, registries, GitHub and webhooks are asked through `internal/publichttp`, which connects to
 public addresses only.
 
 Your applications join `marineris-apps`, shared only with Caddy; the stack policy

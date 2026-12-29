@@ -3,6 +3,7 @@
   import { app, loadMeta, loadHomeMeta, loadSession, loadTheme, loadVisitorsHub, logout, applyBrand, applyTheme, refreshSession } from './lib/state.svelte.js';
   import { onChanged, onSignedOut, onSlow, onStepUp, onUnauthenticated } from './lib/api.js';
   import { path, link, navigate } from './lib/router.js';
+  import AlertBell from './components/AlertBell.svelte';
   import SuspendedBanner from './components/SuspendedBanner.svelte';
   import StepUp from './components/StepUp.svelte';
   import Brand from './components/Brand.svelte';
@@ -25,6 +26,7 @@
   import CrowdSec from './pages/CrowdSec.svelte';
   import Config from './pages/Config.svelte';
   import Audit from './pages/Audit.svelte';
+  import Webhooks from './pages/Webhooks.svelte';
   import Settings from './pages/Settings.svelte';
   import Account from './pages/Account.svelte';
   import NotAllowed from './pages/NotAllowed.svelte';
@@ -46,6 +48,7 @@
   import ShieldBan from '@lucide/svelte/icons/shield-ban';
   import FileCog from '@lucide/svelte/icons/file-cog';
   import ScrollText from '@lucide/svelte/icons/scroll-text';
+  import Webhook from '@lucide/svelte/icons/webhook';
   import Settings2 from '@lucide/svelte/icons/settings';
   import CircleUserRound from '@lucide/svelte/icons/circle-user-round';
   import Sun from '@lucide/svelte/icons/sun';
@@ -72,6 +75,7 @@
     { path: '/groups', label: 'Groups', icon: UsersRound, component: Groups, admin: true },
     { path: '/proxy', label: 'Proxy & SSO', icon: FileCog, component: Config, admin: true },
     { path: '/audit', label: 'Audit log', icon: ScrollText, component: Audit, admin: true },
+    { path: '/webhooks', label: 'Webhooks', icon: Webhook, component: Webhooks, admin: true },
     { path: '/settings', label: 'Settings', icon: Settings2, component: Settings, admin: true },
     { path: '/account', label: 'Account', icon: CircleUserRound, component: Account },
   ];
@@ -109,7 +113,7 @@
     }
   });
 
-  // The banner and the dot in the menu follow changes made meanwhile, by others too.
+  // The banner, the bell and the dot in the menu follow changes made meanwhile, by others too.
   $effect(() => {
     if ($path) untrack(refreshSession);
   });
@@ -210,7 +214,8 @@
 {:else}
   <div class="shell">
     <aside class="sidebar">
-      <Brand />
+      <!-- On a phone the menu comes before the header: the bell is on its first line. -->
+      <div class="brand-line"><Brand /><span class="narrow-only"><AlertBell /></span></div>
       <nav class="nav">
         {#each navPages as p (p.path || p.section)}
           {#if p.section}
@@ -229,6 +234,7 @@
         <div class="row">
           {#if app.meta.listener === 'local'}<span class="badge warn" title="Connected through the loopback listener">break-glass</span>{/if}
           <span class="muted small row user-chip"><CircleUserRound size={16} aria-hidden="true" />{app.session.user.username}</span>
+          <span class="wide-only"><AlertBell /></span>
           <button class="ghost small" onclick={toggleTheme} aria-label="Toggle theme" title="Light / dark"><Sun size={16} aria-hidden="true" /><Moon size={16} aria-hidden="true" /></button>
           <button class="small" onclick={doLogout}>Log out</button>
         </div>

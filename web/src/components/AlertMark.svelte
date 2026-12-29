@@ -12,16 +12,16 @@
 {#if alerts}
   {@const Icon = critical ? OctagonAlert : TriangleAlert}
   <a href="/alerts" use:link class="badge {critical ? 'error' : 'warn'}" title="Open the Alerts page">
-    <Icon size={13} aria-hidden="true" />{alerts.count} {critical ? 'critical ' : ''}Alert{alerts.count === 1 ? '' : 's'}
+    <Icon size={13} aria-hidden="true" /> {alerts.count} Alert{alerts.count === 1 ? '' : 's'}{#if critical}<span class="visually-hidden">, critical</span>{/if}
   </a>
 {/if}
 
 <style>
   a {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
     text-decoration: none;
+  }
+  a :global(svg) {
+    vertical-align: -2px;
   }
   a:hover {
     text-decoration: underline;
