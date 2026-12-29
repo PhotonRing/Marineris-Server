@@ -61,7 +61,8 @@ func (s *Server) handleAlertHistory(w http.ResponseWriter, r *http.Request, _ *r
 	for _, a := range list {
 		v := pastAlert{ID: a.ID, Type: a.Type, Title: alertTitle(a), Subject: alertSubject(a), Level: a.Level, OpenedAt: a.OpenedAt, ClosedAt: *a.ClosedAt,
 			Why: a.ClosedWhy, ClosedBy: a.ClosedBy, MutedBy: a.MutedBy}
-		if _, v.Link = sayAlert(a); strings.HasPrefix(v.Link, stackPage("")) {
+		// A deleted stack is no longer in the figures.
+		if _, v.Link = sayAlert(a); a.Figures.Stack != "" || strings.HasPrefix(v.Link, stackPage("")) {
 			v.Link = pageOfStack[a.Figures.Stack]
 		}
 		out = append(out, v)

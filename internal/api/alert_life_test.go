@@ -213,11 +213,11 @@ func TestAPastAlertKeepsTheLastNameOfItsStack(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustDo(t, n.admin, "POST", "/api/stacks/blog/rename", map[string]any{"name": "diary"})
-	others := []string{"warning made_up: diary/app, ended  ", "warning made_up: blogs, ended  ", "warning made_up: blog/app, ended  "}
-	wantHistory(t, n.admin, "renamed", append([]string{"warning Automatic update failed: diary, by_hand admin /stacks/diary"}, others...)...)
+	others := []string{"warning made_up: blogs, ended  ", "warning made_up: blog/app, ended  "}
+	wantHistory(t, n.admin, "renamed", append([]string{"warning Automatic update failed: diary, by_hand admin /stacks/diary", "warning made_up: diary/app, ended  /stacks/diary"}, others...)...)
 
 	mustDo(t, n.admin, "DELETE", "/api/stacks/diary", nil)
-	gone := append([]string{"warning Automatic update failed: diary, by_hand admin "}, others...)
+	gone := append([]string{"warning Automatic update failed: diary, by_hand admin ", "warning made_up: diary/app, ended  "}, others...)
 	wantHistory(t, n.admin, "deleted", gone...)
 
 	// Another stack that takes the name is another one.
