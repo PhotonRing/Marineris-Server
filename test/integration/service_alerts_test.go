@@ -5,6 +5,7 @@ package integration
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -85,8 +86,14 @@ func servicesThatStopAreAlerts(t *testing.T, a *api) {
 	time.Sleep(3 * time.Second)
 	docker(t, "start", "marineris")
 	waitFor(t, "Marineris to answer again", time.Minute, func() error {
-		if code, _, raw := a.do("GET", "/api/alerts", nil); code != 200 {
-			return fmt.Errorf("HTTP %d: %s", code, raw)
+		// Not a.do, which ends the test while the port is closed.
+		res, err := (&http.Client{Timeout: 5 * time.Second}).Get(localURL + "/api/health")
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			return fmt.Errorf("HTTP %d", res.StatusCode)
 		}
 		return nil
 	})
