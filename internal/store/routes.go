@@ -428,6 +428,9 @@ func (s *Store) RenameStack(ctx context.Context, read, st *Stack, follow func(co
 		if err := renameInHistory(ctx, tx, oldName, st.Name); err != nil {
 			return err
 		}
+		if err := moveLeftOut(ctx, tx, oldName, st.Name); err != nil {
+			return err
+		}
 		rerouted, err = s.reroute(ctx, tx, follow)
 		return err
 	})
@@ -473,6 +476,9 @@ func (s *Store) DeleteStack(ctx context.Context, name string) error {
 		}
 		if n, err := res.RowsAffected(); err != nil || n == 0 {
 			return cmp.Or(err, ErrNotFound)
+		}
+		if err := moveLeftOut(ctx, tx, name, ""); err != nil {
+			return err
 		}
 		return leaveInHistory(ctx, tx, name)
 	})

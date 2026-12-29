@@ -17,8 +17,15 @@ import (
 	"github.com/photonring/marineris-server/internal/store"
 )
 
-// Stopped is the type of the Alert of a service that ended by itself.
-const Stopped = "service_stopped"
+// The types of the Alert of a service.
+const (
+	// Stopped: it ended by itself.
+	Stopped = "service_stopped"
+	// Restarting: it ends again and again.
+	Restarting = "service_restarting"
+	// Unhealthy: it runs, and its health check fails.
+	Unhealthy = "service_unhealthy"
+)
 
 // Name is a service of a Compose project, or a container that has none, with an
 // empty Stack.
@@ -46,6 +53,18 @@ func nameOf(c docker.Container) Name {
 		return Name{c.Stack, c.Service}
 	}
 	return Name{Name: c.Name}
+}
+
+// Names are the services of these containers, in order, without Marineris's own.
+func Names(containers []docker.Container) []Name {
+	var out []Name
+	for _, c := range containers {
+		if !c.System && !c.Helper {
+			out = append(out, nameOf(c))
+		}
+	}
+	slices.SortFunc(out, func(a, b Name) int { return strings.Compare(a.String(), b.String()) })
+	return slices.Compact(out)
 }
 
 // Tracker follows the containers, from Docker's events and its list of them: the
@@ -221,8 +240,8 @@ func (t *Tracker) Rename(from, to string) {
 //
 // A service that is down is only told once it has been for long enough. Until then,
 // and until one that is back has run for long enough, it is Unread: its Alert stays
-// as it is, and none opens.
-func (t *Tracker) Round(at time.Time, containers []docker.Container, updating map[string]bool) []alerts.Finding {
+// as it is, and none opens. What is of a type that is not watched is not wrong.
+func (t *Tracker) Round(at time.Time, containers []docker.Container, updating map[string]bool, watches func(alertType string) bool) []alerts.Finding {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	busy := t.changed
@@ -243,6 +262,9 @@ func (t *Tracker) Round(at time.Time, containers []docker.Container, updating ma
 		n, l := nameOf(c), t.life(c.ID)
 		seen[n] = c.Stack
 		f := t.judge(l, at, c)
+		if f.Level != "" && !watches(f.Type) {
+			f = alerts.Finding{}
+		}
 		if busy[c.Stack] {
 			f = alerts.Finding{Unread: true}
 			if l.end != nil {

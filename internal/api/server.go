@@ -236,6 +236,11 @@ type Server struct {
 
 	// alerts has the Alerts; watch gives it what is wrong at each round.
 	alerts *alerts.Keeper
+	// alertsMu keeps a round and a change of the Alert settings apart, so that what
+	// was turned off does not open again (judge). It is taken last.
+	alertsMu sync.Mutex
+	// memory follows the memory for watch (watch_memory.go).
+	memory memoryWatch
 	// components looks after Marineris's own components (watch_components.go).
 	components componentWatch
 	// failuresMu orders the readings of the Automatic updates that failed with

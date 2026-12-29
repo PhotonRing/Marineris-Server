@@ -24,6 +24,7 @@ GET    /api/account/authelia-passkeys             authed  user   both
 GET    /api/account/passkeys                      authed  user   both
 GET    /api/alerts                                authed  admin  both
 GET    /api/alerts/history                        authed  admin  both
+GET    /api/alerts/settings                       authed  admin  both
 GET    /api/audit                                 authed  admin  both
 GET    /api/auth/session                          authed  user   both
 GET    /api/branding/{asset}                      public  anyone both
@@ -152,6 +153,7 @@ POST   /marineris-link/api/read                   ticket  anyone edge
 POST   /marineris-link/api/totp                   ticket  anyone edge
 POST   /marineris-passkey/api/begin               ticket  anyone edge
 POST   /marineris-passkey/api/finish              ticket  anyone edge
+PUT    /api/alerts/settings                       stepup  admin  both
 PUT    /api/branding                              stepup  admin  both
 PUT    /api/branding/{asset}                      stepup  admin  both
 PUT    /api/config/authelia/settings              stepup  proxy  both

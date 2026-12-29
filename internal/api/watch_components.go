@@ -50,7 +50,7 @@ func (s *Server) watchComponents(ctx context.Context, taken measurements.Taken) 
 		if ctx.Err() != nil {
 			return // Marineris is stopping: no answer means nothing
 		}
-		s.tell(ctx, s.alerts.Round(ctx, taken.At, alerts.Found{kindComponent: found}))
+		s.judge(ctx, taken.At, alerts.Found{kindComponent: found})
 	})
 }
 
