@@ -153,6 +153,7 @@ POST   /marineris-link/api/read                   ticket  anyone edge
 POST   /marineris-link/api/totp                   ticket  anyone edge
 POST   /marineris-passkey/api/begin               ticket  anyone edge
 POST   /marineris-passkey/api/finish              ticket  anyone edge
+PUT    /api/account/alert-emails                  authed  admin  both
 PUT    /api/alerts/settings                       stepup  admin  both
 PUT    /api/branding                              stepup  admin  both
 PUT    /api/branding/{asset}                      stepup  admin  both

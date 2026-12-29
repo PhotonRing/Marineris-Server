@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -64,6 +65,18 @@ func TestTheEventsOfDockerAreFollowed(t *testing.T) {
 		if got[4+i] != want {
 			t.Errorf("event %d: %+v, want %+v", i, got[4+i], want)
 		}
+	}
+
+	// Docker says which ends it follows with a start: the last of a restart policy
+	// that gives up is not one.
+	var again []bool
+	for _, e := range got {
+		if strings.HasPrefix(e.ID, "201d6bf2e771") && e.Action == EventDie {
+			again = append(again, e.Restarting)
+		}
+	}
+	if !slices.Equal(again, []bool{true, true, false}) {
+		t.Errorf("restarting: %v", again)
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())

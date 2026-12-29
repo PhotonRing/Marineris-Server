@@ -5,14 +5,37 @@ package integration
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
+// alertsAbout are the open Alerts that name a stack, each as "level message".
+func alertsAbout(t *testing.T, a *api, stack string) []string {
+	t.Helper()
+	_, _, raw := a.do("GET", "/api/alerts", nil)
+	var page struct {
+		Alerts []struct{ Level, Message string }
+	}
+	if err := json.Unmarshal(raw, &page); err != nil {
+		t.Fatalf("%v: %s", err, raw)
+	}
+	var out []string
+	for _, one := range page.Alerts {
+		if strings.Contains(one.Message, stack) {
+			out = append(out, one.Level+" "+one.Message)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // servicesThatStopAreAlerts ends services in several ways: only the one that
 // crashes is an Alert, also when the socket proxy has cut the stream of Docker's
-// events meanwhile, and until it runs again.
+// events meanwhile, and until it runs again. What ends while Marineris is stopped is
+// one too, unless Marineris saw it stopped on request before.
 func servicesThatStopAreAlerts(t *testing.T, a *api) {
 	const stack = "it-alerts"
 	t.Cleanup(func() { _, _, _ = a.do("DELETE", "/api/stacks/"+stack+"?volumes=true", nil) })
@@ -26,27 +49,10 @@ func servicesThatStopAreAlerts(t *testing.T, a *api) {
 		service("ui", "sleep 1000") +
 		service("task", "sleep 5")})
 	a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
-	alerts := func() string {
-		t.Helper()
-		_, _, raw := a.do("GET", "/api/alerts", nil)
-		var page struct {
-			Alerts []struct{ Level, Message string }
-		}
-		if err := json.Unmarshal(raw, &page); err != nil {
-			t.Fatalf("%v: %s", err, raw)
-		}
-		var out []string
-		for _, one := range page.Alerts {
-			if strings.Contains(one.Message, stack) {
-				out = append(out, one.Level+" "+one.Message)
-			}
-		}
-		return strings.Join(out, "\n")
-	}
 	want := func(what, alert string) {
 		t.Helper()
 		waitFor(t, what, time.Minute, func() error {
-			if got := alerts(); got != alert {
+			if got := strings.Join(alertsAbout(t, a, stack), "\n"); got != alert {
 				return fmt.Errorf("the Alerts are %q", got)
 			}
 			return nil
@@ -69,4 +75,67 @@ func servicesThatStopAreAlerts(t *testing.T, a *api) {
 
 	docker(t, "start", stack+"-crashes-1")
 	want("the end of the Alert", "")
+
+	// Marineris starts again: what ended meanwhile was seen running before.
+	docker(t, "exec", stack+"-crashes-1", "rm", "-f", "/tmp/crash")
+	docker(t, "start", stack+"-stopped-1", stack+"-killed-1")
+	time.Sleep(15 * time.Second) // a round sees them
+	docker(t, "stop", stack+"-stopped-1")
+	docker(t, "stop", "marineris")
+	docker(t, "exec", stack+"-crashes-1", "touch", "/tmp/crash")
+	time.Sleep(3 * time.Second)
+	docker(t, "start", "marineris")
+	waitFor(t, "Marineris to answer again", time.Minute, func() error {
+		// Not a.do, which ends the test while the port is closed.
+		res, err := (&http.Client{Timeout: 5 * time.Second}).Get(localURL + "/api/health")
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			return fmt.Errorf("HTTP %d", res.StatusCode)
+		}
+		return nil
+	})
+	lost := `critical The service "crashes" of "` + stack + `" no longer runs. It ended with exit code 3 while Marineris was not watching: nobody saw why.`
+	want("the Alert of the crash that nobody saw", lost)
+	time.Sleep(15 * time.Second) // the other ended before it
+	want("still that one alone", lost)
+	docker(t, "start", stack+"-crashes-1")
+	want("the end of that Alert", "")
+}
+
+// servicesInTroubleAreAlerts runs services that restart in a loop, are unhealthy or
+// exhaust their memory, as Docker does it.
+func servicesInTroubleAreAlerts(t *testing.T, a *api) {
+	const stack = "it-troubles"
+	t.Cleanup(func() { _, _, _ = a.do("DELETE", "/api/stacks/"+stack+"?volumes=true", nil) })
+	a.must("POST", "/api/stacks", map[string]any{"name": stack, "compose": `services:
+  loops:
+    image: busybox:1.37.0
+    command: [sh, -c, "sleep 1; exit 0"]
+    restart: always
+  sick:
+    image: busybox:1.37.0
+    command: [sleep, "1000"]
+    stop_grace_period: 1s
+    healthcheck: {test: [CMD, "false"], interval: 1s, retries: 1}
+  hungry:
+    image: busybox:1.37.0
+    command: [sh, -c, "sleep 15; tail /dev/zero"]
+    mem_limit: 12m
+    memswap_limit: 12m
+`})
+	a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
+	want := []string{
+		`critical The service "hungry" of "` + stack + `" stopped by itself, with exit code 137, out of memory.`,
+		`critical The service "loops" of "` + stack + `" restarts in a loop. It last ended with exit code 0.`,
+		`warning The service "sick" of "` + stack + `" runs, but its health check fails.`,
+	}
+	waitFor(t, "the three Alerts", 90*time.Second, func() error {
+		if got := alertsAbout(t, a, stack); !slices.Equal(got, want) {
+			return fmt.Errorf("the Alerts are %q", got)
+		}
+		return nil
+	})
 }

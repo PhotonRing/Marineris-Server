@@ -522,6 +522,7 @@ networks:
 
 	// --- Alerts of the services --------------------------------------------
 	part("service-alerts", func(t *testing.T) { servicesThatStopAreAlerts(t, a) })
+	part("service-troubles", func(t *testing.T) { servicesInTroubleAreAlerts(t, a) })
 
 	// --- Volumes without a name keep their data ----------------------------
 	part("unnamed-volumes", func(t *testing.T) { unnamedVolumesAreKept(t, a) })

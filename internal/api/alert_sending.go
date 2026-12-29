@@ -12,6 +12,7 @@ import (
 	"github.com/photonring/marineris-server/internal/alerts"
 	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/message"
+	"github.com/photonring/marineris-server/internal/services"
 	"github.com/photonring/marineris-server/internal/store"
 )
 
@@ -208,11 +209,23 @@ func alertValue(a store.Alert) string {
 		}
 		return "ends on " + a.Figures.Ends.Format("2 January 2006")
 	case kindService:
-		if a.Figures.ExitCode != 0 {
-			return fmt.Sprintf("exit code %d", a.Figures.ExitCode)
+		if a.Type != services.Unhealthy {
+			return exitValue(a.Figures)
 		}
 	}
 	return ""
+}
+
+// exitValue is how a container ended.
+func exitValue(f store.AlertFigures) string {
+	value := fmt.Sprintf("exit code %d", f.ExitCode)
+	if f.OutOfMemory {
+		value += ", out of memory"
+	}
+	if f.Unseen {
+		value += ", nobody saw why"
+	}
+	return value
 }
 
 // handleAlertEmails is the choice of an Administrator to get the Alerts by e-mail.

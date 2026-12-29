@@ -278,6 +278,9 @@ func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, err
 	if f.inspectErr != nil {
 		return nil, f.inspectErr
 	}
+	if d := f.counters.inspect(f.engine.list(), ref); d != nil {
+		return d, nil
+	}
 	if d, own, err := f.engine.inspect(ref); own {
 		return d, err
 	}

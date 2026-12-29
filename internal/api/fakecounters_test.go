@@ -20,6 +20,8 @@ type fakeCounters struct {
 	// more are containers of the test's own.
 	more []docker.Container
 	uses map[string]docker.Usage
+	// exits are the exit codes of the containers that ended, by ID.
+	exits map[string]int
 	// now is the time of the round under way, which the answers have.
 	now time.Time
 	// onAsk, when set, is called each time a container is asked, by the round
@@ -31,6 +33,29 @@ func (f *fakeCounters) list() []docker.Container {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.more)
+}
+
+// exited has a container of any source end with this code, for who inspects it.
+func (f *fakeCounters) exited(id string, code int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.exits == nil {
+		f.exits = map[string]int{}
+	}
+	f.exits[id] = code
+}
+
+// inspect returns a container of the test's own, or one that exited has.
+func (f *fakeCounters) inspect(all []docker.Container, id string) *docker.Detail {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	code, ended := f.exits[id]
+	for _, c := range append(all, f.more...) {
+		if c.ID == id && (ended || slices.ContainsFunc(f.more, func(o docker.Container) bool { return o.ID == id })) {
+			return &docker.Detail{Container: c, ExitCode: code}
+		}
+	}
+	return nil
 }
 
 func (f *fakeDocker) Usage(ctx context.Context, id string) (docker.Usage, error) {

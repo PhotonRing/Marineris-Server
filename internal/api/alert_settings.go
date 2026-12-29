@@ -25,7 +25,7 @@ type alertType struct {
 
 // alertTypes are all of them, in the order of the page.
 var alertTypes = []alertType{
-	{alertServiceStopped, "Service stopped", "A service ended by itself with an error, and is still down two minutes later."},
+	{services.Stopped, "Service stopped", "A service ended by itself with an error, and is still down two minutes later."},
 	{services.Looping, "Service restarting in a loop", "A service ended by itself three times within ten minutes."},
 	{services.Unhealthy, "Service unhealthy", "The health check of a service has failed for two minutes."},
 	{alertDiskFull, "Disk nearly full", "A disk reaches the threshold."},

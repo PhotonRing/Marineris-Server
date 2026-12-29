@@ -58,6 +58,10 @@ type AlertFigures struct {
 	Reason string `json:"reason,omitempty"`
 	// ExitCode is that of a container that ended.
 	ExitCode int `json:"exit_code,omitempty"`
+	// OutOfMemory: it ended because its memory was exhausted.
+	OutOfMemory bool `json:"out_of_memory,omitempty"`
+	// Unseen: it ended while nobody watched, so why is not known.
+	Unseen bool `json:"unseen,omitempty"`
 	// Ends is the end of a certificate, in UTC; Expired once it has passed.
 	Ends    time.Time `json:"ends,omitzero"`
 	Expired bool      `json:"expired,omitempty"`

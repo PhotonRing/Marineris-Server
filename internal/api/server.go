@@ -324,7 +324,7 @@ func New(d Deps) *Server {
 	s.detections = newDetectionCache()
 	s.alerts = alerts.New(d.Store, d.Log)
 	s.outbox = alerts.NewOutbox(d.Store, s.alerts, sentAfter, d.Log)
-	s.services = services.New(d.Log, d.Config.AlertGrace)
+	s.services = services.New(d.Log, d.Docker, d.Store, d.Config.AlertGrace)
 	s.components.wait = componentWait
 	s.certificates.checked = make(chan certificateCheck, 1)
 	if d.Measurements != nil {
