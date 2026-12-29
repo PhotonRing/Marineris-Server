@@ -17,6 +17,7 @@ import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from '
 import { askRegistry, checkState, imageToRun, isPinned, refusedSchedule, scheduleText } from './updatecheck.js';
 import { MEMORY_TOTAL, DISKS, PROCESSORS } from './usage.js';
 import { isUpdating } from '../lib/stackupdate.js';
+import { webhookRoutes } from './webhooks.js';
 import { sharedText, titleError, visibleTextError } from '../lib/titles.js';
 
 const BIND_ROOTS = ['/srv', '/mnt', '/media'];
@@ -1356,6 +1357,7 @@ const routes = [
   ['GET', '/api/config/summary', () => ok(configSummary())],
   ['GET', '/api/config/authelia/settings', () => ok({ settings: db.authelia, limits: AUTHELIA_LIMITS })],
   ['PUT', '/api/config/authelia/settings', (p, b) => saveAuthelia(b)],
+  ...webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newID: () => nextId++ }),
   ...emailRoutes({ db, ok, fail, notFound, audit, applied }),
   ...shield.routes,
   ...oidc.routes,
