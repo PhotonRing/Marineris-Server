@@ -52,6 +52,17 @@ export function formatAddressError(format, address) {
   return '';
 }
 
+// Like Hosts.Place (internal/outbound): the kind of an address, or why not.
+export function placeOf(db, address, local, { routesRefused = false } = {}) {
+  const host = new URL(address).hostname;
+  if (host === db.settings.ui_host || db.domains.some((d) => host === `${db.settings.auth_subdomain}.${d.name}`)) return { wrong: 'must not be on the host of the web interface or of a sign-in portal' };
+  const routes = db.routes.filter((r) => r.host === host);
+  if (routesRefused && routes.length) return { wrong: 'must not be on a route of this server, which stops with it' };
+  const served = /^https:\/\/[^/:?]+(:443)?([/?]|$)/.test(address) && routes.some((r) => r.enabled);
+  if (local && served) return { wrong: 'is on a route of this server, which is not reached through the local network' };
+  return { place: local ? 'local' : served ? 'route' : 'internet' };
+}
+
 export function webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newID }) {
   db.webhooks ??= [];
   // Address and token stay in the page, as they stay in the real server.
@@ -62,15 +73,6 @@ export function webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newI
   const isOwner = () => !!db.session?.rights?.owner;
   const onlyOwner = () => ({ err: fail(403, 'not_allowed', 'only the Owner adds or changes a webhook on the local network') });
   const routesOf = (address) => db.routes.filter((r) => r.host === new URL(address).hostname);
-
-  // Like Hosts.Place (internal/outbound): the kind of an address, or why not.
-  function placeOf(address, local) {
-    const host = new URL(address).hostname;
-    if (host === db.settings.ui_host || db.domains.some((d) => host === `${db.settings.auth_subdomain}.${d.name}`)) return { wrong: 'must not be on the host of the web interface or of a sign-in portal' };
-    const served = /^https:\/\/[^/:?]+(:443)?([/?]|$)/.test(address) && routesOf(address).some((r) => r.enabled);
-    if (local && served) return { wrong: 'is on a route of this server, which is not reached through the local network' };
-    return { place: local ? 'local' : served ? 'route' : 'internet' };
-  }
 
   // Why a test is not sent, by the route it goes to; '' when it is.
   function refusal(w) {
@@ -93,7 +95,7 @@ export function webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newI
     const local = b.local ?? wasLocal;
     if ((local || wasLocal) && !isOwner()) return onlyOwner();
     if (b.address !== undefined) next.address = b.address.trim();
-    const kind = () => (b.address === undefined && local === wasLocal ? {} : placeOf(next.address, local));
+    const kind = () => (b.address === undefined && local === wasLocal ? {} : placeOf(db, next.address, local));
     const malformed = local ? localAddressError(next.address) : addressError(next.address);
     const { place = saved.place, wrong } = malformed ? { wrong: malformed } : kind();
     next.place = place;

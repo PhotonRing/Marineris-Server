@@ -4,6 +4,7 @@
   import { formOf, serviceOptions, settingsBody, thresholdHelp, thresholds } from '../lib/alertsettings.js';
   import { formError } from '../lib/formerror.svelte.js';
   import { toast } from '../lib/state.svelte.js';
+  import Heartbeat from './Heartbeat.svelte';
   import MultiSelect from './MultiSelect.svelte';
 
   const path = '/api/alerts/settings';
@@ -91,6 +92,9 @@
 {:else}
   <p class="muted">Loading…</p>
 {/if}
+
+<!-- Apart from the form: its address is saved and called by itself. -->
+<div class="mt"><Heartbeat /></div>
 
 <style>
   .types {

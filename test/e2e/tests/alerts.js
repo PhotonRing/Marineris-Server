@@ -182,3 +182,26 @@ export async function alertSettingsOnThePage(page) {
   await expect(form.getByRole('list', { name: 'Chosen: Services left out' })).toContainText('db of wiki');
   await page.unrouteAll();
 }
+
+// The Heartbeat of a real server: an address is judged there, and how the calls
+// went is shown (made-up answers).
+export async function heartbeatOnThePage(page) {
+  await page.goto('/alerts/settings');
+  const beat = page.getByRole('region', { name: 'Heartbeat' });
+  await expect(beat.getByText('Off', { exact: true })).toBeVisible();
+  await beat.getByRole('textbox').fill('https://127.0.0.1/s3cret');
+  await beat.getByRole('button', { name: 'Save and call' }).click();
+  await expect(beat.getByRole('alert').filter({ hasText: 'must be on the internet: not this server nor a local network' })).toBeVisible();
+
+  const answer = { on: true, scheme: 'https', host: 'hc-ping.com', place: 'internet', last_success_at: null, last_failure: { at: new Date().toISOString(), status: 404 }, watching: false };
+  await page.route('**/api/alerts/heartbeat', (r) => r.fulfill({ json: answer }));
+  await page.reload();
+  await expect(beat).toContainText('https://hc-ping.com');
+  await expect(beat).toContainText(/Last success\s*never/);
+  await expect(beat).toContainText(/Last failure\s*just now: HTTP 404/);
+  await expect(beat).toContainText('No call is made for now: Marineris has not finished checking the server in the last two minutes.');
+  Object.assign(answer, { scheme: '', host: '', watching: true });
+  await page.reload();
+  await expect(beat).toContainText('Nothing is called: enter the address again.');
+  await page.unrouteAll();
+}

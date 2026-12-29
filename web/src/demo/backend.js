@@ -18,6 +18,7 @@ import { askRegistry, checkState, imageToRun, isPinned, refusedSchedule, schedul
 import { MEMORY_TOTAL, DISKS, PROCESSORS } from './usage.js';
 import { isUpdating } from '../lib/stackupdate.js';
 import { alertSettings } from './alertsettings.js';
+import { heartbeatRoutes } from './heartbeat.js';
 import { webhookRoutes } from './webhooks.js';
 import { sharedText, titleError, visibleTextError } from '../lib/titles.js';
 
@@ -1447,6 +1448,7 @@ const routes = [
   ['GET', '/api/config/authelia/settings', () => ok({ settings: db.authelia, limits: AUTHELIA_LIMITS })],
   ['PUT', '/api/config/authelia/settings', (p, b) => saveAuthelia(b)],
   ...alerting.routes,
+  ...heartbeatRoutes({ db, ok, fail, notFound, audit, unconfirmed }),
   ...webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newID: () => nextId++ }),
   ...emailRoutes({ db, ok, fail, notFound, audit, applied }),
   ...shield.routes,
