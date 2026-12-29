@@ -3,7 +3,7 @@
   import { untrack } from 'svelte';
   import { post, put } from '../lib/api.js';
   import { formError } from '../lib/formerror.svelte.js';
-  import { webhookBody } from '../lib/webhooks.js';
+  import { hints, webhookBody } from '../lib/webhooks.js';
   import Modal from './Modal.svelte';
 
   // webhook: the one to change; none adds one. onsaved receives the answer, and
@@ -15,6 +15,9 @@
   const error = formError();
   let form = $state(untrack(() => ({ name: webhook?.name ?? '', format: webhook?.format ?? formats[0].id, address: '', token: '', removeToken: false })));
   let kept = $derived(!!webhook?.host); // it has an address, which stays unless another is typed
+  let tokens = $derived(formats.find((f) => f.id === form.format)?.token ?? 'optional');
+  let hint = $derived(hints(form.format));
+  let removing = $derived(form.removeToken && tokens === 'optional');
   let addressChanges = $derived(!kept || !!form.address.trim());
 
   async function save(e) {
@@ -22,7 +25,7 @@
     busy = true;
     error.clear();
     try {
-      const body = webhookBody($state.snapshot(form), webhook);
+      const body = webhookBody($state.snapshot(form), webhook, tokens);
       const answer = webhook ? await put(`/api/webhooks/${webhook.id}`, body) : await post('/api/webhooks', body);
       await onsaved(answer, !webhook);
       open = false;
@@ -44,7 +47,7 @@
     {#if error.general}<div class="alert error" role="alert">{error.general}</div>{/if}
     <div class="field">
       <label for="wh-name">Name</label>
-      <input id="wh-name" bind:value={form.name} maxlength="64" autocomplete="off" placeholder="My script" aria-invalid={!!error.of('name')} aria-describedby="wh-name-error" />
+      <input id="wh-name" bind:value={form.name} maxlength="64" autocomplete="off" placeholder="My phone" aria-invalid={!!error.of('name')} aria-describedby="wh-name-error" />
       {@render refusal('name')}
     </div>
     <div class="field">
@@ -56,22 +59,26 @@
     </div>
     <div class="field">
       <label for="wh-address">Address</label>
-      <input id="wh-address" type="url" bind:value={form.address} autocomplete="off" spellcheck="false" placeholder={kept ? `${webhook.scheme}://${webhook.host}/…` : 'https://hooks.example.com/path'} aria-invalid={!!error.of('address')} aria-describedby="wh-address-help wh-address-error" />
-      <div class="help" id="wh-address-help">{kept ? 'Leave empty to keep the current one.' : 'HTTPS, to a server on the internet.'}</div>
+      <input id="wh-address" type="url" bind:value={form.address} autocomplete="off" spellcheck="false" placeholder={kept ? `${webhook.scheme}://${webhook.host}/…` : hint.placeholder} aria-invalid={!!error.of('address')} aria-describedby="wh-address-help wh-address-error" />
+      <div class="help" id="wh-address-help">{hint.address} {kept ? 'Leave empty to keep the current one.' : 'HTTPS, to a server on the internet.'}</div>
       {@render refusal('address')}
     </div>
-    <div class="field">
-      <label for="wh-token">Token (optional)</label>
-      <input id="wh-token" type="password" bind:value={form.token} autocomplete="new-password" spellcheck="false" disabled={form.removeToken} aria-invalid={!!error.of('token')} aria-describedby="wh-token-help wh-token-error" />
-      <div class="help" id="wh-token-help">
-        {#if webhook?.token_set}{addressChanges ? 'Enter it again: the address changes.' : 'Leave empty to keep the current one. Changing the address asks for it again.'}
-        {:else}Sent with each message, as “Authorization: Bearer”.{/if}
+    {#if tokens !== 'none'}
+      <div class="field">
+        <label for="wh-token">Token{tokens === 'optional' ? ' (optional)' : ''}</label>
+        <input id="wh-token" type="password" bind:value={form.token} autocomplete="new-password" spellcheck="false" disabled={removing} aria-invalid={!!error.of('token')} aria-describedby="wh-token-help wh-token-error" />
+        <div class="help" id="wh-token-help">
+          {hint.token}
+          {#if webhook?.token_set}{addressChanges ? 'Enter it again: the address changes.' : 'Leave empty to keep the current one. Changing the address asks for it again.'}{/if}
+        </div>
+        {@render refusal('token')}
+        {#if webhook?.token_set && tokens === 'optional'}
+          <label class="check"><input type="checkbox" bind:checked={form.removeToken} />Remove the token</label>
+        {/if}
       </div>
-      {@render refusal('token')}
-      {#if webhook?.token_set}
-        <label class="check"><input type="checkbox" bind:checked={form.removeToken} />Remove the token</label>
-      {/if}
-    </div>
+    {:else if webhook?.token_set}
+      <p class="small muted">This format has no token: the current one is removed.</p>
+    {/if}
   </form>
   {#snippet actions()}
     <button type="button" onclick={() => (open = false)}>Cancel</button>

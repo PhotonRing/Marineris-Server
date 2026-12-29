@@ -1,8 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"strings"
@@ -106,6 +108,94 @@ func TestAWebhookIsTestedWithTheGenericFormat(t *testing.T) {
 	at, err := time.Parse(time.RFC3339, fmt.Sprint(list[0]["last_success_at"]))
 	if err != nil || at.Before(before) || time.Since(at) > time.Minute {
 		t.Errorf("last success: %v %v", list[0]["last_success_at"], err)
+	}
+}
+
+// Through the page: each app gets its test where it takes it, with its token.
+func TestAWebhookIsTestedInTheFormatOfItsApp(t *testing.T) {
+	t.Parallel()
+	e := usersEnv(t)
+	bob := e.signedIn("bob")
+	offered := map[string]string{}
+	for _, f := range mustDo(t, bob, "GET", webhooksPath, nil).Body["formats"].([]any) {
+		f := f.(map[string]any)
+		offered[f["id"].(string)] = f["token"].(string)
+	}
+	if want := (map[string]string{"ntfy": "optional", "gotify": "required", "discord": "none", "generic": "optional"}); !maps.Equal(offered, want) {
+		t.Errorf("offered: %v", offered)
+	}
+	for format, tc := range map[string]struct{ path, token, uri, authorization, key string }{
+		"ntfy":    {"/s3cret-topic", webhookToken, "/", "Bearer " + webhookToken, ""},
+		"gotify":  {"", webhookToken, "/message", "", webhookToken},
+		"discord": {"/api/webhooks/12/s3cret", "", "/api/webhooks/12/s3cret", "", ""},
+	} {
+		body := newWebhook(format, "https://"+receiverHost+tc.path, tc.token)
+		body["format"] = format
+		w := mustDo(t, bob, "POST", webhooksPath, body).Body
+		if r := mustDo(t, bob, "POST", webhookPath(w["id"], "/test"), nil); r.Body["ok"] != true {
+			t.Errorf("%s: %s", format, r.Raw)
+		}
+		got := e.receiver.messages()
+		if len(got) != 1 {
+			t.Fatalf("%s: %d messages", format, len(got))
+		}
+		want, err := os.ReadFile("testdata/webhook-" + format + "-test.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = bytes.ReplaceAll(want, []byte("my-topic"), []byte("s3cret-topic"))
+		m := got[0]
+		if m.Body != strings.TrimSuffix(string(want), "\n") || m.URI != tc.uri || m.Header.Get("Authorization") != tc.authorization || m.Header.Get("X-Gotify-Key") != tc.key {
+			t.Errorf("%s: received %+v\nwant %s", format, m, want)
+		}
+	}
+	if raw := string(mustDo(t, bob, "GET", webhooksPath, nil).Raw); strings.Contains(raw, "s3cret") {
+		t.Errorf("listed: %s", raw)
+	}
+}
+
+func TestAFormatAsksForTheTokenItNeeds(t *testing.T) {
+	t.Parallel()
+	e := usersEnv(t)
+	bob := e.signedIn("bob")
+	const server, topic, discord = "https://" + receiverHost, "https://" + receiverHost + "/topic", "https://" + receiverHost + "/api/webhooks/12/s3cret"
+	body := func(format, address string, token any) map[string]any {
+		b := map[string]any{"name": "App", "format": format}
+		if address != "" {
+			b["address"] = address
+		}
+		if token != nil {
+			b["token"] = token
+		}
+		return b
+	}
+	refused := func(method, path string, b map[string]any, want string) {
+		t.Helper()
+		if r := bob.do(method, path, b); r.Status != 400 || r.Body["error"] != want {
+			t.Errorf("%v: %d %s, want %q", b, r.Status, r.Raw, want)
+		}
+	}
+	refused("POST", webhooksPath, body("gotify", server, nil), "token: is required")
+	refused("POST", webhooksPath, body("gotify", server, " "), "token: is required")
+	refused("POST", webhooksPath, body("discord", discord, webhookToken), "token: this format has none: its address is enough")
+	refused("POST", webhooksPath, body("ntfy", server, nil), "address: must be that of a topic, like https://ntfy.sh/my-topic")
+
+	path := webhookPath(mustDo(t, bob, "POST", webhooksPath, body("gotify", server, webhookToken)).Body["id"], "")
+	refused("PUT", path, body("gotify", "", ""), "token: is required")
+	refused("PUT", path, body("gotify", server+"/push", nil), "token: enter the token again: the address changed")
+	// The address kept is not one of the new format.
+	refused("PUT", path, body("ntfy", "", nil), "address: must be that of a topic, like https://ntfy.sh/my-topic")
+	refused("PUT", path, body("ntfy", topic, nil), "token: enter the token again, or remove it: the address changed")
+
+	// A format without a token forgets the one there was.
+	if r := mustDo(t, bob, "PUT", path, body("discord", discord, nil)); r.Body["token_set"] != false {
+		t.Errorf("changed to Discord: %s", r.Raw)
+	}
+	if a := auditOf(t, e, "webhook.change"); len(a) != 1 || a[0].Details != receiverHost+"; format: gotify → discord; address changed; token removed" {
+		t.Errorf("audited: %+v", a)
+	}
+	if r := mustDo(t, bob, "PUT", path, body("generic", "", nil)); r.Body["token_set"] != false {
+		t.Errorf("the token came back: %s", r.Raw)
 	}
 }
 

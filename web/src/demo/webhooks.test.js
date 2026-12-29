@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addressError } from './webhooks.js';
+import { addressError, formatAddressError } from './webhooks.js';
 
 // The same refusals as TestWebhookAddress (internal/validate).
 test('a webhook goes to HTTPS addresses on the internet', () => {
@@ -20,4 +20,17 @@ test('a webhook goes to HTTPS addresses on the internet', () => {
     ['https://[::1]/in', 'must be on the internet'],
     ['https://localhost/in', 'must be on the internet'],
   ]) assert.ok(addressError(a).startsWith(why), `${a}: ${addressError(a)}`);
+});
+
+// The same as TestTheAddressOfEachFormat (internal/webhooks).
+test('each app has its own kind of address', () => {
+  for (const [format, good, bad] of [
+    ['ntfy', ['/my-topic', ':8443/A_b-1'], ['', '/', '/a/json', '/a/', '/a?auth=x', '/a?', '/a.x', `/${'a'.repeat(65)}`]],
+    ['gotify', ['', '/', '/push', '/push/'], ['/message', '/a/message/', '/?token=a']],
+    ['discord', ['/api/webhooks/123/aB_-9', '/api/v10/webhooks/123/aB', '/api/webhooks/123/aB?thread_id=5'], ['', '/', '/channels/1/2', '/api/webhooks/123', '/api/webhooks/123/a/slack', '/api/webhooks/a/a']],
+    ['generic', ['', '/', '/a/b?c=d'], []],
+  ]) {
+    for (const path of good) assert.equal(formatAddressError(format, `https://h.example.com${path}`), '', `${format}: ${path}`);
+    for (const path of bad) assert.match(formatAddressError(format, `https://h.example.com${path}`), /^must be that of/, `${format}: ${path}`);
+  }
 });
