@@ -146,10 +146,13 @@ func (o *Outbox) Take(ctx context.Context, at time.Time, used []string, to func(
 	wants := func(d string, a store.Alert) bool {
 		return slices.Contains(used, d) && (a.ClosedAt != nil || slices.Contains(to(a), d))
 	}
-	if err := o.remind(ctx, at, used, wants); err != nil {
+	open, err := o.keeper.Open(ctx)
+	if err != nil {
 		o.report(err)
 		return nil
 	}
+	o.redirect(open, to, wants)
+	o.remind(at, used, open, wants)
 	batches, due := map[string]*Batch{}, map[string]bool{}
 	for key, n := range o.news {
 		if o.sending[key.destination] {
@@ -205,13 +208,42 @@ func (n *news) due(at time.Time) bool {
 	return !at.Before(*n.RetryAt) || n.RetryAt.Sub(at) > again[len(again)-1]
 }
 
+// redirect gives what waits for a Destination that an open Alert no longer has,
+// since its level went down or the settings changed, to those it has now. When
+// somebody was told of the Alert, there is nothing to add.
+func (o *Outbox) redirect(open []store.Alert, to func(store.Alert) []string, wants func(string, store.Alert) bool) {
+	for _, a := range open {
+		var since time.Time
+		told, lost := false, false
+		for key, n := range o.news {
+			if key.alert != a.ID {
+				continue
+			}
+			told = told || n.SentAt != nil
+			if n.Event == "" || o.sending[key.destination] || wants(key.destination, a) {
+				continue
+			}
+			if !lost || n.Since.Before(since) {
+				since = n.Since
+			}
+			lost = true
+		}
+		if told || !lost {
+			continue
+		}
+		for _, d := range to(a) {
+			key := newsKey{d, a.ID}
+			if o.news[key] == nil && wants(d, a) {
+				o.news[key] = &news{AlertNews: store.AlertNews{Destination: d, AlertID: a.ID, Event: store.NewsOpened, Since: since}}
+				o.unsaved = true
+			}
+		}
+	}
+}
+
 // remind notes the open Alerts to recall: all those of a Destination, once a day,
 // from a day after the oldest of what it was last told.
-func (o *Outbox) remind(ctx context.Context, at time.Time, used []string, wants func(string, store.Alert) bool) error {
-	open, err := o.keeper.Open(ctx)
-	if err != nil {
-		return err
-	}
+func (o *Outbox) remind(at time.Time, used []string, open []store.Alert, wants func(string, store.Alert) bool) {
 	for _, d := range used {
 		st := o.states[d]
 		if o.sending[d] {
@@ -252,7 +284,6 @@ func (o *Outbox) remind(ctx context.Context, at time.Time, used []string, wants 
 		now := at.UTC()
 		o.state(d).RemindedAt, o.unsaved = &now, true
 	}
-	return nil
 }
 
 // settle forgets how the Destinations that are not used did, and that one fails
