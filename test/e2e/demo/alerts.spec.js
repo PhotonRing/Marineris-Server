@@ -76,7 +76,12 @@ for (const width of [1280, 390]) {
     await expect(page.getByText('192.168.1.35 does not answer (is it turned on?), giving up').first()).toBeVisible();
     await shot(page, 'looping-service-logs');
     await page.getByRole('tab', { name: 'Overview', exact: true }).click();
-    await page.getByRole('button', { name: 'Start', exact: true }).last().click();
+    // It is not stopped: it can be, or restarted.
+    const service = page.locator('.service-panel');
+    await expect(service.getByText('starting', { exact: true })).toBeVisible();
+    await expect(service.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
+    await service.getByRole('button', { name: 'Restart', exact: true }).click();
     await expect(page.getByText('Restarting (1) 25 seconds ago')).toHaveCount(0);
     await page.goto('./#/alerts');
     await expect(scanner).toBeVisible(); // it has to run for five minutes
@@ -116,6 +121,27 @@ for (const width of [1280, 390]) {
       expect(problems).toEqual([]);
     });
   }
+}
+
+for (const width of [1280, 390]) {
+  test(`a container that restarts in a loop is stopped from the list, at ${width} px`, async ({ page }) => {
+    const problems = watch(page);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('./#/stacks');
+    await expect(page.getByRole('link', { name: '2 Alerts, critical', exact: true })).toBeVisible();
+    await page.goto('./#/containers');
+    const row = page.getByRole('row').filter({ hasText: 'documents-scanner-1' });
+    await expect(row).toContainText('restarting');
+    await expect(row.getByRole('button', { name: 'Restart', exact: true })).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
+    await shot(page, 'looping-container');
+    await row.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect(row).toContainText('exited');
+    await expect(row.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+    await page.goto('./#/stacks');
+    await expect(page.getByRole('link', { name: '1 Alert', exact: true })).toBeVisible();
+    expect(problems).toEqual([]);
+  });
 }
 
 test('the disk is as full on its graph as in its Alert', async ({ page }) => {

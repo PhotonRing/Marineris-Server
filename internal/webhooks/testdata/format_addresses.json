@@ -1,0 +1,57 @@
+{
+  "ntfy": {
+    "accepted": [
+      "https://h.example.com/my-topic",
+      "https://h.example.com:8443/A_b-1",
+      "https://h.example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "refused": {
+      "https://h.example.com": "must be that of a topic, like https://ntfy.sh/my-topic",
+      "https://h.example.com/": "must be that of a topic, like https://ntfy.sh/my-topic",
+      "https://h.example.com/a/json": "must be that of a topic, like https://ntfy.sh/my-topic",
+      "https://h.example.com/a/": "must be that of a topic, like https://ntfy.sh/my-topic",
+      "https://h.example.com/a?auth=x": "must be that of a topic, like https://ntfy.sh/my-topic",
+      "https://h.example.com/a?": "must be that of a topic, like https://ntfy.sh/my-topic",
+      "https://h.example.com/a.x": "must be that of a topic, like https://ntfy.sh/my-topic",
+      "https://h.example.com/a%2Fb": "must be that of a topic, like https://ntfy.sh/my-topic",
+      "https://h.example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "must be that of a topic, like https://ntfy.sh/my-topic"
+    }
+  },
+  "gotify": {
+    "accepted": [
+      "https://h.example.com",
+      "https://h.example.com/",
+      "https://h.example.com/push",
+      "https://h.example.com/push/"
+    ],
+    "refused": {
+      "https://h.example.com/message": "must be that of the server, like https://gotify.example.com, without /message",
+      "https://h.example.com/a/message/": "must be that of the server, like https://gotify.example.com, without /message",
+      "https://h.example.com/?token=a": "must be that of the server, like https://gotify.example.com, without /message",
+      "https://h.example.com/message?token=a": "must be that of the server, like https://gotify.example.com, without /message"
+    }
+  },
+  "discord": {
+    "accepted": [
+      "https://h.example.com/api/webhooks/123/aB_-9",
+      "https://h.example.com/api/v10/webhooks/123/aB",
+      "https://h.example.com/api/webhooks/123/aB?thread_id=5"
+    ],
+    "refused": {
+      "https://h.example.com": "must be that of a Discord webhook, like https://discord.com/api/webhooks/123/abc",
+      "https://h.example.com/": "must be that of a Discord webhook, like https://discord.com/api/webhooks/123/abc",
+      "https://h.example.com/channels/1/2": "must be that of a Discord webhook, like https://discord.com/api/webhooks/123/abc",
+      "https://h.example.com/api/webhooks/123": "must be that of a Discord webhook, like https://discord.com/api/webhooks/123/abc",
+      "https://h.example.com/api/webhooks/123/a/slack": "must be that of a Discord webhook, like https://discord.com/api/webhooks/123/abc",
+      "https://h.example.com/api/webhooks/a/a": "must be that of a Discord webhook, like https://discord.com/api/webhooks/123/abc"
+    }
+  },
+  "generic": {
+    "accepted": [
+      "https://h.example.com",
+      "https://h.example.com/",
+      "https://h.example.com/a/b?c=d"
+    ],
+    "refused": {}
+  }
+}

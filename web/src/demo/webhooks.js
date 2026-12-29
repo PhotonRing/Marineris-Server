@@ -1,7 +1,11 @@
 // The webhooks in the static demo: same answers and messages as
 // internal/api/webhooks.go. Nothing is sent: a test always works.
+import { covers, parseAddress } from './crowdsec/addresses.js';
+import { special } from './crowdsec/special.js';
+
 const NAME = /^[\p{L}\p{N}]([\p{L}\p{N} ._()-]{0,62}[\p{L}\p{N}._()-])?$/u;
-const HOST = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
+const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+const LOCAL = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', 'fc00::/7'].map(parseAddress);
 const FORMATS = [
   { id: 'ntfy', name: 'ntfy', token: 'optional' },
   { id: 'gotify', name: 'Gotify', token: 'required' },
@@ -9,38 +13,42 @@ const FORMATS = [
   { id: 'generic', name: 'Generic JSON', token: 'optional' },
 ];
 
-// Like validate.WebhookAddress, except that it takes no IP address.
-export function addressError(address) {
-  if (!address) return 'is required';
-  if (address.length > 2048) return 'is longer than 2048 characters';
-  if (!address.startsWith('https:')) return 'must start with https://';
-  if (address.includes('#')) return 'must not contain a # part';
-  const malformed = 'must be an address like https://hooks.example.com/path';
-  const [, authority] = address.match(/^https:\/\/([^/?]+)[A-Za-z0-9._~:/?[\]@!$&'()*+,;=%-]*$/) ?? [];
-  if (!authority) return malformed;
-  if (authority.includes('@')) return 'must not contain a username or a password';
+// The IP address or the name in an address, or why it is refused: what both kinds
+// of address have in common.
+function hostOf(address, schemes, malformed) {
+  if (!address) return { wrong: 'is required' };
+  if (address.length > 2048) return { wrong: 'is longer than 2048 characters' };
+  if (!schemes.some((s) => address.startsWith(s))) return { wrong: `must start with ${schemes.map((s) => `${s}//`).join(' or ')}` };
+  if (address.includes('#')) return { wrong: 'must not contain a # part' };
+  const [, authority, path] = address.match(/^https?:\/\/([A-Za-z0-9._~:[\]@!$&'()*+,;=%-]+)([A-Za-z0-9._~:/[\]@!$&'()*+,;=%-]*)(\?[A-Za-z0-9._~:/?[\]@!$&'()*+,;=%-]*)?$/) ?? [];
+  if (!authority || /%(?![0-9a-f]{2})/i.test(path)) return { wrong: malformed };
+  if (authority.includes('@')) return { wrong: 'must not contain a username or a password' };
   const [, host, port] = authority.toLowerCase().match(/^(.*?)(?::(\d+))?$/);
-  if (/^(.*\.)?localhost$/.test(host) || /^[\d.]+$/.test(host) || host.startsWith('[')) return 'must be on the internet: not this server nor a local network';
-  if (!HOST.test(host) || port !== undefined && !(+port >= 1 && +port <= 65535)) return malformed;
-  return '';
+  if (port !== undefined && !(+port >= 1 && +port <= 65535)) return { wrong: malformed };
+  const [, v6, zone] = host.match(/^\[([0-9a-f:.]*:[0-9a-f:.]*)(%25.+)?\]$/) ?? [];
+  const ip = parseAddress(v6 ?? host);
+  if (ip) return { ip, zone };
+  if (/^(.*\.)?localhost$/.test(host)) return { localhost: true };
+  const labels = host.split('.');
+  // The browser reads some names of digits alone as an IP address, or not at all.
+  if (host.length > 253 || !labels.every((l) => LABEL.test(l)) || !URL.canParse(address)) return { wrong: malformed };
+  return { labels };
 }
 
-// Like validate.LocalWebhookAddress, for IPv4 only.
+// Like validate.WebhookAddress.
+export function addressError(address) {
+  const malformed = 'must be an address like https://hooks.example.com/path';
+  const { wrong, ip, zone, localhost, labels } = hostOf(address, ['https:'], malformed);
+  if (wrong) return wrong;
+  if (localhost || (ip && (zone || special(ip)))) return 'must be on the internet: not this server nor a local network';
+  return ip || (labels.length > 1 && !/^\d+$/.test(labels.at(-1))) ? '' : malformed;
+}
+
+// Like validate.LocalWebhookAddress.
 export function localAddressError(address) {
-  if (!address) return 'is required';
-  if (address.length > 2048) return 'is longer than 2048 characters';
-  if (!/^https?:/.test(address)) return 'must start with http:// or https://';
-  if (address.includes('#')) return 'must not contain a # part';
-  const malformed = 'must be an address like http://192.168.1.10/path';
-  const [, authority] = address.match(/^https?:\/\/([^/?]+)[A-Za-z0-9._~:/?[\]@!$&'()*+,;=%-]*$/) ?? [];
-  if (!authority) return malformed;
-  if (authority.includes('@')) return 'must not contain a username or a password';
-  const [, host, port] = authority.toLowerCase().match(/^(.*?)(?::(\d+))?$/);
-  const ip = /^\d+(\.\d+){3}$/.test(host);
-  const local = /^(10|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(host);
-  if (/^(.*\.)?localhost$/.test(host) || host.startsWith('[') || (ip && !local)) return 'must be on the local network: not this server nor the internet';
-  if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(host) || (port !== undefined && !(+port >= 1 && +port <= 65535))) return malformed;
-  return '';
+  const { wrong, ip, zone, localhost } = hostOf(address, ['http:', 'https:'], 'must be an address like http://192.168.1.10/path');
+  if (wrong) return wrong;
+  return localhost || (ip && (zone || !LOCAL.some((range) => covers(range, ip)))) ? 'must be on the local network: not this server nor the internet' : '';
 }
 
 // Like Format.CheckAddress (internal/webhooks), for an address that the checks above accept.
