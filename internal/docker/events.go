@@ -28,6 +28,9 @@ type Event struct {
 	At     time.Time
 	// ExitCode is that of an EventDie, Signal the number of an EventKill.
 	ExitCode, Signal int
+	// Restarting is set for an EventDie that Docker follows with a start by itself,
+	// after its restart policy or during a "docker restart".
+	Restarting bool
 }
 
 // Events gives what happens to the containers to each, in order, until the
@@ -60,5 +63,6 @@ func EventOf(m events.Message) Event {
 		n, _ := strconv.Atoi(m.Actor.Attributes[attribute])
 		return n
 	}
-	return Event{ID: m.Actor.ID, Action: string(m.Action), At: time.Unix(0, m.TimeNano).UTC(), ExitCode: number("exitCode"), Signal: number("signal")}
+	return Event{ID: m.Actor.ID, Action: string(m.Action), At: time.Unix(0, m.TimeNano).UTC(), ExitCode: number("exitCode"), Signal: number("signal"),
+		Restarting: m.Actor.Attributes["restarting"] == "true"}
 }

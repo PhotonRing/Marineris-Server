@@ -57,6 +57,24 @@ minutes; so is a container that no stack has. What somebody asked for opens noth
 in Marineris or with `docker stop`, a deployment, an Update. The Alert closes once the service
 has run for five minutes, or is stopped or removed.
 
+Two other problems of a service are Alerts:
+
+- It **restarts in a loop** (critical): it ended three times within ten minutes without being
+  asked to, whatever the exit code. A task that is done, with exit code 0, does not count,
+  unless Docker starts it again by itself. Read its logs, then correct or stop it.
+- It is **unhealthy** (warning): its own health check has failed for two minutes. The Alert
+  closes after five minutes without a failure.
+
+A service has one Alert at a time, which changes when the problem does. "Out of memory" says
+that the container, or one of its processes, was ended for lack of memory: raise its memory
+limit, or find out what uses so much.
+
+Marineris remembers what it last saw of each container. One that ran before Marineris, Docker
+or the server started again, and no longer does two minutes later, is an Alert that says that
+nobody saw why. Exit codes 0, 130 and 143 open nothing: they look like a stop that was asked
+for. So a service without a restart policy that the server's shutdown ended this way stays
+down without an Alert.
+
 Nothing is sent when an Alert opens: there is no e-mail yet.
 
 ## Choosing what opens an Alert

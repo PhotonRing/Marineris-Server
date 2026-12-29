@@ -411,8 +411,8 @@ CREATE TABLE image_checks (
 ALTER TABLE stacks ADD COLUMN former_volumes TEXT NOT NULL DEFAULT '{}';
 `,
 	// 20: alerts (0.2.10). The whole release has this one: it may change until
-	// then. The Alerts, open and closed; the webhooks, with their address and
-	// token sealed together.
+	// then. The Alerts, open and closed; what was last seen of each container that
+	// ran, by ID; the webhooks, with their address and token sealed together.
 	`
 CREATE TABLE alerts (
 	id        TEXT PRIMARY KEY,
@@ -430,6 +430,15 @@ CREATE TABLE alerts (
 	closed_by  TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX alerts_closed ON alerts(closed_at);
+CREATE TABLE container_states (
+	container     TEXT PRIMARY KEY,
+	state         TEXT NOT NULL,
+	-- How it ended; all empty while it runs.
+	exit_code     INTEGER NOT NULL,
+	out_of_memory BOOLEAN NOT NULL,
+	unseen        BOOLEAN NOT NULL,
+	ended_at      TIMESTAMP
+);
 CREATE TABLE webhooks (
 	id              INTEGER PRIMARY KEY,
 	name            TEXT NOT NULL UNIQUE COLLATE NOCASE,
