@@ -30,11 +30,24 @@ for (const width of [1280, 390]) {
       const menu = await page.getByRole('navigation').getByRole('link').allTextContents();
       expect(menu.indexOf('Webhooks')).toBe(menu.indexOf('Settings') - 1);
       await page.getByRole('link', { name: 'Webhooks', exact: true }).click();
+      // Those of the demo: one that gets the Alerts, one that is not used.
+      const [discord, mobile] = [row(page, 'Family Discord'), row(page, 'Mobile')];
+      await expect(discord).toContainText('Not used');
+      await expect(mobile).toContainText('https://ntfy.sh');
+      await expect(mobile).not.toContainText('Not used');
+      await shoot('first');
+      await discord.getByRole('button', { name: 'Send a test' }).click();
+      await expect(discord.getByRole('status')).toHaveText('Test sent: the webhook answered HTTP 204.');
+
+      await mobile.getByRole('button', { name: 'Delete' }).click();
+      await confirmIdentity(page);
+      await expect(mobile).toHaveCount(0);
+      await discord.getByRole('button', { name: 'Delete' }).click();
       await expect(page.getByRole('heading', { name: 'No webhooks yet' })).toBeVisible();
+      await expect(page.locator('.toast')).toHaveCount(0, { timeout: 15000 });
       await shoot('empty');
 
       const form = await add(page, 'Home script', SECRET, 'tk_s3cret');
-      await confirmIdentity(page);
       await expect(form).toBeHidden();
       await expect(page.getByRole('status').filter({ hasText: 'This webhook is not used yet: nothing is sent to it until you choose it as a destination.' })).toBeVisible();
       const line = row(page, 'Home script');
@@ -103,7 +116,7 @@ for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
       const problems = watch(page);
       await page.goto('./#/webhooks');
-      await expect(page.getByRole('heading', { name: 'No webhooks yet' })).toBeVisible();
+      await expect(row(page, 'Mobile')).toBeVisible();
       if (await page.evaluate(() => document.documentElement.dataset.theme) !== theme) await page.getByRole('button', { name: 'Toggle theme' }).click();
       await page.getByRole('button', { name: 'New webhook' }).click();
       const form = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'New webhook' }) });

@@ -38,15 +38,16 @@ for (const width of [1280, 390]) {
 
     // A service left out, by keyboard.
     const services = form.getByRole('combobox', { name: 'Services left out' });
-    await services.fill('documents');
+    await services.fill('scanner');
     await services.press('Enter');
     await services.press('Escape');
     await expect(form.getByRole('list', { name: 'Chosen: Services left out' }).getByRole('listitem')).toHaveCount(1);
-    // Where the Alerts go: e-mail for both at first, though this server has none.
+    // Where the Alerts go: a phone, and e-mail for the critical ones, though this
+    // server has none.
     const chosen = (level) => form.getByRole('list', { name: `Chosen: ${level}` }).getByRole('listitem');
-    await expect(chosen('Critical Alerts')).toHaveText(['E-mail']);
+    await expect(chosen('Critical Alerts')).toHaveText(['E-mail', 'Mobile']);
     await expect(form).toContainText('No e-mail can go out: this server has no Server e-mail.');
-    await form.getByRole('group', { name: 'Warnings' }).getByRole('button', { name: 'Remove E-mail' }).click();
+    await form.getByRole('group', { name: 'Warnings' }).getByRole('button', { name: 'Remove Mobile' }).click();
     await expect(chosen('Warnings')).toHaveCount(0);
     await expect(form.getByRole('combobox', { name: 'Warnings' })).toHaveAttribute('placeholder', 'Web interface only');
     await type('Automatic update failed').uncheck();
@@ -62,7 +63,8 @@ for (const width of [1280, 390]) {
     // Its Alert closed at once, and the history says why.
     await expect(page.getByRole('link', { name: '1 open Alert', exact: true })).toBeVisible();
     await page.getByRole('navigation', { name: 'Alerts' }).getByRole('link', { name: 'History' }).click();
-    await expect(page.locator('tbody tr').first()).toContainText(/Automatic update failed.*documents.*Its type was turned off/s);
+    await expect(page.locator('tbody tr').filter({ hasText: /Automatic update failed.*documents/s })).toContainText('Its type was turned off');
+    await expect(page.locator('tbody tr').filter({ hasText: 'scanner of documents' })).toContainText('The service was left out');
 
     // It is kept, and follows the stack.
     await call(page, 'POST', '/api/stacks/documents/rename', { name: 'papers' });
@@ -71,7 +73,7 @@ for (const width of [1280, 390]) {
     await expect(type('Automatic update failed')).not.toBeChecked();
     await expect(form.getByRole('list', { name: 'Chosen: Services left out' })).toContainText('of papers');
     const [last] = await call(page, 'GET', '/api/audit').then((all) => all.filter((a) => a.action === 'alert.settings'));
-    expect(last.details).toMatch(/^Memory nearly full: on → off; Automatic update failed: on → off; disk threshold: 90 % → 85 %; services left out: none → documents\/.*; warnings sent to: E-mail → web interface only$/);
+    expect(last.details).toMatch(/^Memory nearly full: on → off; Automatic update failed: on → off; disk threshold: 90 % → 85 %; services left out: none → documents\/.*; warnings sent to: Mobile → web interface only$/);
     expect(problems).toEqual([]);
   });
 }
@@ -97,11 +99,12 @@ for (const width of [1280, 390]) {
     await page.goBack();
     const field = (level) => destinations.getByRole('combobox', { name: level });
     const chosen = (level) => destinations.getByRole('list', { name: `Chosen: ${level}` }).getByRole('listitem');
-    for (const level of ['Critical Alerts', 'Warnings']) {
+    const used = { 'Critical Alerts': ['E-mail', 'Mobile'], Warnings: ['Mobile'] };
+    for (const level of Object.keys(used)) {
       await field(level).fill('pho');
       await field(level).press('Enter');
       await field(level).press('Escape');
-      await expect(chosen(level)).toHaveText(['E-mail', 'Phone']);
+      await expect(chosen(level)).toHaveText([...used[level], 'Phone']);
     }
     await page.getByRole('form', { name: 'Alert settings' }).getByRole('button', { name: 'Save' }).click();
     await expect(page.getByText('Alert settings saved')).toBeVisible();
@@ -122,7 +125,7 @@ for (const width of [1280, 390]) {
     await row('Phone').getByRole('button', { name: 'Delete' }).click();
     await expect(row('Phone')).toHaveCount(0);
     await page.goto('./#/alerts/settings');
-    for (const level of ['Critical Alerts', 'Warnings']) await expect(chosen(level)).toHaveText(['E-mail']);
+    for (const level of Object.keys(used)) await expect(chosen(level)).toHaveText(used[level]);
     const [last] = await call(page, 'GET', '/api/audit');
     expect(last.details).toBe('ntfy.sh; no longer a destination of the Alerts');
     expect(problems).toEqual([]);

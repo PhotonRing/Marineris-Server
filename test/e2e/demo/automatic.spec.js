@@ -57,7 +57,7 @@ for (const width of [1280, 390]) {
     await shot(page, 'automatic-pinned');
 
     await page.goto('./#/audit');
-    await expect(page.getByRole('row', { name: /stack\.service\.automatic/ })).toHaveCount(5);
+    await expect(page.getByRole('row', { name: /stack\.service\.automatic/ })).toHaveCount(6);
     expect(problems).toEqual([]);
   });
 

@@ -3,16 +3,18 @@
 import { addressError, localAddressError, placeOf } from './webhooks.js';
 
 export function heartbeatRoutes({ db, ok, fail, notFound, audit, unconfirmed }) {
-  db.heartbeat ??= null; // { address, place }
+  db.heartbeat ??= null; // { address, place, since }, called every minute since then
   const isOwner = () => !!db.session?.rights?.owner;
   const hostOf = ({ address }) => new URL(address).host;
   const onLocal = (place) => place === 'local';
 
+  const lastCall = (since) => new Date(Date.now() - ((Date.now() - since) % 60000)).toISOString();
+
   function view() {
     const off = { on: false, scheme: '', host: '', place: '', last_success_at: null, last_failure: null, watching: true };
     if (!db.heartbeat) return off;
-    const { address, place } = db.heartbeat;
-    return { ...off, on: true, scheme: new URL(address).protocol.slice(0, -1), host: hostOf(db.heartbeat), place, last_success_at: new Date().toISOString() };
+    const { address, place, since } = db.heartbeat;
+    return { ...off, on: true, scheme: new URL(address).protocol.slice(0, -1), host: hostOf(db.heartbeat), place, last_success_at: lastCall(since) };
   }
 
   // Like heartbeatDiff.
@@ -38,7 +40,7 @@ export function heartbeatRoutes({ db, ok, fail, notFound, audit, unconfirmed }) 
       const malformed = local ? localAddressError(address) : addressError(address);
       const { place, wrong } = malformed ? { wrong: malformed } : placeOf(db, address, local, { routesRefused: true });
       if (wrong) return fail(400, 'invalid', `address: ${wrong}`, { field: 'address' });
-      const next = { address, place };
+      const next = { address, place, since: Date.now() - 80 }; // the first call took a moment
       audit('alert.heartbeat', '', changes(db.heartbeat, next));
       db.heartbeat = next;
       return ok({ ...view(), call: { ok: true, status: 200 } });

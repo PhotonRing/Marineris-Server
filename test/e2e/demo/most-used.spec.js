@@ -85,6 +85,9 @@ for (const width of [1280, 390]) {
 }
 
 test('the total of a stack is that of its services', async ({ page }) => {
+  await page.goto('./#/stacks');
+  await expect(page.getByRole('heading', { level: 1, name: 'Stacks' })).toBeVisible();
+  await call(page, 'POST', '/api/stacks/documents/services/scanner/restart'); // it does not run at first
   await page.goto('./#/stacks/documents');
   await expect(total(page)).toContainText('Processor');
   const { services } = await call(page, 'GET', '/api/measurements/services?period=1h');
