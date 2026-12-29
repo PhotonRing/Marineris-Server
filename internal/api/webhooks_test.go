@@ -135,8 +135,8 @@ func TestWhatAWebhookAnswersIsItsStatusOnly(t *testing.T) {
 	}{
 		{"200", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, said) }, true, 200},
 		{"299", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(299) }, true, 299},
-		{"401", func(w http.ResponseWriter, _ *http.Request) { http.Error(w, said, 401) }, false, 401},
-		{"500", func(w http.ResponseWriter, _ *http.Request) { http.Error(w, said, 500) }, false, 500},
+		{"401", func(w http.ResponseWriter, _ *http.Request) { http.Error(w, said, http.StatusUnauthorized) }, false, 401},
+		{"500", func(w http.ResponseWriter, _ *http.Request) { http.Error(w, said, http.StatusInternalServerError) }, false, 500},
 		{"a redirect is not followed", func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "https://"+receiverHost+"/"+said, http.StatusTemporaryRedirect)
 		}, false, 307},
@@ -407,7 +407,7 @@ func TestTheAddressAndTheTokenOfAWebhookAreNeverShown(t *testing.T) {
 	path := webhookPath(id, "")
 	keep(bob.do("POST", path+"/test", nil))
 	e.receiver.answers(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, r.RequestURI+r.Header.Get("Authorization"), 500)
+		http.Error(w, r.RequestURI+r.Header.Get("Authorization"), http.StatusInternalServerError)
 	})
 	keep(bob.do("POST", path+"/test", nil))
 	e.receiver.answers(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
