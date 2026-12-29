@@ -29,7 +29,8 @@ type Event struct {
 	// ExitCode is that of an EventDie, Signal the number of an EventKill.
 	ExitCode, Signal int
 	// Restarting is set for an EventDie that Docker follows with a start by itself,
-	// after its restart policy or during a "docker restart".
+	// after its restart policy or during a "docker restart". Before Docker 29.10,
+	// only Events knows it, and for exit code 0 only.
 	Restarting bool
 }
 
@@ -50,11 +51,30 @@ func (c *Client) Events(ctx context.Context, since time.Time, each func(Event)) 
 	for {
 		select {
 		case m := <-stream.Messages:
-			each(EventOf(m))
+			e := EventOf(m)
+			if e.Action == EventDie && e.ExitCode == 0 && !e.Restarting {
+				e.Restarting = c.startsAgain(ctx, e.ID)
+			}
+			each(e)
 		case err := <-stream.Err:
 			return err
 		}
 	}
+}
+
+// startsAgain tells whether the restart policy of a container that has just ended
+// starts it again. The event says so since Docker 29.10 only. It matters for code 0
+// alone: another one is a failure either way.
+func (c *Client) startsAgain(ctx context.Context, id string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	res, err := c.api.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+	if err != nil || res.Container.State == nil || res.Container.HostConfig == nil {
+		return false // removed since, or not known
+	}
+	policy := res.Container.HostConfig.RestartPolicy
+	// With these policies, one that was stopped on request stays so.
+	return (policy.IsAlways() || policy.IsUnlessStopped()) && (res.Container.State.Restarting || res.Container.State.Running)
 }
 
 // EventOf reads an event as Docker gives it.

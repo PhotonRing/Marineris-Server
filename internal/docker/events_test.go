@@ -92,3 +92,48 @@ func TestTheEventsOfDockerAreFollowed(t *testing.T) {
 		t.Errorf("taken up since %s", since)
 	}
 }
+
+// Before 29.10, Docker does not say in the event that it starts the container
+// again: its policy and its state do.
+func TestAnOlderDockerIsAskedWhetherItStartsAContainerAgain(t *testing.T) {
+	inspected := map[string]string{
+		"loops":   `{"HostConfig": {"RestartPolicy": {"Name": "always"}}, "State": {"Status": "restarting", "Running": true, "Restarting": true}}`,
+		"back":    `{"HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}}, "State": {"Status": "running", "Running": true}}`,
+		"stopped": `{"HostConfig": {"RestartPolicy": {"Name": "always"}}, "State": {"Status": "exited"}}`,
+		"task":    `{"HostConfig": {"RestartPolicy": {"Name": "no"}}, "State": {"Status": "exited"}}`,
+		"run":     `{"HostConfig": {"RestartPolicy": {"Name": "on-failure"}}, "State": {"Status": "running", "Running": true}}`,
+	}
+	ids := []string{"loops", "back", "stopped", "task", "run", "removed"}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Api-Version", "1.44")
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/events") {
+			for _, id := range ids {
+				_, _ = io.WriteString(w, `{"Type": "container", "Action": "die", "Actor": {"ID": "`+id+`", "Attributes": {"exitCode": "0"}}, "timeNano": 1}`+"\n")
+			}
+			return
+		}
+		for id, answer := range inspected {
+			if strings.HasSuffix(r.URL.Path, "/containers/"+id+"/json") {
+				_, _ = io.WriteString(w, answer)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"message": "No such container"}`)
+	}))
+	defer srv.Close()
+	c, err := New("tcp://"+srv.Listener.Addr().String(), "marineris-apps", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var again []string
+	_ = c.Events(t.Context(), time.Time{}, func(e Event) {
+		if e.Restarting {
+			again = append(again, e.ID)
+		}
+	})
+	if !slices.Equal(again, []string{"loops", "back"}) {
+		t.Errorf("started again: %v", again)
+	}
+}
