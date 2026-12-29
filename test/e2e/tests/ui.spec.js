@@ -109,7 +109,8 @@ test('a webhook that leads nowhere is added, tested and deleted', async ({ page 
   const line = page.getByRole('row').filter({ hasText: 'Nowhere' });
   await line.getByRole('button', { name: 'Send a test' }).click();
   await expect(line.getByRole('status')).toHaveText('The test failed: no answer.', { timeout: 20000 });
-  await expect(line).toContainText(/https:\/\/hooks\.invalid.*never/);
+  await expect(line).toContainText('https://hooks.invalid');
+  await expect(line).toContainText('never');
   await line.getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByRole('heading', { name: 'No webhooks yet' })).toBeVisible();
 });

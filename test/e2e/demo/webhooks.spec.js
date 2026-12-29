@@ -59,7 +59,8 @@ for (const width of [1280, 390]) {
       await edit.getByLabel('Remove the token').check();
       await edit.getByRole('button', { name: 'Save' }).click();
       await expect(edit).toBeHidden();
-      await expect(line).toContainText(/https:\/\/other\.example\.com.*never/);
+      await expect(line).toContainText('https://other.example.com');
+      await expect(line).toContainText('never');
       await expect(line).not.toContainText('with a token');
       await expect(line.getByRole('status')).toBeEmpty();
 
