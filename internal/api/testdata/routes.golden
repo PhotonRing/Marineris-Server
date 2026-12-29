@@ -21,6 +21,7 @@ DELETE /api/users/{id}                            stepup  admin  both
 DELETE /api/volumes/{name}                        stepup  admin  both
 GET    /api/account/authelia-passkeys             authed  user   both
 GET    /api/account/passkeys                      authed  user   both
+GET    /api/alerts                                authed  admin  both
 GET    /api/audit                                 authed  admin  both
 GET    /api/auth/session                          authed  user   both
 GET    /api/branding/{asset}                      public  anyone both

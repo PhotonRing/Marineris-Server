@@ -10,6 +10,7 @@
   import Setup from './pages/Setup.svelte';
   import Login from './pages/Login.svelte';
   import Dashboard from './pages/Dashboard.svelte';
+  import Alerts from './pages/Alerts.svelte';
   import Hub from './pages/Hub.svelte';
   import VisitorsHub from './pages/VisitorsHub.svelte';
   import { get } from './lib/api.js';
@@ -34,6 +35,7 @@
   import UsersRound from '@lucide/svelte/icons/users-round';
   import House from '@lucide/svelte/icons/house';
   import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
+  import Bell from '@lucide/svelte/icons/bell';
   import Box from '@lucide/svelte/icons/box';
   import Layers from '@lucide/svelte/icons/layers';
   import HardDrive from '@lucide/svelte/icons/hard-drive';
@@ -54,6 +56,7 @@
   const pages = [
     { path: '/hub', label: 'Hub', icon: House, component: Hub },
     { path: '/dashboard', label: 'Status dashboard', icon: LayoutDashboard, component: Dashboard, admin: true },
+    { path: '/alerts', label: 'Alerts', icon: Bell, component: Alerts, admin: true },
     { section: 'Workloads', admin: true },
     { path: '/containers', label: 'Containers', icon: Box, component: Containers, admin: true },
     { path: '/stacks', label: 'Stacks', icon: Layers, component: Stacks, admin: true },

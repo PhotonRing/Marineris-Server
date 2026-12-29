@@ -461,13 +461,44 @@ type env struct {
 	// Its file "host-net-dev" stands for the host's network counters, and its
 	// folder "host-disks" for the one of the other disks.
 	procDir string
+	spaces  *fakeSpaces
 }
 
 func init() { auth.CheapHashesForTests() }
 
-// testMeter reads the server's figures in procDir.
-func testMeter(procDir, dataDir string) *sysinfo.Meter {
-	return &sysinfo.Meter{Proc: procDir, NetDev: filepath.Join(procDir, "host-net-dev"), DataDir: dataDir, DisksDir: filepath.Join(procDir, "host-disks")}
+// testMeter reads the server's figures in procDir, and the space of the disks in
+// spaces.
+func testMeter(procDir, dataDir string, spaces *fakeSpaces) *sysinfo.Meter {
+	return &sysinfo.Meter{Proc: procDir, NetDev: filepath.Join(procDir, "host-net-dev"), DataDir: dataDir, DisksDir: filepath.Join(procDir, "host-disks"),
+		Statfs: func(path string) (total, used uint64) {
+			if path == dataDir {
+				return spaces.of("")
+			}
+			return spaces.of(filepath.Base(path))
+		}}
+}
+
+// fakeSpaces is how full the disks are, by name, "" for the one of the data:
+// half full unless the test says otherwise.
+type fakeSpaces struct {
+	mu      sync.Mutex
+	percent map[string]float64
+}
+
+// unreadable is a disk that gives no answer.
+const unreadable = -1
+
+func (f *fakeSpaces) of(disk string) (total, used uint64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	percent, ok := f.percent[disk]
+	switch {
+	case !ok:
+		percent = 50
+	case percent == unreadable:
+		return 0, 0
+	}
+	return 1_000_000, uint64(percent * 10_000)
 }
 
 // emptyDatabase is a database file as store.Open leaves a new one. Each test
@@ -548,9 +579,9 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	cm.JoinGap = 0
 	cm.AutheliaHealth = func(context.Context) error { return nil }
 	sv := setup.New(st, box, cfg.SetupTokenPath())
-	procDir := t.TempDir()
+	procDir, spaces := t.TempDir(), &fakeSpaces{percent: map[string]float64{}}
 	// Never started: the tests make the rounds.
-	history := measurements.New(ctx, cfg.MeasurementsPath(), testMeter(procDir, cfg.DataDir), fd, log)
+	history := measurements.New(ctx, cfg.MeasurementsPath(), testMeter(procDir, cfg.DataDir, spaces), fd, log)
 	t.Cleanup(func() { history.Close() })
 	srv := New(Deps{
 		Config: cfg, Store: st, Box: box, Setup: sv,
@@ -568,7 +599,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		Log:          log, Version: "test",
 		UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>ui</html>")) }),
 	})
-	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out, procDir: procDir}
+	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out, procDir: procDir, spaces: spaces}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)
 	e.edge = httptest.NewServer(srv.Handler(Edge))

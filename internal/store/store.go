@@ -410,6 +410,19 @@ CREATE TABLE image_checks (
 );
 ALTER TABLE stacks ADD COLUMN former_volumes TEXT NOT NULL DEFAULT '{}';
 `,
+	// 20 (0.2.10): the Alerts, open and closed.
+	`
+CREATE TABLE alerts (
+	id        TEXT PRIMARY KEY,
+	kind      TEXT NOT NULL,
+	subject   TEXT NOT NULL,
+	type      TEXT NOT NULL,
+	level     TEXT NOT NULL,
+	figures   TEXT NOT NULL,
+	opened_at TIMESTAMP NOT NULL,
+	closed_at TIMESTAMP
+);
+`,
 }
 
 // migrationSteps are the parts of migrations, by number, that SQL cannot

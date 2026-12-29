@@ -287,8 +287,21 @@ and keeps the history ([ADR 0001](adr/0001-built-in-monitoring.md)).
   the size of their filesystem, and never lists them. One on the filesystem of the data is
   reported instead of being followed.
 
-The Alerts and Suggestions of the Status dashboard are worked out when the page asks
-(`internal/api/notices.go`), and are not kept.
+## Alerts
+
+What is wrong is looked for after each round of measurement, in what the round has read
+(`internal/api/watch.go`). `internal/alerts` owns the Alerts: told what was found at a
+time, it opens them, changes their level and closes them. It knows neither Docker nor HTTP.
+
+- **Kept** in the main database, so that a restart neither closes nor repeats one. The
+  copy in memory is the one that counts: when the database cannot be written, the watch
+  goes on, the failure is logged once, and what is missing is written at a later round.
+- **What cannot be read changes nothing**: the Alert of a disk that hangs stays as it is.
+- **A level ends 2 points under its threshold**, so that a disk that wavers around it has
+  one Alert.
+
+The other Alerts of the Status dashboard, and the Suggestions, are worked out when the page
+asks (`internal/api/notices.go`), and are not kept.
 
 ## Networks
 

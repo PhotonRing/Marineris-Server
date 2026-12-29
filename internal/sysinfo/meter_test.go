@@ -35,7 +35,7 @@ func newDisks(t *testing.T, disks map[string]string) *Meter {
 // sizes makes the Meter read these sizes, by the name of the folder, instead of
 // the real ones; 1 is used on each.
 func sizes(m *Meter, total map[string]uint64) {
-	m.statfs = func(path string) (uint64, uint64) { return total[filepath.Base(path)], 1 }
+	m.Statfs = func(path string) (uint64, uint64) { return total[filepath.Base(path)], 1 }
 }
 
 // written is the disks of a reading, that of the data first.
@@ -105,7 +105,7 @@ func TestADiskThatHangs(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var asked atomic.Int64
 				answer := make(chan struct{})
-				m.statfs = func(path string) (uint64, uint64) {
+				m.Statfs = func(path string) (uint64, uint64) {
 					if filepath.Base(path) == hangs {
 						asked.Add(1)
 						<-answer

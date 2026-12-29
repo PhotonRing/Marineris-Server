@@ -27,6 +27,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/photonring/marineris-server/internal/alerts"
 	"github.com/photonring/marineris-server/internal/auth"
 	"github.com/photonring/marineris-server/internal/authelia"
 	"github.com/photonring/marineris-server/internal/caddy"
@@ -228,6 +229,9 @@ type Server struct {
 	// without Docker.
 	daily *updatecheck.Daily
 
+	// alerts has the Alerts; watch gives it what is wrong at each round.
+	alerts *alerts.Keeper
+
 	// detections holds what CrowdSec noticed lately (detections.go).
 	detections *detectionCache
 
@@ -284,6 +288,10 @@ func New(d Deps) *Server {
 		s.CrowdSec = noCrowdSec{}
 	}
 	s.detections = newDetectionCache()
+	s.alerts = alerts.New(d.Store, d.Log)
+	if d.Measurements != nil {
+		d.Measurements.Follow(s.watch)
+	}
 	if d.Stacks != nil {
 		d.Stacks.SetLocked(s.lockedStacks)
 		d.Stacks.SetStored(s.storedStacks)

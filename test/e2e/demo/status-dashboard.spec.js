@@ -129,3 +129,23 @@ test('an Alert that ends goes by itself, without opening the page again', async 
   await expect(alerts(page).getByRole('listitem')).toHaveCount(0);
   await expect(alerts(page)).toContainText('Nothing else is wrong');
 });
+
+test('the Alerts page has the same Alerts, and closes one', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/dashboard');
+  await page.getByRole('link', { name: 'Alerts', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Alerts' })).toBeVisible();
+  const open = page.getByRole('region', { name: 'Open Alerts' });
+  await expect(open.getByRole('listitem')).toHaveCount(1);
+  await expect(open.getByRole('link', { name: 'documents' })).toBeVisible();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await fits(page);
+    await shot(page, 'alerts');
+  }
+  await open.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(open).toHaveText('No Alert is open');
+  await page.goto('./#/dashboard');
+  await expect(alerts(page).getByRole('listitem')).toHaveCount(0);
+  expect(problems).toEqual([]);
+});

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/store"
@@ -12,8 +13,8 @@ import (
 // The levels of the notices: an Alert is critical or a warning, a Suggestion
 // is always for information.
 const (
-	levelCritical = "critical"
-	levelWarning  = "warning"
+	levelCritical = store.AlertCritical
+	levelWarning  = store.AlertWarning
 	levelInfo     = "info"
 )
 
@@ -26,8 +27,11 @@ const (
 
 // notice is an Alert or a Suggestion of the Status dashboard.
 type notice struct {
-	Level   string `json:"level"`
-	Message string `json:"message"`
+	// ID and OpenedAt are those of an Alert that is kept (alerts.go).
+	ID       string     `json:"id,omitempty"`
+	OpenedAt *time.Time `json:"opened_at,omitempty"`
+	Level    string     `json:"level"`
+	Message  string     `json:"message"`
 	// Link is the page where one can act.
 	Link string `json:"link"`
 	// Code: the page adds what to do.
@@ -48,7 +52,8 @@ type inventory struct {
 }
 
 // notices are what is wrong on the server, the critical first, and what could
-// be better in its setup. They are worked out at each call: nothing is kept.
+// be better in its setup. Next to the Alerts that are kept, they are worked out
+// at each call.
 func (s *Server) notices(ctx context.Context, rc *reqCtx, have inventory) (alerts, suggestions []notice, err error) {
 	alerts, suggestions = []notice{}, []notice{}
 	critical := func(message, link string) {
@@ -125,6 +130,11 @@ func (s *Server) notices(ctx context.Context, rc *reqCtx, have inventory) (alert
 		}
 	}
 
+	kept, err := s.openAlerts(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	alerts = append(alerts, kept...)
 	slices.SortStableFunc(alerts, func(a, b notice) int { return rank(a.Level) - rank(b.Level) })
 	return alerts, suggestions, nil
 }
