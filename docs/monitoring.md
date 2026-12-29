@@ -57,7 +57,7 @@ sees the same ones, and each one leads to the page where you can act. Alerts als
 | Alert | Opens | Level | What to do |
 |---|---|---|---|
 | **Service stopped** | Two minutes after a service ended by itself, with an exit code other than 0 | critical | Read its logs on the page of its stack, correct the cause, then start it |
-| **Service restarting in a loop** | When a service ended three times within ten minutes without being asked to | critical | Read its logs. Stop the stack while you look for the cause, if you need to |
+| **Service restarting in a loop** | When a service ended three times within ten minutes without being asked to | critical | Read its logs. Stop it while you look for the cause, if you need to |
 | **Service unhealthy** | When the health check of a service has failed for two minutes | warning | Read its logs: it runs, but says itself that it does not work |
 | **Disk nearly full** | At once, from 90 % on | warning, critical from 95 % | Delete what you no longer need. **Volumes & networks** shows the volumes; `sudo docker system df` says what the images take |
 | **Memory nearly full** | When the average over ten minutes is above 95 % | warning | Look on the Status dashboard for the services that use the most. Stop one, or give it a memory limit |
@@ -66,7 +66,7 @@ sees the same ones, and each one leads to the page where you can act. Alerts als
 | **Configuration change failed**, **Override suspended**, **Not on the apps network** (Caddy) | At once | warning | Open **Proxy & SSO**, which says why. The previous configuration still runs, and Marineris tries again by itself for the apps network |
 | **DNS profile test failed** | When the last test of a profile failed | warning | Correct the profile in **DNS profiles**, then choose **Test** |
 | **Automatic update failed** | At once | warning | [Updates of your apps](updates.md). Close it by hand, or update the stack |
-| **Sending fails** | When every message to a destination has failed for an hour | warning | [Below](#reminders-and-messages-that-do-not-get-through) |
+| **Sending fails** | When every message to a Destination has failed for an hour | warning | [Below](#reminders-and-messages-that-do-not-get-through) |
 
 "At once" means at the next check: there is one every ten seconds. The thresholds are those of a
 new installation: [you choose them](#choosing-what-opens-an-alert). In the settings, the three Alerts
@@ -183,10 +183,12 @@ that receives them.
 
 The messages say the same as the e-mails, at the same times.
 
-- An Alert goes to every destination of its level. One that becomes critical goes to those of the
+- An Alert goes to every Destination of its level. One that becomes critical goes to those of the
   critical Alerts, as a new one.
+- One whose level goes down is not sent again, unless nobody had been told yet: it then goes to those
+  of its new level.
 - Its end goes where the Alert was sent, and nowhere else.
-- Deleting a webhook takes it out of both levels. If it was the only destination of a level, those
+- Deleting a webhook takes it out of both levels. If it was the only Destination of a level, those
   Alerts are then on the web interface only.
 
 ### The formats
@@ -215,10 +217,10 @@ The messages say the same as the e-mails, at the same times.
 | **The local network or a VPN** | Tick **On the local network**. HTTP is accepted, but what is sent can then be read on the way, the token included | the Owner |
 
 - **A webhook on this server cannot announce that Caddy or the server is down**, since it goes
-  through them. Choose another destination too, and set up a [Heartbeat](#heartbeat-when-the-whole-server-is-down).
+  through them. Choose another Destination too, and set up a [Heartbeat](#heartbeat-when-the-whole-server-is-down).
 - Never reached: the web interface, the sign-in portals, and the networks of Docker. To send to an
   app that runs here, give it a Public route.
-- Every Administrator may test a webhook of the local network, choose it as a destination or delete
+- Every Administrator may test a webhook of the local network, choose it as a Destination or delete
   it.
 
 ### Generic JSON
@@ -266,12 +268,13 @@ The types: `service_stopped`, `service_looping`, `service_unhealthy`, `disk_full
 
 **You can rely on this format**: within version 1, fields and types may be added, never removed nor
 given another meaning. Ignore those you do not know, and decide on `type`, `level` and `event`, not on
-the texts. The same message can come twice, when Marineris stopped before it had the answer.
+the texts. The same message can come twice, when Marineris did not get the answer to
+the first one.
 
 ## Reminders, and messages that do not get through
 
-**Once a day**, each destination gets one message with all of its Alerts that are still open, but
-the muted ones. It comes a day after it was last told of one of them. A destination you have just
+**Once a day**, each Destination gets one message with all of its Alerts that are still open, but
+the muted ones. It comes a day after it was last told of one of them. A Destination you have just
 chosen gets the Alerts that are already open this way too.
 
 **A message that fails is sent again** 1, 3, 7, 15, 30 and 60 minutes after the first try,
@@ -279,11 +282,11 @@ whatever the refusal: you may be repairing a route or a token meanwhile. Each tr
 are then, and a restart of Marineris loses nothing. After the last one it is dropped, and an Alert
 that is still open is in the reminder of the next day.
 
-**After an hour of failures**, the warning **Sending fails** opens. It says which destination
-fails and why, such as "it answers HTTP 403". It is sent to the other destinations of the
+**After an hour of failures**, the warning **Sending fails** opens. It says which Destination
+fails and why, such as "it answers HTTP 403". It is sent to the other Destinations of the
 warnings: choose at least two there, or the warning is on the web interface only. It closes as
-soon as something gets through, a test included: once the destination is repaired, send a test. It
-also closes when no level uses the destination any more. Having no way to send e-mail at all, such
+soon as something gets through, a test included: once the Destination is repaired, send a test. It
+also closes when no level uses the Destination any more. Having no way to send e-mail at all, such
 as no Server e-mail, opens nothing: the settings say so.
 
 ## Heartbeat: when the whole server is down

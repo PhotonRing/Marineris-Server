@@ -347,8 +347,8 @@ The Suggestions of the Status dashboard are worked out when the page asks
 to be told (the table `alert_news`), and how the Destination does (`alert_destinations`). `internal/api/alert_sending.go` writes and sends it.
 
 - **What waits is what to say, not a text.** The message is written when it goes, with the
-  Alert and the settings as they are then. It survives a restart; one cut short by the end of
-  Marineris is sent again.
+  Alert and the settings as they are then. It survives a restart. When Marineris
+  stops, it gives the messages on their way five seconds to arrive; one cut short is sent again.
 - **After each round**, a Destination gets one message at most, a minute after the first thing
   that waits and never sooner than a minute after the last one. It is sent apart from the
   rounds, so a slow server holds up neither the watch nor another Destination.
@@ -381,7 +381,7 @@ addresses ([ADR 0009](adr/0009-a-webhook-goes-to-one-of-three-kinds-of-addresses
 
 | Kind | How it is reached | Who chooses it |
 |---|---|---|
-| The internet | HTTPS, public addresses only | any Administrator |
+| The internet | HTTPS, public addresses only, and none of Docker's networks | any Administrator |
 | A route of this server, on and Public | HTTPS, straight to Caddy, with a verified certificate | any Administrator |
 | The local network or a VPN | HTTP or HTTPS, private addresses that are none of Docker's | the Owner |
 
