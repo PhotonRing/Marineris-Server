@@ -66,23 +66,25 @@ type webhookRequest struct {
 	Token   *string `json:"token"`
 }
 
-func readWebhook(r *http.Request) (webhookRequest, error) {
+func readWebhook(r *http.Request) (webhookRequest, webhooks.Format, error) {
 	var req webhookRequest
 	if err := decode(r, &req); err != nil {
-		return req, err
+		return req, webhooks.Format{}, err
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	if err := validate.DisplayName(req.Name); err != nil {
-		return req, fieldError("name", err.Error())
+		return req, webhooks.Format{}, fieldError("name", err.Error())
 	}
-	if _, known := webhooks.FormatOf(req.Format); !known {
-		return req, fieldError("format", "must be one of those offered")
+	f, known := webhooks.FormatOf(req.Format)
+	if !known {
+		return req, f, fieldError("format", "must be one of those offered")
 	}
-	return req, nil
+	return req, f, nil
 }
 
-// target is where the webhook leads after the request, given where it led.
-func (req webhookRequest) target(saved webhooks.Target) (webhooks.Target, error) {
+// target is where the webhook leads after the request, in its format, given
+// where it led.
+func (req webhookRequest) target(f webhooks.Format, saved webhooks.Target) (webhooks.Target, error) {
 	next := saved
 	if req.Address != nil {
 		next.Address = strings.TrimSpace(*req.Address)
@@ -90,12 +92,26 @@ func (req webhookRequest) target(saved webhooks.Target) (webhooks.Target, error)
 	if err := validate.WebhookAddress(next.Address); err != nil {
 		return next, fieldError("address", err.Error())
 	}
+	if err := f.CheckAddress(next.Address); err != nil {
+		return next, fieldError("address", err.Error())
+	}
 	switch {
+	case f.Token == webhooks.TokenNone:
+		if req.Token != nil && strings.TrimSpace(*req.Token) != "" {
+			return next, fieldError("token", "this format has none: its address is enough")
+		}
+		next.Token = ""
 	case req.Token != nil:
 		next.Token = strings.TrimSpace(*req.Token)
 	case saved.Token != "" && next.Address != saved.Address:
 		// Sent elsewhere, the saved token would be revealed.
+		if f.Token == webhooks.TokenRequired {
+			return next, fieldError("token", "enter the token again: the address changed")
+		}
 		return next, fieldError("token", "enter the token again, or remove it: the address changed")
+	}
+	if next.Token == "" && f.Token == webhooks.TokenRequired {
+		return next, fieldError("token", "is required")
 	}
 	if next.Token != "" {
 		if err := validate.WebhookToken(next.Token); err != nil {
@@ -106,11 +122,11 @@ func (req webhookRequest) target(saved webhooks.Target) (webhooks.Target, error)
 }
 
 func (s *Server) handleWebhookAdd(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	req, err := readWebhook(r)
+	req, format, err := readWebhook(r)
 	if err != nil {
 		return err
 	}
-	target, err := req.target(webhooks.Target{})
+	target, err := req.target(format, webhooks.Target{})
 	if err != nil {
 		return err
 	}
@@ -128,14 +144,14 @@ func (s *Server) handleWebhookChange(w http.ResponseWriter, r *http.Request, rc 
 	if err != nil {
 		return err
 	}
-	req, err := readWebhook(r)
+	req, format, err := readWebhook(r)
 	if err != nil {
 		return err
 	}
 	var details string
 	wh, err := s.Store.UpdateWebhook(r.Context(), id, func(wh *store.Webhook) error {
 		before, saved := *wh, s.webhookTarget(wh)
-		next, err := req.target(saved)
+		next, err := req.target(format, saved)
 		if err != nil {
 			return err
 		}
