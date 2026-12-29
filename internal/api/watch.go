@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/photonring/marineris-server/internal/alerts"
@@ -27,6 +28,8 @@ const (
 const (
 	kindDataDisk = "data_disk"
 	kindDisk     = "disk"
+	// The memory of the server: one, without a name.
+	kindMemory = "memory"
 	// By component, whose last change failed, or whose Override is suspended.
 	kindConfigChange = "config_change"
 	kindOverride     = "override"
@@ -41,10 +44,10 @@ const (
 	kindService = "service"
 )
 
-// A disk alerts from diskWarning percent on, and is critical from diskCritical
-// on. Each level ends diskMargin points lower.
+// A disk alerts from the threshold of the settings on, and is critical from
+// diskCritical percent on, or from the threshold when that is higher. Each level
+// ends diskMargin points lower.
 const (
-	diskWarning  = 90.0
 	diskCritical = 95.0
 	diskMargin   = 2.0
 )
@@ -52,27 +55,71 @@ const (
 // watch finds what is wrong on the server from what a round of measurement has
 // read. The next round waits for it, but not for the components.
 func (s *Server) watch(ctx context.Context, taken measurements.Taken) {
+	s.memory.add(taken.At, taken.Server)
+	st, err := s.Store.GetSettings(ctx)
+	if err != nil {
+		s.Log.Error("nothing is watched this time: the settings cannot be read", "err", err)
+		return
+	}
 	disks := []alerts.Finding{}
 	for _, d := range taken.Server.Disks {
-		disks = append(disks, diskFinding(d.Name, d.Space))
+		disks = append(disks, diskFinding(d.Name, d.Space, float64(st.Alerts.DiskPercent)))
 	}
 	found := alerts.Found{
-		kindDataDisk: {diskFinding("", taken.Server.Data)},
+		kindDataDisk: {diskFinding("", taken.Server.Data, float64(st.Alerts.DiskPercent))},
 		kindDisk:     disks,
+		kindMemory:   {s.memory.finding(taken.At, float64(st.Alerts.MemoryPercent))},
 	}
 	s.findConfiguration(ctx, taken.DockerErr == nil, found)
 	s.findDNSProfiles(ctx, found)
-	if certificates, judged := s.lateCertificates(taken.At); judged {
+	if certificates, judged := s.lateCertificates(taken.At, st.Alerts.Watches(alertCertificateLate)); judged {
 		found[kindCertificate] = certificates
 	}
-	s.tell(ctx, s.alerts.Round(ctx, taken.At, found))
-	s.watchServices(ctx, taken)
+	s.judge(ctx, taken.At, found)
+	s.watchServices(ctx, taken, st.Alerts)
 	s.followAutomaticFailures(ctx, taken.At)
 	s.watchComponents(ctx, taken)
 }
 
+// judge brings the Alerts to what was found, but for what the settings leave out,
+// and says what changed.
+func (s *Server) judge(ctx context.Context, at time.Time, found alerts.Found) {
+	s.alertsMu.Lock()
+	defer s.alertsMu.Unlock()
+	st, err := s.Store.GetSettings(ctx)
+	if err != nil {
+		return // what cannot be read changes nothing
+	}
+	changes := s.closeUnwanted(ctx, at, st.Alerts)
+	for kind, list := range found {
+		found[kind] = slices.DeleteFunc(list, func(f alerts.Finding) bool { return unwanted(st.Alerts, kind, f.Type, f.Subject) != "" })
+	}
+	s.tell(ctx, append(changes, s.alerts.Round(ctx, at, found)...))
+}
+
+// unwanted tells why the settings want no such Alert, as one of the Closed codes
+// of the store; "" when they do.
+func unwanted(st store.AlertSettings, kind, alertType, subject string) string {
+	switch {
+	case !st.Watches(alertType):
+		return store.ClosedTypeOff
+	case kind == kindService && slices.Contains(st.LeftOut, subject):
+		return store.ClosedLeftOut
+	}
+	return ""
+}
+
+// closeUnwanted closes the Alerts that the settings do not want.
+func (s *Server) closeUnwanted(ctx context.Context, at time.Time, st store.AlertSettings) []alerts.Change {
+	var changes []alerts.Change
+	for _, why := range []string{store.ClosedTypeOff, store.ClosedLeftOut} {
+		changes = append(changes, s.alerts.Close(ctx, at, why, "", func(a store.Alert) bool { return unwanted(st, a.Kind, a.Type, a.Subject) == why })...)
+	}
+	return changes
+}
+
 // watchServices judges the services, unless Docker did not answer.
-func (s *Server) watchServices(ctx context.Context, taken measurements.Taken) {
+func (s *Server) watchServices(ctx context.Context, taken measurements.Taken, st store.AlertSettings) {
 	if taken.DockerErr != nil {
 		return
 	}
@@ -83,12 +130,12 @@ func (s *Server) watchServices(ctx context.Context, taken measurements.Taken) {
 		s.Log.Error("the services are not watched this time: the Updates under way cannot be read", "err", err)
 		return
 	}
-	found, err := s.services.Round(ctx, taken.At, taken.Containers, updating, nil)
+	found, err := s.services.Round(ctx, taken.At, taken.Containers, updating, st.Watches)
 	if err != nil {
 		s.Log.Error("the services are not watched this time: what was last seen of them cannot be read", "err", err)
 		return
 	}
-	s.tell(ctx, s.alerts.Round(ctx, taken.At, alerts.Found{kindService: found}))
+	s.judge(ctx, taken.At, alerts.Found{kindService: found})
 }
 
 // tell says what changed in the Alerts.
@@ -125,22 +172,23 @@ func (s *Server) renameStack(ctx context.Context, st, next *store.Stack, follow 
 
 // diskFinding tells how full a disk is. One without its space did not answer, or
 // is not mounted: nothing is known of it.
-func diskFinding(name string, space sysinfo.Space) alerts.Finding {
+func diskFinding(name string, space sysinfo.Space, warning float64) alerts.Finding {
 	if space.Used == nil || space.Total == nil || *space.Total == 0 {
 		return alerts.Finding{Subject: name, Unread: true}
 	}
 	percent := 100 * float64(*space.Used) / float64(*space.Total)
+	critical := max(diskCritical, warning)
 	f := alerts.Finding{Subject: name, Type: alertDiskFull, Figures: store.AlertFigures{Percent: int(percent)}}
 	switch {
-	case percent >= diskCritical:
+	case percent >= critical:
 		f.Level = store.AlertCritical
-	case percent >= diskWarning:
+	case percent >= warning:
 		f.Level = store.AlertWarning
 	}
 	switch {
-	case percent > diskCritical-diskMargin:
+	case percent > critical-diskMargin:
 		f.Holds = store.AlertCritical
-	case percent > diskWarning-diskMargin:
+	case percent > warning-diskMargin:
 		f.Holds = store.AlertWarning
 	}
 	return f
@@ -222,7 +270,7 @@ func (s *Server) followAutomaticFailures(ctx context.Context, at time.Time) {
 	for _, u := range failures {
 		found = append(found, alerts.Finding{Subject: u.Stack, Type: alertAutomaticUpdate, Level: store.AlertWarning, Figures: store.AlertFigures{Stack: u.Stack}})
 	}
-	s.tell(ctx, s.alerts.Round(ctx, at, alerts.Found{kindAutomaticUpdate: found}))
+	s.judge(ctx, at, alerts.Found{kindAutomaticUpdate: found})
 }
 
 // closeAutomaticFailure closes, for every Administrator, the notice of an

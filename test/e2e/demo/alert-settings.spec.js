@@ -1,0 +1,70 @@
+// The Settings tab of the Alerts page.
+import { test, expect } from '@playwright/test';
+import { call, confirmIdentity, shot, watch } from './helpers.js';
+
+const fits = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+
+for (const width of [1280, 390]) {
+  test(`what opens an Alert is chosen, at ${width} px`, async ({ page }) => {
+    const problems = watch(page);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('./#/alerts');
+    await page.getByRole('navigation', { name: 'Alerts' }).getByRole('link', { name: 'Settings' }).click();
+    await expect(page).toHaveURL(/#\/alerts\/settings$/);
+    const form = page.getByRole('form', { name: 'Alert settings' });
+    const type = (name) => form.getByRole('checkbox', { name, exact: true });
+    const save = () => form.getByRole('button', { name: 'Save' }).click();
+    const saved = page.getByText('Alert settings saved');
+    await expect(form.getByRole('checkbox')).toHaveCount(10);
+    for (const box of await form.getByRole('checkbox').all()) await expect(box).toBeChecked();
+    await expect(type('Service stopped')).toHaveAccessibleDescription('A service ended by itself with an error, and is still down two minutes later.');
+
+    // A threshold: its limits, and its error next to it.
+    const [disk, memory] = [form.locator('#al-disk_percent'), form.locator('#al-memory_percent')];
+    await expect(disk).toHaveValue('90');
+    await expect(memory).toHaveValue('95');
+    await expect(disk).toHaveAccessibleDescription(/50 to 99 %\. The Alert is critical from 95 %\./);
+    await disk.fill('97');
+    await expect(disk).toHaveAccessibleDescription(/The Alert is critical from the start\./);
+    await disk.fill('100');
+    await save();
+    await confirmIdentity(page);
+    await expect(disk).toHaveAccessibleDescription(/must be between 50 and 99 %/);
+    await expect(disk).toHaveAttribute('aria-invalid', 'true');
+    await shot(page, 'alert-settings-refused');
+    await disk.fill('85');
+    await type('Memory nearly full').uncheck();
+    await expect(memory).toHaveCount(0);
+
+    // A service left out, by keyboard.
+    const services = form.getByRole('combobox', { name: 'Services left out' });
+    await services.fill('documents');
+    await services.press('Enter');
+    await services.press('Escape');
+    await expect(form.getByRole('list', { name: 'Chosen: Services left out' }).getByRole('listitem')).toHaveCount(1);
+    await type('Automatic update failed').uncheck();
+    await save();
+    await expect(saved).toBeVisible();
+    await fits(page);
+    await expect(saved).toHaveCount(0, { timeout: 15_000 });
+    for (const theme of ['dark', 'light']) {
+      await shot(page, `alert-settings-${theme}`);
+      await page.getByRole('button', { name: 'Toggle theme' }).click();
+    }
+
+    // Its Alert closed at once, and the history says why.
+    await expect(page.getByRole('link', { name: '1 open Alert', exact: true })).toBeVisible();
+    await page.getByRole('navigation', { name: 'Alerts' }).getByRole('link', { name: 'History' }).click();
+    await expect(page.locator('tbody tr').first()).toContainText(/Automatic update failed.*documents.*Its type was turned off/s);
+
+    // It is kept, and follows the stack.
+    await call(page, 'POST', '/api/stacks/documents/rename', { name: 'papers' });
+    await page.goto('./#/alerts/settings');
+    await expect(disk).toHaveValue('85');
+    await expect(type('Automatic update failed')).not.toBeChecked();
+    await expect(form.getByRole('list', { name: 'Chosen: Services left out' })).toContainText('of papers');
+    const [last] = await call(page, 'GET', '/api/audit').then((all) => all.filter((a) => a.action === 'alert.settings'));
+    expect(last.details).toMatch(/^Memory nearly full: on → off; Automatic update failed: on → off; disk threshold: 90 % → 85 %; services left out: none → documents\//);
+    expect(problems).toEqual([]);
+  });
+}

@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -33,16 +34,13 @@ func TestATypeThatIsOffLeavesRoomForTheOthers(t *testing.T) {
 		{[]string{Stopped, Unhealthy}, ""},
 	} {
 		tr := New(slog.New(slog.DiscardHandler), nil, nowhere{}, 2*time.Minute)
-		off := map[string]bool{}
-		for _, o := range c.off {
-			off[o] = true
-		}
+		watches := func(alertType string) bool { return !slices.Contains(c.off, alertType) }
 		at := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
 		one := docker.Container{ID: "1", Name: "one", Stack: both, Service: both, State: "running"}
 		two := docker.Container{ID: "2", Name: "two", Stack: both, Service: both, State: "running", Health: "unhealthy"}
 		round := func() string {
 			t.Helper()
-			found, err := tr.Round(t.Context(), at, []docker.Container{one, two}, nil, off)
+			found, err := tr.Round(t.Context(), at, []docker.Container{one, two}, nil, watches)
 			if err != nil || len(found) != 1 {
 				t.Fatalf("%v %v", found, err)
 			}

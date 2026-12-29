@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 )
 
 // RateLimit limits requests per client IP. Zero Events disables it.
@@ -69,7 +71,29 @@ type Settings struct {
 	Authelia AutheliaSettings `json:"authelia"`
 	// Email is the Server e-mail (nil: none, nothing goes out by e-mail).
 	Email *ServerEmail `json:"email,omitempty"`
+
+	// Alerts is edited on the Alerts page.
+	Alerts AlertSettings `json:"alerts"`
 }
+
+// AlertSettings choose what opens an Alert.
+type AlertSettings struct {
+	// Off are the types turned off. One that a later version adds is on.
+	Off []string `json:"off"`
+	// How full a disk, or the memory, has to be, in percent.
+	DiskPercent   int `json:"disk_percent"`
+	MemoryPercent int `json:"memory_percent"`
+	// LeftOut are the services that open none, as the subjects of their Alerts:
+	// "stack/service", or the name of a container that has no service. They follow
+	// their stack (moveLeftOut).
+	LeftOut []string `json:"left_out"`
+}
+
+// Watches tells whether a type of Alert is on.
+func (a AlertSettings) Watches(alertType string) bool { return !slices.Contains(a.Off, alertType) }
+
+// DefaultAlertSettings turn every type on.
+func DefaultAlertSettings() AlertSettings { return AlertSettings{DiskPercent: 90, MemoryPercent: 95} }
 
 // PortalHost is the host of the sign-in portal of a domain.
 func (s Settings) PortalHost(domain string) string { return s.AuthSubdomain + "." + domain }
@@ -151,6 +175,7 @@ func DefaultSettings() Settings {
 		UpdateCheckEnabled:    true,
 		UpdateCheckTime:       "04:00",
 		Authelia:              DefaultAutheliaSettings(),
+		Alerts:                DefaultAlertSettings(),
 	}
 }
 
@@ -158,8 +183,14 @@ const settingsKey = "global"
 
 // GetSettings returns the global settings (defaults when never saved).
 func (s *Store) GetSettings(ctx context.Context) (Settings, error) {
+	return readSettings(ctx, s.db)
+}
+
+func readSettings(ctx context.Context, from interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}) (Settings, error) {
 	var raw string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, settingsKey).Scan(&raw)
+	err := from.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, settingsKey).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return DefaultSettings(), nil
 	}
@@ -185,17 +216,9 @@ func (s *Store) UpdateSettings(ctx context.Context, fn func(*Settings) error) (S
 }
 
 func updateSettings(ctx context.Context, tx *sql.Tx, fn func(*Settings) error) (Settings, error) {
-	st := DefaultSettings()
-	var raw string
-	err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, settingsKey).Scan(&raw)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-	case err != nil:
+	st, err := readSettings(ctx, tx)
+	if err != nil {
 		return Settings{}, err
-	default:
-		if err := json.Unmarshal([]byte(raw), &st); err != nil {
-			return Settings{}, err
-		}
 	}
 	if err := fn(&st); err != nil {
 		return Settings{}, err
@@ -208,4 +231,33 @@ func updateSettings(ctx context.Context, tx *sql.Tx, fn func(*Settings) error) (
 		`INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
 		settingsKey, string(b))
 	return st, err
+}
+
+// moveLeftOut gives the services of a stack left out of the Alerts to its new
+// name, or forgets them when it has none.
+func moveLeftOut(ctx context.Context, tx *sql.Tx, stack, to string) error {
+	st, err := readSettings(ctx, tx)
+	if err != nil {
+		return err
+	}
+	var next []string
+	for _, subject := range st.Alerts.LeftOut {
+		if service, ok := strings.CutPrefix(subject, stack+"/"); ok {
+			if to == "" {
+				continue
+			}
+			subject = to + "/" + service
+		}
+		next = append(next, subject)
+	}
+	slices.Sort(next)
+	next = slices.Compact(next)
+	if slices.Equal(next, st.Alerts.LeftOut) {
+		return nil
+	}
+	_, err = updateSettings(ctx, tx, func(st *Settings) error {
+		st.Alerts.LeftOut = next
+		return nil
+	})
+	return err
 }

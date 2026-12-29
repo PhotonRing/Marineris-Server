@@ -79,6 +79,8 @@ func alertTitle(a store.Alert) string {
 	switch a.Kind {
 	case kindDataDisk, kindDisk:
 		return "Disk nearly full"
+	case kindMemory:
+		return "Memory nearly full"
 	case kindComponent:
 		return "Component down"
 	case kindConfigChange:
@@ -110,6 +112,8 @@ func alertSubject(a store.Alert) string {
 	switch a.Kind {
 	case kindDataDisk:
 		return "Marineris's data"
+	case kindMemory:
+		return "The server"
 	case kindAppsNetwork:
 		return componentNames[componentCaddy]
 	case kindComponent, kindConfigChange, kindOverride:

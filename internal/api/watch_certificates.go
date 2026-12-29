@@ -44,8 +44,9 @@ type certificateCheck struct {
 }
 
 // lateCertificates gives what the last check found, once. It begins the next one
-// when it is time.
-func (s *Server) lateCertificates(at time.Time) (found []alerts.Finding, judged bool) {
+// when it is time. While this type of Alert is off there is none, and the first
+// one comes as soon as it is on again.
+func (s *Server) lateCertificates(at time.Time, on bool) (found []alerts.Finding, judged bool) {
 	w := &s.certificates
 	if s.Certs == nil {
 		return nil, false
@@ -58,6 +59,10 @@ func (s *Server) lateCertificates(at time.Time) (found []alerts.Finding, judged 
 		}
 		found, judged = c.found, c.judged
 	default:
+	}
+	if !on {
+		w.last = time.Time{}
+		return nil, false
 	}
 	// Before the last one: the clock was set back.
 	due := w.last.IsZero() || at.Before(w.last) || at.Sub(w.last) >= w.wait

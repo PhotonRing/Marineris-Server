@@ -98,6 +98,8 @@ func sayAlert(a store.Alert) (message, link string) {
 	case kindDisk:
 		// Its graph tells since when it fills up.
 		return fmt.Sprintf("The disk %q is %d %% full.", a.Subject, a.Figures.Percent), "/dashboard"
+	case kindMemory:
+		return fmt.Sprintf("The server's memory is %d %% full.", a.Figures.Percent), "/dashboard"
 	case kindComponent:
 		return sayComponent(a)
 	case kindConfigChange:

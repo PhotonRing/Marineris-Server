@@ -5,6 +5,7 @@ history for 90 days. There is nothing to install or to turn on. Only Administrat
 the measurements.
 
 - [Where to look](#where-to-look)
+- [Choosing what opens an Alert](#choosing-what-opens-an-alert)
 - [What is measured, and how to read it](#what-is-measured-and-how-to-read-it)
 - [How long it is kept](#how-long-it-is-kept)
 - [What it costs](#what-it-costs)
@@ -22,7 +23,8 @@ the measurements.
   - the certificates to look at, CrowdSec, and the counters.
 - **Alerts**: the same open Alerts on a page of their own, and a **History** tab with those
   of the last 90 days that are over: when each opened and closed, and why. A stack that one of them is about
-  has a mark, in the list of stacks and on its page, which leads there.
+  has a mark, in the list of stacks and on its page, which leads there. The **Settings**
+  tab chooses [what opens an Alert](#choosing-what-opens-an-alert).
 - **The page of a stack**: what the whole stack uses now, under its name, and a **Metrics**
   tab with the graphs of each service.
 - **Containers**: a **Metrics** button on every container. For one that is in a stack, it
@@ -73,6 +75,21 @@ for. So a service without a restart policy that the server's shutdown ended this
 down without an Alert.
 
 Nothing is sent when an Alert opens: there is no e-mail yet.
+
+## Choosing what opens an Alert
+
+**Alerts** → **Settings**. Saving asks you to confirm your identity.
+
+- **Each type, on or off.** Turning one off closes its open Alerts at once; the history says
+  why. If the problem is still there when you turn it on again, a new Alert opens.
+- **The threshold of the disks**, 90 % unless you change it, for every disk Marineris follows.
+  The Alert closes 2 points lower. It is critical from 95 %, or from the threshold if you
+  choose a higher one.
+- **The threshold of the memory**, 95 % unless you change it. The Alert opens when the average
+  over ten minutes is above it, and closes when the average over five minutes is below it: a
+  short peak opens nothing. While nothing is measured, it neither opens nor closes.
+- **Services left out**, such as a test app: they never open an Alert of a service. One stays
+  left out when you rename its stack, and is forgotten when you delete the stack.
 
 ## What is measured, and how to read it
 

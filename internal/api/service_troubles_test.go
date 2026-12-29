@@ -1,6 +1,7 @@
 package api
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -394,4 +395,59 @@ func TestServicesAreWatchedWithoutTheDatabase(t *testing.T) {
 	m.starts()
 	m.during(6 * time.Minute)
 	m.wantAlerts("it runs")
+}
+
+// Also when both problems are of the same container.
+func TestATypeTurnedOffDoesNotHideAnother(t *testing.T) {
+	t.Parallel()
+	loopsSick := func(m *measured) { // it ends four times, then runs on, unhealthy
+		m.runs(sick())
+		for range 4 {
+			m.docker.events.adds(
+				docker.Event{ID: "job-id", Action: docker.EventDie, At: m.at.Add(4 * time.Second), ExitCode: 1, Restarting: true},
+				docker.Event{ID: "job-id", Action: docker.EventStart, At: m.at.Add(5 * time.Second)})
+			m.round(10 * time.Second)
+		}
+		m.during(3 * time.Minute)
+	}
+	m := newMeasuredJob(t)
+	loopsSick(m)
+	m.wantAlerts("all on", jobLoops+"1.")
+	m.choose(only("service_looping", false))
+	m.during(20 * time.Second)
+	m.wantAlerts("turned off while it is open", jobUnhealthy)
+
+	m = newMeasuredJob(t)
+	m.choose(only("service_looping", false))
+	loopsSick(m)
+	m.wantAlerts("off from the start", jobUnhealthy)
+
+	// A service that stays down after a loop.
+	m = newMeasuredJob(t)
+	m.choose(only("service_stopped", false))
+	m.ends("oomloop")
+	m.during(3 * time.Minute)
+	m.wantAlerts("the loop", jobLoops+"137, out of memory.")
+	m = newMeasuredJob(t)
+	m.choose(only("service_looping", false))
+	m.ends("oomloop")
+	m.during(3 * time.Minute)
+	m.wantAlerts("the stop", webStopped+"137, out of memory.")
+}
+
+func TestThePastAlertsOfServicesAreNamedByType(t *testing.T) {
+	t.Parallel()
+	m := newMeasuredJob(t)
+	m.runs(sick())
+	m.during(3 * time.Minute)
+	m.runs(job("running"))
+	m.during(6 * time.Minute)
+	m.ends("oomloop")
+	m.round(10 * time.Second)
+	m.docker.counters.gone("job")
+	m.round(10 * time.Second)
+	want := []string{"Service restarting in a loop: job /containers", "Service unhealthy: job /containers"}
+	if got := m.pastServices(); !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
 }

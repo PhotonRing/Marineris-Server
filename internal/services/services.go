@@ -53,6 +53,18 @@ func nameOf(c docker.Container) Name {
 	return Name{Name: c.Name}
 }
 
+// Names are the services of these containers, in order, without Marineris's own.
+func Names(containers []docker.Container) []Name {
+	var out []Name
+	for _, c := range containers {
+		if !c.System && !c.Helper {
+			out = append(out, nameOf(c))
+		}
+	}
+	slices.SortFunc(out, func(a, b Name) int { return strings.Compare(a.String(), b.String()) })
+	return slices.Compact(out)
+}
+
 // Tracker follows the containers, from Docker's events and its list of them: the
 // list tells which ones run, and only the events tell why one ended.
 type Tracker struct {
@@ -115,9 +127,9 @@ type life struct {
 	ran bool
 	// ends are the last ones that count for a loop, before the present end.
 	ends []end
-	// failing: something critical was told of it, and it has not run for long enough
-	// since.
-	failing bool
+	// failing is the type of what critical was last told of it, until it has run for
+	// long enough.
+	failing string
 	run
 }
 
@@ -324,13 +336,13 @@ func (t *Tracker) Rename(from, to string) {
 }
 
 // Round tells how every service is, from the list of the containers at that time.
-// updating are the Stacks with an Update that waits or runs, off the types of Alerts
-// that are not wanted: a service then shows the next of its problems, if any.
+// updating are the Stacks with an Update that waits or runs. A type of Alert
+// that watches refuses is skipped: a service then shows the next of its problems.
 //
 // A problem is only told once it has lasted. Until then, and until a service that is
 // back has run for long enough, it is Unread: its Alert stays as it is, and none
 // opens. An error says that nothing is known of any.
-func (t *Tracker) Round(ctx context.Context, at time.Time, containers []docker.Container, updating, off map[string]bool) ([]alerts.Finding, error) {
+func (t *Tracker) Round(ctx context.Context, at time.Time, containers []docker.Container, updating map[string]bool, watches func(alertType string) bool) ([]alerts.Finding, error) {
 	if err := t.load(ctx); err != nil {
 		return nil, err
 	}
@@ -354,12 +366,17 @@ func (t *Tracker) Round(ctx context.Context, at time.Time, containers []docker.C
 		}
 		n, l := nameOf(c), t.life(c.ID)
 		seen[n], l.listed = c.Stack, true
-		now := t.judge(l, at, c, off)
+		now := t.judge(l, at, c, watches)
 		if busy[c.Stack] {
 			now = unknown
 			l.change(at)
 		} else {
-			l.failing = now.failing
+			switch {
+			case now.Level == store.AlertCritical:
+				l.failing = now.Type
+			case !now.failing:
+				l.failing = ""
+			}
 		}
 		if before, more := found[n]; !more || now.rank() > before.rank() {
 			found[n] = now
@@ -471,11 +488,11 @@ func (s state) rank() int {
 }
 
 // judge tells how one container is.
-func (t *Tracker) judge(l *life, at time.Time, c docker.Container, off map[string]bool) state {
+func (t *Tracker) judge(l *life, at time.Time, c docker.Container, watches func(string) bool) state {
 	if runs(c) {
-		return t.judgeRunning(l, at, c, off)
+		return t.judgeRunning(l, at, c, watches)
 	}
-	tooEarly := state{alerts.Finding{Unread: true}, l.failing}
+	tooEarly := state{alerts.Finding{Unread: true}, l.failing != "" && watches(l.failing)}
 	if l.end == nil || l.end.before && !l.over() { // never ran, or Docker is still to be asked
 		return tooEarly
 	}
@@ -484,18 +501,19 @@ func (t *Tracker) judge(l *life, at time.Time, c docker.Container, off map[strin
 	switch {
 	case l.over(), l.end.code == 0 && down && c.State != restarting:
 		return state{}
-	case down && c.State != restarting && !off[Stopped]:
+	case down && c.State != restarting && watches(Stopped):
 		return critical(Stopped, c, l.told())
-	case looping && !off[Looping]:
+	case looping && watches(Looping):
 		return loop
 	}
 	return tooEarly
 }
 
-func (t *Tracker) judgeRunning(l *life, at time.Time, c docker.Container, off map[string]bool) state {
+func (t *Tracker) judgeRunning(l *life, at time.Time, c docker.Container, watches func(string) bool) state {
+	failing := l.failing != "" && watches(l.failing)
 	switch {
 	case l.end != nil && !l.end.at.Before(at): // since the list
-		return state{alerts.Finding{Unread: true}, l.failing}
+		return state{alerts.Finding{Unread: true}, failing}
 	case l.end != nil, !l.lost.IsZero():
 		// The list is more recent than at: it runs again, and the event is missing.
 		l.start(at)
@@ -513,12 +531,12 @@ func (t *Tracker) judgeRunning(l *life, at time.Time, c docker.Container, off ma
 	loop, looping := t.loop(l, c)
 	switch {
 	case steady:
-	case looping && !off[Looping]:
+	case looping && watches(Looping):
 		return loop
-	case l.failing:
+	case failing:
 		return state{alerts.Finding{Unread: true}, true}
 	}
-	if !off[Unhealthy] && !l.wasUnhealthy.IsZero() {
+	if watches(Unhealthy) && !l.wasUnhealthy.IsZero() {
 		if !l.unhealthy.IsZero() && at.Sub(l.unhealthy) >= t.badAfter {
 			return state{Finding: alerts.Finding{Type: Unhealthy, Level: store.AlertWarning, Figures: store.AlertFigures{Stack: c.Stack}}}
 		}

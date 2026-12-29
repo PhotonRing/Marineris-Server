@@ -128,24 +128,27 @@ func (s *Server) handleSettingsGet(w http.ResponseWriter, r *http.Request, rc *r
 	return ok(w, settingsView(rc.settings))
 }
 
-// settingsView leaves out the Authelia settings, the Server e-mail and the
-// choice about sharing detected attacks: they are read and changed through
-// their own endpoints (authelia_settings.go, server_email.go, sharing.go).
+// settingsView leaves out the Authelia settings, the Server e-mail, the choice
+// about sharing detected attacks and the Alert settings: they are read and
+// changed through their own endpoints (authelia_settings.go, server_email.go,
+// sharing.go, alert_settings.go).
 func settingsView(st store.Settings) any {
 	return struct {
 		store.Settings
 		Authelia *struct{} `json:"authelia,omitempty"`
 		Email    *struct{} `json:"email,omitempty"`
 		Sharing  *struct{} `json:"crowdsec_sharing,omitempty"`
+		Alerts   *struct{} `json:"alerts,omitempty"`
 	}{Settings: st}
 }
 
 // putSettings stores the general settings, leaving those changed elsewhere as
-// they are (the Authelia settings, the Server e-mail, CrowdSec's switch and
-// the choice about sharing): someone may be changing them meanwhile.
+// they are (the Authelia settings, the Server e-mail, CrowdSec's switch, the
+// choice about sharing and the Alert settings): someone may be changing them
+// meanwhile.
 func (s *Server) putSettings(ctx context.Context, next store.Settings) error {
 	_, err := s.Store.UpdateSettings(ctx, func(st *store.Settings) error {
-		next.Authelia, next.Email = st.Authelia, st.Email
+		next.Authelia, next.Email, next.Alerts = st.Authelia, st.Email, st.Alerts
 		next.CrowdSecEnabled, next.CrowdSecSharing = st.CrowdSecEnabled, st.CrowdSecSharing
 		*st = next
 		return nil

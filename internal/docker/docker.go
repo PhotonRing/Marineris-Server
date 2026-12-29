@@ -402,7 +402,12 @@ func (c *Client) Action(ctx context.Context, ref, action string) error {
 		if action == "start" {
 			_, err = c.api.ContainerStart(ctx, ref, client.ContainerStartOptions{})
 		} else {
-			_, err = c.api.ContainerStop(ctx, ref, client.ContainerStopOptions{})
+			if _, err = c.api.ContainerStop(ctx, ref, client.ContainerStopOptions{}); err == nil {
+				// Docker answers before its list shows the container stopped, and an
+				// inspection waits for that: a start that follows at once must know
+				// that it starts it. One removed as it stops is not found, rightly.
+				_, _ = c.api.ContainerInspect(ctx, ref, client.ContainerInspectOptions{})
+			}
 		}
 		return err
 	case "restart":

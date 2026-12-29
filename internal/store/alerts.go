@@ -19,6 +19,10 @@ const (
 	ClosedEnded = "ended"
 	// ClosedByHand: an Administrator closed it (Alert.ClosedBy).
 	ClosedByHand = "by_hand"
+	// ClosedTypeOff and ClosedLeftOut: the settings no longer want it, because of
+	// its type or of its service. The problem may go on.
+	ClosedTypeOff = "type_off"
+	ClosedLeftOut = "left_out"
 )
 
 // Alert is a problem on the server, open until ClosedAt.
@@ -46,7 +50,7 @@ func (a Alert) Muted() bool { return a.MutedAt != nil }
 
 // AlertFigures are the few values an Alert tells. Never an error text.
 type AlertFigures struct {
-	// Percent is how full a disk is, without its decimals.
+	// Percent is how full a disk or the memory is, without its decimals.
 	Percent int `json:"percent,omitempty"`
 	// Stack is the one it is about, if any: that stack then has a mark.
 	Stack string `json:"stack,omitempty"`
