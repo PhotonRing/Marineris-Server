@@ -33,10 +33,10 @@ func containersState(cs []docker.Container) string {
 	if len(cs) == 0 {
 		return stateNotDeployed
 	}
-	running := 0
+	running := 0 // or about to: Docker starts again those that end
 	state := stateRunning
 	for _, c := range cs {
-		if c.State == "running" {
+		if c.State == "running" || c.State == "restarting" {
 			running++
 		}
 		switch {
