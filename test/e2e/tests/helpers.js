@@ -30,9 +30,11 @@ export function totp(secret, offset = 0) {
 
 // Every page error, and every error or warning of the console.
 export function watchEverything(page) {
+  // Authelia's pages send it, and browsers no longer know that feature.
+  const known = "Error with Permissions-Policy header: Unrecognized feature: 'interest-cohort'.";
   const problems = [];
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
-  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(m.text()); });
+  page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && m.text() !== known) problems.push(m.text()); });
   return problems;
 }
 
