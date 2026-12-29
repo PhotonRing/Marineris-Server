@@ -30,6 +30,9 @@ type Alert struct {
 type AlertFigures struct {
 	// Percent is how full a disk is, without its decimals.
 	Percent int `json:"percent,omitempty"`
+	// Ends is the end of a certificate, in UTC; Expired once it has passed.
+	Ends    time.Time `json:"ends,omitzero"`
+	Expired bool      `json:"expired,omitempty"`
 }
 
 // OpenAlerts returns the Alerts that are not closed.

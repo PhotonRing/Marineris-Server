@@ -40,6 +40,12 @@ func sayAlert(a store.Alert) (message, link string) {
 	case kindDisk:
 		// Its graph tells since when it fills up.
 		return fmt.Sprintf("The disk %q is %d %% full.", a.Subject, a.Figures.Percent), "/dashboard"
+	case kindCertificate:
+		ends := a.Figures.Ends.Format("2 January 2006")
+		if a.Figures.Expired {
+			return fmt.Sprintf("The certificate of %s was not renewed: it expired on %s.", a.Subject, ends), "/domains"
+		}
+		return fmt.Sprintf("The certificate of %s should have been renewed: it ends on %s.", a.Subject, ends), "/domains"
 	}
 	return a.Type + ": " + a.Subject, ""
 }

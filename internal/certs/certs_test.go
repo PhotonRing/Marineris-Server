@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"math/big"
 	"net"
 	"testing"
@@ -113,5 +114,49 @@ func TestCheckAllDedupesAndSorts(t *testing.T) {
 	out := c.CheckAll(context.Background(), []string{"b.example.com", "a.example.com", "b.example.com"})
 	if len(out) != 2 || out[0].Host != "a.example.com" {
 		t.Fatalf("%+v", out)
+	}
+}
+
+func TestLateUnderASixthOfTheLifetime(t *testing.T) {
+	issued := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
+	const day = 24 * time.Hour
+	for _, c := range []struct{ lifetime, limit time.Duration }{
+		{90 * day, 15 * day},
+		{64 * day, 10*day + 16*time.Hour},
+		{45 * day, 7*day + 12*time.Hour},
+		{6 * day, day},
+	} {
+		st := Status{NotBefore: issued, NotAfter: issued.Add(c.lifetime)}
+		for left, want := range map[time.Duration]bool{c.limit + time.Second: false, c.limit: false, c.limit - time.Second: true, 0: true, -day: true} {
+			if got := st.LateAt(st.NotAfter.Add(-left)); got != want {
+				t.Errorf("a certificate of %v with %v left: late %v, want %v", c.lifetime, left, got, want)
+			}
+		}
+	}
+	if (Status{}).LateAt(issued) {
+		t.Error("a host without a certificate has none that is late")
+	}
+}
+
+func TestAHostWithoutACertificateIsNotCaddyDown(t *testing.T) {
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return nil, errors.New("none") }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() { _ = c.(*tls.Conn).Handshake(); c.Close() }()
+		}
+	}()
+	if st := NewChecker(ln.Addr().String()).Check(t.Context(), "app.example.com"); st.Error == "" || st.NoAnswer {
+		t.Errorf("no certificate: %+v", st)
+	}
+	if st := NewChecker("127.0.0.1:1").Check(t.Context(), "app.example.com"); st.Error == "" || !st.NoAnswer {
+		t.Errorf("nothing listens: %+v", st)
 	}
 }

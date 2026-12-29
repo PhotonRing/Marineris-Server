@@ -235,6 +235,9 @@ type Server struct {
 	// alerts has the Alerts; watch gives it what is wrong at each round.
 	alerts *alerts.Keeper
 
+	// certificates checks them for watch (watch_certificates.go).
+	certificates certificateWatch
+
 	// detections holds what CrowdSec noticed lately (detections.go).
 	detections *detectionCache
 
@@ -292,6 +295,7 @@ func New(d Deps) *Server {
 	}
 	s.detections = newDetectionCache()
 	s.alerts = alerts.New(d.Store, d.Log)
+	s.certificates.checked = make(chan certificateCheck, 1)
 	if d.Measurements != nil {
 		d.Measurements.Follow(s.watch)
 	}

@@ -35,10 +35,14 @@ func (s *Server) watch(ctx context.Context, taken measurements.Taken) {
 	for _, d := range taken.Server.Disks {
 		disks = append(disks, diskFinding(d.Name, d.Space))
 	}
-	changes := s.alerts.Round(ctx, taken.At, alerts.Found{
+	found := alerts.Found{
 		kindDataDisk: {diskFinding("", taken.Server.Data)},
 		kindDisk:     disks,
-	})
+	}
+	if certificates, judged := s.lateCertificates(taken.At); judged {
+		found[kindCertificate] = certificates
+	}
+	changes := s.alerts.Round(ctx, taken.At, found)
 	for _, c := range changes {
 		a := c.Alert
 		level := slog.LevelWarn
