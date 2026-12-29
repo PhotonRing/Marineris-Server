@@ -29,7 +29,9 @@ func servicesThatStopAreAlerts(t *testing.T, a *api) {
 	alerts := func() string {
 		t.Helper()
 		_, _, raw := a.do("GET", "/api/alerts", nil)
-		var page struct{ Alerts []struct{ Level, Message string } }
+		var page struct {
+			Alerts []struct{ Level, Message string }
+		}
 		if err := json.Unmarshal(raw, &page); err != nil {
 			t.Fatalf("%v: %s", err, raw)
 		}

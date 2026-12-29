@@ -303,6 +303,12 @@ time, it opens them, changes their level and closes them. It knows neither Docke
   Administrators only. The page reads it again when it opens and after a change, never by a
   timer, which would keep the session of a forgotten tab alive.
 
+`internal/services` follows the containers, and knows since when each one runs or is down. Docker's
+exit codes do not tell a crash from a stop that was asked for: its events do (`stop`, `kill`).
+They come as one stream through the socket proxy, taken up again where it broke, and never
+at intervals: Docker remembers only the last 250 or so. What ends while Marineris changes a
+stack (`changingStack`, or an Update) does not count.
+
 The other Alerts of the Status dashboard, and the Suggestions, are worked out when the page
 asks (`internal/api/notices.go`), and are not kept.
 
