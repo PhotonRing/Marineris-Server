@@ -22,7 +22,7 @@ const joinAttempts = 3
 
 // CheckPortalAliases puts back the aliases Caddy has lost, and Caddy itself on
 // the apps network when it could not rejoin it. For start-up and housekeeping:
-// a failure is logged, shown (PortalAliasesProblem) and left to the next call.
+// a failure is logged, shown (PortalAliases) and left to the next call.
 func (m *Manager) CheckPortalAliases(ctx context.Context) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -34,14 +34,23 @@ func (m *Manager) CheckPortalAliases(ctx context.Context) {
 	m.syncPortalAliasesLocked(ctx, in)
 }
 
-// PortalAliasesProblem is why apps cannot reach the sign-in portal or, worse,
-// Caddy cannot reach them; empty when all is well. It does not wait for a
-// change being applied.
-func (m *Manager) PortalAliasesProblem() string {
-	if p := m.aliasesProblem.Load(); p != nil {
-		return *p
+// AliasesCheck is what the last check of Caddy's place on the apps network found.
+type AliasesCheck struct {
+	// Done: there was one since Marineris started.
+	Done bool
+	// Problem is why apps cannot reach the sign-in portal or, worse, Caddy
+	// cannot reach them; empty when all is well.
+	Problem string
+	// Unknown: Problem is only that Docker did not tell.
+	Unknown bool
+}
+
+// PortalAliases does not wait for a change being applied.
+func (m *Manager) PortalAliases() AliasesCheck {
+	if c := m.aliases.Load(); c != nil {
+		return *c
 	}
-	return ""
+	return AliasesCheck{}
 }
 
 // syncPortalAliasesLocked gives Caddy the right aliases, and keeps what went
@@ -49,21 +58,22 @@ func (m *Manager) PortalAliasesProblem() string {
 func (m *Manager) syncPortalAliasesLocked(ctx context.Context, in authelia.Input) {
 	// Caddy must never stay off the network because the caller ran out of time.
 	err := m.setPortalAliases(context.WithoutCancel(ctx), in)
-	was := m.PortalAliasesProblem()
+	was := m.PortalAliases()
 	if err == nil {
-		m.aliasesProblem.Store(nil)
-		if was != "" {
+		m.aliases.Store(&AliasesCheck{Done: true})
+		if was.Problem != "" {
 			m.log.Info("the problem with Caddy's names on the apps network is over")
 		}
 		return
 	}
 	var unknown *aliasesUnknownError
-	if errors.As(err, &unknown) && was != "" {
+	unread := errors.As(err, &unknown)
+	if unread && was.Problem != "" && !was.Unknown {
 		return // what was known before is worse
 	}
-	now := err.Error()
-	m.aliasesProblem.Store(&now)
-	if now != was {
+	now := AliasesCheck{Done: true, Problem: err.Error(), Unknown: unread}
+	m.aliases.Store(&now)
+	if now.Problem != was.Problem {
 		m.log.Error("apps cannot reach the sign-in portal", "err", err)
 	}
 }

@@ -289,8 +289,21 @@ test('the history tells the same story at each load', async (t) => {
   assert.ok(daily(21) > 1.3 * daily(6));
 });
 
-test('the first page of the demo has one Alert, next to Suggestions', async (t) => {
+test('the first page of the demo has two Alerts, next to Suggestions', async (t) => {
   const { alerts, suggestions } = (await (await demo(t))('GET', '/api/overview')).data;
-  assert.equal(alerts.length, 1);
+  assert.equal(alerts.length, 2);
   assert.equal(suggestions.length, 2);
+});
+
+test('a stack has the mark of its Alerts, in the list and on its page', async (t) => {
+  const handle = await demo(t);
+  await handle('POST', '/api/auth/login/mfa', { code: '123456' });
+  const page = async (name) => (await handle('GET', `/api/stacks/${name}/services`)).data;
+  const listed = async () => (await handle('GET', '/api/stacks')).data.filter((s) => s.alerts).map((s) => [s.name, s.alerts]);
+  const mark = { level: 'warning', count: 1 };
+  assert.deepEqual(await listed(), [['documents', mark]]);
+  assert.deepEqual((await page('documents')).alerts, mark);
+  assert.equal((await page('media')).alerts, undefined);
+  await handle('POST', '/api/stacks/documents/automatic-failure/close', { started_at: (await page('documents')).automatic_failure.started_at });
+  assert.deepEqual(await listed(), []);
 });

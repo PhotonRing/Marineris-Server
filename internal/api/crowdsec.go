@@ -45,17 +45,24 @@ func (noCrowdSec) Allowlists(context.Context) ([]crowdsec.Allowlist, error) {
 }
 func (noCrowdSec) Ban(context.Context, crowdsec.NewBan) error { return crowdsec.ErrNotAnswering }
 
+// Why CrowdSec cannot be used, besides crowdsec_not_answering.
+const (
+	codeCrowdSecSlow    = "crowdsec_slow"
+	codeCrowdSecRefused = "crowdsec_refused"
+	codeCrowdSecFailed  = "crowdsec_failed"
+)
+
 // crowdsecError is the API's answer to a failed call to CrowdSec.
 func crowdsecError(err error) *Error {
 	switch {
 	case errors.Is(err, crowdsec.ErrTooSlow):
-		return &Error{Status: http.StatusServiceUnavailable, Code: "crowdsec_slow", Message: "CrowdSec takes too long to answer"}
+		return &Error{Status: http.StatusServiceUnavailable, Code: codeCrowdSecSlow, Message: "CrowdSec takes too long to answer"}
 	case errors.Is(err, crowdsec.ErrNotAnswering):
 		return &Error{Status: http.StatusServiceUnavailable, Code: "crowdsec_not_answering", Message: "CrowdSec does not answer"}
 	case errors.Is(err, crowdsec.ErrRefused):
-		return &Error{Status: http.StatusBadGateway, Code: "crowdsec_refused", Message: "CrowdSec refuses Marineris's account: restart CrowdSec's container, which registers it again"}
+		return &Error{Status: http.StatusBadGateway, Code: codeCrowdSecRefused, Message: "CrowdSec refuses Marineris's account: restart CrowdSec's container, which registers it again"}
 	}
-	return &Error{Status: http.StatusBadGateway, Code: "crowdsec_failed", Message: "CrowdSec answered with an error; see the log of Marineris"}
+	return &Error{Status: http.StatusBadGateway, Code: codeCrowdSecFailed, Message: "CrowdSec answered with an error; see the log of Marineris"}
 }
 
 // failedCrowdSec logs why a call failed and returns the API's answer: an old

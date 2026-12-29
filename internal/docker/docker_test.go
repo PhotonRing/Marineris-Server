@@ -135,3 +135,24 @@ func TestTheFilesOfAComposeProjectAreRead(t *testing.T) {
 		t.Errorf("containers %+v %v", cs, err)
 	}
 }
+
+// As Docker 29.10 answers a client of its API 1.44, then one of its own.
+func TestTheListTellsTheHealthOnEveryVersionOfDocker(t *testing.T) {
+	c := daemon(t, map[string]string{"/containers/json": `[
+		{"Id":"a","Names":["/a"],"State":"running","Status":"Up 4 seconds (unhealthy)"},
+		{"Id":"b","Names":["/b"],"State":"running","Status":"Up 2 days (healthy)"},
+		{"Id":"c","Names":["/c"],"State":"running","Status":"Up 1 second (health: starting)"},
+		{"Id":"d","Names":["/d"],"State":"running","Status":"Up 2 days"},
+		{"Id":"e","Names":["/e"],"State":"running","Status":"Up 4 seconds (unhealthy)","Health":{"Status":"unhealthy","FailingStreak":3}}]`})
+	list, err := c.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, one := range list {
+		got[one.Name] = one.Health
+	}
+	if want := map[string]string{"a": "unhealthy", "b": "healthy", "c": "starting", "d": "", "e": "unhealthy"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("health: %v, want %v", got, want)
+	}
+}

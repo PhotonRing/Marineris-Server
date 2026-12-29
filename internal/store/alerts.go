@@ -30,6 +30,10 @@ type Alert struct {
 type AlertFigures struct {
 	// Percent is how full a disk is, without its decimals.
 	Percent int `json:"percent,omitempty"`
+	// Stack is the one it is about, if any: that stack then has a mark.
+	Stack string `json:"stack,omitempty"`
+	// Reason tells apart what may be wrong: one of Marineris's own codes.
+	Reason string `json:"reason,omitempty"`
 	// Ends is the end of a certificate, in UTC; Expired once it has passed.
 	Ends    time.Time `json:"ends,omitzero"`
 	Expired bool      `json:"expired,omitempty"`
@@ -68,7 +72,7 @@ func (s *Store) SaveAlerts(ctx context.Context, alerts []Alert) error {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO alerts(id, kind, subject, type, level, figures, opened_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-				ON CONFLICT (id) DO UPDATE SET type = excluded.type, level = excluded.level, figures = excluded.figures, closed_at = excluded.closed_at`,
+				ON CONFLICT (id) DO UPDATE SET subject = excluded.subject, type = excluded.type, level = excluded.level, figures = excluded.figures, closed_at = excluded.closed_at`,
 				a.ID, a.Kind, a.Subject, a.Type, a.Level, string(figures), a.OpenedAt, a.ClosedAt); err != nil {
 				return err
 			}

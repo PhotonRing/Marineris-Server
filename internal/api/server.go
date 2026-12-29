@@ -150,8 +150,8 @@ type Applier interface {
 	RenderCaddy(ctx context.Context, withOverride bool) ([]byte, error)
 	Readable(v *store.ConfigVersion, withOverride bool) ([]byte, error)
 	Redact(ctx context.Context, content []byte) []byte
-	// PortalAliasesProblem is why the apps network does not work as it should.
-	PortalAliasesProblem() string
+	PortalAliases() configmgr.AliasesCheck
+	Healthy(ctx context.Context, component string) error
 }
 
 // StatsSource provides host metrics for the hub widgets.
@@ -234,6 +234,11 @@ type Server struct {
 
 	// alerts has the Alerts; watch gives it what is wrong at each round.
 	alerts *alerts.Keeper
+	// components looks after Marineris's own components (watch_components.go).
+	components componentWatch
+	// failuresMu orders the readings of the Automatic updates that failed with
+	// what changes them, so that an Alert never comes from an older one.
+	failuresMu sync.Mutex
 
 	// certificates checks them for watch (watch_certificates.go).
 	certificates certificateWatch
@@ -259,6 +264,7 @@ type Server struct {
 // for them) has finished.
 func (s *Server) Wait() {
 	s.bg.Wait()
+	s.components.running.Wait()
 	if s.updates != nil {
 		s.updates.Wait()
 	}
@@ -295,6 +301,7 @@ func New(d Deps) *Server {
 	}
 	s.detections = newDetectionCache()
 	s.alerts = alerts.New(d.Store, d.Log)
+	s.components.wait = componentWait
 	s.certificates.checked = make(chan certificateCheck, 1)
 	if d.Measurements != nil {
 		d.Measurements.Follow(s.watch)

@@ -79,8 +79,8 @@ type Manager struct {
 	mu sync.Mutex
 	// usersWrittenAt is when the users file was last written (under mu).
 	usersWrittenAt time.Time
-	// aliasesProblem is what PortalAliasesProblem returns.
-	aliasesProblem atomic.Pointer[string]
+	// aliases is what PortalAliases returns.
+	aliases atomic.Pointer[AliasesCheck]
 	// lostAccessProblem is why the last pass of endLostAccessLocked failed
 	// (under mu).
 	lostAccessProblem string
@@ -924,12 +924,20 @@ func (m *Manager) restoreAuthelia(ctx context.Context, good autheliaFiles) error
 	return nil
 }
 
+// Healthy tells whether Caddy or Authelia answers now.
+func (m *Manager) Healthy(ctx context.Context, component string) error {
+	if component == Caddy {
+		return m.caddy.Healthy(ctx)
+	}
+	return m.AutheliaHealth(ctx)
+}
+
 func (m *Manager) autheliaHealth(ctx context.Context) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(m.cfg.AutheliaURL, "/")+"/api/health", nil)
 	if err != nil {
 		return err
 	}
-	resp, err := (&http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{Proxy: nil}}).Do(req)
+	resp, err := (&http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}).Do(req)
 	if err != nil {
 		return err
 	}

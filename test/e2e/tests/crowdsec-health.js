@@ -16,6 +16,10 @@ const answers = (page, status) => page.route('**/api/crowdsec/status', (r) => r.
 // serve.sh starts no CrowdSec: the Status dashboard has an Alert and leads to the page. The
 // other failures come from answers made up here.
 export async function failuresOnThePage(page) {
+  await expect(async () => {
+    const { alerts } = await (await page.request.get('/api/alerts')).json();
+    expect(alerts.map((a) => a.message).join()).toContain('CrowdSec does not answer');
+  }).toPass({ timeout: 30_000 });
   await page.goto('/dashboard');
   const alert = page.getByRole('region', { name: 'Alerts' }).getByRole('listitem').filter({ hasText: 'CrowdSec does not answer. Your routes still work' });
   await expect(alert).toContainText('Critical');
