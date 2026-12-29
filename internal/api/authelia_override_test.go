@@ -367,6 +367,7 @@ func TestOverrideTextNeverReachesOtherAdministrators(t *testing.T) {
 		t.Errorf("refused route: %d %s", r.Status, r.Raw)
 	}
 	check("refused by validation")
+	e.rounds()
 	alerts := func(c *client) string { return fmt.Sprint(c.do("GET", "/api/overview", nil).Body["alerts"]) }
 	if !strings.Contains(alerts(owner), "configuration change failed") || !strings.Contains(alerts(bob), "configuration change failed") {
 		t.Errorf("Status dashboard: Owner %s, bob %s", alerts(owner), alerts(bob))

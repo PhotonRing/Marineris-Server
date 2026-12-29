@@ -223,6 +223,8 @@ func TestTheReasonOfASuspensionReachesOnlyThoseWhoSeeOverrides(t *testing.T) {
 				seen(path, bob.do("GET", path, nil).Raw)
 			}
 		}
+		e.rounds()
+		seen("the Alerts", bob.do("GET", "/api/alerts", nil).Raw)
 		seen("the server log", []byte(e.log.String()))
 		if alerts := string(owner.do("GET", "/api/overview", nil).Raw); strings.Contains(alerts, "configuration change failed") {
 			t.Errorf("%s: the Status dashboard reports a failure: %s", step, alerts)

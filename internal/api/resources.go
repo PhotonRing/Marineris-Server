@@ -59,7 +59,7 @@ func (s *Server) commit(ctx context.Context, rc *reqCtx, reason string, a affect
 
 // --- Overview, settings, audit ---------------------------------------------
 
-// overviewDockerWait: a Docker that hangs is an Alert, which must not wait for it.
+// overviewDockerWait: the Alert of a Docker that hangs must not wait for it.
 const overviewDockerWait = 3 * time.Second
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -102,7 +102,11 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 			enabled++
 		}
 	}
-	alerts, suggestions, err := s.notices(ctx, rc, inventory{domains: domains, profiles: profiles, stacks: len(stks), dockerOK: dockerOK})
+	alerts, err := s.openAlerts(ctx, rc)
+	if err != nil {
+		return err
+	}
+	suggestions, err := s.suggestions(ctx, rc, inventory{domains: domains, profiles: profiles, stacks: len(stks)})
 	if err != nil {
 		return err
 	}

@@ -19,8 +19,7 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('./#/dashboard');
     await expect(page.getByRole('heading', { level: 1, name: 'Status dashboard' })).toBeVisible();
-    await expect(alerts(page).getByRole('listitem')).toHaveCount(1);
-    await expect(alerts(page).getByRole('listitem')).toContainText('Warning');
+    await expect(alerts(page).getByRole('listitem')).toContainText([/Warning.*documents/s, /Warning.*The Authelia Override is suspended/s]);
     await expect(suggestions(page).getByRole('listitem')).toHaveCount(2);
 
     await changeSettings(page, { acme_staging: true });
@@ -46,8 +45,10 @@ for (const width of [1280, 390]) {
     await reopen(page);
     await expect(suggestions(page)).toHaveCount(0);
     await alerts(page).getByRole('button', { name: 'Close', exact: true }).click();
-    // Under the banner of the Suspended Override.
-    await expect(alerts(page)).toContainText('Nothing else is wrong');
+    await expect(alerts(page).getByRole('listitem')).toHaveCount(1);
+    await call(page, 'DELETE', '/api/config/overrides/authelia');
+    await reopen(page);
+    await expect(alerts(page)).toContainText('Nothing is wrong');
     await shot(page, 'status-nothing');
     expect(problems).toEqual([]);
   });
@@ -116,18 +117,17 @@ test('an Alert that ends goes by itself, without opening the page again', async 
   page.on('request', (r) => { if (/\/assets\/backend-[^/]+\.js$/.test(r.url())) backend = r.url(); });
   await page.clock.install();
   await page.goto('./#/dashboard');
-  await expect(alerts(page).getByRole('listitem')).toHaveCount(1);
+  await expect(alerts(page).getByRole('listitem')).toHaveCount(2);
   // Someone else closes it.
   expect(await page.evaluate(async (file) => {
     const { handle } = await import(file);
     const { data } = await handle('GET', '/api/overview');
     return (await handle('POST', '/api/stacks/documents/automatic-failure/close', { started_at: data.alerts[0].update.started_at })).status;
   }, backend)).toBe(200);
-  await expect(alerts(page).getByRole('listitem')).toHaveCount(1);
+  await expect(alerts(page).getByRole('listitem')).toHaveCount(2);
   await page.clock.runFor(60_000);
   await page.clock.runFor(1000); // the demo answers after a short while
-  await expect(alerts(page).getByRole('listitem')).toHaveCount(0);
-  await expect(alerts(page)).toContainText('Nothing else is wrong');
+  await expect(alerts(page).getByRole('listitem')).toHaveCount(1);
 });
 
 test('the Alerts page has the same Alerts, and closes one', async ({ page }) => {
@@ -136,7 +136,7 @@ test('the Alerts page has the same Alerts, and closes one', async ({ page }) => 
   await page.getByRole('link', { name: 'Alerts', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Alerts' })).toBeVisible();
   const open = page.getByRole('region', { name: 'Open Alerts' });
-  await expect(open.getByRole('listitem')).toHaveCount(1);
+  await expect(open.getByRole('listitem')).toHaveCount(2);
   await expect(open.getByRole('link', { name: 'documents' })).toBeVisible();
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -144,8 +144,33 @@ test('the Alerts page has the same Alerts, and closes one', async ({ page }) => 
     await shot(page, 'alerts');
   }
   await open.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(open).toHaveText('No Alert is open');
+  await expect(open.getByRole('listitem')).toHaveCount(1);
   await page.goto('./#/dashboard');
-  await expect(alerts(page).getByRole('listitem')).toHaveCount(0);
+  await expect(alerts(page).getByRole('listitem')).toHaveCount(1);
   expect(problems).toEqual([]);
 });
+
+for (const width of [1280, 390]) {
+  test(`a stack concerned by an Alert has a mark that leads to it, at ${width} px`, async ({ page }) => {
+    const problems = watch(page);
+    await page.setViewportSize({ width, height: 900 });
+    const mark = page.getByRole('main').getByRole('link', { name: '1 Alert', exact: true });
+    for (const address of ['./#/stacks', './#/stacks/documents']) {
+      await page.goto(address);
+      await expect(mark).toHaveCount(1);
+      await fits(page);
+      for (const theme of ['dark', 'light']) {
+        await shot(page, `mark-${address.split('/').at(-1)}-${theme}`);
+        await page.getByRole('button', { name: 'Toggle theme' }).click();
+      }
+      await mark.click();
+      await expect(page.getByRole('region', { name: 'Open Alerts' }).getByRole('link', { name: 'documents' })).toBeVisible();
+    }
+    // Closed on the page of the stack, whose mark goes at once.
+    await page.goto('./#/stacks/documents');
+    await expect(mark).toHaveCount(1);
+    await page.getByRole('group', { name: 'Automatic update of documents' }).getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(mark).toHaveCount(0);
+    expect(problems).toEqual([]);
+  });
+}

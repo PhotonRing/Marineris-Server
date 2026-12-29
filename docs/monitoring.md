@@ -20,6 +20,8 @@ the measurements.
   - the graphs of the processor, the memory, the network and the disks;
   - the five services that used the most processor or memory over the period you chose;
   - the certificates to look at, CrowdSec, and the counters.
+- **Alerts**: the same open Alerts on a page of their own. A stack that one of them is about
+  has a mark, in the list of stacks and on its page, which leads there.
 - **The page of a stack**: what the whole stack uses now, under its name, and a **Metrics**
   tab with the graphs of each service.
 - **Containers**: a **Metrics** button on every container. For one that is in a stack, it
@@ -31,6 +33,10 @@ at the graph, touch it, or reach it with Tab and use the arrow keys. Times are i
 time zone.
 
 The Status dashboard can be your home page: **Settings** → **Home page**.
+
+An Alert opens and closes by itself, within about ten seconds. When Docker, Caddy, Authelia,
+Valkey or CrowdSec does not answer, it opens after two minutes: a restart is not a failure.
+Only the one of a failed Automatic update can be closed by hand, with its notice.
 
 Nothing is sent when an Alert opens: there is no e-mail yet.
 

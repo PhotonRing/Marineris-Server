@@ -187,13 +187,30 @@ function certificates() {
   });
 }
 
-// What is wrong, also on the Alerts page, then what could be better (internal/api/notices.go).
-function notices() {
+// The open Alerts, the critical first, then the latest (internal/api/alerts.go).
+function openAlerts() {
+  const warning = (id, opened_at, message, link, more) => ({ id, opened_at, level: 'warning', message, link, ...more });
+  const alerts = [
+    ...db.stacks.filter((s) => s.automatic_failure).map((s) => warning(`update-${s.automatic_failure.started_at}`, s.automatic_failure.ended_at,
+      `The last Automatic update of the stack ${s.name} failed.`, `/stacks/${s.name}`, { code: 'automatic_update_failed', stack: s.name, update: s.automatic_failure })),
+    ...Object.entries(db.overrides).filter(([, o]) => o.suspended).map(([component, o]) => {
+      const name = { caddy: 'Caddy', authelia: 'Authelia' }[component];
+      return warning(`override-${component}`, o.updated_at, `The ${name} Override is suspended: ${name} runs without it.`, '/proxy');
+    }),
+    ...db.profiles.filter((p) => p.last_test_at && !p.last_test_ok).map((p) => warning(`dns-${p.id}`, p.last_test_at, `DNS profile "${p.name}" failed its last test.`, '/dns')),
+  ];
+  return alerts.sort((a, b) => (b.level === 'critical') - (a.level === 'critical') || b.opened_at.localeCompare(a.opened_at));
+}
+
+// The mark of a stack: how many Alerts are about it, and the most serious level.
+function alertMark(stack) {
+  const about = openAlerts().filter((a) => a.stack === stack);
+  return about.length ? { alerts: { level: about[0].level, count: about.length } } : {};
+}
+
+// What could be better (internal/api/notices.go).
+function suggestions() {
   const { settings: st, domains, profiles } = db;
-  const alerts = db.stacks.filter((s) => s.automatic_failure).map((s) => ({
-    level: 'warning', message: `The last Automatic update of the stack ${s.name} failed.`, link: `/stacks/${s.name}`,
-    code: 'automatic_update_failed', stack: s.name, update: s.automatic_failure,
-  }));
   const suggestions = [];
   const suggest = (message, link, more) => suggestions.push({ level: 'info', message, link, ...more });
   const news = newVersion();
@@ -205,9 +222,8 @@ function notices() {
   if (!st.ui_protect_with_authelia) suggest('The public Marineris web interface is not protected by Authelia.', '/settings');
   for (const p of profiles) {
     if (!p.last_test_at) suggest(`DNS profile "${p.name}" has never been tested.`, '/dns');
-    else if (!p.last_test_ok) alerts.push({ level: 'warning', message: `DNS profile "${p.name}" failed its last test.`, link: '/dns' });
   }
-  return { alerts, suggestions };
+  return suggestions;
 }
 
 // The version to announce, or null.
@@ -215,7 +231,7 @@ const newVersion = () => (db.settings.update_check_enabled ? db.newVersion : nul
 
 function overview() {
   return {
-    ...notices(), acme_staging: db.settings.acme_staging,
+    alerts: openAlerts(), suggestions: suggestions(), acme_staging: db.settings.acme_staging,
     containers: { running: db.containers.filter((c) => c.state === 'running').length, total: db.containers.length },
     dns_profiles: db.profiles.length, docker_ok: true, domains: db.domains.length,
     routes: { enabled: db.routes.filter((r) => r.enabled).length, total: db.routes.length },
@@ -660,7 +676,7 @@ function stackServices(s) {
   let state = containersState(services.flatMap((v) => v.containers));
   if ((state === 'running' || state === 'starting') && services.some((v) => !v.containers.length)) state = 'partial';
   const available = services.some((v) => v.update_check?.state === 'update_available');
-  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pendingChanges(s), update: s.update || null, automatic_failure: s.automatic_failure || null, automatic_skipped: automaticSkipped(s, services), update_available: available, last_check: { ...db.lastCheck }, may_choose_automatic: !unsafe || !!db.session?.rights?.owner };
+  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pendingChanges(s), update: s.update || null, automatic_failure: s.automatic_failure || null, ...alertMark(s.name), automatic_skipped: automaticSkipped(s, services), update_available: available, last_check: { ...db.lastCheck }, may_choose_automatic: !unsafe || !!db.session?.rights?.owner };
 }
 
 // The name of Marineris's own Compose project: same rule and message as
@@ -675,7 +691,7 @@ function stackView(s) {
   return {
     name: s.name, containers: own.length, running: own.filter((c) => c.state === 'running').length, created_at: s.created_at, updated_at: s.updated_at, deployed_at: s.deployed_at,
     state: sum.state, main: sum.main, icon: sum.icon, services: sum.services.length, pending_changes: sum.pending_changes, update_available: sum.update_available,
-    update_running: isUpdating(s), reserved: s.name === OWN_PROJECT, policy: stackReview(s).policy, locked: !!s.acceptances.length,
+    ...alertMark(s.name), update_running: isUpdating(s), reserved: s.name === OWN_PROJECT, policy: stackReview(s).policy, locked: !!s.acceptances.length,
   };
 }
 
@@ -946,7 +962,7 @@ const routes = [
   ['DELETE', '/api/routes/{id}/icon', (p) => { db.icons.delete(+p.id); const r = db.routes.find((x) => x.id === +p.id); if (r) Object.assign(r.hub, { has_icon: false, icon_link: '' }); return ok({ ok: true }); }],
 
   ['GET', '/api/overview', () => ok(overview())],
-  ['GET', '/api/alerts', () => ok({ alerts: notices().alerts })],
+  ['GET', '/api/alerts', () => ok({ alerts: openAlerts() })],
   ['GET', '/api/measurements/server', (p, b, q) => (knownPeriod(q.get('period')) ? ok(history.server(q.get('period'))) : unknownPeriod())],
   ['GET', '/api/measurements/services', (p, b, q) => {
     if (!knownPeriod(q.get('period'))) return unknownPeriod();

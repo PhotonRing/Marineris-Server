@@ -52,6 +52,10 @@ type Config struct {
 	// SessionIdle and SessionMax bound the lifetime of an admin session.
 	SessionIdle time.Duration
 	SessionMax  time.Duration
+
+	// AlertGrace is how long a component has to be down before an Alert opens:
+	// two minutes. Only the tests change it.
+	AlertGrace time.Duration
 }
 
 // Load reads the configuration from the environment.
@@ -93,6 +97,9 @@ func LoadFrom(getenv func(string) string) (*Config, error) {
 	}
 	if c.SessionMax, err = duration(get("MARINERIS_SESSION_MAX", "12h")); err != nil {
 		return nil, fmt.Errorf("MARINERIS_SESSION_MAX: %w", err)
+	}
+	if c.AlertGrace, err = duration(get("MARINERIS_ALERT_GRACE", "2m")); err != nil {
+		return nil, fmt.Errorf("MARINERIS_ALERT_GRACE: %w", err)
 	}
 	if c.SessionIdle > c.SessionMax {
 		return nil, errors.New("MARINERIS_SESSION_IDLE must not exceed MARINERIS_SESSION_MAX")

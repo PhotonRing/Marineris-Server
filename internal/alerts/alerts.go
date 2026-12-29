@@ -28,7 +28,10 @@ type Finding struct {
 	Level string
 	// Holds is the level an open Alert does not go below, so that a figure
 	// that wavers around a threshold is one Alert. It opens nothing.
-	Holds   string
+	Holds string
+	// After is how long it has to have been wrong, round after round, before an
+	// Alert opens.
+	After   time.Duration
 	Figures store.AlertFigures
 }
 
@@ -70,6 +73,8 @@ type Keeper struct {
 	mu sync.Mutex
 	// open are the open Alerts; nil until they are read from the store.
 	open map[subject]store.Alert
+	// wrong is since when the subjects whose Alert waits (Finding.After) are.
+	wrong map[subject]time.Time
 	// unsaved are those the store does not have as they are, by ID.
 	unsaved map[string]store.Alert
 	// failing: the store could not be used the last time.
@@ -78,7 +83,7 @@ type Keeper struct {
 
 // New reads nothing yet: the open Alerts are read when they are first needed.
 func New(s Store, log *slog.Logger) *Keeper {
-	return &Keeper{store: s, log: log, unsaved: map[string]store.Alert{}}
+	return &Keeper{store: s, log: log, wrong: map[subject]time.Time{}, unsaved: map[string]store.Alert{}}
 }
 
 // Round brings the Alerts to what was found at that time, and tells what changed.
@@ -104,6 +109,7 @@ func (k *Keeper) Round(ctx context.Context, at time.Time, found Found) []Change 
 				changes = append(changes, k.settle(at, kind, Finding{Subject: s.name})...)
 			}
 		}
+		maps.DeleteFunc(k.wrong, func(s subject, _ time.Time) bool { return s.kind == kind && !there[s.name] })
 	}
 	k.save(ctx)
 	return changes
@@ -118,6 +124,9 @@ func (k *Keeper) settle(at time.Time, kind string, f Finding) []Change {
 		level = higher(level, lower(a.Level, f.Holds))
 	}
 	before := a
+	if !open && k.waits(at, s, f) {
+		return nil
+	}
 	switch {
 	case !open && level == "":
 		return nil
@@ -144,6 +153,45 @@ func (k *Keeper) settle(at time.Time, kind string, f Finding) []Change {
 		return []Change{{Rose, a}}
 	}
 	return nil
+}
+
+// waits tells whether a subject without an Alert has not been wrong for long
+// enough to have one.
+func (k *Keeper) waits(at time.Time, s subject, f Finding) bool {
+	since, known := k.wrong[s]
+	if !known || since.After(at) { // the clock was set back
+		since = at
+	}
+	if f.Level == "" || at.Sub(since) >= f.After {
+		delete(k.wrong, s)
+		return false
+	}
+	k.wrong[s] = since
+	return true
+}
+
+// RenameStack makes the open Alerts of a stack follow its new name. Their
+// subject is its name, or begins with it and a "/".
+func (k *Keeper) RenameStack(ctx context.Context, from, to string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if err := k.load(ctx); err != nil {
+		k.report(err)
+		return
+	}
+	for s, a := range maps.Clone(k.open) {
+		if a.Figures.Stack != from {
+			continue
+		}
+		a.Figures.Stack = to
+		if rest, ok := strings.CutPrefix(a.Subject, from); ok && (rest == "" || rest[0] == '/') {
+			a.Subject = to + rest
+		}
+		delete(k.open, s)
+		k.open[subject{a.Kind, a.Subject}] = a
+		k.unsaved[a.ID] = a
+	}
+	k.save(ctx)
 }
 
 // Open returns the open Alerts: the critical first, then the latest.

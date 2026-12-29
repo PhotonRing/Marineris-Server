@@ -17,4 +17,6 @@ export MARINERIS_CROWDSEC_URL=http://127.0.0.1:5
 # Without it, compose.yml passes for an old one. The tests stay on the loopback
 # interface, which is never refused.
 export MARINERIS_CROWDSEC_SIDE=marineris-crowdsec-side.invalid
+# The components that do not answer have their Alerts at the second round.
+export MARINERIS_ALERT_GRACE=1s
 exec "$BIN" serve

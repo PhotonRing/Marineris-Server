@@ -297,11 +297,19 @@ time, it opens them, changes their level and closes them. It knows neither Docke
   copy in memory is the one that counts: when the database cannot be written, the watch
   goes on, the failure is logged once, and what is missing is written at a later round.
 - **What cannot be read changes nothing**: the Alert of a disk that hangs stays as it is.
+  Without Docker, Valkey is not judged: only Docker tells how it does.
+- **The components** (Docker, Caddy, Authelia, Valkey, CrowdSec) are asked apart from the
+  round, within five seconds (`internal/api/watch_components.go`): one that hangs holds up
+  neither the measurements nor the other Alerts. Each has two minutes to come back before
+  its Alert opens (`MARINERIS_ALERT_GRACE`, which only the tests change).
+- **No error text is kept.** The page adds the one of a failed change when it is read, and
+  shows it to those who may see it.
+- **An Alert that names a stack** gives it a mark, in the list and on its page.
 - **A level ends 2 points under its threshold**, so that a disk that wavers around it has
   one Alert.
 
-The other Alerts of the Status dashboard, and the Suggestions, are worked out when the page
-asks (`internal/api/notices.go`), and are not kept.
+The Suggestions of the Status dashboard are worked out when the page asks
+(`internal/api/notices.go`), and are not kept.
 
 ## Networks
 
@@ -369,7 +377,7 @@ Docker 24 (tried: 2.29) refuses a file that uses it.
 
 When CrowdSec cannot be used, the CrowdSec page and the Status dashboard say why: it does
 not answer, takes too long, or refuses the account (`internal/api/crowdsec_health.go`).
-The Status dashboard gives it two seconds. A `compose.yml` older than 0.2.6 is not a
+The Status dashboard does so once it has lasted two minutes, unless CrowdSec is turned off. A `compose.yml` older than 0.2.6 is not a
 failure: Marineris is not told about the network (`MARINERIS_CROWDSEC_SIDE`), or
 CrowdSec's container does not mount `/run/marineris`. The page then says what to
 update, and Trusted addresses are refused, since nothing would apply them.
