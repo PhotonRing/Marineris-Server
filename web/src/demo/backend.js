@@ -188,7 +188,7 @@ function certificates() {
   });
 }
 
-// What is wrong, then what could be better (internal/api/notices.go).
+// What is wrong, also on the Alerts page, then what could be better (internal/api/notices.go).
 function notices() {
   const { settings: st, domains, profiles } = db;
   const alerts = db.stacks.filter((s) => s.automatic_failure).map((s) => ({
@@ -947,6 +947,7 @@ const routes = [
   ['DELETE', '/api/routes/{id}/icon', (p) => { db.icons.delete(+p.id); const r = db.routes.find((x) => x.id === +p.id); if (r) Object.assign(r.hub, { has_icon: false, icon_link: '' }); return ok({ ok: true }); }],
 
   ['GET', '/api/overview', () => ok(overview())],
+  ['GET', '/api/alerts', () => ok({ alerts: notices().alerts })],
   ['GET', '/api/measurements/server', (p, b, q) => (knownPeriod(q.get('period')) ? ok(history.server(q.get('period'))) : unknownPeriod())],
   ['GET', '/api/measurements/services', (p, b, q) => {
     if (!knownPeriod(q.get('period'))) return unknownPeriod();

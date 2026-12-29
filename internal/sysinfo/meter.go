@@ -16,10 +16,12 @@ type Meter struct {
 	// optional.
 	DisksDir string
 
-	// statfs is readDisk, but in the tests.
-	statfs func(path string) (total, used uint64)
-	data   *probe // nil until the first reading
-	disks  []*probe
+	// Statfs gives the size of the filesystem at path and what is used on it, 0
+	// when it cannot be read; the system's answer when nil, as but in the tests.
+	Statfs func(path string) (total, used uint64)
+
+	data  *probe // nil until the first reading
+	disks []*probe
 
 	prevCPU cpuTime
 	prevNet netCount

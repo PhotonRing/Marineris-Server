@@ -252,7 +252,6 @@ func serve() error {
 	meter := &sysinfo.Meter{Proc: "/proc", NetDev: netDev, DataDir: a.cfg.DataDir, DisksDir: "/host/disks"}
 	history := measurements.New(ctx, a.cfg.MeasurementsPath(), meter, dk, log)
 	defer history.Close()
-	history.Start()
 
 	// CrowdSec is asked only when the listeners refuse its network: the names
 	// that go together in compose.yml.
@@ -296,6 +295,7 @@ func serve() error {
 		Version:          version,
 		UI:               webui.Handler(a.cfg.BrandingDir),
 	})
+	history.Start() // srv follows the rounds
 
 	if err := srv.ResumeUpdates(ctx); err != nil {
 		return fmt.Errorf("resuming the updates of stacks: %w", err)
