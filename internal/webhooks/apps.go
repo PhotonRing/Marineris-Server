@@ -191,9 +191,8 @@ func discord(t Target, m message.Message) (request, error) {
 }
 
 // discordMarkup escapes what Discord reads as markup, in names mostly: styles,
-// links, mentions, emoji, dates. The marks that only count at the start of a
-// line (lists, quotes, headings) never are: Marineris's own words start a line,
-// or a name does, and then its first characters are escaped too.
+// links, mentions, emoji, dates, and the marks of lists, quotes and headings,
+// since a name can start a line.
 var discordMarkup = func() *strings.Replacer {
 	var pairs []string
 	for _, c := range "\\*_~`|<>[]()#:@-+." {
