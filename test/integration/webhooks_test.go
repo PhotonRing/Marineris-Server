@@ -183,11 +183,17 @@ func trustPebble(t *testing.T) {
 	if err != nil || !strings.HasPrefix(string(root), "-----BEGIN CERTIFICATE") {
 		t.Fatalf("Pebble's root: %d %s %v", res.StatusCode, root, err)
 	}
+	trust(t, root)
+}
+
+// trust has Marineris trust another certificate until the end of the part.
+func trust(t *testing.T, root []byte) {
+	t.Helper()
 	folder := filepath.Join(os.Getenv("IT_CERTS"), "trusted")
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(folder, "pebble.pem"), root, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(folder, "root.pem"), root, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	restart := func() {

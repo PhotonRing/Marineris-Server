@@ -129,6 +129,8 @@ One line per behaviour: a new test adds its own line, next to its subject.
   answer.
 - The critical Alerts sent to a real ntfy behind its Public route: Authelia stopped, which opens its
   own Alert and no other, and a service that crashes, then the end of both, each with its priority.
+- The Alerts sent by e-mail to a real mail server that asks for encryption (TLS, then STARTTLS)
+  and a password: a service that crashes, then its end.
 - The Heartbeat, called by its timer every minute, also while Authelia is stopped.
 - A rejected configuration rolled back with traffic intact.
 - The portal reached from a container that is only on the apps network, again
@@ -272,7 +274,10 @@ of the client's route, with `internal/api/testdata/callback_routes.json`,
 and so do addresses and ranges, with `internal/validate/testdata/address_ranges.json`
 and `web/src/demo/crowdsec/addresses.test.js`, and the special ranges that cannot
 be banned, with `internal/validate/testdata/special_addresses.json` and
-`web/src/demo/crowdsec/special.test.js`.
+`web/src/demo/crowdsec/special.test.js`. The addresses of webhooks have two such
+files, `internal/validate/testdata/webhook_addresses.json` and
+`internal/webhooks/testdata/format_addresses.json`, and the types of Alerts are recorded
+in `internal/api/testdata/alert_types.golden.json`.
 
 The presets of the OIDC clients have no copy: the demo's build reads the
 server's `internal/api/oidc_presets.json`. The CI does not run the apps

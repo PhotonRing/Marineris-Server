@@ -536,6 +536,9 @@ networks:
 	// --- Alerts sent to ntfy, and the Heartbeat ----------------------------
 	part("alerts-sent", func(t *testing.T) { alertsReachAPhone(t, a, secret) })
 
+	// --- Alerts sent by e-mail ---------------------------------------------
+	part("alerts-by-email", func(t *testing.T) { alertsReachAMailbox(t, a, secret) })
+
 	// --- CrowdSec: Bans enforced at the edge, seen and lifted --------------
 	crowdsecPart("crowdsec-command-line-bans", func(t *testing.T) {
 		cur := a.must("GET", "/api/config/components/caddy/current", nil)

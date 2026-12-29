@@ -190,7 +190,7 @@ test('a refresh does not disturb a reading with the pointer', async ({ page }) =
   const [read, drawn] = [await readout(page, 'Processor').innerText(), await line(page)];
   await refresh(page);
   // The curve moved on under a pointer that did not move.
-  expect(await line(page)).not.toBe(drawn);
+  await expect.poll(() => line(page)).not.toBe(drawn);
   expect(await cross.getAttribute('style')).toBe(place);
   await expect(readout(page, 'Processor')).toHaveText(/[\d.]+ %/);
   expect(await readout(page, 'Processor').innerText()).not.toBe(read);
