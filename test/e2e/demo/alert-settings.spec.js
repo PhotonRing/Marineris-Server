@@ -15,7 +15,7 @@ for (const width of [1280, 390]) {
     const type = (name) => form.getByRole('checkbox', { name, exact: true });
     const save = () => form.getByRole('button', { name: 'Save' }).click();
     const saved = page.getByText('Alert settings saved');
-    await expect(form.getByRole('checkbox')).toHaveCount(10);
+    await expect(form.getByRole('checkbox')).toHaveCount(11);
     for (const box of await form.getByRole('checkbox').all()) await expect(box).toBeChecked();
     await expect(type('Service stopped')).toHaveAccessibleDescription('A service ended by itself with an error, and is still down two minutes later.');
 
@@ -72,6 +72,59 @@ for (const width of [1280, 390]) {
     await expect(form.getByRole('list', { name: 'Chosen: Services left out' })).toContainText('of papers');
     const [last] = await call(page, 'GET', '/api/audit').then((all) => all.filter((a) => a.action === 'alert.settings'));
     expect(last.details).toMatch(/^Memory nearly full: on → off; Automatic update failed: on → off; disk threshold: 90 % → 85 %; services left out: none → documents\/.*; warnings sent to: E-mail → web interface only$/);
+    expect(problems).toEqual([]);
+  });
+}
+
+for (const width of [1280, 390]) {
+  test(`the Alerts are sent to the webhooks chosen for their level, at ${width} px`, async ({ page }) => {
+    const problems = watch(page);
+    page.on('dialog', (d) => d.accept());
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('./#/alerts/settings');
+    const destinations = page.getByRole('region', { name: 'Where Alerts are sent' });
+    await destinations.getByRole('link', { name: 'Webhooks' }).click();
+    await page.getByRole('button', { name: 'New webhook' }).click();
+    const added = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'New webhook' }) });
+    await added.getByLabel('Name').fill('Phone');
+    await added.getByLabel('Address').fill('https://ntfy.sh/s3cret-topic');
+    await added.getByRole('button', { name: 'Add webhook' }).click();
+    await confirmIdentity(page);
+    await expect(added).toBeHidden();
+    await call(page, 'POST', '/api/webhooks', { name: 'Chat', format: 'generic', address: 'https://hooks.example.com/in' });
+
+    // Offered by name, to search and choose by keyboard.
+    await page.goBack();
+    const field = (level) => destinations.getByRole('combobox', { name: level });
+    const chosen = (level) => destinations.getByRole('list', { name: `Chosen: ${level}` }).getByRole('listitem');
+    for (const level of ['Critical Alerts', 'Warnings']) {
+      await field(level).fill('pho');
+      await field(level).press('Enter');
+      await field(level).press('Escape');
+      await expect(chosen(level)).toHaveText(['E-mail', 'Phone']);
+    }
+    await page.getByRole('form', { name: 'Alert settings' }).getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('Alert settings saved')).toBeVisible();
+    await fits(page);
+    await expect(page.locator('.toast')).toHaveCount(0, { timeout: 15_000 });
+    for (const theme of ['dark', 'light']) {
+      await destinations.scrollIntoViewIfNeeded();
+      await shot(page, `destinations-${theme}`);
+      await page.getByRole('button', { name: 'Toggle theme' }).click();
+    }
+
+    // The list says which one is used; a deleted one leaves both levels.
+    await destinations.getByRole('link', { name: 'Webhooks' }).click();
+    const row = (name) => page.getByRole('row').filter({ hasText: name });
+    await expect(row('Chat')).toContainText('Not used');
+    await expect(row('Phone')).not.toContainText('Not used');
+    await shot(page, 'webhooks-used');
+    await row('Phone').getByRole('button', { name: 'Delete' }).click();
+    await expect(row('Phone')).toHaveCount(0);
+    await page.goto('./#/alerts/settings');
+    for (const level of ['Critical Alerts', 'Warnings']) await expect(chosen(level)).toHaveText(['E-mail']);
+    const [last] = await call(page, 'GET', '/api/audit');
+    expect(last.details).toBe('ntfy.sh; no longer a destination of the Alerts');
     expect(problems).toEqual([]);
   });
 }

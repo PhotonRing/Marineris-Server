@@ -63,12 +63,12 @@ export function placeOf(db, address, local, { routesRefused = false } = {}) {
   return { place: local ? 'local' : served ? 'route' : 'internet' };
 }
 
-export function webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newID }) {
+export function webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newID, alerting }) {
   db.webhooks ??= [];
   // Address and token stay in the page, as they stay in the real server.
   const view = ({ address, token, ...w }) => {
     const { protocol, host } = new URL(address);
-    return { ...w, scheme: protocol.slice(0, -1), host, token_set: !!token, used: false };
+    return { ...w, scheme: protocol.slice(0, -1), host, token_set: !!token, used: alerting.uses(`webhook:${w.id}`) };
   };
   const isOwner = () => !!db.session?.rights?.owner;
   const onlyOwner = () => ({ err: fail(403, 'not_allowed', 'only the Owner adds or changes a webhook on the local network') });
@@ -155,8 +155,10 @@ export function webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newI
       if (stepUp) return stepUp;
       const w = find(p.id);
       if (!w) return notFound();
+      const { host, used } = view(w);
       db.webhooks = db.webhooks.filter((x) => x !== w);
-      audit('webhook.delete', w.name, view(w).host);
+      alerting.forget(`webhook:${w.id}`);
+      audit('webhook.delete', w.name, `${host}${used ? '; no longer a destination of the Alerts' : ''}`);
       return ok({ ok: true });
     }],
     ['POST', '/api/webhooks/{id}/test', (p) => {

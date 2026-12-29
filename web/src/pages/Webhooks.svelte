@@ -52,7 +52,7 @@
   }
 
   async function remove(w) {
-    if (!confirm(`Delete the webhook ${w.name}? Nothing will be sent to it any more.`)) return;
+    if (!confirm(`Delete the webhook ${w.name}? ${w.used ? 'It is a destination of the Alerts: nothing' : 'Nothing'} will be sent to it any more.`)) return;
     try {
       await del(`/api/webhooks/${w.id}`);
       if (added?.id === w.id) added = null;

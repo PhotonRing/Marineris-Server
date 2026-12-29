@@ -1455,7 +1455,7 @@ const routes = [
   ['PUT', '/api/config/authelia/settings', (p, b) => saveAuthelia(b)],
   ...alerting.routes,
   ...heartbeatRoutes({ db, ok, fail, notFound, audit, unconfirmed }),
-  ...webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newID: () => nextId++ }),
+  ...webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newID: () => nextId++, alerting }),
   ...emailRoutes({ db, ok, fail, notFound, audit, applied }),
   ...shield.routes,
   ...oidc.routes,

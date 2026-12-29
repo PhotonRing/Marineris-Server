@@ -342,7 +342,7 @@ The Suggestions of the Status dashboard are worked out when the page asks
 ### Sending them
 
 `alerts.Outbox` knows, for each Destination, which Alerts it was told of and what it has yet
-to be told (the table `alert_news`). `internal/api/alert_sending.go` writes and sends it.
+to be told (the table `alert_news`), and how the Destination does (`alert_destinations`). `internal/api/alert_sending.go` writes and sends it.
 
 - **What waits is what to say, not a text.** The message is written when it goes, with the
   Alert and the settings as they are then. It survives a restart; one cut short by the end of
@@ -351,6 +351,13 @@ to be told (the table `alert_news`). `internal/api/alert_sending.go` writes and 
   that waits and never sooner than a minute after the last one. It is sent apart from the
   rounds, so a slow server holds up neither the watch nor another Destination.
 - **The end of an Alert** goes only where its opening was sent.
+- **What fails** has its own times to be tried again, up to an hour, and goes along with any other
+  message to that Destination. A rise, or the end of an Alert that was told, starts them again.
+- **A Destination that fails for an hour** is a finding of the next round, like a full disk: the
+  Alert "Sending fails", which is never sent to the Destination it is about. As there is one for
+  each, two broken ones do not answer each other.
+- **A reminder** is due a day after the oldest of what a Destination was last told, and holds all
+  of its open Alerts, so that the next ones come together.
 - **As for the Alerts, memory counts**: a full disk does not stop the sending.
 
 ## Networks
