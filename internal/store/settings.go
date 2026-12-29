@@ -76,7 +76,7 @@ type Settings struct {
 	Alerts AlertSettings `json:"alerts"`
 }
 
-// AlertSettings choose what opens an Alert.
+// AlertSettings choose what opens an Alert, and where it is sent.
 type AlertSettings struct {
 	// Off are the types turned off. One that a later version adds is on.
 	Off []string `json:"off"`
@@ -87,13 +87,19 @@ type AlertSettings struct {
 	// "stack/service", or the name of a container that has no service. They follow
 	// their stack (moveLeftOut).
 	LeftOut []string `json:"left_out"`
+	// CriticalTo and WarningTo are the Destinations of the Alerts of each level.
+	// Without any, they show in the web interface only.
+	CriticalTo []string `json:"critical_to"`
+	WarningTo  []string `json:"warning_to"`
 }
 
 // Watches tells whether a type of Alert is on.
 func (a AlertSettings) Watches(alertType string) bool { return !slices.Contains(a.Off, alertType) }
 
-// DefaultAlertSettings turn every type on.
-func DefaultAlertSettings() AlertSettings { return AlertSettings{DiskPercent: 90, MemoryPercent: 95} }
+// DefaultAlertSettings turn every type on, and send all of them by e-mail.
+func DefaultAlertSettings() AlertSettings {
+	return AlertSettings{DiskPercent: 90, MemoryPercent: 95, CriticalTo: []string{DestinationEmail}, WarningTo: []string{DestinationEmail}}
+}
 
 // PortalHost is the host of the sign-in portal of a domain.
 func (s Settings) PortalHost(domain string) string { return s.AuthSubdomain + "." + domain }

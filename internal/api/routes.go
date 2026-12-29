@@ -133,6 +133,7 @@ func (s *Server) table() []Route {
 		{P, "/api/account/totp/begin", StepUp, AnyUser, false, s.handleTOTPBegin},
 		{P, "/api/account/totp/finish", StepUp, AnyUser, false, s.handleTOTPFinish},
 		{P, "/api/account/sessions/revoke-others", Authed, AnyUser, false, s.handleRevokeOthers},
+		{U, "/api/account/alert-emails", Authed, Administrator, false, s.handleAlertEmails},
 		{G, "/api/account/authelia-passkeys", Authed, AnyUser, false, s.handleAutheliaPasskeyList},
 		{P, "/api/account/authelia-passkeys", StepUp, AnyUser, false, s.handleAutheliaPasskeyAdd},
 		{D, "/api/account/authelia-passkeys/{id}", StepUp, AnyUser, false, s.handleAutheliaPasskeyDelete},

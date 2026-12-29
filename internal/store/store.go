@@ -412,7 +412,7 @@ ALTER TABLE stacks ADD COLUMN former_volumes TEXT NOT NULL DEFAULT '{}';
 `,
 	// 20: alerts (0.2.10). The whole release has this one: it may change until
 	// then. The Alerts, open and closed; the webhooks, with their address and
-	// token sealed together.
+	// token sealed together; what is sent of the Alerts, and to whom.
 	`
 CREATE TABLE alerts (
 	id        TEXT PRIMARY KEY,
@@ -437,6 +437,16 @@ CREATE TABLE webhooks (
 	target          TEXT NOT NULL,
 	last_success_at TIMESTAMP
 );
+-- What each Destination was told of the Alerts, and what waits to be sent to it.
+CREATE TABLE alert_news (
+	destination TEXT NOT NULL,
+	alert_id    TEXT NOT NULL,
+	event       TEXT NOT NULL,
+	since       TIMESTAMP NOT NULL,
+	sent_at     TIMESTAMP,
+	PRIMARY KEY (destination, alert_id)
+);
+ALTER TABLE users ADD COLUMN alert_emails INTEGER NOT NULL DEFAULT 1;
 `,
 }
 

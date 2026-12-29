@@ -430,6 +430,8 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request, rc *reqCt
 			return err
 		}
 		out["open_alerts"] = map[string]int{"count": count, "critical": critical}
+		// For the Account page.
+		out["alert_emails"] = rc.user.AlertEmails
 	}
 	seesOverrides, err := s.seesOverrides(r.Context(), rc)
 	if err != nil {

@@ -27,6 +27,8 @@ type measured struct {
 	at time.Time
 	// told is how many changes of the Alerts were read (changes).
 	told int
+	// hurried: the rounds do not wait for the messages on their way.
+	hurried bool
 	// unfollow ends the server's stream of Docker's events.
 	unfollow func()
 }
@@ -87,6 +89,9 @@ func (m *measured) round(after time.Duration) {
 	m.docker.events.settle()
 	m.srv.Measurements.Round(m.t.Context(), m.at)
 	m.srv.components.running.Wait()
+	if !m.hurried {
+		m.srv.sending.Wait()
+	}
 }
 
 // spans is what each period is drawn from: the seconds between two points, and

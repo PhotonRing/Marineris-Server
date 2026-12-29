@@ -62,6 +62,7 @@ type Store interface {
 	OpenAlerts(ctx context.Context) ([]store.Alert, error)
 	SaveAlerts(ctx context.Context, alerts []store.Alert) error
 	DeleteAlertsClosedBefore(ctx context.Context, at time.Time) error
+	GetAlert(ctx context.Context, id string) (store.Alert, error)
 }
 
 // ErrNotOpen: the Alert closed meanwhile, or never was.
@@ -317,6 +318,25 @@ func (k *Keeper) Count(ctx context.Context) (count, critical int, err error) {
 		}
 	}
 	return count, critical, nil
+}
+
+// find returns an Alert as it is now, open or closed; store.ErrNotFound when there
+// is none.
+func (k *Keeper) find(ctx context.Context, id string) (store.Alert, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if err := k.load(ctx); err != nil {
+		return store.Alert{}, err
+	}
+	for _, a := range k.open {
+		if a.ID == id {
+			return a, nil
+		}
+	}
+	if a, ok := k.unsaved[id]; ok {
+		return a, nil
+	}
+	return k.store.GetAlert(ctx, id)
 }
 
 func (k *Keeper) load(ctx context.Context) error {

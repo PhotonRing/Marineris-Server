@@ -81,6 +81,7 @@ func (s *Server) watch(ctx context.Context, taken measurements.Taken) {
 	s.watchServices(ctx, taken, st.Alerts)
 	s.followAutomaticFailures(ctx, taken.At)
 	s.watchComponents(ctx, taken)
+	s.sendAlerts(ctx, taken.At)
 }
 
 // judge brings the Alerts to what was found, but for what the settings leave out,
@@ -96,7 +97,7 @@ func (s *Server) judge(ctx context.Context, at time.Time, found alerts.Found) {
 	for kind, list := range found {
 		found[kind] = slices.DeleteFunc(list, func(f alerts.Finding) bool { return unwanted(st.Alerts, kind, f.Type, f.Subject) != "" })
 	}
-	s.tell(ctx, append(changes, s.alerts.Round(ctx, at, found)...))
+	s.tell(ctx, at, st.Alerts, append(changes, s.alerts.Round(ctx, at, found)...))
 }
 
 // unwanted tells why the settings want no such Alert, as one of the Closed codes
@@ -136,8 +137,8 @@ func (s *Server) watchServices(ctx context.Context, taken measurements.Taken, st
 	s.judge(ctx, taken.At, alerts.Found{kindService: found})
 }
 
-// tell says what changed in the Alerts.
-func (s *Server) tell(ctx context.Context, changes []alerts.Change) {
+// tell logs what changed in the Alerts, and leaves it to be sent (sendAlerts).
+func (s *Server) tell(ctx context.Context, at time.Time, st store.AlertSettings, changes []alerts.Change) {
 	for _, c := range changes {
 		a := c.Alert
 		level := slog.LevelWarn
@@ -145,6 +146,9 @@ func (s *Server) tell(ctx context.Context, changes []alerts.Change) {
 			level = slog.LevelInfo
 		}
 		s.Log.Log(ctx, level, "Alert "+string(c.Event), "type", a.Type, "level", a.Level, "kind", a.Kind, "subject", a.Subject)
+	}
+	if len(changes) > 0 {
+		s.outbox.Add(ctx, at, changes, st.SentTo)
 	}
 }
 
@@ -282,7 +286,8 @@ func (s *Server) closeAutomaticFailure(r *http.Request, rc *reqCtx, stack string
 	if err != nil || !closed {
 		return err
 	}
-	s.tell(ctx, s.alerts.Close(ctx, time.Now(), store.ClosedByHand, rc.actor(), func(a store.Alert) bool {
+	now := time.Now()
+	s.tell(ctx, now, rc.settings.Alerts, s.alerts.Close(ctx, now, store.ClosedByHand, rc.actor(), func(a store.Alert) bool {
 		return a.Kind == kindAutomaticUpdate && a.Subject == stack
 	}))
 	s.audit(r, rc, "stack.automatic_failure.close", stack, true, "")

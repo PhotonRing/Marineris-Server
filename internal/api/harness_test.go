@@ -525,6 +525,7 @@ func (e *env) rounds(after ...time.Duration) {
 		e.lastRound = e.lastRound.Add(d)
 		e.srv.Measurements.Round(e.t.Context(), e.lastRound)
 		e.srv.components.running.Wait()
+		e.srv.sending.Wait()
 	}
 }
 

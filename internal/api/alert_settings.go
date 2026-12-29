@@ -13,7 +13,7 @@ import (
 	"github.com/photonring/marineris-server/internal/store"
 )
 
-// The Alert settings: what opens an Alert. Every Administrator changes them.
+// The Alert settings: what opens an Alert, and where it is sent. Every Administrator changes them.
 
 // alertType is a type of Alert that can be turned off.
 type alertType struct {
@@ -55,6 +55,33 @@ type alertSettingsView struct {
 	// Docker does not answer: they are then the latter only.
 	Services      []watchedService `json:"services"`
 	ServicesKnown bool             `json:"services_known"`
+	// Destinations are those that can be chosen; CriticalTo and WarningTo, the IDs
+	// of those chosen for each level.
+	Destinations []destinationView `json:"destinations"`
+	CriticalTo   []string          `json:"critical_to"`
+	WarningTo    []string          `json:"warning_to"`
+	Email        alertEmailView    `json:"email"`
+}
+
+type destinationView struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// destinations are all those that can be chosen.
+func destinations() []destinationView {
+	return []destinationView{{store.DestinationEmail, "E-mail"}}
+}
+
+// alertEmailView says whether the Alerts can go out by e-mail.
+type alertEmailView struct {
+	// Problem is why they cannot, as one of the email codes (alert_sending.go).
+	Problem string `json:"problem,omitempty"`
+	// Recipients is how many addresses get them; ToCertificates, that it is the
+	// one of the certificates, since no Administrator has any.
+	Recipients     int        `json:"recipients"`
+	ToCertificates bool       `json:"to_certificates"`
+	LastSuccessAt  *time.Time `json:"last_success_at"`
 }
 
 type alertTypeView struct {
@@ -71,8 +98,10 @@ type watchedService struct {
 	Gone bool `json:"gone"`
 }
 
-func (s *Server) alertSettingsView(ctx context.Context, st store.AlertSettings) alertSettingsView {
+func (s *Server) alertSettingsView(ctx context.Context, all store.Settings) (alertSettingsView, error) {
+	st := all.Alerts
 	v := alertSettingsView{
+		Destinations: destinations(), CriticalTo: append([]string{}, st.CriticalTo...), WarningTo: append([]string{}, st.WarningTo...),
 		DiskPercent: st.DiskPercent, MemoryPercent: st.MemoryPercent, PercentLimits: map[string]int{"min": minThreshold, "max": maxThreshold},
 		LeftOut: append([]string{}, st.LeftOut...), Services: []watchedService{},
 	}
@@ -90,7 +119,15 @@ func (s *Server) alertSettingsView(ctx context.Context, st store.AlertSettings) 
 		}
 	}
 	slices.SortFunc(v.Services, func(a, b watchedService) int { return strings.Compare(a.ID, b.ID) })
-	return v
+	to, err := s.alertRecipients(ctx, all)
+	if err != nil {
+		return v, err
+	}
+	v.Email = alertEmailView{Problem: to.problem, Recipients: len(to.addresses), ToCertificates: to.certificates}
+	if all.Email != nil {
+		v.Email.LastSuccessAt, err = s.Store.EmailSuccess(ctx, *all.Email)
+	}
+	return v, err
 }
 
 // servicesThere are the services that have a container, but Marineris's own.
@@ -103,7 +140,15 @@ func (s *Server) servicesThere(ctx context.Context) ([]services.Name, error) {
 }
 
 func (s *Server) handleAlertSettingsGet(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	return ok(w, s.alertSettingsView(r.Context(), rc.settings.Alerts))
+	return s.answerAlertSettings(w, r, rc.settings)
+}
+
+func (s *Server) answerAlertSettings(w http.ResponseWriter, r *http.Request, st store.Settings) error {
+	v, err := s.alertSettingsView(r.Context(), st)
+	if err != nil {
+		return err
+	}
+	return ok(w, v)
 }
 
 // alertSettingsRequest is what the form sends. What is absent stays as it is.
@@ -113,6 +158,9 @@ type alertSettingsRequest struct {
 	DiskPercent   *int            `json:"disk_percent"`
 	MemoryPercent *int            `json:"memory_percent"`
 	LeftOut       *[]string       `json:"left_out"`
+	// The IDs of Destinations. None at all: the web interface only.
+	CriticalTo *[]string `json:"critical_to"`
+	WarningTo  *[]string `json:"warning_to"`
 }
 
 // addsService tells whether a service would be left out that is not yet.
@@ -148,6 +196,21 @@ func (req alertSettingsRequest) apply(st store.AlertSettings, there []services.N
 		}
 		*threshold.into = *threshold.asked
 	}
+	for _, level := range []struct {
+		field string
+		asked *[]string
+		into  *[]string
+	}{{"critical_to", req.CriticalTo, &next.CriticalTo}, {"warning_to", req.WarningTo, &next.WarningTo}} {
+		if level.asked == nil {
+			continue
+		}
+		*level.into = slices.Compact(slices.Sorted(slices.Values(*level.asked)))
+		for _, id := range *level.into {
+			if destinationName(id) == "" {
+				return st, fieldError(level.field, "must be among those offered: open this page again")
+			}
+		}
+	}
 	if req.LeftOut != nil {
 		next.LeftOut = slices.Compact(slices.Sorted(slices.Values(*req.LeftOut)))
 		for _, subject := range next.LeftOut {
@@ -174,7 +237,27 @@ func alertSettingTexts(st store.AlertSettings) [][2]string {
 		[2]string{"disk threshold", fmt.Sprintf("%d %%", st.DiskPercent)},
 		[2]string{"memory threshold", fmt.Sprintf("%d %%", st.MemoryPercent)},
 		[2]string{"services left out", cmp.Or(strings.Join(st.LeftOut, ", "), "none")},
+		[2]string{"critical Alerts sent to", destinationNames(st.CriticalTo)},
+		[2]string{"warnings sent to", destinationNames(st.WarningTo)},
 	)
+}
+
+func destinationNames(ids []string) string {
+	var names []string
+	for _, id := range ids {
+		names = append(names, cmp.Or(destinationName(id), id))
+	}
+	return cmp.Or(strings.Join(names, ", "), "web interface only")
+}
+
+// destinationName is "" for a Destination that cannot be chosen.
+func destinationName(id string) string {
+	for _, d := range destinations() {
+		if d.ID == id {
+			return d.Name
+		}
+	}
+	return ""
 }
 
 // alertSettingsDiff lists the settings that changed, for the audit log.
@@ -210,10 +293,10 @@ func (s *Server) handleAlertSettingsPut(w http.ResponseWriter, r *http.Request, 
 	if diff != "" {
 		s.audit(r, rc, "alert.settings", "", true, diff)
 	}
-	return ok(w, s.alertSettingsView(r.Context(), st))
+	return s.answerAlertSettings(w, r, st)
 }
 
-func (s *Server) saveAlertSettings(ctx context.Context, change func(store.AlertSettings) (store.AlertSettings, error)) (diff string, after store.AlertSettings, err error) {
+func (s *Server) saveAlertSettings(ctx context.Context, change func(store.AlertSettings) (store.AlertSettings, error)) (diff string, after store.Settings, err error) {
 	s.alertsMu.Lock()
 	defer s.alertsMu.Unlock()
 	st, err := s.Store.UpdateSettings(ctx, func(st *store.Settings) error {
@@ -227,6 +310,7 @@ func (s *Server) saveAlertSettings(ctx context.Context, change func(store.AlertS
 	if err != nil {
 		return "", after, err
 	}
-	s.tell(ctx, s.closeUnwanted(ctx, time.Now(), st.Alerts))
-	return diff, st.Alerts, nil
+	now := time.Now()
+	s.tell(ctx, now, st.Alerts, s.closeUnwanted(ctx, now, st.Alerts))
+	return diff, st, nil
 }

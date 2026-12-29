@@ -174,7 +174,7 @@ type Deps struct {
 	AutheliaPasskeys AutheliaPasskeyStore
 	Throttle         *auth.Throttle
 	Configs          Applier
-	// Email sends the test e-mails of the Server e-mail.
+	// Email sends the Alerts and the test e-mails through the Server e-mail.
 	Email  *email.Sender
 	Docker DockerAPI
 	Stacks StacksAPI
@@ -242,6 +242,10 @@ type Server struct {
 	// alertsMu keeps a round and a change of the Alert settings apart, so that what
 	// was turned off does not open again (judge). It is taken last.
 	alertsMu sync.Mutex
+	// outbox has what is to be sent of the Alerts; sending are the messages on
+	// their way (alert_sending.go).
+	outbox  *alerts.Outbox
+	sending sync.WaitGroup
 	// memory follows the memory for watch (watch_memory.go).
 	memory memoryWatch
 	// components looks after Marineris's own components (watch_components.go).
@@ -282,6 +286,7 @@ type Server struct {
 func (s *Server) Wait() {
 	s.bg.Wait()
 	s.components.running.Wait()
+	s.sending.Wait()
 	if s.updates != nil {
 		s.updates.Wait()
 	}
@@ -318,6 +323,7 @@ func New(d Deps) *Server {
 	}
 	s.detections = newDetectionCache()
 	s.alerts = alerts.New(d.Store, d.Log)
+	s.outbox = alerts.NewOutbox(d.Store, s.alerts, sentAfter, d.Log)
 	s.services = services.New(d.Log, d.Config.AlertGrace)
 	s.components.wait = componentWait
 	s.certificates.checked = make(chan certificateCheck, 1)

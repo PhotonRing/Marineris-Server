@@ -34,11 +34,14 @@ type User struct {
 	TOTPLastStep int64    `json:"-"`
 	// AutheliaTOTP is the fingerprint of the TOTP secret last registered in
 	// Authelia (empty: none yet).
-	AutheliaTOTP  string    `json:"-"`
-	RecoveryCodes []string  `json:"-"` // hashes of unused codes
-	WebAuthnID    []byte    `json:"-"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	AutheliaTOTP  string   `json:"-"`
+	RecoveryCodes []string `json:"-"` // hashes of unused codes
+	// AlertEmails: they want the Alerts by e-mail, as an Administrator. Read-only:
+	// set through SetAlertEmails.
+	AlertEmails bool      `json:"-"`
+	WebAuthnID  []byte    `json:"-"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // The built-in groups. Members of GroupAdmins are Administrators; members of
@@ -62,12 +65,12 @@ func (u *User) IsProxyAdmin() bool {
 const userCols = `id, username, display_name, email, disabled, password_hash, totp_secret, totp_last_step, authelia_totp, recovery_codes, webauthn_id, created_at, updated_at,
 	(SELECT COALESCE(group_concat(g.name, char(10)), '') FROM group_members m JOIN groups g ON g.id = m.group_id WHERE m.user_id = users.id),
 	` + unfinishedReset + `,
-	` + sharedEmail
+	` + sharedEmail + `, alert_emails`
 
 func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	var u User
 	var codes, groups string
-	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Disabled, &u.PasswordHash, &u.TOTPSecret, &u.TOTPLastStep, &u.AutheliaTOTP, &codes, &u.WebAuthnID, &u.CreatedAt, &u.UpdatedAt, &groups, &u.ResetPending, &u.EmailShared); err != nil {
+	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Disabled, &u.PasswordHash, &u.TOTPSecret, &u.TOTPLastStep, &u.AutheliaTOTP, &codes, &u.WebAuthnID, &u.CreatedAt, &u.UpdatedAt, &groups, &u.ResetPending, &u.EmailShared, &u.AlertEmails); err != nil {
 		return nil, notFound(err)
 	}
 	if err := json.Unmarshal([]byte(codes), &u.RecoveryCodes); err != nil {
