@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/photonring/marineris-server/internal/docker"
+	"github.com/photonring/marineris-server/internal/services"
 	"github.com/photonring/marineris-server/internal/store"
 )
 
@@ -26,7 +27,7 @@ func job(in string) docker.Container {
 // (recordedEvents), five seconds after the last round.
 func (m *measured) happens(id, how string) {
 	m.t.Helper()
-	m.docker.events.happens(m.t, id, how, m.at.Add(5*time.Second))
+	m.docker.counters.exited(id, m.docker.events.happens(m.t, id, how, m.at.Add(5*time.Second)))
 }
 
 // ends has the job end this way.
@@ -99,7 +100,7 @@ func TestAServiceBackInTimeIsNoAlert(t *testing.T) {
 		m.ends("crash")
 		m.during(110 * time.Second)
 		m.starts()
-		m.during(time.Minute)
+		m.during(4 * time.Minute) // two ends within ten minutes, never three
 	}
 	m.wantAlerts("a short restart each time")
 }
@@ -116,7 +117,7 @@ func TestOnlyAnEndNobodyAskedForIsAnAlert(t *testing.T) {
 		"loop":         "", // docker stop, while Docker waited to start it again
 		"crash":        "3.",
 		"kills-itself": "137.",
-		"oom":          "137.",
+		"oom":          "137, out of memory.",
 	} {
 		t.Run(how, func(t *testing.T) {
 			t.Parallel()
@@ -499,7 +500,7 @@ func TestAServiceAlertIsCritical(t *testing.T) {
 	m.ends("crash")
 	m.during(3 * time.Minute)
 	open, err := m.store.OpenAlerts(t.Context())
-	if err != nil || len(open) != 1 || open[0].Level != store.AlertCritical || open[0].Type != alertServiceStopped {
+	if err != nil || len(open) != 1 || open[0].Level != store.AlertCritical || open[0].Type != services.Stopped {
 		t.Errorf("%+v %v", open, err)
 	}
 }

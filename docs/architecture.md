@@ -323,6 +323,12 @@ They come as one stream through the socket proxy, taken up again where it broke,
 at intervals: Docker remembers only the last 250 or so. What ends while Marineris changes a
 stack (`changingStack`, or an Update) does not count.
 
+What was last seen of each container that ran (running, stopped on request, ended and how) is
+in the main database, by the container's ID, and written as soon as an event changes it:
+Marineris may be the next to stop. A container that ran and no longer does, without an event
+that tells how it ended, is inspected after two minutes for its exit code. One that was never
+seen running is left alone.
+
 The Suggestions of the Status dashboard are worked out when the page asks
 (`internal/api/notices.go`), and are not kept.
 

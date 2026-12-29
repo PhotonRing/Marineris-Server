@@ -92,6 +92,10 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - A service that crashes is an Alert, until it runs again, also when the socket proxy
   restarted before it; `docker stop`, `docker kill`, a stop from Marineris and a task that
   ends are none.
+- A service that crashes while Marineris is stopped is an Alert; one stopped on request just
+  before is none.
+- A service that Docker restarts again and again, one whose health check fails and one that
+  exhausts its memory: an Alert each, with its level and its words.
 - An Unsafe stack that waits for the Owner, is accepted, then deploys.
 - A file written in a volume without a name, still there after "Recreate", after
   "Apply changes", after a rename, and after "Stop" then "Deploy"; the same for a named volume,

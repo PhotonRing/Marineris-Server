@@ -94,6 +94,12 @@ func alertTitle(a store.Alert) string {
 	case kindCertificate:
 		return "Certificate renewal late"
 	case kindService:
+		switch a.Type {
+		case services.Looping:
+			return "Service restarting in a loop"
+		case services.Unhealthy:
+			return "Service unhealthy"
+		}
 		return "Service stopped"
 	}
 	return a.Type

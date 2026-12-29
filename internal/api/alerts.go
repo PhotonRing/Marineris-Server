@@ -117,11 +117,26 @@ func sayAlert(a store.Alert) (message, link string) {
 			return fmt.Sprintf("The certificate of %s was not renewed: it expired on %s.", a.Subject, ends), "/domains"
 		}
 		return fmt.Sprintf("The certificate of %s should have been renewed: it ends on %s.", a.Subject, ends), "/domains"
-	}
-	if a.Type == alertServiceStopped {
-		return fmt.Sprintf("%s stopped by itself, with exit code %d.", sayService(a.Subject), a.Figures.ExitCode), "/containers"
+	case kindService:
+		return sayServiceAlert(a), "/containers"
 	}
 	return a.Type + ": " + a.Subject, ""
+}
+
+func sayServiceAlert(a store.Alert) string {
+	service, code := sayService(a.Subject), fmt.Sprintf("exit code %d", a.Figures.ExitCode)
+	if a.Figures.OutOfMemory {
+		code += ", out of memory"
+	}
+	switch {
+	case a.Type == services.Looping:
+		return service + " restarts in a loop. It last ended with " + code + "."
+	case a.Type == services.Unhealthy:
+		return service + " runs, but its health check fails."
+	case a.Figures.Unseen:
+		return service + " no longer runs. It ended with " + code + " while Marineris was not watching: nobody saw why."
+	}
+	return service + " stopped by itself, with " + code + "."
 }
 
 // sayService begins a sentence about the subject of kindService.

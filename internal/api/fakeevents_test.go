@@ -104,8 +104,8 @@ func (d *fakeDocker) Events(ctx context.Context, since time.Time, each func(dock
 }
 
 // happens adds what a real Docker said in one of the cases of recordedEvents, for
-// a container, the last event at the time given.
-func (f *fakeEvents) happens(t *testing.T, id, how string, at time.Time) {
+// a container, the last event at the time given, and gives the exit code it ended with.
+func (f *fakeEvents) happens(t *testing.T, id, how string, at time.Time) (code int) {
 	t.Helper()
 	recorded, err := recordedEvents()
 	if err != nil || len(recorded[how]) == 0 {
@@ -115,8 +115,12 @@ func (f *fakeEvents) happens(t *testing.T, id, how string, at time.Time) {
 	late := at.Sub(of[len(of)-1].At)
 	for i := range of {
 		of[i].ID, of[i].At = id, of[i].At.Add(late)
+		if of[i].Action == docker.EventDie {
+			code = of[i].ExitCode
+		}
 	}
 	f.adds(of...)
+	return code
 }
 
 func (f *fakeEvents) adds(more ...docker.Event) {

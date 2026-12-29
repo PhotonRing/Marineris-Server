@@ -9,7 +9,6 @@ import (
 	"github.com/photonring/marineris-server/internal/alerts"
 	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/measurements"
-	"github.com/photonring/marineris-server/internal/services"
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/sysinfo"
 )
@@ -21,7 +20,6 @@ const (
 	alertConfiguration   = "configuration"
 	alertDNSProfile      = "dns_profile"
 	alertAutomaticUpdate = codeAutomaticUpdateFailed
-	alertServiceStopped  = services.Stopped
 )
 
 // The kinds of subjects of the Alerts. The disk of the data is apart, without a
@@ -85,7 +83,11 @@ func (s *Server) watchServices(ctx context.Context, taken measurements.Taken) {
 		s.Log.Error("the services are not watched this time: the Updates under way cannot be read", "err", err)
 		return
 	}
-	found := s.services.Round(taken.At, taken.Containers, updating)
+	found, err := s.services.Round(ctx, taken.At, taken.Containers, updating, nil)
+	if err != nil {
+		s.Log.Error("the services are not watched this time: what was last seen of them cannot be read", "err", err)
+		return
+	}
 	s.tell(ctx, s.alerts.Round(ctx, taken.At, alerts.Found{kindService: found}))
 }
 
@@ -104,7 +106,7 @@ func (s *Server) tell(ctx context.Context, changes []alerts.Change) {
 // FollowDocker follows what happens to the containers, for the Alerts of the
 // services, until ctx ends.
 func (s *Server) FollowDocker(ctx context.Context) {
-	s.services.Follow(ctx, s.Docker.Events, s.eventsPause)
+	s.services.Follow(ctx, s.eventsPause)
 }
 
 // renameStack renames a stack in the database, and in its Alerts.
