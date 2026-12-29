@@ -11,7 +11,7 @@ const TYPES = [
   ['configuration', 'Configuration not applied', 'A change of Caddy or Authelia failed, an Override is suspended, or Caddy is not on the apps network.'],
   ['dns_profile', 'DNS profile test failed', 'The last test of a DNS profile failed.'],
   ['automatic_update_failed', 'Automatic update failed', 'The last Automatic update of a stack failed.'],
-  ['sending_fails', 'Sending fails', 'Nothing has got through to a destination of the Alerts for an hour. The others are told.'],
+  ['sending_fails', 'Sending fails', 'Nothing has got through to a Destination of the Alerts for an hour. The others are told.'],
 ].map(([id, name, opens]) => ({ id, name, opens }));
 const LIMITS = { min: 50, max: 99 };
 

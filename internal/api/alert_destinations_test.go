@@ -228,7 +228,7 @@ func TestTheWebhooksAreOfferedAsDestinations(t *testing.T) {
 	if got := h.audited("alert.settings", "%[5]s"); !slices.Equal(got, []string{"critical Alerts sent to: E-mail → E-mail, Phone; warnings sent to: E-mail → Phone"}) {
 		t.Errorf("audit log: %q", got)
 	}
-	if got := auditOf(t, h.env, "webhook.delete")[0].Details; got != receiverHost+"; no longer a destination of the Alerts" {
+	if got := auditOf(t, h.env, "webhook.delete")[0].Details; got != receiverHost+"; no longer a Destination of the Alerts" {
 		t.Errorf("audit log: %q", got)
 	}
 }

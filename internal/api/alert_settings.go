@@ -35,7 +35,7 @@ var alertTypes = []alertType{
 	{alertConfiguration, "Configuration not applied", "A change of Caddy or Authelia failed, an Override is suspended, or Caddy is not on the apps network."},
 	{alertDNSProfile, "DNS profile test failed", "The last test of a DNS profile failed."},
 	{alertAutomaticUpdate, "Automatic update failed", "The last Automatic update of a stack failed."},
-	{alertSendingFails, "Sending fails", "Nothing has got through to a destination of the Alerts for an hour. The others are told."},
+	{alertSendingFails, "Sending fails", "Nothing has got through to a Destination of the Alerts for an hour. The others are told."},
 }
 
 // The thresholds that can be chosen, in percent.

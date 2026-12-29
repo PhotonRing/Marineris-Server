@@ -127,7 +127,7 @@ for (const width of [1280, 390]) {
     await page.goto('./#/alerts/settings');
     for (const level of Object.keys(used)) await expect(chosen(level)).toHaveText(used[level]);
     const [last] = await call(page, 'GET', '/api/audit');
-    expect(last.details).toBe('ntfy.sh; no longer a destination of the Alerts');
+    expect(last.details).toBe('ntfy.sh; no longer a Destination of the Alerts');
     expect(problems).toEqual([]);
   });
 }

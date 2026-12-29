@@ -323,7 +323,7 @@ func (s *Server) handleWebhookDelete(w http.ResponseWriter, r *http.Request, rc 
 	}
 	_, host := s.webhookTarget(wh).Shown()
 	if used {
-		host += "; no longer a destination of the Alerts"
+		host += "; no longer a Destination of the Alerts"
 	}
 	s.audit(r, rc, "webhook.delete", wh.Name, true, host)
 	return ok(w, map[string]bool{"ok": true})

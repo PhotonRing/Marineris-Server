@@ -165,7 +165,7 @@ export function webhookRoutes({ db, ok, fail, notFound, audit, unconfirmed, newI
       const { host, used } = view(w);
       db.webhooks = db.webhooks.filter((x) => x !== w);
       alerting.forget(`webhook:${w.id}`);
-      audit('webhook.delete', w.name, `${host}${used ? '; no longer a destination of the Alerts' : ''}`);
+      audit('webhook.delete', w.name, `${host}${used ? '; no longer a Destination of the Alerts' : ''}`);
       return ok({ ok: true });
     }],
     ['POST', '/api/webhooks/{id}/test', (p) => {

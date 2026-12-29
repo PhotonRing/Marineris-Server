@@ -63,7 +63,7 @@
   {
    "id": "sending_fails",
    "name": "Sending fails",
-   "opens": "Nothing has got through to a destination of the Alerts for an hour. The others are told.",
+   "opens": "Nothing has got through to a Destination of the Alerts for an hour. The others are told.",
    "on": true
   }
  ],
