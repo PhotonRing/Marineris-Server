@@ -87,15 +87,15 @@ func (u used) and(o used) used {
 	return sum
 }
 
-// readContainers measures the containers that run. It keeps the counters of each
+// readContainers lists the containers, and measures those that run. It keeps the counters of each
 // for the next round, until it is gone or stopped.
-func (h *History) readContainers(ctx context.Context, serverMemory *uint64) map[subject]used {
+func (h *History) readContainers(ctx context.Context, serverMemory *uint64) ([]docker.Container, map[subject]used) {
 	ctx, cancel := context.WithTimeout(ctx, containersTimeout)
 	defer cancel()
 	all, err := h.listContainers(ctx)
 	h.reportDocker(ctx, err)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	var running []docker.Container
 	for _, c := range all {
@@ -133,7 +133,7 @@ func (h *History) readContainers(ctx context.Context, serverMemory *uint64) map[
 		out[s] = one
 	}
 	h.counters = counters
-	return out
+	return all, out
 }
 
 // recordUse keeps what the containers of a subject used. Of their memory limit,

@@ -39,6 +39,7 @@ import (
 	"github.com/photonring/marineris-server/internal/icons"
 	"github.com/photonring/marineris-server/internal/measurements"
 	"github.com/photonring/marineris-server/internal/secrets"
+	"github.com/photonring/marineris-server/internal/services"
 	"github.com/photonring/marineris-server/internal/setup"
 	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
@@ -64,6 +65,7 @@ const MaxBody = 1 << 20
 type DockerAPI interface {
 	Ping(ctx context.Context) error
 	List(ctx context.Context) ([]docker.Container, error)
+	Events(ctx context.Context, since time.Time, each func(docker.Event)) error
 	Inspect(ctx context.Context, ref string) (*docker.Detail, error)
 	Action(ctx context.Context, ref, action string) error
 	Remove(ctx context.Context, ref string) error
@@ -232,6 +234,13 @@ type Server struct {
 	// alerts has the Alerts; watch gives it what is wrong at each round.
 	alerts *alerts.Keeper
 
+	// services follows the containers for watch. servicesMu keeps a round and a
+	// Stack's new name apart (renameServices).
+	services   *services.Tracker
+	servicesMu sync.Mutex
+	// eventsPause is the time between two tries to follow Docker's events.
+	eventsPause time.Duration
+
 	// detections holds what CrowdSec noticed lately (detections.go).
 	detections *detectionCache
 
@@ -283,12 +292,13 @@ func (s *Server) ResumeUpdates(ctx context.Context) error {
 // New creates the API server.
 func New(d Deps) *Server {
 	s := &Server{Deps: d, mfa: map[string]*mfaPending{}, totpEnrol: map[int64]*totpPending{}, tickets: map[string]*portalTicket{},
-		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second}
+		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second, eventsPause: time.Second}
 	if s.CrowdSec == nil {
 		s.CrowdSec = noCrowdSec{}
 	}
 	s.detections = newDetectionCache()
 	s.alerts = alerts.New(d.Store, d.Log)
+	s.services = services.New(d.Log, d.Config.Grace)
 	if d.Measurements != nil {
 		d.Measurements.Follow(s.watch)
 	}

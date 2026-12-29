@@ -115,6 +115,8 @@ type fakeDocker struct {
 	imagesAsked int
 	// engine has the images, and the containers made from them.
 	engine *fakeEngine
+	// events is what happens to the containers, as the test says.
+	events *fakeEvents
 }
 
 func (f *fakeDocker) AppsEndpoint(_ context.Context, ref string) (docker.AppsEndpoint, error) {
@@ -193,6 +195,7 @@ func (f *fakeDocker) Run(_ context.Context, spec docker.RunSpec) (int64, string,
 func newFakeDocker() *fakeDocker {
 	return &fakeDocker{
 		engine:          newFakeEngine(),
+		events:          newFakeEvents(),
 		caddyAt:         docker.AppsEndpoint{Joined: true, Aliases: []string{"marineris-caddy", "caddy"}},
 		autheliaCommand: []string{"/bin/sh", "-c", "X_AUTHELIA_CONFIG=/config/configuration.yml,/secrets/oidc.yml"},
 		crowdsec: docker.Detail{Container: docker.Container{ID: "cs", Name: "marineris-crowdsec", State: "running"},

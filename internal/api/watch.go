@@ -6,18 +6,25 @@ import (
 
 	"github.com/photonring/marineris-server/internal/alerts"
 	"github.com/photonring/marineris-server/internal/measurements"
+	"github.com/photonring/marineris-server/internal/services"
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/sysinfo"
 )
 
 // The types of Alerts.
-const alertDiskFull = "disk_full"
+const (
+	alertDiskFull       = "disk_full"
+	alertServiceStopped = services.Stopped
+)
 
 // The kinds of subjects of the Alerts. The disk of the data is apart, without a
 // name: another one may be called "Data" too.
 const (
 	kindDataDisk = "data_disk"
 	kindDisk     = "disk"
+	// A service has one Alert at a time, whatever is wrong with it. Its subject is
+	// a services.Name.
+	kindService = "service"
 )
 
 // A disk alerts from diskWarning percent on, and is critical from diskCritical
@@ -35,10 +42,21 @@ func (s *Server) watch(ctx context.Context, taken measurements.Taken) {
 	for _, d := range taken.Server.Disks {
 		disks = append(disks, diskFinding(d.Name, d.Space))
 	}
-	changes := s.alerts.Round(ctx, taken.At, alerts.Found{
+	found := alerts.Found{
 		kindDataDisk: {diskFinding("", taken.Server.Data)},
 		kindDisk:     disks,
-	})
+	}
+	s.servicesMu.Lock()
+	defer s.servicesMu.Unlock()
+	if taken.Containers != nil {
+		updating, err := s.Store.RunningUpdates(ctx)
+		if err != nil {
+			s.Log.Error("the services are not watched this time: the Updates under way cannot be read", "err", err)
+		} else {
+			found[kindService] = s.services.Round(taken.At, taken.Containers, updating)
+		}
+	}
+	changes := s.alerts.Round(ctx, taken.At, found)
 	for _, c := range changes {
 		a := c.Alert
 		level := slog.LevelWarn
@@ -47,6 +65,27 @@ func (s *Server) watch(ctx context.Context, taken measurements.Taken) {
 		}
 		s.Log.Log(ctx, level, "Alert "+string(c.Event), "type", a.Type, "level", a.Level, "kind", a.Kind, "subject", a.Subject)
 	}
+}
+
+// FollowDocker follows what happens to the containers, for the Alerts of the
+// services, until ctx ends.
+func (s *Server) FollowDocker(ctx context.Context) {
+	s.services.Follow(ctx, s.Docker.Events, s.eventsPause)
+}
+
+// renameServices gives the services of a Stack, and their open Alerts, its new
+// name.
+func (s *Server) renameServices(ctx context.Context, from, to string) {
+	s.servicesMu.Lock()
+	defer s.servicesMu.Unlock()
+	s.services.Rename(from, to)
+	s.alerts.Rename(ctx, kindService, func(subject string) string {
+		n := services.ParseName(subject)
+		if n.Stack == from {
+			n.Stack = to
+		}
+		return n.String()
+	})
 }
 
 // diskFinding tells how full a disk is. One without its space did not answer, or

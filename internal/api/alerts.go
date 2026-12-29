@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/photonring/marineris-server/internal/services"
 	"github.com/photonring/marineris-server/internal/store"
 )
 
@@ -23,10 +24,24 @@ func (s *Server) openAlerts(ctx context.Context) ([]notice, error) {
 	if err != nil {
 		return nil, err
 	}
+	stored, err := s.Store.ListStacks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	stacks := map[string]bool{}
+	for _, st := range stored {
+		stacks[st.Name] = true
+	}
 	out := []notice{}
 	for _, a := range list {
 		n := notice{ID: a.ID, OpenedAt: &a.OpenedAt, Level: a.Level}
 		n.Message, n.Link = sayAlert(a)
+		if a.Kind == kindService {
+			// The project of a container made outside Marineris has no page.
+			if of := services.ParseName(a.Subject).Stack; stacks[of] {
+				n.Stack, n.Link = of, "/stacks/"+of
+			}
+		}
 		out = append(out, n)
 	}
 	return out, nil
@@ -41,5 +56,17 @@ func sayAlert(a store.Alert) (message, link string) {
 		// Its graph tells since when it fills up.
 		return fmt.Sprintf("The disk %q is %d %% full.", a.Subject, a.Figures.Percent), "/dashboard"
 	}
+	if a.Type == alertServiceStopped {
+		return fmt.Sprintf("%s stopped by itself, with exit code %d.", sayService(a.Subject), a.Figures.ExitCode), "/containers"
+	}
 	return a.Type + ": " + a.Subject, ""
+}
+
+// sayService begins a sentence about the subject of kindService.
+func sayService(subject string) string {
+	n := services.ParseName(subject)
+	if n.Stack == "" {
+		return fmt.Sprintf("The container %q", n.Name)
+	}
+	return fmt.Sprintf("The service %q of %q", n.Name, n.Stack)
 }

@@ -3,6 +3,11 @@
 #   docker compose -f deploy/compose.yml -f test/integration/compose.it.yml up -d
 # (run.sh does it from a copy of these files.)
 services:
+  marineris:
+    environment:
+      # 2 minutes become 10 seconds, and 5 become 25.
+      MARINERIS_TEST_GRACE_DIVISOR: "12"
+
   caddy:
     # The tests only come from this machine. GitHub's runners may hold port 443
     # of another loopback address, which publishing on all of them would need.

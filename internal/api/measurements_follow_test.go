@@ -21,7 +21,7 @@ const blogApp, journalApp = "blog-app-1", "journal-app-1"
 func newMeasuredBlog(t *testing.T) *measured {
 	t.Helper()
 	e, admin := updateEnv(t, staysUp, staysUp)
-	m := &measured{env: e, admin: admin, at: time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)}
+	m := measuredFrom(e, admin)
 	m.server(1000, 1000, 4*gib, 8*gib)
 	e.stacks.onCall = func(call string) {
 		what, name, _ := strings.Cut(call, ":")

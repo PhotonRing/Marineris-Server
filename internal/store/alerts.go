@@ -30,6 +30,8 @@ type Alert struct {
 type AlertFigures struct {
 	// Percent is how full a disk is, without its decimals.
 	Percent int `json:"percent,omitempty"`
+	// ExitCode is that of a container that ended.
+	ExitCode int `json:"exit_code,omitempty"`
 }
 
 // OpenAlerts returns the Alerts that are not closed.
@@ -65,7 +67,7 @@ func (s *Store) SaveAlerts(ctx context.Context, alerts []Alert) error {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO alerts(id, kind, subject, type, level, figures, opened_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-				ON CONFLICT (id) DO UPDATE SET type = excluded.type, level = excluded.level, figures = excluded.figures, closed_at = excluded.closed_at`,
+				ON CONFLICT (id) DO UPDATE SET subject = excluded.subject, type = excluded.type, level = excluded.level, figures = excluded.figures, closed_at = excluded.closed_at`,
 				a.ID, a.Kind, a.Subject, a.Type, a.Level, string(figures), a.OpenedAt, a.ClosedAt); err != nil {
 				return err
 			}

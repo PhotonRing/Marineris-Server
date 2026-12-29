@@ -20,7 +20,8 @@ import (
 // Finding is the state of one subject at the time of a round.
 type Finding struct {
 	Subject string
-	// Unread: nothing is known of it this time. Its Alert stays as it is.
+	// Unread: nothing is known of it this time, or it is too early to tell. Its
+	// Alert stays as it is.
 	Unread bool
 
 	Type string
@@ -144,6 +145,28 @@ func (k *Keeper) settle(at time.Time, kind string, f Finding) []Change {
 		return []Change{{Rose, a}}
 	}
 	return nil
+}
+
+// Rename gives the open Alerts of a kind the subjects that name returns. One whose
+// new subject has an open Alert already keeps its own.
+func (k *Keeper) Rename(ctx context.Context, kind string, name func(string) string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if err := k.load(ctx); err != nil {
+		k.report(err)
+		return
+	}
+	for _, s := range slices.Collect(maps.Keys(k.open)) {
+		to := subject{kind, name(s.name)}
+		if _, taken := k.open[to]; s.kind != kind || taken {
+			continue
+		}
+		a := k.open[s]
+		a.Subject = to.name
+		delete(k.open, s)
+		k.open[to], k.unsaved[a.ID] = a, a
+	}
+	k.save(ctx)
 }
 
 // Open returns the open Alerts: the critical first, then the latest.

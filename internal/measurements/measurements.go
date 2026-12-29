@@ -167,6 +167,9 @@ func (h *History) report(ctx context.Context, err error) {
 type Taken struct {
 	At     time.Time
 	Server sysinfo.Reading
+	// Containers are all of them, as docker.Client.List; nil when Docker did not
+	// answer.
+	Containers []docker.Container
 }
 
 // Follow gives each round to f once it is over, whether or not it could be
@@ -232,7 +235,7 @@ func (h *History) Round(ctx context.Context, at time.Time) {
 	h.mu.Lock()
 	clear(h.moved)
 	h.mu.Unlock()
-	containers := h.readContainers(ctx, r.MemTotal)
+	listed, containers := h.readContainers(ctx, r.MemTotal)
 	h.report(ctx, h.use(ctx, func(db *sql.DB) error {
 		return transaction(ctx, db, func(tx *sql.Tx) error {
 			if err := record(ctx, tx, theServer, slot, map[figure]*float64{
@@ -269,7 +272,7 @@ func (h *History) Round(ctx context.Context, at time.Time) {
 	// Last: until then, a series ends with the round before.
 	h.last.Store(slot)
 	if h.follow != nil {
-		h.follow(ctx, Taken{At: at, Server: r})
+		h.follow(ctx, Taken{At: at, Server: r, Containers: listed})
 	}
 }
 

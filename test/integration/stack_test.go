@@ -520,6 +520,9 @@ networks:
 	// --- Other disks, added in compose.override.yml ------------------------
 	part("other-disks", func(t *testing.T) { otherDisksAreFollowed(t, a) })
 
+	// --- Alerts of the services --------------------------------------------
+	part("service-alerts", func(t *testing.T) { servicesThatStopAreAlerts(t, a) })
+
 	// --- Volumes without a name keep their data ----------------------------
 	part("unnamed-volumes", func(t *testing.T) { unnamedVolumesAreKept(t, a) })
 
