@@ -383,7 +383,7 @@ func (s *Server) sendToWebhook(ctx context.Context, wh *store.Webhook, m message
 	f, known := webhooks.FormatOf(wh.Format)
 	t := s.webhookTarget(wh)
 	if !known || t.Address == "" {
-		return webhooks.Result{}, &Error{Status: http.StatusConflict, Code: "unreadable", Message: "the stored address cannot be read: edit the webhook and enter it again"}
+		return webhooks.Result{}, &Error{Status: http.StatusConflict, Code: codeUnreadable, Message: "the stored address cannot be read: edit the webhook and enter it again"}
 	}
 	hosts, err := s.ownHosts(ctx)
 	if err != nil {

@@ -31,12 +31,11 @@ func sentAfter(a store.Alert) time.Duration {
 	return 0
 }
 
-// Why no Alert can go out by e-mail.
+// Why no Alert can go out by e-mail, besides codeUnreadable: the saved password.
 const (
-	emailNoServer   = "no_server_email"
-	emailUnreadable = "unreadable" // the saved password, with another master key
-	emailNoAddress  = "no_address"
-	emailOptedOut   = "all_opted_out"
+	emailNoServer  = "no_server_email"
+	emailNoAddress = "no_address"
+	emailOptedOut  = "all_opted_out"
 )
 
 // recipients are who gets the Alerts by e-mail, or why nobody does.
@@ -56,7 +55,7 @@ func (s *Server) alertRecipients(ctx context.Context, st store.Settings) (recipi
 	}
 	password, err := email.Password(s.Box, *st.Email)
 	if err != nil {
-		return recipients{problem: emailUnreadable}, nil //nolint:nilerr // the page says so
+		return recipients{problem: codeUnreadable}, nil //nolint:nilerr // the page says so
 	}
 	users, err := s.Store.ListUsers(ctx)
 	if err != nil {
@@ -133,8 +132,9 @@ func sentTo(st store.AlertSettings) func(store.Alert) []string {
 	}
 }
 
-// codeUnreadable: the stored address of a webhook, or the settings it is judged
-// with, cannot be read. The other codes are those of package outbound.
+// codeUnreadable: something stored cannot be read, with another master key: the
+// address of a webhook, or the settings it is judged with, or the password of the
+// Server e-mail. The other codes of a failure are those of package outbound.
 const codeUnreadable = "unreadable"
 
 // deliver writes a message and sends it to its Destination, once. It tells whether

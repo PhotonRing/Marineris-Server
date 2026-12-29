@@ -201,10 +201,7 @@ var componentNames = map[string]string{
 }
 
 func sayServiceAlert(a store.Alert) string {
-	service, code := sayService(a.Subject), fmt.Sprintf("exit code %d", a.Figures.ExitCode)
-	if a.Figures.OutOfMemory {
-		code += ", out of memory"
-	}
+	service, code := sayService(a.Subject), exitCode(a.Figures)
 	switch {
 	case a.Type == services.Looping:
 		return service + " restarts in a loop. It last ended with " + code + "."
@@ -236,14 +233,9 @@ func sayComponent(a store.Alert) (message, link string) {
 	case componentValkey:
 		return "Valkey does not work: nobody can sign in through the portal without it.", "/containers"
 	}
-	problem := "CrowdSec does not answer"
-	switch a.Figures.Reason {
-	case codeCrowdSecSlow:
-		problem = "CrowdSec takes too long to answer"
-	case codeCrowdSecRefused:
-		problem = "CrowdSec refuses Marineris's account: restart CrowdSec's container, which registers it again"
-	case codeCrowdSecFailed:
-		problem = "CrowdSec answered with an error; see the log of Marineris"
+	problem, known := crowdsecSays[a.Figures.Reason]
+	if !known {
+		problem = crowdsecSays[codeCrowdSecSilent]
 	}
 	return problem + ". Your routes still work, but Bans cannot be seen or lifted until this is repaired.", "/crowdsec"
 }
@@ -254,14 +246,18 @@ func whyBroken(a store.Alert) string {
 
 // exitValue is how a container ended.
 func exitValue(f store.AlertFigures) string {
-	value := fmt.Sprintf("exit code %d", f.ExitCode)
-	if f.OutOfMemory {
-		value += ", out of memory"
-	}
 	if f.Unseen {
-		value += ", nobody saw why"
+		return exitCode(f) + ", nobody saw why"
 	}
-	return value
+	return exitCode(f)
+}
+
+func exitCode(f store.AlertFigures) string {
+	code := fmt.Sprintf("exit code %d", f.ExitCode)
+	if f.OutOfMemory {
+		code += ", out of memory"
+	}
+	return code
 }
 
 func stackPage(name string) string { return "/stacks/" + name }
