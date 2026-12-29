@@ -91,6 +91,9 @@ func (s *Server) alertRecipients(ctx context.Context, st store.Settings) (recipi
 // sendAlerts sends what is due, and returns before it has gone: a Destination
 // that is slow holds up neither the watch nor the others.
 func (s *Server) sendAlerts(ctx context.Context, at time.Time) {
+	if ctx.Err() != nil {
+		return // Marineris is stopping: it is said after the restart
+	}
 	st, err := s.Store.GetSettings(ctx)
 	if err != nil {
 		return // what waits stays
@@ -105,6 +108,7 @@ func (s *Server) sendAlerts(ctx context.Context, at time.Time) {
 	}
 	for _, b := range s.outbox.Take(ctx, at, used, sentTo(st.Alerts)) {
 		s.sending.Go(func() {
+			ctx := s.sendingCtx
 			sent, why := s.deliver(ctx, st, to, b)
 			outcome := alerts.Failed
 			switch {

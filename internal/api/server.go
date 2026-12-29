@@ -247,6 +247,11 @@ type Server struct {
 	// their way (alert_sending.go).
 	outbox  *alerts.Outbox
 	sending sync.WaitGroup
+	// sendingCtx is that of these messages, which cutSending ends: they outlive the
+	// round that sends them. Stop gives them sendingGrace.
+	sendingCtx   context.Context
+	cutSending   context.CancelFunc
+	sendingGrace time.Duration
 	// watchEnded is when the last round of watch ended; nil before the first one.
 	watchEnded atomic.Pointer[time.Time]
 	// memory follows the memory for watch (watch_memory.go).
@@ -298,8 +303,14 @@ func (s *Server) Wait() {
 	}
 }
 
-// Stop interrupts the Updates and the check for them, before Marineris exits.
+// Stop interrupts the Updates and the check for them, before Marineris exits. The
+// messages about the Alerts that are on their way have a few seconds to arrive, and
+// what became of them is noted: one that arrived is not sent again after the
+// restart. The rounds of measurement have ended, so that no other leaves, and the
+// store closes after.
 func (s *Server) Stop() {
+	defer s.sending.Wait()
+	time.AfterFunc(s.sendingGrace, s.cutSending)
 	if s.updates != nil {
 		s.updates.Stop()
 	}
@@ -320,12 +331,13 @@ func (s *Server) ResumeUpdates(ctx context.Context) error {
 // New creates the API server.
 func New(d Deps) *Server {
 	s := &Server{Deps: d, mfa: map[string]*mfaPending{}, totpEnrol: map[int64]*totpPending{}, tickets: map[string]*portalTicket{},
-		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second, eventsPause: time.Second}
+		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second, eventsPause: time.Second, sendingGrace: 5 * time.Second}
 	if s.CrowdSec == nil {
 		s.CrowdSec = noCrowdSec{}
 	}
 	s.detections = newDetectionCache()
 	s.alerts = alerts.New(d.Store, d.Log)
+	s.sendingCtx, s.cutSending = context.WithCancel(context.Background())
 	s.outbox = alerts.NewOutbox(d.Store, s.alerts, sentAfter, d.Log)
 	s.services = services.New(d.Log, d.Docker, d.Store, d.Config.AlertGrace)
 	s.components.wait = componentWait
