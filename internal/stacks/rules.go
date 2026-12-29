@@ -285,17 +285,8 @@ func checkMounts(c *checker, setting string, mounts []types.ServiceVolumeConfig)
 				c.report(Unsafe, setting, m.String(), sharedMount)
 			}
 		case types.VolumeTypeVolume:
-			// Compose lets a pre_start hook use a volume the file does not
-			// declare, and gives Docker the name as it is written.
-			if _, declared := c.project.Volumes[m.Source]; m.Source == "" || declared {
-				continue
-			}
-			if why := c.refusedVolume(m.Source); why != "" {
-				c.report(Refused, setting, m.String(), why)
-			} else {
-				c.checkLockedVolume(setting+"."+m.Source, m.Source)
-				c.checkExistingVolume(setting+"."+m.Source, m.Source)
-			}
+			// Judged where the file declares it (checkVolumes): one it does not
+			// declare is refused when the file is loaded, in a hook too.
 		case types.VolumeTypeTmpfs, types.VolumeTypeImage:
 		default:
 			c.report(Unsafe, setting, m.Type+":"+m.String(), "type of mount that Marineris does not know")

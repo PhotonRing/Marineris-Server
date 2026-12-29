@@ -26,7 +26,7 @@ func TestTheVolumesOfALockedStackNeedTheOwner(t *testing.T) {
 		for form, y := range map[string]string{
 			"external":       volume(name + ": {external: true}"),
 			"name":           volume("v: {name: " + name + "}"),
-			"pre_start hook": undeclared("'" + name + ":/v'"),
+			"pre_start hook": hooked("v:/v") + "\nvolumes: {v: {external: true, name: " + name + "}}",
 		} {
 			vs := withoutHook(t, y, mustCheck(t, m, y))
 			if want == "" && len(vs) != 0 || want != "" && (len(vs) != 1 || vs[0].Level != want || vs[0].Value != name) {

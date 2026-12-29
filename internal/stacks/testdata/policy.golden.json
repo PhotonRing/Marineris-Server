@@ -2922,101 +2922,6 @@
   ]
  },
  {
-  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['marineris_caddy-admin:/v']}]}}",
-  "findings": [
-   {
-    "service": "a",
-    "setting": "pre_start",
-    "value": "x",
-    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
-    "level": "refused"
-   },
-   {
-    "service": "a",
-    "setting": "pre_start.volumes",
-    "value": "marineris_caddy-admin:/v:rw",
-    "message": "the volume \"marineris_caddy-admin\" is reserved for Marineris itself",
-    "level": "refused"
-   }
-  ]
- },
- {
-  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: [{type: volume, source: marineris_caddy-admin, target: /v, volume: {subpath: a}}]}]}}",
-  "findings": [
-   {
-    "service": "a",
-    "setting": "pre_start",
-    "value": "x",
-    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
-    "level": "refused"
-   },
-   {
-    "service": "a",
-    "setting": "pre_start.volumes",
-    "value": "marineris_caddy-admin:/v:rw",
-    "message": "the volume \"marineris_caddy-admin\" is reserved for Marineris itself",
-    "level": "refused"
-   }
-  ]
- },
- {
-  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: [{type: volume, source: /etc, target: /v}]}]}}",
-  "findings": [
-   {
-    "service": "a",
-    "setting": "pre_start",
-    "value": "x",
-    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
-    "level": "refused"
-   },
-   {
-    "service": "a",
-    "setting": "pre_start.volumes",
-    "value": "/etc:/v:rw",
-    "message": "\"/etc\" is not a volume name",
-    "level": "refused"
-   }
-  ]
- },
- {
-  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['s_disk:/v']}]}}",
-  "findings": [
-   {
-    "service": "a",
-    "setting": "pre_start",
-    "value": "x",
-    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
-    "level": "refused"
-   },
-   {
-    "service": "a",
-    "setting": "pre_start.volumes.s_disk.driver_opts",
-    "value": "{device: /dev/sdb1, type: ext4}",
-    "message": "the volume \"s_disk\" already exists: volume that can hold a disk or a folder of the host",
-    "level": "unsafe"
-   }
-  ]
- },
- {
-  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['cloud:/v']}]}}",
-  "findings": [
-   {
-    "service": "a",
-    "setting": "pre_start",
-    "value": "x",
-    "message": "'pre_start' cannot work here: Compose shares the volumes of the service with the hook, which the socket proxy always refuses",
-    "level": "refused"
-   },
-   {
-    "service": "a",
-    "setting": "pre_start.volumes.cloud.driver",
-    "value": "rclone",
-    "message": "the volume \"cloud\" already exists: volume driver that Marineris does not know",
-    "level": "unsafe"
-   }
-  ]
- },
- {
   "compose": "services: {a: {image: x}}\nnetworks: {default: {labels: {io.marineris.system: 'true'}}}",
   "findings": [
    {
@@ -3230,7 +3135,7 @@
   "findings": []
  },
  {
-  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['vpn_data:/v', 's_nas:/n', 'new:/w', ./data:/d, /srv/media:/m, /v2]}]}}",
+  "compose": "services: {a: {image: x, pre_start: [{command: [x], volumes: ['vpn_data:/v', 'nas:/n', 'new:/w', ./data:/d, /srv/media:/m, /v2]}]}}\nvolumes: {vpn_data: {external: true}, nas: {}, new: {}}",
   "findings": [
    {
     "service": "a",

@@ -28,7 +28,7 @@ var dockerAccess = []struct {
 	{"services: {a: {image: x, volumes: ['/var/run/docker.sock:/d.sock:ro']}}", Setting{"a", "volumes", "/var/run/docker.sock:/d.sock:ro"}},
 	{"services: {a: {image: x, volumes: [{type: bind, source: /var/run/docker.sock, target: /d, bind: {propagation: rshared}}]}}", Setting{"a", "volumes", "/var/run/docker.sock:/d:rw,rshared"}},
 	{"services: {a: {image: x, pre_start: [{command: [x], use_api_socket: true}]}}", Setting{"a", "pre_start.use_api_socket", "true"}},
-	{undeclared("'/var/run/docker.sock:/var/run/docker.sock'"), Setting{"a", "pre_start.volumes", "/var/run/docker.sock:/var/run/docker.sock:rw"}},
+	{hooked("'/var/run/docker.sock:/var/run/docker.sock'"), Setting{"a", "pre_start.volumes", "/var/run/docker.sock:/var/run/docker.sock:rw"}},
 	{volume("v: {driver_opts: {type: none, o: bind, device: /var/run/docker.sock}}"), Setting{"", "volumes.v.driver_opts", "{device: /var/run/docker.sock, o: bind, type: none}"}},
 	{volume("docker: {}"), Setting{"", "volumes.docker.driver_opts", "{device: /var/run/docker.sock, o: bind, type: none}"}},
 	{volume("v: {driver: local, driver_opts: {type: none, o: 'ro,rbind', device: /var/run/docker.sock}}"), Setting{"", "volumes.v.driver_opts", `{device: /var/run/docker.sock, o: "ro,rbind", type: none}`}},
@@ -81,7 +81,7 @@ func TestOnlyOnePathLeadsToDocker(t *testing.T) {
 		for form, y := range map[string]string{
 			"service, short": "services: {a: {image: x, volumes: ['" + path + ":/d']}}",
 			"service, long":  "services: {a: {image: x, volumes: [{type: bind, source: " + path + ", target: /d}]}}",
-			"pre_start hook": undeclared("'" + path + ":/d'"),
+			"pre_start hook": hooked("'" + path + ":/d'"),
 			"volume":         volume("v: {driver_opts: {type: none, o: bind, device: " + path + "}}"),
 		} {
 			// Allowing that path does not make it one to use.
