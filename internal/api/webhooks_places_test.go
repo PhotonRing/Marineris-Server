@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/store"
@@ -254,6 +255,42 @@ func TestALocalWebhookReachesTheLocalNetworkOnly(t *testing.T) {
 			t.Errorf("%s: %d %s", a, r.Status, r.Raw)
 		}
 	}
+}
+
+// A network of Docker may have public addresses: neither a webhook nor the Heartbeat
+// reaches it as the internet, also while Docker does not answer.
+func TestTheInternetIsNoneOfDockersNetworks(t *testing.T) {
+	t.Parallel()
+	e := usersEnv(t)
+	owner := e.signedIn(testUser)
+	id := addWebhook(t, owner, "Public", webhookAddress, "")["id"]
+	reaches := func(what string, want bool) {
+		t.Helper()
+		if why := tested(t, e, owner, id); (why == "") != want {
+			t.Errorf("a webhook, %s: %q", what, why)
+		}
+		if got := saveHeartbeat(t, owner, "https://"+receiverHost+"/beat", false).Call.OK; got != want {
+			t.Errorf("the Heartbeat, %s: %v", what, got)
+		}
+		e.receiver.messages()
+	}
+	docks := func(err error, subnet string) {
+		e.docker.mu.Lock()
+		defer e.docker.mu.Unlock()
+		e.docker.networks, e.docker.networksErr = []docker.Network{{Name: "all", Subnets: []netip.Prefix{netip.MustParsePrefix(subnet)}}}, err
+	}
+	docks(errors.New("no Docker"), "127.0.0.0/8") // the receiver is there
+	e.rounds()
+	reaches("without any list", true)
+	docks(nil, "127.0.0.0/8")
+	e.rounds(time.Minute)
+	reaches("on a network of Docker", false)
+	docks(errors.New("no Docker"), "127.0.0.0/8")
+	e.rounds(2 * time.Minute)
+	reaches("the same, by the last list", false)
+	docks(nil, "2001:db8::/64")
+	e.rounds(4 * time.Minute)
+	reaches("without that network", true)
 }
 
 // Nothing goes to the local network before Docker has said once which networks

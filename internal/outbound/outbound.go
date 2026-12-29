@@ -36,8 +36,8 @@ const (
 type Place string
 
 const (
-	// Internet: HTTPS, to public addresses only. It is also what a Place that is
-	// not known counts as.
+	// Internet: HTTPS, to public addresses only, except those of Docker's networks.
+	// It is also what a Place that is not known counts as.
 	Internet Place = "internet"
 	// OwnRoute: a route of this server, asked straight to Caddy, over HTTPS. It has
 	// to be on and Public.
@@ -134,12 +134,12 @@ func New(o Options) *Client {
 	}
 	tlsConfig := func() *tls.Config { return &tls.Config{RootCAs: test.Roots, MinVersion: tls.VersionTLS12} }
 
-	c.internet = publichttp.NewClient(o.Timeout)
+	c.internet = publichttp.NewClientRefusing(o.Timeout, c.networks.known)
 	if o.Test != nil {
-		c.internet = publichttp.NewTestClient(o.Timeout, test.Roots, test.Allowed...)
-		transport := c.internet.Transport.(*http.Transport)
-		transport.DialContext = test.led(transport.DialContext)
+		c.internet = publichttp.NewTestClientRefusing(o.Timeout, c.networks.known, test.Roots, test.Allowed...)
 	}
+	toInternet := c.internet.Transport.(*http.Transport)
+	toInternet.DialContext = test.led(toInternet.DialContext)
 
 	// Whatever the name resolves to, a route is asked to Caddy. The certificate is
 	// checked against the host of the request.
@@ -149,7 +149,7 @@ func New(o Options) *Client {
 	toLocal := publichttp.NewTransport(test.led(func(ctx context.Context, network, address string) (net.Conn, error) {
 		return c.networks.dial(ctx, network, address, test.Allowed)
 	}), tlsConfig())
-	for _, t := range []*http.Transport{toCaddy, toLocal} {
+	for _, t := range []*http.Transport{toInternet, toCaddy, toLocal} {
 		// Each request opens its own: what was checked is what is used.
 		t.DisableKeepAlives = true
 	}
