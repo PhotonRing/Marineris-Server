@@ -132,11 +132,17 @@ func servicesInTroubleAreAlerts(t *testing.T, a *api) {
 `})
 	a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
 	want := []string{
-		`critical The service "hungry" of "` + stack + `" stopped by itself, with exit code 137, out of memory.`,
+		"", // hungry
 		`critical The service "loops" of "` + stack + `" restarts in a loop. It last ended with exit code 0.`,
 		`warning The service "sick" of "` + stack + `" runs, but its health check fails.`,
 	}
 	waitFor(t, "the three Alerts", 90*time.Second, func() error {
+		// About once in 40 times, Docker itself misses that the memory was exhausted.
+		memory := ""
+		if strings.TrimSpace(docker(t, "inspect", "--format", "{{.State.OOMKilled}}", stack+"-hungry-1")) == "true" {
+			memory = ", out of memory"
+		}
+		want[0] = `critical The service "hungry" of "` + stack + `" stopped by itself, with exit code 137` + memory + "."
 		if got := alertsAbout(t, a, stack); !slices.Equal(got, want) {
 			return fmt.Errorf("the Alerts are %q", got)
 		}

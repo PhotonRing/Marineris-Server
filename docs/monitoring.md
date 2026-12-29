@@ -95,7 +95,8 @@ Every container is watched, those that are in no stack included. Marineris's own
   itself starts the container again, because of its restart policy: a task that something else
   runs every few minutes is not a loop.
 - **"Out of memory"** says that the container, or one of its processes, was ended for lack of
-  memory: raise its memory limit, or find out what uses so much.
+  memory: raise its memory limit, or find out what uses so much. Docker sometimes misses it: an
+  "exit code 137" alone, when nobody killed the container, often has the same cause.
 - **One Alert at a time** for each service. It changes when the problem does.
 - **It closes** once the service has run for five minutes without the problem, or is stopped
   on purpose or removed.
