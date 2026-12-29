@@ -5,8 +5,8 @@
 services:
   marineris:
     environment:
-      # 2 minutes become 10 seconds, and 5 become 25.
-      MARINERIS_TEST_GRACE_DIVISOR: "12"
+      # Two minutes otherwise.
+      MARINERIS_ALERT_GRACE: 5s
 
   caddy:
     # The tests only come from this machine. GitHub's runners may hold port 443

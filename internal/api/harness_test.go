@@ -450,6 +450,7 @@ type env struct {
 	engine   *fakeEngine // of docker and stacks
 	registry *fakeRegistry
 	github   *fakeGitHub
+	receiver *fakeReceiver
 	stacks   *fakeStacks
 	crowdsec *fakeCrowdSec
 	// crowdsecClient is the server's real client of the fake CrowdSec.
@@ -573,6 +574,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	fs := &fakeStacks{server: marinerisDocker{}, engine: fd.engine}
 	freg := newFakeRegistry(t, fd.engine)
 	fgh := newFakeGitHub(t)
+	frc := newFakeReceiver(t)
 	fcs := newFakeCrowdSec(t)
 	csc := crowdsec.New(fcs.URL, func() (string, error) { return "machine-password", nil })
 	csc.BouncerKey = func() (string, error) { return "bouncer-key", nil }
@@ -596,13 +598,14 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		Configs:          cm, Docker: fd, Stacks: fs, CrowdSec: csc,
 		Registry:    freg.client(),
 		Releases:    fgh.client(),
+		Webhooks:    frc.client(),
 		UpdateClock: fd.engine.clock,
 
 		Measurements: history,
 		Log:          log, Version: "test",
 		UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>ui</html>")) }),
 	})
-	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out, procDir: procDir, spaces: spaces}
+	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, receiver: frc, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out, procDir: procDir, spaces: spaces}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)
 	e.edge = httptest.NewServer(srv.Handler(Edge))

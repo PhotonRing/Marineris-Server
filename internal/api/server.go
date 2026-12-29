@@ -46,6 +46,7 @@ import (
 	"github.com/photonring/marineris-server/internal/sysinfo"
 	"github.com/photonring/marineris-server/internal/updatecheck"
 	"github.com/photonring/marineris-server/internal/updates"
+	"github.com/photonring/marineris-server/internal/webhooks"
 )
 
 // Listener names.
@@ -186,6 +187,8 @@ type Deps struct {
 	Registry updatecheck.Registry
 	// Releases is asked for the latest version of Marineris.
 	Releases Releases
+	// Webhooks sends their messages.
+	Webhooks *webhooks.Client
 	// UpdateClock is what the Updates wait by: the system's clock when nil.
 	UpdateClock updates.Clock
 	Log         *slog.Logger
@@ -235,11 +238,14 @@ type Server struct {
 	alerts *alerts.Keeper
 
 	// services follows the containers for watch. servicesMu keeps a round and a
-	// Stack's new name apart (renameServices).
+	// Stack's new name apart (renameStack).
 	services   *services.Tracker
 	servicesMu sync.Mutex
 	// eventsPause is the time between two tries to follow Docker's events.
 	eventsPause time.Duration
+
+	// certificates checks them for watch (watch_certificates.go).
+	certificates certificateWatch
 
 	// detections holds what CrowdSec noticed lately (detections.go).
 	detections *detectionCache
@@ -298,7 +304,8 @@ func New(d Deps) *Server {
 	}
 	s.detections = newDetectionCache()
 	s.alerts = alerts.New(d.Store, d.Log)
-	s.services = services.New(d.Log, d.Config.Grace)
+	s.services = services.New(d.Log, d.Config.AlertGrace)
+	s.certificates.checked = make(chan certificateCheck, 1)
 	if d.Measurements != nil {
 		d.Measurements.Follow(s.watch)
 	}

@@ -27,11 +27,32 @@ type Status struct {
 	NotBefore time.Time `json:"not_before,omitempty"`
 	NotAfter  time.Time `json:"not_after,omitempty"`
 	DaysLeft  int       `json:"days_left"`
-	Staging   bool      `json:"staging"`
-	Wildcard  bool      `json:"wildcard"`
+	// Late: it should have been renewed (LateAt).
+	Late     bool `json:"late"`
+	Staging  bool `json:"staging"`
+	Wildcard bool `json:"wildcard"`
 	// Trusted is true when the chain verifies against the system roots.
 	Trusted bool   `json:"trusted"`
 	Error   string `json:"error,omitempty"`
+	// NoAnswer: Caddy did not answer, so nothing is known of the certificate. It
+	// answers with a TLS alert for a host that has none.
+	NoAnswer bool `json:"-"`
+}
+
+// Served tells whether a certificate of the host's own was served, expired or not.
+func (s Status) Served() bool { return !s.NotAfter.IsZero() && Cover(s.DNSNames, s.Host) }
+
+// LateAt tells whether less than a sixth of the lifetime is left. Caddy renews
+// when a third is left, and tries again until it works: half of that time has
+// then gone by. A fixed number of days would not follow the lifetimes, which
+// get shorter.
+func (s Status) LateAt(now time.Time) bool {
+	return !s.NotAfter.IsZero() && s.NotAfter.Sub(now) < s.NotAfter.Sub(s.NotBefore)/6
+}
+
+// Cover tells whether a certificate with these names is valid for the host.
+func Cover(names []string, host string) bool {
+	return (&x509.Certificate{DNSNames: names}).VerifyHostname(host) == nil
 }
 
 // Checker inspects certificates through a TLS endpoint.
@@ -73,6 +94,8 @@ func (c *Checker) Check(ctx context.Context, host string) Status {
 	})
 	if err != nil {
 		st.Error = "no certificate served: " + shortErr(err)
+		var op *net.OpError
+		st.NoAnswer = !errors.As(err, &op) || op.Op != "remote error"
 		return st
 	}
 	defer conn.Close()
@@ -91,6 +114,7 @@ func (c *Checker) Check(ctx context.Context, host string) Status {
 	st.NotBefore, st.NotAfter = leaf.NotBefore, leaf.NotAfter
 	now := c.Now()
 	st.DaysLeft = int(leaf.NotAfter.Sub(now).Hours() / 24)
+	st.Late = st.LateAt(now)
 	st.Staging = strings.Contains(strings.ToUpper(st.Issuer), "STAGING") || strings.Contains(strings.ToUpper(st.Issuer), "FAKE")
 	for _, n := range leaf.DNSNames {
 		if strings.HasPrefix(n, "*.") {

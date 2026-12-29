@@ -410,7 +410,9 @@ CREATE TABLE image_checks (
 );
 ALTER TABLE stacks ADD COLUMN former_volumes TEXT NOT NULL DEFAULT '{}';
 `,
-	// 20 (0.2.10): the Alerts, open and closed.
+	// 20: alerts (0.2.10). The whole release has this one: it may change until
+	// then. The Alerts, open and closed; the webhooks, with their address and
+	// token sealed together.
 	`
 CREATE TABLE alerts (
 	id        TEXT PRIMARY KEY,
@@ -421,6 +423,13 @@ CREATE TABLE alerts (
 	figures   TEXT NOT NULL,
 	opened_at TIMESTAMP NOT NULL,
 	closed_at TIMESTAMP
+);
+CREATE TABLE webhooks (
+	id              INTEGER PRIMARY KEY,
+	name            TEXT NOT NULL UNIQUE COLLATE NOCASE,
+	format          TEXT NOT NULL,
+	target          TEXT NOT NULL,
+	last_success_at TIMESTAMP
 );
 `,
 }

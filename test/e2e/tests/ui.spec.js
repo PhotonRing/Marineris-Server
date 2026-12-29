@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { failuresOnThePage, oldComposeOnThePage } from './crowdsec-health.js';
-import { openAlertsOnThePage } from './alerts.js';
+import { bellOnEveryPage, openAlertsOnThePage } from './alerts.js';
 import { eachPartLoadsByItself } from './status-parts.js';
 import { updatesNeedTheNewCompose } from './updates-old-compose.js';
 import { updateResults, updateThroughSilence } from './updates-states.js';
@@ -80,7 +80,7 @@ test('setup wizard', async ({ page }) => {
 test('every page renders without errors or CSP violations', async ({ page }) => {
   const problems = watchConsole(page);
   await login(page);
-  for (const name of ['Status dashboard', 'Alerts', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'CrowdSec', 'Proxy & SSO', 'Audit log', 'Settings', 'Account']) {
+  for (const name of ['Status dashboard', 'Alerts', 'Containers', 'Stacks', 'Volumes & networks', 'Routes', 'OIDC clients', 'Domains & certificates', 'DNS profiles', 'CrowdSec', 'Proxy & SSO', 'Audit log', 'Webhooks', 'Settings', 'Account']) {
     await page.getByRole('link', { name, exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   }
@@ -93,6 +93,25 @@ test('every page renders without errors or CSP violations', async ({ page }) => 
   await page.getByRole('link', { name: 'Hub', exact: true }).click();
   await expect(page.getByText('Memory', { exact: true })).toBeVisible();
   expect(problems).toEqual([]);
+});
+
+test('a webhook that leads nowhere is added, tested and deleted', async ({ page }) => {
+  page.on('dialog', (d) => d.accept());
+  await login(page);
+  await page.getByRole('link', { name: 'Webhooks', exact: true }).click();
+  await page.getByRole('button', { name: 'New webhook' }).click();
+  const form = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'New webhook' }) });
+  await form.getByLabel('Name').fill('Nowhere');
+  await form.getByLabel('Address').fill('https://hooks.invalid/in/s3cret');
+  await form.getByRole('button', { name: 'Add webhook' }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByText('This webhook is not used yet')).toBeVisible();
+  const line = page.getByRole('row').filter({ hasText: 'Nowhere' });
+  await line.getByRole('button', { name: 'Send a test' }).click();
+  await expect(line.getByRole('status')).toHaveText('The test failed: no answer.', { timeout: 20000 });
+  await expect(line).toContainText(/https:\/\/hooks\.invalid.*never/);
+  await line.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('heading', { name: 'No webhooks yet' })).toBeVisible();
 });
 
 test('wrong password and wrong code are refused', async ({ page }) => {
@@ -447,6 +466,13 @@ test('the Alerts page shows the open Alerts, and follows them', async ({ page })
   const problems = watchConsole(page);
   await login(page);
   await openAlertsOnThePage(page);
+  expect(problems).toEqual([]);
+});
+
+test('the bell counts the open Alerts on every page, for Administrators, and a page left open asks for nothing', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page);
+  await bellOnEveryPage(page);
   expect(problems).toEqual([]);
 });
 

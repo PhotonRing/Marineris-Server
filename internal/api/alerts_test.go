@@ -225,3 +225,37 @@ func TestAlertsAreFollowedWithoutTheDatabase(t *testing.T) {
 		t.Errorf("once written, after a restart: %v, want %v", after, before)
 	}
 }
+
+// The bell of every page.
+func TestTheSessionCountsTheOpenAlertsForAdministratorsOnly(t *testing.T) {
+	t.Parallel()
+	m := newMeasured(t)
+	bell := func() string {
+		t.Helper()
+		return fmt.Sprint(mustDo(t, m.admin, "GET", "/api/auth/session", nil).Body["open_alerts"])
+	}
+	want := func(what, figures string) {
+		t.Helper()
+		if got := bell(); got != figures {
+			t.Errorf("%s: %s, want %s", what, got, figures)
+		}
+	}
+	m.disks(map[string]string{"films": "8:17"})
+	want("nothing wrong", "map[count:0 critical:0]")
+	m.disk("films", 91)
+	want("a warning", "map[count:1 critical:0]")
+	m.disk("", 96)
+	want("a critical one too", "map[count:2 critical:1]")
+
+	m.setAutheliaProtection(true)
+	for name, group := range map[string]string{"carol": "family", "paul": "proxy-admins"} {
+		m.addUser(name, group)
+		if r := mustDo(t, m.autheliaClient(name), "GET", "/api/auth/session", nil); strings.Contains(string(r.Raw), "open_alerts") {
+			t.Errorf("%s, of %s, is told of the Alerts: %s", name, group, r.Raw)
+		}
+	}
+
+	m.disk("films", 50)
+	m.disk("", 50)
+	want("all closed", "map[count:0 critical:0]")
+}

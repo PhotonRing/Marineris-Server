@@ -53,13 +53,10 @@ type Config struct {
 	SessionIdle time.Duration
 	SessionMax  time.Duration
 
-	// GraceDivisor shortens the times a problem has to last before it is an Alert,
-	// or be over before it is none. Only the tests on a real stack give one.
-	GraceDivisor int
+	// AlertGrace is how long a component or a service has to be down before an
+	// Alert opens: two minutes. Only the tests change it.
+	AlertGrace time.Duration
 }
-
-// Grace is how long to wait where a day-to-day server waits d.
-func (c *Config) Grace(d time.Duration) time.Duration { return d / time.Duration(c.GraceDivisor) }
 
 // Load reads the configuration from the environment.
 func Load() (*Config, error) {
@@ -101,11 +98,11 @@ func LoadFrom(getenv func(string) string) (*Config, error) {
 	if c.SessionMax, err = duration(get("MARINERIS_SESSION_MAX", "12h")); err != nil {
 		return nil, fmt.Errorf("MARINERIS_SESSION_MAX: %w", err)
 	}
+	if c.AlertGrace, err = duration(get("MARINERIS_ALERT_GRACE", "2m")); err != nil {
+		return nil, fmt.Errorf("MARINERIS_ALERT_GRACE: %w", err)
+	}
 	if c.SessionIdle > c.SessionMax {
 		return nil, errors.New("MARINERIS_SESSION_IDLE must not exceed MARINERIS_SESSION_MAX")
-	}
-	if c.GraceDivisor, err = strconv.Atoi(get("MARINERIS_TEST_GRACE_DIVISOR", "1")); err != nil || c.GraceDivisor < 1 {
-		return nil, errors.New("MARINERIS_TEST_GRACE_DIVISOR must be a whole number from 1 on")
 	}
 	if !filepath.IsAbs(c.DataDir) {
 		return nil, errors.New("MARINERIS_DATA_DIR must be an absolute path")

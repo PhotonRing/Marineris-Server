@@ -46,6 +46,9 @@ func (s *Server) watch(ctx context.Context, taken measurements.Taken) {
 		kindDataDisk: {diskFinding("", taken.Server.Data)},
 		kindDisk:     disks,
 	}
+	if certificates, judged := s.lateCertificates(taken.At); judged {
+		found[kindCertificate] = certificates
+	}
 	s.servicesMu.Lock()
 	defer s.servicesMu.Unlock()
 	if taken.Containers != nil {
@@ -73,19 +76,16 @@ func (s *Server) FollowDocker(ctx context.Context) {
 	s.services.Follow(ctx, s.Docker.Events, s.eventsPause)
 }
 
-// renameServices gives the services of a Stack, and their open Alerts, its new
-// name.
-func (s *Server) renameServices(ctx context.Context, from, to string) {
+// renameStack renames a stack in the database, and in its Alerts.
+func (s *Server) renameStack(ctx context.Context, st, next *store.Stack, follow func(container string) string) (rerouted bool, err error) {
 	s.servicesMu.Lock()
 	defer s.servicesMu.Unlock()
-	s.services.Rename(from, to)
-	s.alerts.Rename(ctx, kindService, func(subject string) string {
-		n := services.ParseName(subject)
-		if n.Stack == from {
-			n.Stack = to
-		}
-		return n.String()
-	})
+	former := st.Name
+	if rerouted, err = s.Store.RenameStack(ctx, st, next, follow); err == nil {
+		s.services.Rename(former, next.Name)
+		s.alerts.RenameStack(ctx, former, next.Name)
+	}
+	return rerouted, err
 }
 
 // diskFinding tells how full a disk is. One without its space did not answer, or

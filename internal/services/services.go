@@ -20,14 +20,6 @@ import (
 // Stopped is the type of the Alert of a service that ended by itself.
 const Stopped = "service_stopped"
 
-const (
-	// stoppedAfter is how long a service may be down: one that is back before
-	// then only restarted.
-	stoppedAfter = 2 * time.Minute
-	// steadyAfter is how long it has to run for its Alert to close.
-	steadyAfter = 5 * time.Minute
-)
-
 // Name is a service of a Compose project, or a container that has none, with an
 // empty Stack.
 type Name struct{ Stack, Name string }
@@ -60,8 +52,10 @@ func nameOf(c docker.Container) Name {
 // list tells which ones run, and only the events tell why one ended.
 type Tracker struct {
 	log *slog.Logger
-	// grace shortens a time, in the tests on a real stack.
-	grace func(time.Duration) time.Duration
+	// stoppedAfter is how long a service may be down: one that is back before
+	// then only restarted. steadyAfter is how long it has to run for its Alert to
+	// close.
+	stoppedAfter, steadyAfter time.Duration
 
 	mu sync.Mutex
 	// lives are the containers, by ID.
@@ -74,9 +68,11 @@ type Tracker struct {
 	changed  map[string]bool
 }
 
-// New returns a Tracker that knows nothing yet.
-func New(log *slog.Logger, grace func(time.Duration) time.Duration) *Tracker {
-	return &Tracker{log: log, grace: grace, lives: map[string]*life{}, changing: map[string]int{}, changed: map[string]bool{}}
+// New returns a Tracker that knows nothing yet. The grace is how long a service may
+// be down, two minutes; the other times follow it, and are shorter in the tests
+// that shorten it.
+func New(log *slog.Logger, grace time.Duration) *Tracker {
+	return &Tracker{log: log, stoppedAfter: grace, steadyAfter: grace * 5 / 2, lives: map[string]*life{}, changing: map[string]int{}, changed: map[string]bool{}}
 }
 
 // life is what is known of a container since its last start.
@@ -280,7 +276,7 @@ func (t *Tracker) judge(l *life, at time.Time, c docker.Container) alerts.Findin
 		case l.started.IsZero():
 			l.started = at
 		}
-		if at.Sub(l.started) < t.grace(steadyAfter) {
+		if at.Sub(l.started) < t.steadyAfter {
 			return tooEarly
 		}
 		return alerts.Finding{}
@@ -290,10 +286,10 @@ func (t *Tracker) judge(l *life, at time.Time, c docker.Container) alerts.Findin
 		return tooEarly
 	case l.end.code == 0 || l.asked():
 		return alerts.Finding{}
-	case at.Sub(l.end.since) < t.grace(stoppedAfter):
+	case at.Sub(l.end.since) < t.stoppedAfter:
 		return tooEarly
 	}
-	return alerts.Finding{Type: Stopped, Level: store.AlertCritical, Figures: store.AlertFigures{ExitCode: l.end.code}}
+	return alerts.Finding{Type: Stopped, Level: store.AlertCritical, Figures: store.AlertFigures{Stack: c.Stack, ExitCode: l.end.code}}
 }
 
 // worst is the state of a service with several containers.

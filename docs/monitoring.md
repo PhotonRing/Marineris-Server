@@ -24,11 +24,16 @@ the measurements.
   tab with the graphs of each service.
 - **Containers**: a **Metrics** button on every container. For one that is in a stack, it
   opens the tab above. The others, Marineris's own included, show their graphs there.
+- **The bell**, at the top of every page: how many Alerts are open. It is red, and rings,
+  when one of them is critical. It opens the **Alerts** page.
 
 Choose **1 hour**, **24 hours**, **7 days** or **90 days** above the graphs. The choice
 holds for every graph, and your browser remembers it. To read one value and its time, point
 at the graph, touch it, or reach it with Tab and use the arrow keys. Times are in your own
 time zone.
+
+The bell is counted again when you open a page or change something. On a page you leave
+open, it can be out of date.
 
 The Status dashboard can be your home page: **Settings** → **Home page**.
 

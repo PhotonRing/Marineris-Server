@@ -75,6 +75,9 @@ func namesEnv(t *testing.T, server projectDocker) (*env, *client) {
 
 // reached lists what a test made Docker do, and the folders removed.
 func reached(e *env) []string {
+	// The setup may still be restarting Authelia.
+	e.docker.mu.Lock()
+	defer e.docker.mu.Unlock()
 	return append(slices.Clone(e.stacks.calls), e.docker.actions...)
 }
 

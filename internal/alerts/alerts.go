@@ -147,24 +147,26 @@ func (k *Keeper) settle(at time.Time, kind string, f Finding) []Change {
 	return nil
 }
 
-// Rename gives the open Alerts of a kind the subjects that name returns. One whose
-// new subject has an open Alert already keeps its own.
-func (k *Keeper) Rename(ctx context.Context, kind string, name func(string) string) {
+// RenameStack makes the open Alerts of a stack follow its new name. Their
+// subject is its name, or begins with it and a "/".
+func (k *Keeper) RenameStack(ctx context.Context, from, to string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if err := k.load(ctx); err != nil {
 		k.report(err)
 		return
 	}
-	for _, s := range slices.Collect(maps.Keys(k.open)) {
-		to := subject{kind, name(s.name)}
-		if _, taken := k.open[to]; s.kind != kind || taken {
+	for s, a := range maps.Clone(k.open) {
+		if a.Figures.Stack != from {
 			continue
 		}
-		a := k.open[s]
-		a.Subject = to.name
+		a.Figures.Stack = to
+		if rest, ok := strings.CutPrefix(a.Subject, from); ok && (rest == "" || rest[0] == '/') {
+			a.Subject = to + rest
+		}
 		delete(k.open, s)
-		k.open[to], k.unsaved[a.ID] = a, a
+		k.open[subject{a.Kind, a.Subject}] = a
+		k.unsaved[a.ID] = a
 	}
 	k.save(ctx)
 }
@@ -179,6 +181,22 @@ func (k *Keeper) Open(ctx context.Context) ([]store.Alert, error) {
 	return slices.SortedFunc(maps.Values(k.open), func(a, b store.Alert) int {
 		return cmp.Or(severity(b.Level)-severity(a.Level), b.OpenedAt.Compare(a.OpenedAt), strings.Compare(a.Kind, b.Kind), strings.Compare(a.Subject, b.Subject))
 	}), nil
+}
+
+// Count tells how many Alerts the bell shows, and how many of them are critical.
+func (k *Keeper) Count(ctx context.Context) (count, critical int, err error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if err := k.load(ctx); err != nil {
+		return 0, 0, err
+	}
+	for _, a := range k.open {
+		count++
+		if a.Level == store.AlertCritical {
+			critical++
+		}
+	}
+	return count, critical, nil
 }
 
 func (k *Keeper) load(ctx context.Context) error {

@@ -735,7 +735,7 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 	if err := s.Stacks.Move(ctx, oldName, newName); err != nil {
 		return dockerErr(err)
 	}
-	rerouted, err := s.Store.RenameStack(ctx, st, &next, follow)
+	rerouted, err := s.renameStack(ctx, st, &next, follow)
 	if err != nil {
 		// It keeps its name: so does what its next deployment needs.
 		if berr := s.Stacks.Move(ctx, newName, oldName); berr != nil {
@@ -744,7 +744,6 @@ func (s *Server) handleStackRename(w http.ResponseWriter, r *http.Request, rc *r
 		return err
 	}
 	// Before the deployment: from then on, the containers of that name are its own.
-	s.renameServices(ctx, oldName, newName)
 	if err := s.Measurements.RenameProject(ctx, oldName, newName); err != nil {
 		s.Log.Error("the measurements of a stack did not follow its new name", "stack", newName, "former", oldName, "err", err)
 	}

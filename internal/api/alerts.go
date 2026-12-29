@@ -38,7 +38,7 @@ func (s *Server) openAlerts(ctx context.Context) ([]notice, error) {
 		n.Message, n.Link = sayAlert(a)
 		if a.Kind == kindService {
 			// The project of a container made outside Marineris has no page.
-			if of := services.ParseName(a.Subject).Stack; stacks[of] {
+			if of := a.Figures.Stack; stacks[of] {
 				n.Stack, n.Link = of, "/stacks/"+of
 			}
 		}
@@ -55,6 +55,12 @@ func sayAlert(a store.Alert) (message, link string) {
 	case kindDisk:
 		// Its graph tells since when it fills up.
 		return fmt.Sprintf("The disk %q is %d %% full.", a.Subject, a.Figures.Percent), "/dashboard"
+	case kindCertificate:
+		ends := a.Figures.Ends.Format("2 January 2006")
+		if a.Figures.Expired {
+			return fmt.Sprintf("The certificate of %s was not renewed: it expired on %s.", a.Subject, ends), "/domains"
+		}
+		return fmt.Sprintf("The certificate of %s should have been renewed: it ends on %s.", a.Subject, ends), "/domains"
 	}
 	if a.Type == alertServiceStopped {
 		return fmt.Sprintf("%s stopped by itself, with exit code %d.", sayService(a.Subject), a.Figures.ExitCode), "/containers"

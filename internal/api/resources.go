@@ -671,31 +671,39 @@ func (s *Server) handleDomainDelete(w http.ResponseWriter, r *http.Request, rc *
 }
 
 func (s *Server) handleCertificates(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	ctx := r.Context()
+	if s.Certs == nil {
+		return ok(w, []any{})
+	}
+	hosts, err := s.servedHosts(r.Context(), rc.settings)
+	if err != nil {
+		return err
+	}
+	return ok(w, s.Certs.CheckAll(r.Context(), hosts))
+}
+
+// servedHosts are the hosts that should have a certificate.
+func (s *Server) servedHosts(ctx context.Context, st store.Settings) ([]string, error) {
 	hosts := []string{}
-	if rc.settings.UIHost != "" {
-		hosts = append(hosts, rc.settings.UIHost)
+	if st.UIHost != "" {
+		hosts = append(hosts, st.UIHost)
 	}
 	ds, err := s.Store.ListDomains(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, d := range ds {
-		hosts = append(hosts, rc.settings.PortalHost(d.Name))
+		hosts = append(hosts, st.PortalHost(d.Name))
 	}
 	rs, err := s.Store.ListRoutes(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, rt := range rs {
 		if rt.Enabled {
 			hosts = append(hosts, rt.Host)
 		}
 	}
-	if s.Certs == nil {
-		return ok(w, []any{})
-	}
-	return ok(w, s.Certs.CheckAll(ctx, hosts))
+	return hosts, nil
 }
 
 // --- Routes ----------------------------------------------------------------
