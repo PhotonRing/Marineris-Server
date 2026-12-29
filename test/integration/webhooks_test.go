@@ -46,7 +46,13 @@ networks:
 	}
 	add := func(body map[string]any) string {
 		t.Helper()
-		return fmt.Sprintf("/api/webhooks/%v", a.must("POST", "/api/webhooks", body)["id"])
+		webhook := fmt.Sprintf("/api/webhooks/%v", a.must("POST", "/api/webhooks", body)["id"])
+		t.Cleanup(func() { // other parts have theirs
+			if status, _, raw := a.do("DELETE", webhook, nil); status/100 != 2 {
+				t.Errorf("remove %s: %d %s", webhook, status, raw)
+			}
+		})
+		return webhook
 	}
 	why := func(webhook string) string {
 		t.Helper()
