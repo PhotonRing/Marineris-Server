@@ -53,7 +53,7 @@ export function alertsOf({ db, ok, fail, audit, newID }) {
       if (c.system || !c.service) continue;
       const subject = `${c.stack}/${c.service}`;
       if (c.state === 'restarting') found.push({ kind: 'service', type: 'service_looping', subject, level: 'critical', stack: c.stack, exit_code: 1 });
-      else if (c.state === 'running' && steady(subject)) found.push({ kind: 'service', subject, holds: true });
+      else if (c.state === 'running' && settling(subject)) found.push({ kind: 'service', subject, holds: true });
     }
     for (const [component, o] of Object.entries(db.overrides)) if (o.suspended) found.push(warning('override', 'configuration', component));
     for (const p of db.profiles) if (p.last_test_at && !p.last_test_ok) found.push(warning('dns_profile', 'dns_profile', p.name));
@@ -61,8 +61,8 @@ export function alertsOf({ db, ok, fail, audit, newID }) {
     return found;
   }
 
-  // Whether the Alert of a service that runs again has yet to stay open.
-  function steady(subject) {
+  // Whether a service with an Alert runs again, but not for long enough to close it.
+  function settling(subject) {
     const a = db.openAlerts.find((x) => same(x, { kind: 'service', subject }));
     if (!a) return false;
     a.runs_since ??= Date.now();

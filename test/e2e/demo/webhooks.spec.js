@@ -49,7 +49,7 @@ for (const width of [1280, 390]) {
 
       const form = await add(page, 'Home script', SECRET, 'tk_s3cret');
       await expect(form).toBeHidden();
-      await expect(page.getByRole('status').filter({ hasText: 'This webhook is not used yet: nothing is sent to it until you choose it as a destination.' })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'This webhook is not used yet: nothing is sent to it until you choose it as a Destination.' })).toBeVisible();
       const line = row(page, 'Home script');
       await expect(line).toContainText('Not used');
       await expect(line).toContainText('https://hooks.example.com');
@@ -191,7 +191,7 @@ for (const width of [1280, 390]) {
       const form = await add(page, 'Phone', `https://${route.host}/topic`, '', 'ntfy');
       await confirmIdentity(page);
       await expect(form).toBeHidden();
-      await expect(page.getByRole('status').filter({ hasText: 'it cannot announce a failure of Caddy or of the server. Add another destination' })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: 'it cannot announce a failure of Caddy or of the server. Add another Destination' })).toBeVisible();
       const phone = row(page, 'Phone');
       await expect(phone).toContainText('Route of this server: cannot announce a failure of Caddy or of the server');
       await phone.getByRole('button', { name: 'Send a test' }).click();

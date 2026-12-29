@@ -52,7 +52,7 @@
   }
 
   async function remove(w) {
-    if (!confirm(`Delete the webhook ${w.name}? ${w.used ? 'It is a destination of the Alerts: nothing' : 'Nothing'} will be sent to it any more.`)) return;
+    if (!confirm(`Delete the webhook ${w.name}? ${w.used ? 'It is a Destination of the Alerts: nothing' : 'Nothing'} will be sent to it any more.`)) return;
     try {
       await del(`/api/webhooks/${w.id}`);
       if (added?.id === w.id) added = null;
@@ -76,11 +76,11 @@
   <div role="status">
     {#if added && !added.used}
       <div class="alert">
-        <strong>{added.name}</strong> is added. This webhook is not used yet: nothing is sent to it until you choose it as a destination.
+        <strong>{added.name}</strong> is added. This webhook is not used yet: nothing is sent to it until you choose it as a Destination.
       </div>
       {#if added.place === 'route'}
         <div class="alert warning">
-          <strong>{added.name}</strong> is on this server: it cannot announce a failure of Caddy or of the server. Add another destination for those.
+          <strong>{added.name}</strong> is on this server: it cannot announce a failure of Caddy or of the server. Add another Destination for those.
         </div>
       {/if}
     {/if}

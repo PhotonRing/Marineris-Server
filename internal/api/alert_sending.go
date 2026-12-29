@@ -13,7 +13,6 @@ import (
 	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/message"
 	"github.com/photonring/marineris-server/internal/outbound"
-	"github.com/photonring/marineris-server/internal/services"
 	"github.com/photonring/marineris-server/internal/store"
 )
 
@@ -32,12 +31,11 @@ func sentAfter(a store.Alert) time.Duration {
 	return 0
 }
 
-// Why no Alert can go out by e-mail.
+// Why no Alert can go out by e-mail, besides codeUnreadable: the saved password.
 const (
-	emailNoServer   = "no_server_email"
-	emailUnreadable = "unreadable" // the saved password, with another master key
-	emailNoAddress  = "no_address"
-	emailOptedOut   = "all_opted_out"
+	emailNoServer  = "no_server_email"
+	emailNoAddress = "no_address"
+	emailOptedOut  = "all_opted_out"
 )
 
 // recipients are who gets the Alerts by e-mail, or why nobody does.
@@ -57,7 +55,7 @@ func (s *Server) alertRecipients(ctx context.Context, st store.Settings) (recipi
 	}
 	password, err := email.Password(s.Box, *st.Email)
 	if err != nil {
-		return recipients{problem: emailUnreadable}, nil //nolint:nilerr // the page says so
+		return recipients{problem: codeUnreadable}, nil //nolint:nilerr // the page says so
 	}
 	users, err := s.Store.ListUsers(ctx)
 	if err != nil {
@@ -91,6 +89,9 @@ func (s *Server) alertRecipients(ctx context.Context, st store.Settings) (recipi
 // sendAlerts sends what is due, and returns before it has gone: a Destination
 // that is slow holds up neither the watch nor the others.
 func (s *Server) sendAlerts(ctx context.Context, at time.Time) {
+	if ctx.Err() != nil {
+		return // Marineris is stopping: it is said after the restart
+	}
 	st, err := s.Store.GetSettings(ctx)
 	if err != nil {
 		return // what waits stays
@@ -105,6 +106,7 @@ func (s *Server) sendAlerts(ctx context.Context, at time.Time) {
 	}
 	for _, b := range s.outbox.Take(ctx, at, used, sentTo(st.Alerts)) {
 		s.sending.Go(func() {
+			ctx := s.sendingCtx
 			sent, why := s.deliver(ctx, st, to, b)
 			outcome := alerts.Failed
 			switch {
@@ -130,8 +132,9 @@ func sentTo(st store.AlertSettings) func(store.Alert) []string {
 	}
 }
 
-// codeUnreadable: the stored address of a webhook, or the settings it is judged
-// with, cannot be read. The other codes are those of package outbound.
+// codeUnreadable: something stored cannot be read, with another master key: the
+// address of a webhook, or the settings it is judged with, or the password of the
+// Server e-mail. The other codes of a failure are those of package outbound.
 const codeUnreadable = "unreadable"
 
 // deliver writes a message and sends it to its Destination, once. It tells whether
@@ -262,43 +265,6 @@ func alertMessage(st store.Settings, changes []alerts.Change) message.Message {
 		m.Alerts = append(m.Alerts, out)
 	}
 	return m
-}
-
-// alertValue is the figure of an open Alert, "" when it has none. Once it is
-// closed, the last one is no longer true.
-func alertValue(a store.Alert) string {
-	switch a.Kind {
-	case kindDataDisk, kindDisk, kindMemory:
-		return fmt.Sprintf("%d %%", a.Figures.Percent)
-	case kindCertificate:
-		if a.Figures.Expired {
-			return "expired on " + a.Figures.Ends.Format("2 January 2006")
-		}
-		return "ends on " + a.Figures.Ends.Format("2 January 2006")
-	case kindService:
-		if a.Type != services.Unhealthy {
-			return exitValue(a.Figures)
-		}
-	case kindDestination:
-		return whyBroken(a)
-	}
-	return ""
-}
-
-func whyBroken(a store.Alert) string {
-	return sayFailure(a.Subject, alerts.Failure{Status: a.Figures.Status, Why: a.Figures.Reason})
-}
-
-// exitValue is how a container ended.
-func exitValue(f store.AlertFigures) string {
-	value := fmt.Sprintf("exit code %d", f.ExitCode)
-	if f.OutOfMemory {
-		value += ", out of memory"
-	}
-	if f.Unseen {
-		value += ", nobody saw why"
-	}
-	return value
 }
 
 // handleAlertEmails is the choice of an Administrator to get the Alerts by e-mail.

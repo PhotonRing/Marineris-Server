@@ -250,6 +250,25 @@ test('a stack named like the project of Marineris can only be read and deleted',
   expect(problems).toEqual([]);
 });
 
+test('a list says that it is empty only once it is known', async ({ page }) => {
+  await login(page);
+  for (const [address, api, empty] of [['/stacks', '**/api/stacks', 'No stacks yet.'], ['/domains', '**/api/domains', 'No domains yet.']]) {
+    let answer;
+    const asked = new Promise((resolve) => (answer = resolve));
+    await page.route(api, async (r) => {
+      await asked;
+      await r.fulfill({ json: [] });
+    });
+    await page.goto(address);
+    await expect(page.getByRole('cell', { name: 'Loading…' })).toBeVisible();
+    await expect(page.getByText(empty)).toHaveCount(0);
+    answer();
+    await expect(page.getByText(empty)).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'Loading…' })).toHaveCount(0);
+    await page.unroute(api);
+  }
+});
+
 // The answers are made up: without Docker, no stack can be accepted.
 test('the Owner accepts what the server shows, and sees it again when it changed', async ({ page }) => {
   const problems = watchConsole(page);

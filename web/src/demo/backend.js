@@ -16,6 +16,7 @@ import { checkStack, imagesOf, isReadable, lockedVolumes, volumesOf } from './po
 import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from './acceptance.js';
 import { askRegistry, checkState, imageToRun, isPinned, refusedSchedule, scheduleText } from './updatecheck.js';
 import { MEMORY_TOTAL, DISKS, PROCESSORS } from './usage.js';
+import { isUp } from '../lib/containerstate.js';
 import { isUpdating } from '../lib/stackupdate.js';
 import { alertsOf } from './alerts.js';
 import { alertSettings } from './alertsettings.js';
@@ -567,7 +568,8 @@ function configSummary() {
 function containersState(cs) {
   if (!cs.length) return 'not_deployed';
   const running = cs.filter((c) => c.state === 'running').length;
-  if (!running) return 'stopped';
+  // One that waits for Docker to start it again is not stopped.
+  if (!cs.some(isUp)) return 'stopped';
   if (cs.some((c) => c.health === 'unhealthy')) return 'unhealthy';
   if (cs.some((c) => c.health === 'starting' || c.state === 'restarting')) return 'starting';
   return running < cs.length ? 'partial' : 'running';

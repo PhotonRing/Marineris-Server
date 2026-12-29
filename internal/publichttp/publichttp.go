@@ -38,31 +38,55 @@ var notPublic = []netip.Prefix{
 // nat64 holds an IPv4 address in its last four bytes: a gateway connects to it.
 var nat64 = netip.MustParsePrefix("64:ff9b::/96")
 
-func isPublic(ip netip.Addr) bool {
-	ip = ip.Unmap()
+// reached is the address that a connection to ip leads to, without a zone: no
+// range contains an address that has one.
+func reached(ip netip.Addr) netip.Addr {
+	ip = ip.Unmap().WithZone("")
 	if nat64.Contains(ip) {
 		b := ip.As16()
 		ip = netip.AddrFrom4([4]byte(b[12:]))
 	}
+	return ip
+}
+
+func within(ranges []netip.Prefix, ip netip.Addr) bool {
+	return slices.ContainsFunc(ranges, func(p netip.Prefix) bool { return p.Contains(ip) })
+}
+
+func isPublic(ip netip.Addr) bool {
+	ip = reached(ip)
 	if !ip.IsValid() || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
 		ip.IsMulticast() || ip.IsUnspecified() || ip.IsInterfaceLocalMulticast() {
 		return false
 	}
-	return !slices.ContainsFunc(notPublic, func(p netip.Prefix) bool { return p.Contains(ip) })
+	return !within(notPublic, ip)
 }
 
 // NewClient returns a client whose requests, redirects and body included, take
 // at most timeout. The caller checks that the first URL is HTTPS.
-func NewClient(timeout time.Duration) *http.Client { return newClient(timeout, nil, nil) }
+func NewClient(timeout time.Duration) *http.Client { return newClient(timeout, nil, nil, nil) }
+
+// NewClientRefusing is NewClient, but it does not reach the ranges that refused
+// gives either: it is asked for them at each connection. IPv4 ranges are written as
+// IPv4.
+func NewClientRefusing(timeout time.Duration, refused func() []netip.Prefix) *http.Client {
+	return newClient(timeout, refused, nil, nil)
+}
 
 // NewTestClient is NewClient for tests, whose servers listen on the loopback
 // with a certificate of their own: it trusts roots, and may also reach the
 // allowed addresses, port included. Nothing else changes.
 func NewTestClient(timeout time.Duration, roots *x509.CertPool, allowed ...netip.AddrPort) *http.Client {
-	return newClient(timeout, &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, allowed)
+	return NewTestClientRefusing(timeout, nil, roots, allowed...)
 }
 
-func newClient(timeout time.Duration, tlsConfig *tls.Config, allowed []netip.AddrPort) *http.Client {
+// NewTestClientRefusing is NewClientRefusing for tests, as NewTestClient. An allowed
+// address of a refused range is not reached.
+func NewTestClientRefusing(timeout time.Duration, refused func() []netip.Prefix, roots *x509.CertPool, allowed ...netip.AddrPort) *http.Client {
+	return newClient(timeout, refused, &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, allowed)
+}
+
+func newClient(timeout time.Duration, refused func() []netip.Prefix, tlsConfig *tls.Config, allowed []netip.AddrPort) *http.Client {
 	dialer := &net.Dialer{
 		Timeout: 5 * time.Second,
 		// Called with the address the name resolved to, for each connection: a
@@ -70,6 +94,9 @@ func newClient(timeout time.Duration, tlsConfig *tls.Config, allowed []netip.Add
 		Control: func(_, address string, _ syscall.RawConn) error {
 			to, err := netip.ParseAddrPort(address)
 			if err != nil || !isPublic(to.Addr()) && !slices.Contains(allowed, to) {
+				return fmt.Errorf("%w %s", ErrNotPublic, address)
+			}
+			if refused != nil && within(refused(), reached(to.Addr())) {
 				return fmt.Errorf("%w %s", ErrNotPublic, address)
 			}
 			return nil

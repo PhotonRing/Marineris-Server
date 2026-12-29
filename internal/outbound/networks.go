@@ -15,8 +15,8 @@ const (
 	learnEvery = time.Minute
 )
 
-// networks knows the ranges that are never the local network, although their
-// addresses are private: those of Docker and of Marineris's own container.
+// networks knows the ranges that are neither the local network nor the internet,
+// whatever their addresses: those of Docker and of Marineris's own container.
 type networks struct {
 	ask func(context.Context) ([]netip.Prefix, error)
 	own func() ([]netip.Prefix, error)
@@ -40,6 +40,15 @@ func (n *networks) refused(ctx context.Context) ([]netip.Prefix, error) {
 		return nil, errNetworksUnknown
 	}
 	return unmapped(append(own, n.last...)), nil
+}
+
+// known lists those known at this moment, without asking Docker: none before its
+// first answer, when only the public addresses of the internet are reached.
+func (n *networks) known() []netip.Prefix {
+	own, _ := n.own() // Docker's list has them too
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return unmapped(append(own, n.last...))
 }
 
 func (n *networks) learn(ctx context.Context) error {

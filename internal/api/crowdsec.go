@@ -45,24 +45,34 @@ func (noCrowdSec) Allowlists(context.Context) ([]crowdsec.Allowlist, error) {
 }
 func (noCrowdSec) Ban(context.Context, crowdsec.NewBan) error { return crowdsec.ErrNotAnswering }
 
-// Why CrowdSec cannot be used, besides crowdsec_not_answering.
+// Why CrowdSec cannot be used.
 const (
+	codeCrowdSecSilent  = "crowdsec_not_answering"
 	codeCrowdSecSlow    = "crowdsec_slow"
 	codeCrowdSecRefused = "crowdsec_refused"
 	codeCrowdSecFailed  = "crowdsec_failed"
 )
 
+// crowdsecSays puts these codes into words, for the pages and the Alerts.
+var crowdsecSays = map[string]string{
+	codeCrowdSecSilent:  "CrowdSec does not answer",
+	codeCrowdSecSlow:    "CrowdSec takes too long to answer",
+	codeCrowdSecRefused: "CrowdSec refuses Marineris's account: restart CrowdSec's container, which registers it again",
+	codeCrowdSecFailed:  "CrowdSec answered with an error; see the log of Marineris",
+}
+
 // crowdsecError is the API's answer to a failed call to CrowdSec.
 func crowdsecError(err error) *Error {
+	status, code := http.StatusBadGateway, codeCrowdSecFailed
 	switch {
 	case errors.Is(err, crowdsec.ErrTooSlow):
-		return &Error{Status: http.StatusServiceUnavailable, Code: codeCrowdSecSlow, Message: "CrowdSec takes too long to answer"}
+		status, code = http.StatusServiceUnavailable, codeCrowdSecSlow
 	case errors.Is(err, crowdsec.ErrNotAnswering):
-		return &Error{Status: http.StatusServiceUnavailable, Code: "crowdsec_not_answering", Message: "CrowdSec does not answer"}
+		status, code = http.StatusServiceUnavailable, codeCrowdSecSilent
 	case errors.Is(err, crowdsec.ErrRefused):
-		return &Error{Status: http.StatusBadGateway, Code: codeCrowdSecRefused, Message: "CrowdSec refuses Marineris's account: restart CrowdSec's container, which registers it again"}
+		code = codeCrowdSecRefused
 	}
-	return &Error{Status: http.StatusBadGateway, Code: codeCrowdSecFailed, Message: "CrowdSec answered with an error; see the log of Marineris"}
+	return &Error{Status: status, Code: code, Message: crowdsecSays[code]}
 }
 
 // failedCrowdSec logs why a call failed and returns the API's answer: an old

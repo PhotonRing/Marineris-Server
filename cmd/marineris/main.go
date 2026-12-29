@@ -361,6 +361,7 @@ func serve() error {
 	for _, s := range servers {
 		_ = s.Shutdown(shutdown)
 	}
+	_ = history.Close() // no round sends anything after it
 	srv.Stop()
 	log.Info("stopped")
 	return nil

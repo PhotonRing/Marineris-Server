@@ -7,12 +7,13 @@
 
   let { alerts } = $props();
   const critical = $derived(alerts?.level === 'critical');
+  const said = $derived(alerts && `${alerts.count} Alert${alerts.count === 1 ? '' : 's'}`);
 </script>
 
 {#if alerts}
   {@const Icon = critical ? OctagonAlert : TriangleAlert}
-  <a href="/alerts" use:link class="badge {critical ? 'error' : 'warn'}" title="Open the Alerts page">
-    <Icon size={13} aria-hidden="true" /> {alerts.count} Alert{alerts.count === 1 ? '' : 's'}{#if critical}<span class="visually-hidden">, critical</span>{/if}
+  <a href="/alerts" use:link class="badge {critical ? 'error' : 'warn'}" aria-label={critical ? `${said}, critical` : said} title="Open the Alerts page">
+    <Icon size={13} aria-hidden="true" /> {said}
   </a>
 {/if}
 

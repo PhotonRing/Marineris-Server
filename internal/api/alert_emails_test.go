@@ -476,18 +476,57 @@ func TestAMessageCutShortIsSentAfterTheRestart(t *testing.T) {
 	t.Parallel()
 	m := newMailed(t, nil)
 	m.disk("", 91)
-	ctx, stop := context.WithCancel(t.Context())
+	m.srv.sendingGrace = 10 * time.Millisecond
 	m.srv.Email.Dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
-		stop() // Marineris stops as it begins
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	m.srv.sendAlerts(ctx, m.at.Add(time.Minute))
-	m.srv.sending.Wait()
+	m.hurried = true
+	m.round(time.Minute)
+	m.srv.Stop()
+	m.hurried = false
 	m.srv.Email.Dial = m.smtp.dial
 	m.restartMarineris()
 	m.round(2 * time.Minute)
 	m.wantMails("after the restart", mailWarning)
+}
+
+// The receiver answers while Marineris stops: it has the message, once.
+func TestAMessageOnItsWayArrivesBeforeMarinerisStops(t *testing.T) {
+	t.Parallel()
+	h := newHooked(t, "phone")
+	h.sentTo(nil, []string{"phone"})
+	h.disk("", 91)
+	arrived, answer := make(chan struct{}), make(chan struct{})
+	h.receiver.answers(func(w http.ResponseWriter, _ *http.Request) {
+		close(arrived)
+		<-answer
+		w.WriteHeader(http.StatusNoContent)
+	})
+	h.at = h.at.Add(time.Minute)
+	round, over := context.WithCancel(t.Context())
+	h.srv.Measurements.Round(round, h.at)
+	<-arrived
+	over()
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		h.srv.Stop()
+	}()
+	select {
+	case <-stopped:
+		t.Error("Marineris does not wait for the message")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(answer)
+	<-stopped
+	h.receiver.answers(nil)
+	h.restartMarineris()
+	h.round(2 * time.Minute)
+	h.wantSent("once", "phone"+warned)
+	h.disk("", 50)
+	h.round(time.Minute)
+	h.wantSent("its end, since it was told", "phone"+overWarn)
 }
 
 func TestTheAlertsAreSentWithoutTheDatabase(t *testing.T) {
