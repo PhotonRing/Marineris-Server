@@ -3,6 +3,7 @@ package livelogs
 import (
 	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -11,18 +12,21 @@ const escape = '\x1b'
 // tabStop is how far apart a terminal has them.
 const tabStop = 8
 
-// plain is what a container wrote, as text to show: valid UTF-8, without any
+// shown is what a container wrote, as text to show: valid UTF-8, without any
 // escape sequence, control character, or character that changes the direction of
-// the text. Spaces take the place of a tab.
+// the text. Spaces take the place of a tab. Colours and bold are given apart
+// (colours.go): the text itself holds none.
 //
 // What a container writes is hostile: this decides what reaches a browser, which
 // shows it as text all the same.
-func plain(raw []byte) string {
+func shown(raw []byte) (string, []Style) {
 	in := []rune(strings.ToValidUTF8(string(raw), string(utf8.RuneError)))
 	var out strings.Builder
+	var paint painter
 	column := 0
 	for i := 0; i < len(in); {
 		if n := sequence(in[i:]); n > 0 {
+			paint.reads(in[i : i+n])
 			i += n
 			continue
 		}
@@ -31,14 +35,16 @@ func plain(raw []byte) string {
 			n := tabStop - column%tabStop
 			out.WriteString(strings.Repeat(" ", n))
 			column += n
+			paint.adds(n)
 		case unicode.IsControl(r), unicode.Is(unicode.Bidi_Control, r), r == '\u2028', r == '\u2029':
 		default:
 			out.WriteRune(r)
 			column++
+			paint.adds(utf16.RuneLen(r))
 		}
 		i++
 	}
-	return out.String()
+	return out.String(), paint.styles
 }
 
 // sequence is the length of the escape sequence that in begins with, 0 without

@@ -1,9 +1,11 @@
 package livelogs
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -37,26 +39,37 @@ func TestOnlyTheTextOfALineIsKept(t *testing.T) {
 		"日本語 👩‍👩‍👧 é":                   "日本語 👩‍👩‍👧 é",
 		"":                              "",
 	} {
-		if got := plain([]byte(raw)); got != want {
+		if got, _ := shown([]byte(raw)); got != want {
 			t.Errorf("%q: %q, want %q", raw, got, want)
 		}
 	}
 }
 
 func FuzzPlain(f *testing.F) {
-	for _, s := range []string{"\x1b[31mred", "\x1b]0;t\x07", "\x9b1m", "\u009b1m", "a\tb", "\x1b", "<b>"} {
+	for _, s := range []string{"\x1b[31mred", "\x1b[1;92mok\x1b[0;38;5;3m\U0001f600", "\x1b[38:2::1:2:3;34mx", "\x1b]0;t\x07", "\x9b1m", "\u009b1m", "a\tb", "\x1b", "<b>"} {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		got := plain(raw)
+		got, styles := shown(raw)
 		if !utf8.ValidString(got) {
 			t.Fatalf("%q is not UTF-8", got)
 		}
 		if i := strings.IndexFunc(got, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) }); i >= 0 {
 			t.Fatalf("%q keeps a control character", got)
 		}
-		if again := plain([]byte(got)); again != got {
+		if again, more := shown([]byte(got)); again != got || more != nil {
 			t.Fatalf("%q, then %q", got, again)
+		}
+		// Each style has a part of the text to itself, and says something.
+		end := 0
+		for _, s := range styles {
+			if s.From < end || s.To <= s.From || s.Color == "" && !s.Bold || s.Color != "" && !slices.Contains(colors[:], s.Color) {
+				t.Fatalf("%+v of %q", styles, got)
+			}
+			end = s.To
+		}
+		if end > len(utf16.Encode([]rune(got))) || len(styles) > mostStyles {
+			t.Fatalf("%+v of %q", styles, got)
 		}
 	})
 }
