@@ -51,7 +51,7 @@
   the generated files. Set session lifetimes, the login ban, the password
   policy and an e-mail server there, and add your own Caddy or Authelia
   configuration as **Overrides**, kept when the rest is generated again.
-- **Containers & stacks.** List, start, stop, restart, logs and details;
+- **Containers & stacks.** List, start, stop, restart, live logs and details;
   docker-compose stacks (Docker Compose SDK) with a **security policy**: every
   Compose setting is allowed, unsafe (`privileged`, host namespaces, dangerous
   capabilities, devices, GPUs...) or refused (host-system mounts, any setting
@@ -60,7 +60,7 @@
   server](docs/install.md#6-access-to-docker).
   Each stack has its own page: the status and icon of every service; start,
   stop, restart, recreate or update one service or the whole stack; tabs to
-  follow a service's logs and edit its image, environment, mounts (volume —
+  read a service's logs and edit its image, environment, mounts (volume —
   of the stack, another existing one or a new one — or host folder,
   read-only), networks, ports and labels (with suggestions for the Marineris
   labels), all written back to `compose.yaml` and checked against the policy;
@@ -81,6 +81,11 @@
   Choose what opens an Alert and where the critical ones and the warnings go, mute one, and look
   back over 90 days. A **Heartbeat** lets an outside service warn you when the whole server is
   down. See [Alerts](docs/monitoring.md#alerts-what-opens-each-one-and-what-to-do).
+- **Live logs.** What a container, a service or a whole stack writes, as it writes it, merged
+  by time. Filter, pause, go back up to 5,000 lines, keep the app's colours, and go on by
+  itself when a container restarts or is replaced. Download the whole log of a container. An
+  Alert about a service leads straight to them. See
+  [Reading the logs](docs/monitoring.md#reading-the-logs-of-your-apps).
 - **Updates of your apps.** Once a day, Marineris looks for newer images and shows
   "Update available". One button updates a service or a whole stack, recreating
   only what changed. If the new version does not start properly, **the previous

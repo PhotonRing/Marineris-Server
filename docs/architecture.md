@@ -328,7 +328,8 @@ time, it opens them, changes their level and closes them. It knows neither Docke
 
 `internal/services` follows the containers, and knows since when each one runs or is down. Docker's
 exit codes do not tell a crash from a stop that was asked for: its events do (`stop`, `kill`).
-They come as one stream (`GET /events`, which the socket proxy already let through: no new right),
+They come as one stream, which the [live logs](#live-logs) use too (`GET /events`, which the
+socket proxy already let through: no new right),
 taken up again where it broke, and never at intervals: Docker remembers only the last 250 or so. What ends while Marineris changes a
 stack (`changingStack`, or an Update) does not count.
 
@@ -361,6 +362,45 @@ to be told (the table `alert_news`), and how the Destination does (`alert_destin
 - **A reminder** is due a day after the oldest of what a Destination was last told, and holds all
   of its open Alerts, so that the next ones come together.
 - **As for the Alerts, memory counts**: a full disk does not stop the sending.
+
+## Live logs
+
+`internal/livelogs` shows what containers write, as they write it. It stores nothing: a view
+begins with what Docker still has. It knows neither HTTP nor Users:
+`internal/api/live_logs.go` gives it a scope (a container, a service, a stack) and a
+question, whether this User may read that container, which it asks for each one before it
+reads anything, those that join later included.
+
+- **Turns of one minute.** The answer is a stream of Server-Sent Events that the server ends
+  after a minute; the browser asks again at once, through Caddy and Authelia. The session and
+  the rights are thus checked every minute, and nothing is kept on the server between two
+  turns but the place among the limits, for five seconds. When Marineris stops, it ends the
+  views first.
+- **Where the browser was** is a position for each container: the newest time it has, and how
+  many lines since the first one of that time. It comes back in `Last-Event-ID`, which Caddy
+  does not pass on to Authelia: the header can be larger than Authelia accepts. If Docker's
+  answer does not begin with that line, some are missing, and the view says so.
+- **From one container to the next.** The view learns of stops and starts from the one stream
+  of Docker's events that the [Alerts](#alerts) follow, then asks Docker about the container.
+  What that stream missed, the next turn finds.
+- **Nobody waits for a browser.** Each container has a reader, and all of them fill one
+  queue, sent every 200 ms: 200 lines or 128 KB at most, and a burst of up to 4,000 lines
+  more. What does not fit is dropped and counted, from the container that has the most
+  waiting, so that a quiet service is not drowned.
+- **Text only.** Escape sequences, control characters and those that change the direction of
+  the text are removed on the server. The 16 basic colours and bold are sent apart, as places
+  in the text, and shown with classes.
+- **A download** (`internal/api/log_download.go`) is sent as it is read, and never held in
+  memory. It waits for its browser, up to 15 minutes, and Caddy one minute. The session, the
+  rights and the sign-in at Authelia are asked again every minute; two answers in a row that
+  do not come are tolerated, for Authelia restarts when its configuration changes. What ends
+  it early cuts the connection, so that the browser does not take the file for a whole one.
+- **The limits** (`internal/livelogs/limits.go`) are 10 views for each User, and 100
+  containers and 3 downloads for the server. They come from measurements on the real stack:
+  the socket proxy, with 64 MB and 64 threads, gives way before Marineris does. A slow
+  download makes it hold about 10 MB. [Monitoring](monitoring.md#limits) says what happens
+  past them. Marineris collects its garbage more often from 384 MB on, unless `GOMEMLIMIT`
+  says otherwise.
 
 ## Networks
 
