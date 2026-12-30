@@ -140,7 +140,7 @@ test('the Alerts page has the same Alerts, and closes one', async ({ page }) => 
   await expect(page.getByRole('heading', { level: 1, name: 'Alerts' })).toBeVisible();
   const open = page.getByRole('region', { name: 'Open Alerts' });
   await expect(open.getByRole('listitem')).toHaveCount(4);
-  await expect(open.getByRole('link', { name: 'documents' })).toBeVisible();
+  await expect(open.getByRole('link', { name: 'documents', exact: true })).toBeVisible();
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await fits(page);
@@ -205,7 +205,7 @@ for (const width of [1280, 390]) {
     const rows = past.locator('tbody tr');
     await expect(rows).toHaveCount(8);
     await expect(rows.first()).toContainText(/Automatic update failed.*documents.*Warning.*Closed by admin/s);
-    await expect(rows.first().getByRole('link', { name: 'documents' })).toHaveAttribute('href', /\/stacks\/documents$/);
+    await expect(rows.first().getByRole('link', { name: 'documents', exact: true })).toHaveAttribute('href', /\/stacks\/documents$/);
     await expect(rows.last()).toContainText(/wiki.*Ended by itself/s); // deleted since: it leads nowhere
     await expect(rows.last().getByRole('link')).toHaveCount(0);
     await themes('alerts-history');
@@ -229,7 +229,7 @@ for (const width of [1280, 390]) {
         await page.getByRole('button', { name: 'Toggle theme' }).click();
       }
       await mark.click();
-      await expect(page.getByRole('region', { name: 'Open Alerts' }).getByRole('link', { name: 'documents' })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Open Alerts' }).getByRole('link', { name: 'documents', exact: true })).toBeVisible();
     }
     // Closed on the page of the stack, whose mark follows at once.
     await page.goto('./#/stacks/documents');

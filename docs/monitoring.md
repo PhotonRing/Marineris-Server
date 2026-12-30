@@ -56,7 +56,7 @@ sees the same ones, and each one leads to the page where you can act. Alerts als
 
 | Alert | Opens | Level | What to do |
 |---|---|---|---|
-| **Service stopped** | Two minutes after a service ended by itself, with an exit code other than 0 | critical | Read its logs on the page of its stack, correct the cause, then start it |
+| **Service stopped** | Two minutes after a service ended by itself, with an exit code other than 0 | critical | Read its logs, correct the cause, then start it |
 | **Service restarting in a loop** | When a service ended three times within ten minutes without being asked to | critical | Read its logs. Stop it while you look for the cause, if you need to |
 | **Service unhealthy** | When the health check of a service has failed for two minutes | warning | Read its logs: it runs, but says itself that it does not work |
 | **Disk nearly full** | At once, from 90 % on | warning, critical from 95 % | Delete what you no longer need. **Volumes & networks** shows the volumes; `sudo docker system df` says what the images take |
@@ -67,6 +67,10 @@ sees the same ones, and each one leads to the page where you can act. Alerts als
 | **DNS profile test failed** | When the last test of a profile failed | warning | Correct the profile in **DNS profiles**, then choose **Test** |
 | **Automatic update failed** | At once | warning | [Updates of your apps](updates.md). Close it by hand, or update the stack |
 | **Sending fails** | When every message to a Destination has failed for an hour | warning | [Below](#reminders-and-messages-that-do-not-get-through) |
+
+The three Alerts about a service have a **Logs** link, straight to its
+log: on the page of its stack, or in the **Containers** page for a container that Marineris
+does not manage. There is none once the container is gone: its log went with it.
 
 "At once" means at the next check: there is one every ten seconds. The thresholds are those of a
 new installation: [you choose them](#choosing-what-opens-an-alert). In the settings, the three Alerts

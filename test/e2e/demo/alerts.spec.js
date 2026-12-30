@@ -95,6 +95,32 @@ for (const width of [1280, 390]) {
 
 for (const width of [1280, 390]) {
   for (const theme of ['light', 'dark']) {
+    test(`the Alert of a service leads straight to its logs, by keyboard (${width} px, ${theme})`, async ({ page }) => {
+      const problems = watch(page);
+      await page.setViewportSize({ width, height: 900 });
+      await setTheme(page, theme);
+      for (const [address, list] of [['dashboard', page.getByRole('region', { name: 'Alerts', exact: true })], ['alerts', open(page)]]) {
+        await page.goto(`./#/${address}`);
+        await expect(list.getByRole('listitem')).toHaveCount(4);
+        // Only the Alert about a service has it, and it says which one.
+        const logs = list.getByRole('link', { name: /^Logs/ });
+        await expect(logs).toHaveCount(1);
+        await expect(logs).toHaveAccessibleName('Logs of scanner of documents');
+        const [one, other] = [await logs.boundingBox(), await list.getByRole('listitem').filter({ hasText: '"scanner"' }).getByRole('link', { name: 'open' }).boundingBox()];
+        expect(Math.abs(one.y - other.y)).toBeLessThan(2);
+        await fits(page);
+        await shot(page, `alert-logs-${address}-${theme}`);
+        await logs.press('Enter');
+        await expect(page).toHaveURL(/#\/stacks\/documents\/services\/scanner\/logs$/);
+        await expect(page.getByRole('region', { name: 'Log of scanner', exact: true })).toBeVisible();
+      }
+      expect(problems).toEqual([]);
+    });
+  }
+}
+
+for (const width of [1280, 390]) {
+  for (const theme of ['light', 'dark']) {
     test(`the history tells what came back to normal (${width} px, ${theme})`, async ({ page }) => {
       const problems = watch(page);
       await page.setViewportSize({ width, height: 900 });

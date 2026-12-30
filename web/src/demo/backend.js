@@ -207,7 +207,7 @@ function certificates() {
 }
 
 const alerting = alertSettings({ db, ok, fail, audit, unconfirmed });
-const alerts = alertsOf({ db, ok, fail, audit, newID: () => nextId++ });
+const alerts = alertsOf({ db, ok, fail, audit, newID: () => nextId++, hasPage: (...of) => hasPage(...of) });
 
 // What could be better (internal/api/notices.go).
 function suggestions() {

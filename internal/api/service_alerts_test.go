@@ -213,6 +213,142 @@ func TestAServiceOfAStackLeadsToIt(t *testing.T) {
 	}
 }
 
+// wantLogs compares where the open Alerts lead to read a log, "" for nowhere.
+func (m *measured) wantLogs(what string, want ...string) {
+	m.t.Helper()
+	got := []string{}
+	for _, a := range m.openAlerts() {
+		address, _ := a["logs"].(string)
+		got = append(got, address)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		m.t.Errorf("%s: the logs are at %q, want %q", what, got, want)
+	}
+}
+
+func TestAnAlertAboutAServiceOfAStackLeadsToItsLogs(t *testing.T) {
+	t.Parallel()
+	m := newMeasuredBlog(t)
+	m.round(0)
+	m.crashApp()
+	m.during(3 * time.Minute)
+	m.wantAlerts("a crash", appStopped+"3.")
+	m.wantLogs("a crash", "/stacks/blog/services/app/logs")
+
+	before := m.stacks.onCall
+	m.stacks.onCall = func(call string) {
+		before(call)
+		m.round(10 * time.Second) // the stack has no container
+		m.wantLogs("while it is renamed", "")
+	}
+	m.rename("blog", "journal")
+	m.stacks.onCall = before
+	m.wantLogs("renamed", "/stacks/journal/services/app/logs")
+
+	m.engine.removes("journal")
+	m.wantLogs("its container is gone", "")
+}
+
+func TestAnAlertAboutAContainerOutsideTheStacksLeadsToItsLogs(t *testing.T) {
+	t.Parallel()
+	for what, goesWrong := range map[string]func(*measured){
+		webStopped + "3.":                func(m *measured) { m.ends("crash") },
+		jobLoops + "137, out of memory.": func(m *measured) { m.choose(only("service_stopped", false)); m.ends("oomloop") },
+		jobUnhealthy:                     func(m *measured) { m.runs(sick()) },
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+			m := newMeasuredJob(t)
+			goesWrong(m)
+			m.during(3 * time.Minute)
+			m.wantAlerts("it goes wrong", what)
+			m.wantLogs(what, "/containers/job/logs")
+
+			m.docker.listErr = http.ErrServerClosed
+			m.wantLogs("Docker does not answer", "")
+			m.docker.listErr = nil
+			m.docker.counters.gone("job")
+			m.wantLogs("it is gone", "")
+		})
+	}
+}
+
+// A Compose project made outside Marineris has no page, nor has a task of a stack.
+func TestAnAlertWithoutAPageLeadsToTheContainerInTrouble(t *testing.T) {
+	t.Parallel()
+	m := newMeasuredBlog(t)
+	worker := func(n, state string) docker.Container {
+		return docker.Container{ID: "w" + n, Name: "queue-worker-" + n, Stack: "queue", Service: "worker", State: state}
+	}
+	task := docker.Container{ID: "run", Name: "blog-app-run-1", Stack: "blog", Service: "app", OneOff: true}
+	m.runs(worker("1", "running"))
+	m.runs(worker("2", "running"))
+	m.runs(task)
+	m.round(0)
+	m.happens("w1", "stop-refuses") // asked for
+	m.happens("w2", "crash")
+	m.happens("run", "crash")
+	task.State = "exited"
+	m.runs(task)
+	m.runs(worker("1", "exited"))
+	m.runs(worker("2", "exited"))
+	m.during(3 * time.Minute)
+	m.wantLogs("the one that crashed", "/containers/blog-app-run-1/logs", "/containers/queue-worker-2/logs")
+
+	m.docker.counters.gone("queue-worker-2")
+	m.wantLogs("another is left", "/containers/blog-app-run-1/logs", "/containers/queue-worker-1/logs")
+}
+
+// The page of a stack stored under the name of Marineris's own project shows no log.
+func TestAnAlertUnderAReservedNameLeadsToTheContainer(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"marineris", "homelab"} {
+		m := newMeasured(t)
+		namedStack(t, m.env, name)
+		m.docker.system = []docker.Container{{ID: "caddy", Name: "marineris-caddy", Stack: "homelab", Service: "caddy", State: "running", System: true}}
+		app := docker.Container{ID: "app", Name: "added-app-1", Stack: name, Service: "app"}
+		m.runs(app)
+		m.round(0)
+		m.happens("app", "crash")
+		app.State = "exited"
+		m.runs(app)
+		m.during(3 * time.Minute)
+		m.wantLogs(name, "/containers/added-app-1/logs")
+	}
+}
+
+func TestOnlyTheAlertsOfServicesLeadToLogs(t *testing.T) {
+	t.Parallel()
+	m := newMeasuredJob(t)
+	m.ends("crash")
+	m.during(3 * time.Minute)
+	m.disk("", 99)
+	m.wantLogs("a disk and a service", "", "/containers/job/logs")
+	m.docker.counters.gone("job")
+	m.disk("", 10)
+	if raw := string(mustDo(t, m.admin, "GET", "/api/alerts/history", nil).Raw); strings.Contains(raw, "/logs") {
+		t.Errorf("the history leads to logs: %s", raw)
+	}
+}
+
+// The page of Alerts must tell of a Docker that hangs.
+func TestTheAlertsDoNotWaitForDocker(t *testing.T) {
+	t.Parallel()
+	m := newMeasuredJob(t)
+	m.ends("crash")
+	m.during(3 * time.Minute)
+	m.docker.listHangs.Store(true)
+	defer m.docker.listHangs.Store(false)
+	began := time.Now()
+	if raw := string(mustDo(t, m.admin, "GET", "/api/alerts", nil).Raw); !strings.Contains(raw, "stopped by itself") || strings.Contains(raw, `"logs"`) {
+		t.Errorf("answers %s", raw)
+	}
+	if took := time.Since(began); took > 2*dockerWait {
+		t.Errorf("waited for %s", took)
+	}
+}
+
 func TestAStopFromMarinerisIsNoAlert(t *testing.T) {
 	t.Parallel()
 	m := newMeasuredBlog(t)

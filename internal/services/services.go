@@ -53,6 +53,18 @@ func nameOf(c docker.Container) Name {
 	return Name{Name: c.Name}
 }
 
+// Among gives the containers of the service, by name, without Marineris's own.
+func (n Name) Among(containers []docker.Container) []docker.Container {
+	var out []docker.Container
+	for _, c := range containers {
+		if !c.System && !c.Helper && nameOf(c) == n {
+			out = append(out, c)
+		}
+	}
+	slices.SortFunc(out, func(a, b docker.Container) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
 // Names are the services of these containers, in order, without Marineris's own.
 func Names(containers []docker.Container) []Name {
 	var out []Name
@@ -586,7 +598,7 @@ func (t *Tracker) judgeRunning(l *life, at time.Time, c docker.Container, watche
 	}
 	if watches(Unhealthy) && !l.wasUnhealthy.IsZero() {
 		if !l.unhealthy.IsZero() && at.Sub(l.unhealthy) >= t.badAfter {
-			return state{Finding: alerts.Finding{Type: Unhealthy, Level: store.AlertWarning, Figures: store.AlertFigures{Stack: c.Stack}}}
+			return state{Finding: alerts.Finding{Type: Unhealthy, Level: store.AlertWarning, Figures: store.AlertFigures{Stack: c.Stack, Container: c.Name}}}
 		}
 		steady = steady && at.Sub(l.wasUnhealthy) >= t.steadyAfter
 	}
@@ -607,7 +619,7 @@ func (t *Tracker) loop(l *life, c docker.Container) (state, bool) {
 
 func critical(kind string, c docker.Container, e end) state {
 	return state{alerts.Finding{Type: kind, Level: store.AlertCritical,
-		Figures: store.AlertFigures{Stack: c.Stack, ExitCode: e.code, OutOfMemory: e.outOfMemory, Unseen: e.unseen}}, true}
+		Figures: store.AlertFigures{Stack: c.Stack, Container: c.Name, ExitCode: e.code, OutOfMemory: e.outOfMemory, Unseen: e.unseen}}, true}
 }
 
 // forget drops the containers that are gone. One made since the list may already

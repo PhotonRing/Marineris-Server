@@ -7,7 +7,8 @@ export async function openAlertsOnThePage(page) {
   // Made now: the ages would grow with the tests that run before this one.
   const films = { id: 'b', level: 'warning', message: 'The disk "films" is 91 % full.', link: '/dashboard', opened_at: ago(3 * 1440) };
   const data = { id: 'a', level: 'critical', message: "The disk of Marineris's data is 96 % full.", link: '/storage', opened_at: ago(20) };
-  let alerts = [data, films];
+  const job = { id: 'c', level: 'critical', message: 'The container "job" stopped by itself, with exit code 3.', link: '/containers', logs: '/containers/job/logs', opened_at: ago(5) };
+  let alerts = [data, films, job];
   const overview = await (await page.request.get('/api/overview')).json();
   await page.route('**/api/alerts', (r) => r.fulfill({ json: { alerts } }));
   await page.route('**/api/overview', (r) => r.fulfill({ json: { ...overview, alerts } }));
@@ -15,7 +16,7 @@ export async function openAlertsOnThePage(page) {
   await page.clock.install();
   await page.goto('/dashboard');
   const onDashboard = page.getByRole('region', { name: 'Alerts' }).getByRole('listitem');
-  await expect(onDashboard).toHaveText([/Critical.*data is 96 % full\. *open.*Opened 20 minutes ago/s, /Warning.*"films" is 91 % full\..*Opened 3 days ago/s]);
+  await expect(onDashboard).toHaveText([/Critical.*data is 96 % full\. *open.*Opened 20 minutes ago/s, /Warning.*"films" is 91 % full\..*Opened 3 days ago/s, /"job" stopped by itself.*open.*Logs/s]);
   // It is already there.
   await expect(onDashboard.nth(1).getByRole('link')).toHaveCount(0);
   await shots(page, 'dashboard-alerts');
@@ -23,7 +24,8 @@ export async function openAlertsOnThePage(page) {
   await page.getByRole('link', { name: 'Alerts', exact: true }).click();
   const open = page.getByRole('region', { name: 'Open Alerts' });
   const lines = open.getByRole('listitem');
-  await expect(lines).toHaveText([/Critical.*data is 96 % full/s, /Warning.*"films" is 91 % full/s]);
+  await expect(lines).toHaveText([/Critical.*data is 96 % full/s, /Warning.*"films" is 91 % full/s, /"job" stopped by itself/]);
+  await expect(open.getByRole('link', { name: 'Logs of job', exact: true })).toHaveAttribute('href', /\/containers\/job\/logs$/);
   for (const theme of ['one', 'other']) {
     await shots(page, `alerts-${theme}`);
     await page.getByRole('button', { name: 'Toggle theme' }).click();
@@ -40,7 +42,7 @@ export async function openAlertsOnThePage(page) {
 
   // Every minute, by itself.
   await page.goto('/alerts');
-  await expect(lines).toHaveCount(2);
+  await expect(lines).toHaveCount(3);
   alerts = [];
   await page.clock.runFor(61_000);
   await expect(open).toHaveText('No Alert is open');
