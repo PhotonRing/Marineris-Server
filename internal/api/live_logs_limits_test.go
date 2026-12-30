@@ -80,7 +80,7 @@ func TestATalkativeContainerIsSkippedAndCounted(t *testing.T) {
 	}
 }
 
-// A burst that a browser can take goes through whole.
+// A burst, such as an app that starts, goes through whole.
 func TestABurstIsNotSkipped(t *testing.T) {
 	t.Parallel()
 	e, owner, id := liveEnv(t, time.Minute)
@@ -88,11 +88,11 @@ func TestABurstIsNotSkipped(t *testing.T) {
 	live.next()
 	e.docker.logs.waitFollowed(1)
 	e.docker.logs.set(id, func(l *fakeLog) {
-		for i := range 1000 {
+		for i := range 4000 {
 			l.pieces = append(l.pieces, docker.LogLine{At: noon.Add(time.Duration(i)), Text: fmt.Append(nil, "line ", i)})
 		}
 	})
-	if sent, skipped, _ := live.tally("line 999"); sent != 1000 || skipped != 0 {
+	if sent, skipped, _ := live.tally("line 3999"); sent != 4000 || skipped != 0 {
 		t.Errorf("%d sent, %d skipped", sent, skipped)
 	}
 }

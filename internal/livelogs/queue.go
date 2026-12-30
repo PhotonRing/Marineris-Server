@@ -169,6 +169,19 @@ func (q *queue) puts(m Marker, id string, first bool, leaves []string) {
 	s.queue = slices.Insert(s.queue, 0, e)
 }
 
+// holds changes the bounds, for the lines to come.
+func (q *queue) holds(lines, bytes int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.mostLines, q.mostBytes = lines, bytes
+}
+
+func (q *queue) empty() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.next() == nil
+}
+
 // misses says that lines are missing, and that nobody knows how many.
 func (q *queue) misses() {
 	q.mu.Lock()

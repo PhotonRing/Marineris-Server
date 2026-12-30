@@ -33,10 +33,14 @@ const (
 	groupEvery = 200 * time.Millisecond
 	groupLines = 200
 	groupBytes = 128 << 10
-	// What waits to be sent: a burst goes through whole, and what comes on top of it
-	// pushes the oldest out.
+	// What waits to be sent, at most: what comes on top of it pushes the oldest out.
+	// It is little, so that the newest lines come soon.
 	waitingLines = 5 * groupLines
 	waitingBytes = 5 * groupBytes
+	// A burst, such as an app that starts, may be so much longer and goes out at once.
+	// It then has to be saved again, by writing less than the rate.
+	burstLines = 4000
+	burstBytes = 400 // for each of these lines
 )
 
 // Docker is what this package needs of the Docker client.
@@ -375,7 +379,7 @@ func (t *turn) past(ctx context.Context, containers []*docker.Detail, from posit
 		first.puts(s.mark, id, s.joins, s.leaves)
 	}
 	first.begins = slices.Contains(opened, true) && (first.lines == 0 || len(starts) > 0)
-	t.news = first.after(waitingLines, waitingBytes)
+	t.news = first.after(waitingLines+burstLines, waitingBytes+burstLines*burstBytes)
 	t.news.fair = true
 	t.presents(containers)
 	return first, nil
@@ -462,20 +466,38 @@ func (t *turn) sending(first *queue, over <-chan struct{}) error {
 	}
 	tick := time.NewTicker(groupEvery)
 	defer tick.Stop()
+	burst := burstLines
 	for last := false; ; {
-		batches := t.news.take(groupLines, groupBytes)
-		if err := t.sends(batches); err != nil || last && len(batches) == 0 {
+		sent, err := t.sendsGroup()
+		for err == nil && sent > 0 && (last || burst > 0) {
+			if sent, err = t.sendsGroup(); !last {
+				burst -= sent
+			}
+		}
+		if err != nil || last {
 			return err
 		}
-		if last {
-			continue
+		if t.news.empty() {
+			burst += max(0, groupLines-sent)
 		}
+		burst = min(max(burst, 0), burstLines)
+		t.news.holds(waitingLines+burst, waitingBytes+burst*burstBytes)
 		select {
 		case <-tick.C:
 		case <-over:
 			last = true
 		}
 	}
+}
+
+// sendsGroup sends a group of what is queued, and tells how many lines and markers it had.
+func (t *turn) sendsGroup() (int, error) {
+	batches := t.news.take(groupLines, groupBytes)
+	sent := 0
+	for _, b := range batches {
+		sent += max(1, len(b.lines))
+	}
+	return sent, t.sends(batches)
 }
 
 func (t *turn) sends(batches []batch) error {
