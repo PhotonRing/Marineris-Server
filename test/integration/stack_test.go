@@ -534,6 +534,7 @@ networks:
 
 	// --- Logs as they are written, through Caddy and Authelia --------------
 	part("live-logs", func(t *testing.T) { logsAreLive(t, a, secret) })
+	part("live-logs-rights", func(t *testing.T) { logsOfCaddyAndAutheliaAreRefused(t, a, secret) })
 	part("live-logs-limits", func(t *testing.T) { aHundredContainersAreFollowed(t, a) })
 	part("live-logs-download", func(t *testing.T) { logsAreDownloaded(t, a, secret) })
 
@@ -680,6 +681,12 @@ func freshStepUp(t *testing.T, a *api, secret string) {
 // which keeps cookies: signedIn then finds what target serves.
 func signInAtPortal(t *testing.T, c *http.Client, secret, target string, signedIn func() error) {
 	t.Helper()
+	signInAtPortalAs(t, c, "admin", secret, target, signedIn)
+}
+
+// signInAtPortalAs does it for any User whose password is password.
+func signInAtPortalAs(t *testing.T, c *http.Client, username, secret, target string, signedIn func() error) {
+	t.Helper()
 	post := func(path string, body map[string]any) {
 		t.Helper()
 		b, _ := json.Marshal(body)
@@ -698,7 +705,7 @@ func signInAtPortal(t *testing.T, c *http.Client, secret, target string, signedI
 	waitFor(t, "the authenticator registered in Authelia", 2*time.Minute, func() error {
 		// Authelia refuses a code it has seen: a new one each time.
 		code, _ := auth.TOTPCode(secret, auth.TOTPStep(time.Now()))
-		post("/api/firstfactor", map[string]any{"username": "admin", "password": password, "keepMeLoggedIn": false, "targetURL": target})
+		post("/api/firstfactor", map[string]any{"username": username, "password": password, "keepMeLoggedIn": false, "targetURL": target})
 		b, _ := json.Marshal(map[string]any{"token": code, "targetURL": target})
 		req, _ := http.NewRequest("POST", "https://auth."+zone+"/api/secondfactor/totp", bytes.NewReader(b))
 		req.Header.Set("Content-Type", "application/json")

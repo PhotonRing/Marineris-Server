@@ -95,8 +95,11 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - The measurements of the containers outside the stacks: every one of Marineris's own, one on
   the network of the server, and the two of an outside project's service, added up.
 - A live log through Caddy, Authelia and the socket proxy: each line comes within two
-  seconds, a second turn goes on from the first, and what a stopped container and one
-  without a log say.
+  seconds, a view of more than two turns has every line once, and what a stopped container
+  and one without a log say.
+- The logs of Caddy and Authelia, live and by download, by name and by ID: the Owner reads
+  them, an Administrator who may not see the Overrides is refused, and each refusal is in the
+  audit log.
 - The live log of a stack of two services, merged by time, taken up again without a line
   lost or shown twice, and read again with more lines; that of one service alone.
 - The live log of a service that is recreated, then restarted: the same view goes on, with a

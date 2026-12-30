@@ -16,8 +16,8 @@ import (
 )
 
 // logsAreLive reads logs through Caddy, Authelia and the socket proxy, as the page
-// does: nothing on the way holds the lines back, and a second turn goes on from the
-// first. Part of TestStack.
+// does: nothing on the way holds the lines back, and each turn goes on from the one
+// before. Part of TestStack.
 func logsAreLive(t *testing.T, a *api, secret string) {
 	const host, writes, ended, silent = "home." + zone, "it-log-writes", "it-log-ended", "it-log-silent"
 	remove := func() { docker(t, "rm", "-f", "-v", writes, ended, silent) }
@@ -93,7 +93,6 @@ func logsAreLive(t *testing.T, a *api, secret string) {
 	container := func(name string) string { return "/api/containers/" + name + "/logs/live" }
 
 	next, slowest := 1, time.Duration(0)
-	began := time.Now()
 	follow := func(until func(event string) bool) func(event, data string) bool {
 		first := next == 1
 		return func(event, data string) bool {
@@ -116,9 +115,13 @@ func logsAreLive(t *testing.T, a *api, secret string) {
 			return until(event)
 		}
 	}
-	position := turn(container(writes), "", follow(func(event string) bool { return event == "end" }))
-	if took := time.Since(began); took < 55*time.Second || took > 70*time.Second {
-		t.Errorf("a turn of %v", took)
+	position := ""
+	for range 2 {
+		began := time.Now()
+		position = turn(container(writes), position, follow(func(event string) bool { return event == "end" }))
+		if took := time.Since(began); took < 55*time.Second || took > 70*time.Second {
+			t.Errorf("a turn of %v", took)
+		}
 	}
 	so := next
 	turn(container(writes), position, follow(func(string) bool { return next > so+5 }))
