@@ -45,7 +45,11 @@ func (f *fakeLogs) huge(id string, n int, oneLine bool) {
 	text := bytes.Repeat([]byte("x"), dockerPiece)
 	f.set(id, func(l *fakeLog) {
 		for i := range n {
-			l.pieces = append(l.pieces, docker.LogLine{At: noon.Add(time.Duration(i)), Text: text, GoesOn: oneLine && i < n-1})
+			at := noon.Add(time.Duration(i))
+			if oneLine {
+				at = noon
+			}
+			l.pieces = append(l.pieces, docker.LogLine{At: at, Text: text, GoesOn: oneLine && i < n-1})
 		}
 	})
 }

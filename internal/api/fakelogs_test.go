@@ -2,12 +2,14 @@ package api
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
 	"io"
 	"net/http"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -39,6 +41,11 @@ type fakeLogs struct {
 // fakeLog is the log of a container that runs, empty at first.
 type fakeLog struct {
 	pieces []docker.LogLine
+	// noEnd are the numbers of those that end without a new line, although nothing of
+	// the line follows: the last ones before a stop.
+	noEnd map[int]bool
+	// garbled: after so many pieces, what comes is not a log.
+	garbled int
 	// taken is how many of them a view that follows it has read.
 	taken int
 	// terminal: one raw stream. unreadable: its log driver gives nothing back.
@@ -84,17 +91,29 @@ func (f *fakeLogs) log(id string) *fakeLog {
 	return f.of[id]
 }
 
-// writes adds a line to a log, on the error output when it begins with "stderr: ".
+// writes adds a line to a log, on the error output when it begins with "stderr: ". A byte
+// that is not text becomes three, once the line is cut (log-terminal-long-json-file.bin).
 func (f *fakeLogs) writes(id string, at time.Time, text string) {
 	text, stderr := strings.CutPrefix(text, "stderr: ")
 	f.set(id, func(l *fakeLog) {
 		for {
 			n := min(len(text), dockerPiece)
-			l.pieces = append(l.pieces, docker.LogLine{At: at, Stderr: stderr && !l.terminal, Text: []byte(text[:n]), GoesOn: n < len(text)})
+			l.pieces = append(l.pieces, docker.LogLine{At: at, Stderr: stderr && !l.terminal, Text: []byte(string([]rune(text[:n]))), GoesOn: n < len(text)})
 			if text = text[n:]; text == "" {
 				return
 			}
 		}
+	})
+}
+
+// writesNoEnd is writes for the last thing that a container does, without a new line.
+func (f *fakeLogs) writesNoEnd(id string, at time.Time, text string) {
+	f.writes(id, at, text)
+	f.set(id, func(l *fakeLog) {
+		if l.noEnd == nil {
+			l.noEnd = map[int]bool{}
+		}
+		l.noEnd[len(l.pieces)-1] = true
 	})
 }
 
@@ -190,13 +209,15 @@ func (d *fakeDocker) said(id string, e docker.Event) {
 	d.events.adds(e)
 }
 
-// sent is a piece of a line as Docker sends it.
-func sent(p docker.LogLine, terminal bool) []byte {
+// sent is a piece of a line as Docker sends it. noEnd: it is the last one, and the line has
+// no end.
+func sent(p docker.LogLine, terminal, noEnd bool) []byte {
+	noEnd = noEnd || p.GoesOn
 	out := []byte(p.At.UTC().Format("2006-01-02T15:04:05.000000000Z07:00") + " " + string(p.Text))
-	if terminal && !p.GoesOn {
+	if terminal && !noEnd {
 		out = append(out, '\r')
 	}
-	if !p.GoesOn {
+	if !noEnd {
 		out = append(out, '\n')
 	}
 	if terminal {
@@ -274,7 +295,7 @@ func (f *fakeLogs) read(ctx context.Context, id string, start docker.LogStart, f
 				}
 				var bytes []byte
 				for ; next < until && len(bytes) < 64<<10; next++ {
-					bytes = append(bytes, sent(l.pieces[next], l.terminal)...)
+					bytes = append(bytes, sent(l.pieces[next], l.terminal, l.noEnd[next])...)
 				}
 				f.mu.Unlock()
 				_, err := in.Write(bytes)
@@ -286,6 +307,12 @@ func (f *fakeLogs) read(ctx context.Context, id string, start docker.LogStart, f
 					l.taken = max(l.taken, next)
 					f.changed.Broadcast()
 				}
+			case l.garbled > 0 && next >= l.garbled:
+				f.mu.Unlock()
+				_, _ = in.Write([]byte("Error grabbing logs: invalid character\n"))
+				f.mu.Lock()
+				_ = in.Close()
+				return
 			case l.broken:
 				_ = in.CloseWithError(io.ErrUnexpectedEOF)
 				return
@@ -297,7 +324,16 @@ func (f *fakeLogs) read(ctx context.Context, id string, start docker.LogStart, f
 			}
 		}
 	}()
-	return docker.NewLog(out, l.terminal), nil
+	return docker.NewLog(out, l.terminal, func(since time.Time) (time.Time, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		for _, p := range l.pieces {
+			if !p.At.Before(since) {
+				return p.At, nil
+			}
+		}
+		return time.Time{}, nil
+	}), nil
 }
 
 // waitFollowed waits until so many logs are followed.
@@ -439,24 +475,43 @@ func (a *liveAnswer) rest() (kinds []string) {
 // The bytes of the fake are those a real Docker sent.
 func TestTheFakeLogsAreThoseOfDocker(t *testing.T) {
 	t.Parallel()
-	for file, terminal := range map[string]bool{"log-two-outputs.bin": false, "log-terminal.bin": true} {
+	for file, terminal := range map[string]bool{
+		"log-two-outputs.bin": false, "log-terminal.bin": true, "log-terminal-restarts.bin": true,
+		"log-terminal-long-json-file.bin": true, "log-terminal-long-local.bin": true,
+	} {
 		recorded, err := os.ReadFile("../docker/testdata/" + file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		raw := string(recorded)
-		log := docker.NewLog(io.NopCloser(strings.NewReader(raw)), terminal)
+		// What a real Docker answered when it was asked for the next line.
+		var times []time.Time
+		for _, at := range regexp.MustCompile(`2026-12-30T\S{18}Z `).FindAllString(string(recorded), -1) {
+			one, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(at))
+			if err != nil {
+				t.Fatal(err)
+			}
+			times = append(times, one)
+		}
+		log := docker.NewLog(io.NopCloser(bytes.NewReader(recorded)), terminal, func(since time.Time) (time.Time, error) {
+			for _, at := range times {
+				if !at.Before(since) {
+					return at, nil
+				}
+			}
+			return time.Time{}, nil
+		})
 		var again []byte
 		for {
 			piece, err := log.Next()
 			if err != nil {
 				break
 			}
-			piece.Text = []byte(strings.TrimSuffix(string(piece.Text), "\r"))
-			again = append(again, sent(piece, terminal)...)
+			text, ended := bytes.CutSuffix(piece.Text, []byte("\r"))
+			noEnd := terminal && !ended || string(text) == "no end"
+			piece.Text = text
+			again = append(again, sent(piece, terminal, noEnd)...)
 		}
-		// Only the last line, which had no end, differs: up to its size or its time.
-		if raw = raw[:strings.LastIndex(raw, " no end")-31]; len(raw) < 16000 || !slices.Equal([]byte(raw), again[:len(raw)]) {
+		if !bytes.Equal(recorded, again) {
 			t.Errorf("%s: the fake sends something else", file)
 		}
 	}

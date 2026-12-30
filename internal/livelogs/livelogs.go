@@ -126,7 +126,7 @@ const (
 	MarkerStopped    = "stopped"
 	MarkerStarted    = "started"    // for the first time in this view, or again
 	MarkerReplaced   = "replaced"   // the container is new, and takes the place of another
-	MarkerUnreadable = "unreadable" // Docker keeps no log it can give back
+	MarkerUnreadable = "unreadable" // Docker keeps no log it can give back, or not all of it
 	MarkerAbsent     = "absent"     // the service, or the stack, has no container, or the container is gone
 	MarkerLeftOut    = "left_out"   // it came to the view past the Limits: its log is not shown
 )
@@ -314,7 +314,7 @@ func (t *turn) past(ctx context.Context, containers []*docker.Detail, from posit
 		// A container that an earlier view did not have is new: all of it is.
 		first.starts(shortID(c.ID), from[shortID(c.ID)], false)
 	}
-	opened, gone := make([]bool, len(containers)), make([]bool, len(containers))
+	opened, gone, broke := make([]bool, len(containers)), make([]bool, len(containers)), make([]bool, len(containers))
 	err := together(ctx, len(containers), func(ctx context.Context, i int) error {
 		c := containers[i]
 		if c.State == "created" {
@@ -338,6 +338,9 @@ func (t *turn) past(ctx context.Context, containers []*docker.Detail, from posit
 		pieces, err := linesOf(log, at, first.misses, func(line docker.LogLine) { first.add(c, line) })
 		if pieces > MostLines {
 			first.misses()
+		}
+		if errors.Is(err, docker.ErrNotALog) { // the others can still be read
+			broke[i], err = true, nil
 		}
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -366,7 +369,7 @@ func (t *turn) past(ctx context.Context, containers []*docker.Detail, from posit
 		if gone[i] {
 			continue
 		}
-		t.members[c.ID] = &member{Detail: c, down: !runs(c), unreadable: !opened[i] && c.State != "created"}
+		t.members[c.ID] = &member{Detail: c, down: !runs(c), unreadable: (!opened[i] || broke[i]) && c.State != "created"}
 		// An empty log is a place too. One that cannot be read has one as well: it is
 		// not new at the next turn.
 		s.known = c.State != "created"
@@ -562,6 +565,10 @@ func (t *turn) read(ctx context.Context, c *docker.Detail, from place) error {
 	}
 	defer log.Close()
 	_, err = linesOf(log, from, t.news.misses, func(line docker.LogLine) { t.news.add(c, line) })
+	if errors.Is(err, docker.ErrNotALog) {
+		t.news.says(Marker{What: MarkerUnreadable, Container: c.Name, Service: c.Service}, "", nil)
+		return nil
+	}
 	if errors.Is(err, io.EOF) {
 		return nil
 	}
@@ -572,16 +579,16 @@ func (t *turn) read(ctx context.Context, c *docker.Detail, from place) error {
 // ends, with its error, and tells how many pieces Docker gave. hole is called first
 // when lines are missing after from.
 func linesOf(log *docker.Log, from place, hole func(), give func(docker.LogLine)) (pieces int, err error) {
-	goesOn := map[bool]bool{} // by output: the next piece is the rest of a line given already
+	last := map[bool]docker.LogLine{} // by output
 	for first := true; ; pieces++ {
 		piece, err := log.Next()
 		if err != nil {
 			return pieces, err
 		}
-		rest := goesOn[piece.Stderr]
-		goesOn[piece.Stderr] = piece.GoesOn
+		rest := piece.Continues(last[piece.Stderr])
+		last[piece.Stderr] = piece
 		if rest {
-			continue
+			continue // its line is given already
 		}
 		if first && from.lines > 0 && !piece.At.Equal(from.at) {
 			from.lines = 0

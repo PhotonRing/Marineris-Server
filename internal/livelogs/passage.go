@@ -73,7 +73,7 @@ type member struct {
 	reading, again bool
 	// ended: its last stop was said. down: it does not run, and will not by itself.
 	ended, down bool
-	// unreadable: Docker gave no log of it when the turn began.
+	// unreadable: Docker gave no log of it when the turn began, or not all of it.
 	unreadable bool
 	// died is how its last run ended, once an event said so.
 	died *docker.Event

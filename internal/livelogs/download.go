@@ -78,16 +78,19 @@ func (d *Download) Send(to io.Writer) error {
 type file struct {
 	out    *bufio.Writer
 	failed error
-	// line is the one being written, of this output; nil between two lines.
-	line   *cleaner
-	stderr bool
+	// line is the one being written, and last its last piece; nil between two lines.
+	line *cleaner
+	last docker.LogLine
 	// waiting are pieces of the other output.
 	waiting []docker.LogLine
 	bytes   int
 }
 
 func (f *file) adds(piece docker.LogLine) {
-	if f.line != nil && piece.Stderr != f.stderr {
+	if f.line != nil && piece.Stderr == f.last.Stderr && !piece.Continues(f.last) {
+		f.ends() // the container stopped in the middle of it
+	}
+	if f.line != nil && piece.Stderr != f.last.Stderr {
 		f.waiting = append(f.waiting, piece)
 		if f.bytes += len(piece.Text) + 100; f.bytes > mostWaiting { // what a piece takes beside its text
 			f.ends()
@@ -95,9 +98,10 @@ func (f *file) adds(piece docker.LogLine) {
 		return
 	}
 	if f.line == nil {
-		f.line, f.stderr = &cleaner{}, piece.Stderr
+		f.line = &cleaner{}
 		f.writes(piece.At.UTC().Format(time.RFC3339Nano) + " ")
 	}
+	f.last = piece
 	f.writes(f.line.adds(piece.Text, piece.GoesOn))
 	if !piece.GoesOn {
 		f.ends()

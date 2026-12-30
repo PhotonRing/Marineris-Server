@@ -374,7 +374,7 @@ func TestWhatAContainerWritesIsText(t *testing.T) {
 		"\x1b[31mred\x1b[0m\x1b]0;title\x07!": "red!",
 		"\x1b]0;without an end":               "0;without an end",
 		"cut\x1b[3":                           "cut",
-		"\xff\xfe\x00not text":                "\ufffdnot text",
+		"\xff\xfe\x00not text":                "\ufffd\ufffdnot text",
 		"a\r\revent: end\u2028data: {}":       "aevent: enddata: {}",
 	}
 	var texts, want []string
