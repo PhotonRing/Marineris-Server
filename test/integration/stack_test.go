@@ -423,6 +423,7 @@ networks:
 	// that fails may leave the stack broken: the next ones do not run.
 	// One line each, as the others: run.sh and the CI read their names here.
 	known := strings.Fields(os.Getenv("IT_PARTS"))
+	there := a.made()
 	part := func(name string, fn func(t *testing.T)) {
 		t.Helper()
 		if len(known) > 0 && !contains(known, name) {
@@ -435,6 +436,14 @@ networks:
 			fn(t)
 		}) {
 			t.FailNow()
+		}
+		// What a part leaves gets in the way of another one, which may run in the
+		// same job of the CI only after a new split.
+		for thing := range a.made() {
+			if !there[thing] {
+				t.Errorf("the part %q leaves %s: remove it at its end", name, thing)
+				there[thing] = true // told once
+			}
 		}
 	}
 	crowdsecPart := func(name string, fn func(t *testing.T)) {
@@ -613,6 +622,35 @@ networks:
 	crowdsecPart("large-hub", func(t *testing.T) { aLargeHubIsReloaded(t, a, secret) })
 }
 
+// made gives the stacks, routes and webhooks there are. The stack that
+// "stack-services" renames for good goes by its first name.
+func (a *api) made() map[string]bool {
+	a.t.Helper()
+	type named []struct{ Name string }
+	var stacks, routes named
+	var hooks struct{ Webhooks named }
+	for path, into := range map[string]any{"/api/stacks": &stacks, "/api/routes": &routes, "/api/webhooks": &hooks} {
+		status, _, raw := a.do("GET", path, nil)
+		if status != http.StatusOK {
+			a.t.Fatalf("GET %s: HTTP %d: %s", path, status, raw)
+		}
+		if err := json.Unmarshal(raw, into); err != nil {
+			a.t.Fatalf("GET %s: %v", path, err)
+		}
+	}
+	all := map[string]bool{}
+	for kind, list := range map[string]named{"stack": stacks, "route": routes, "webhook": hooks.Webhooks} {
+		for _, one := range list {
+			name := one.Name
+			if name == "it-demo-renamed" {
+				name = "it-demo"
+			}
+			all[fmt.Sprintf("the %s %q", kind, name)] = true
+		}
+	}
+	return all
+}
+
 // nextCode waits until the authenticator shows another code.
 func nextCode() {
 	const step = 30 * time.Second
@@ -698,8 +736,9 @@ func sessionSurvivesRestarts(t *testing.T, a *api, secret string) {
 		return strings.TrimSpace(docker(t, "inspect", "-f", "{{.State.StartedAt}}", "marineris-authelia"))
 	}
 	before := startedAt()
-	a.must("POST", "/api/routes", map[string]any{"name": "secure2", "host": "secure2." + zone, "kind": "container",
-		"target": map[string]any{"container": "it-web", "port": 8000}, "auth": "authelia", "enabled": true})
+	route := a.must("POST", "/api/routes", map[string]any{"name": "secure2", "host": "secure2." + zone, "kind": "container",
+		"target": map[string]any{"container": "it-web", "port": 8000}, "auth": "authelia", "enabled": true})["id"]
+	defer a.must("DELETE", fmt.Sprintf("/api/routes/%.0f", route), nil)
 	if startedAt() == before {
 		t.Fatal("the route change did not restart Authelia; the test proves nothing")
 	}

@@ -31,7 +31,12 @@ restarted. A click that opens a page does not.
 
 `test/integration/run.sh <part>...` prepares the stack, then runs only these parts
 (`--list` prints them): those of `TestStack`, and the other tests of the folder. A new
-behaviour is a part of its own, or goes in the part of its subject.
+behaviour is a part of its own, or goes in the part of its subject. A part removes the
+stacks, routes and webhooks it made: the suite fails when one is left.
+
+The CI runs every part on each push, on the oldest Docker Marineris supports (28, that of
+GitHub's runners); the Docker of its own below is a 29. The first lines of a run say
+which. When the runners move on to 29, the minimum in the README follows.
 
 ### A stack that stays
 
@@ -51,8 +56,8 @@ It works from any worktree: what the containers mount is copied to `~/.marineris
 One run at a time: the others wait, and say who holds the stack (a lock in `~/.cache`,
 freed by the system when the run ends or dies). A stack
 this script did not make is never touched. The certificates are kept, so only a new
-stack proves that they are issued: the CI and the run before a release use one
-(`run.sh` without options, which removes everything at the end).
+stack proves that they are issued: the CI uses one, as does `run.sh` without `--keep`,
+which removes everything at the end.
 
 ### In a Docker of its own
 

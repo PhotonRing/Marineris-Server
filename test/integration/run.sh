@@ -99,7 +99,8 @@ refuse() {
 }
 stack=$(existing)
 if echo "$stack" | grep -v '^$' | grep -qvxE "[^ ]+ ($IT_COMPOSE_DIR|integration)"; then refuse ''; fi
-[ -z "$stack" ] || [ "$mode" != once ] || refuse '; the one of "--keep": test/integration/run.sh --down'
+# In the tests' own Docker, the one of "--keep" is nobody's: it is removed below.
+[ -z "$stack" ] || [ "$mode" != once ] || [ -n "${ISOLATED:-}" ] || refuse '; the one of "--keep": test/integration/run.sh --down'
 
 compose() {
   docker compose -p marineris --env-file "$ENVFILE" -f "$IT_COMPOSE_DIR/compose.yml" -f "$IT_COMPOSE_DIR/compose.it.yml" "$@"
@@ -162,6 +163,16 @@ if [ "$mode" = down ]; then
   echo "The test stack is removed."
   exit 0
 fi
+
+if [ "$mode" = once ] && [ -n "$stack" ]; then
+  echo "== removing the stack that was kept"
+  remove_stack
+  stack=$(existing)
+  [ -z "$stack" ] || { echo "Not everything was removed:" >&2; echo "$stack" >&2; exit 1; }
+fi
+
+# The versions of the CI and of this computer differ: some failures only show on one.
+echo "== Docker $(docker version --format '{{.Server.Version}}')"
 
 # --- Images -------------------------------------------------------------------
 # Without the provenance, which names the commit, the same files give the same

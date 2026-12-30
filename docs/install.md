@@ -2,7 +2,7 @@
 
 ## 1. Prerequisites
 
-- Linux server (amd64 or arm64), Docker Engine 24+ with the compose plugin.
+- Linux server (amd64 or arm64), Docker Engine 28+ with the compose plugin.
 - Ports **80/tcp, 443/tcp and 443/udp** open to the internet; SSH for you.
 - DNS: an `A`/`AAAA` record for every host you will serve (or a wildcard
   `*.example.com`) pointing to the server.

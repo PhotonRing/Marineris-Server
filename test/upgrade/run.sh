@@ -27,6 +27,9 @@ else
   version=$1
 fi
 
+# In the tests' own Docker, the stack that "run.sh --keep" left is nobody's.
+[ -z "${ISOLATED:-}" ] || test/integration/run.sh --down
+
 # demo.sh would take over what is there, and "down" delete it.
 if docker volume ls -q | grep -q '^marineris_' || docker ps -a --format '{{.Names}}' | grep -Eq '^marineris(-|$)'; then
   echo "A Marineris stack exists on this computer: this test would delete it. Remove it first (demo: deploy/demo/demo.sh down)." >&2

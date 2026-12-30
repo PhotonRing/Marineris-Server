@@ -39,10 +39,13 @@ networks:
 		// Written out: run.sh finds the names of the stacks to remove in this file.
 		stack := map[string]string{"ntfy": "it-ntfy", "gotify": "it-gotify"}[name]
 		a.must("POST", "/api/stacks", map[string]any{"name": stack, "compose": fmt.Sprintf(compose, name, how[0], how[1])})
+		t.Cleanup(func() { a.must("DELETE", "/api/stacks/"+stack+"?volumes=true", nil) })
 		a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
 		routes[name] = map[string]any{"name": name, "host": name + "." + zone, "kind": "container",
 			"target": map[string]any{"container": "it-" + name, "port": 80}, "auth": "none", "enabled": true}
-		ids[name] = a.must("POST", "/api/routes", routes[name])["id"]
+		route := a.must("POST", "/api/routes", routes[name])["id"]
+		ids[name] = route
+		t.Cleanup(func() { a.must("DELETE", fmt.Sprintf("/api/routes/%v", route), nil) })
 	}
 	add := func(body map[string]any) string {
 		t.Helper()
