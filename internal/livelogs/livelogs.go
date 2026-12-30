@@ -150,6 +150,10 @@ type Marker struct {
 	NothingRuns bool `json:"nothing_runs,omitempty"`
 }
 
+func markerOf(what string, c *docker.Detail) Marker {
+	return Marker{What: what, Container: c.Name, Service: c.Service}
+}
+
 // Skipped is a hole in the log: Lines is nil when nobody knows how many are missing.
 type Skipped struct {
 	Lines *int `json:"lines"`
@@ -221,7 +225,7 @@ func fitting(containers []*docker.Detail, had position, room int) (in, out []*do
 }
 
 func (t *turn) leavesOut(c *docker.Detail) {
-	t.says(Marker{What: MarkerLeftOut, Container: c.Name, Service: c.Service}, "")
+	t.says(markerOf(MarkerLeftOut, c), "")
 }
 
 // runs tells whether a container writes, or will: one that restarts in a loop does.
@@ -403,7 +407,7 @@ func (t *turn) presents(containers []*docker.Detail) {
 			continue
 		}
 		if m.unreadable {
-			t.says(Marker{What: MarkerUnreadable, Container: c.Name, Service: c.Service}, "")
+			t.says(markerOf(MarkerUnreadable, c), "")
 		}
 		// One that was only made is waited for while others run.
 		if restarts(c) || !runs(c) && (c.State != "created" || t.nothingRuns()) {
@@ -561,7 +565,7 @@ func (t *turn) read(ctx context.Context, c *docker.Detail, from place) error {
 	log, err := open(ctx, t.docker.FollowLog, c.ID, start, from)
 	switch {
 	case cerrdefs.IsNotImplemented(err):
-		t.news.says(Marker{What: MarkerUnreadable, Container: c.Name, Service: c.Service}, "", nil)
+		t.news.says(markerOf(MarkerUnreadable, c), "", nil)
 		return nil
 	case cerrdefs.IsNotFound(err):
 		return nil
@@ -571,7 +575,7 @@ func (t *turn) read(ctx context.Context, c *docker.Detail, from place) error {
 	defer log.Close()
 	_, err = linesOf(log, from, t.news.misses, func(line docker.LogLine) { t.news.add(c, line) })
 	if errors.Is(err, docker.ErrNotALog) {
-		t.news.says(Marker{What: MarkerUnreadable, Container: c.Name, Service: c.Service}, "", nil)
+		t.news.says(markerOf(MarkerUnreadable, c), "", nil)
 		return nil
 	}
 	if errors.Is(err, io.EOF) {

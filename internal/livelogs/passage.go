@@ -103,7 +103,8 @@ func (t *turn) says(m Marker, joins string) {
 // saysEnd says that a container stopped, as Docker describes it.
 func (t *turn) saysEnd(m *member) {
 	m.ended = true
-	stopped := Marker{What: MarkerStopped, Container: m.Name, Service: m.Service, NothingRuns: t.nothingRuns()}
+	stopped := markerOf(MarkerStopped, m.Detail)
+	stopped.NothingRuns = t.nothingRuns()
 	if m.State != "created" {
 		stopped.At, stopped.ExitCode = m.FinishedAt, &m.ExitCode
 	}
@@ -116,7 +117,9 @@ func (t *turn) saysDeath(m *member) {
 		return
 	}
 	m.ended, m.down = true, true
-	t.says(Marker{What: MarkerStopped, Container: m.Name, Service: m.Service, At: m.died.At, ExitCode: &m.died.ExitCode, NothingRuns: t.nothingRuns()}, "")
+	stopped := markerOf(MarkerStopped, m.Detail)
+	stopped.At, stopped.ExitCode, stopped.NothingRuns = m.died.At, &m.died.ExitCode, t.nothingRuns()
+	t.says(stopped, "")
 }
 
 // start is a marker to put among the lines written already.
@@ -144,7 +147,9 @@ func (t *turn) starts(containers []*docker.Detail, from position, firsts []time.
 			firsts[i] = was.at
 		}
 		if joins || !firsts[i].IsZero() && firsts[i].Before(at) {
-			out = append(out, start{i, Marker{What: MarkerStarted, Container: c.Name, Service: c.Service, At: at}, joins, nil})
+			started := markerOf(MarkerStarted, c)
+			started.At = at
+			out = append(out, start{i, started, joins, nil})
 		}
 	}
 	slices.SortStableFunc(out, func(a, b start) int { return a.mark.At.Compare(b.mark.At) })
@@ -265,7 +270,9 @@ func (t *turn) started(ctx context.Context, id string) error {
 	}
 	m = &member{Detail: d}
 	t.members[id] = m
-	t.says(Marker{What: what, Container: d.Name, Service: d.Service, At: startOf(d)}, shortID(id))
+	started := markerOf(what, d)
+	started.At = startOf(d)
+	t.says(started, shortID(id))
 	t.reads(ctx, m)
 	return nil
 }

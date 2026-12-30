@@ -11,8 +11,6 @@ import (
 	"strings"
 	"time"
 
-	cerrdefs "github.com/containerd/errdefs"
-
 	"github.com/photonring/marineris-server/internal/auth"
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/livelogs"
@@ -27,11 +25,6 @@ import (
 // ?check=1, whose answer is the refusal, or empty.
 
 const downloadRoute = "GET /api/containers/{id}/logs/download"
-
-var (
-	errDockerSilent = errors.New("docker does not answer")
-	errShutdown     = errors.New("marineris is shutting down")
-)
 
 func (s *Server) handleLogDownload(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	ref, err := containerRef(r)
@@ -51,7 +44,7 @@ func (s *Server) handleLogDownload(w http.ResponseWriter, r *http.Request, rc *r
 		MayRead: func(_ context.Context, c docker.Container) error { return s.mayReadLog(r, rc, downloadRoute, c) },
 	})
 	if err != nil {
-		return downloadRefused(ctx, err)
+		return logRefused(ctx, err)
 	}
 	defer d.Close()
 	silent.Stop()
@@ -75,24 +68,6 @@ func (s *Server) handleLogDownload(w http.ResponseWriter, r *http.Request, rc *r
 		panic(http.ErrAbortHandler) // the one way to cut an answer
 	}
 	return nil
-}
-
-// downloadRefused is the answer to a download that could not begin.
-func downloadRefused(ctx context.Context, err error) error {
-	var tooMany livelogs.TooMany
-	switch cause := context.Cause(ctx); {
-	case errors.Is(cause, errDockerSilent):
-		return &Error{Status: http.StatusGatewayTimeout, Code: "docker", Message: "Docker does not answer"}
-	case errors.Is(cause, errShutdown):
-		return &Error{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "Marineris is shutting down"}
-	case errors.As(err, &tooMany):
-		return &Error{Status: http.StatusTooManyRequests, Code: "too_many", Message: tooMany.Error()}
-	case cerrdefs.IsNotFound(err):
-		return &Error{Status: http.StatusNotFound, Code: "not_found", Message: "there is no container with this name"}
-	case cerrdefs.IsNotImplemented(err):
-		return &Error{Status: http.StatusConflict, Code: "unreadable", Message: "this log cannot be read: the logging driver of the container (“none”, for example) keeps nothing that Docker can give back"}
-	}
-	return dockerErr(err)
 }
 
 // steady is an answer without a time limit as long as the browser takes some of it

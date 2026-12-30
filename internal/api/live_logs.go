@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"sync/atomic"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -23,7 +22,7 @@ import (
 // kept between two turns.
 //
 //	event  data
-//	lines    [{"container", "service", "at", "output", "text", "cut"}]
+//	lines    [{"container", "service", "at", "output", "text", "styles", "cut"}]
 //	marker   {"what", "container", "service", "at", "exit_code", "nothing_runs"}
 //	skipped  {"lines"}
 //	end      {}: the turn is over, ask again at once
@@ -42,11 +41,7 @@ func (s *Server) handleContainerLiveLog(w http.ResponseWriter, r *http.Request, 
 	if err != nil {
 		return err
 	}
-	err = s.liveLog(w, r, rc, "GET /api/containers/{id}/logs/live", livelogs.View{Container: ref})
-	if cerrdefs.IsNotFound(err) {
-		return &Error{Status: http.StatusNotFound, Code: "not_found", Message: "there is no container with this name"}
-	}
-	return err
+	return s.liveLog(w, r, rc, "GET /api/containers/{id}/logs/live", livelogs.View{Container: ref})
 }
 
 func (s *Server) handleStackLiveLog(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -74,25 +69,39 @@ func noStackToRead(err error) error {
 	return err
 }
 
-// liveLog answers with one turn of a view, whose right to read is asked for each
-// container. route is that of the request, for the audit log.
-func (s *Server) liveLog(w http.ResponseWriter, r *http.Request, rc *reqCtx, route string, v livelogs.View) error {
-	v.Viewer = strconv.FormatInt(rc.user.ID, 10)
-	v.MayRead = func(_ context.Context, c docker.Container) error { return s.mayReadLog(r, rc, route, c) }
-	err := s.sendLiveLog(w, r, v)
+// What ends a live log or a download, as the cause of the end of its context.
+var (
+	errDockerSilent = errors.New("docker does not answer")
+	errShutdown     = errors.New("marineris is shutting down")
+)
+
+// logRefused is the answer to a live log, or to a download, that could not begin.
+func logRefused(ctx context.Context, err error) error {
+	var refusal *Error
 	var tooMany livelogs.TooMany
-	if errors.As(err, &tooMany) {
+	switch cause := context.Cause(ctx); {
+	case errors.As(err, &refusal): // found out before the end
+		return refusal
+	case errors.As(err, &tooMany):
 		return &Error{Status: http.StatusTooManyRequests, Code: "too_many", Message: tooMany.Error()}
-	}
-	if err == nil || cerrdefs.IsNotFound(err) {
-		return err
+	case cerrdefs.IsNotFound(err):
+		return &Error{Status: http.StatusNotFound, Code: "not_found", Message: "there is no container with this name"}
+	case cerrdefs.IsNotImplemented(err):
+		return &Error{Status: http.StatusConflict, Code: "unreadable", Message: "this log cannot be read: the logging driver of the container (“none”, for example) keeps nothing that Docker can give back"}
+	case errors.Is(cause, errDockerSilent):
+		return &Error{Status: http.StatusGatewayTimeout, Code: "docker", Message: "Docker does not answer"}
+	case errors.Is(cause, errShutdown):
+		return &Error{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "Marineris is shutting down"}
 	}
 	return dockerErr(err)
 }
 
-// sendLiveLog answers with one turn of a view. The error is nil once something was
-// sent: the answer has begun.
-func (s *Server) sendLiveLog(w http.ResponseWriter, r *http.Request, v livelogs.View) error {
+// liveLog answers with one turn of a view, whose right to read is asked for each
+// container. route is that of the request, for the audit log. The error is nil once
+// something was sent: the answer has begun.
+func (s *Server) liveLog(w http.ResponseWriter, r *http.Request, rc *reqCtx, route string, v livelogs.View) error {
+	v.Viewer = strconv.FormatInt(rc.user.ID, 10)
+	v.MayRead = func(_ context.Context, c docker.Container) error { return s.mayReadLog(r, rc, route, c) }
 	if err := s.requireDocker(); err != nil {
 		return err
 	}
@@ -111,13 +120,15 @@ func (s *Server) sendLiveLog(w http.ResponseWriter, r *http.Request, v livelogs.
 	asked := time.Now()
 	ctx, cancel := context.WithCancelCause(r.Context())
 	defer cancel(nil)
-	defer context.AfterFunc(s.liveCtx, func() { cancel(nil) })()
-	var timeUp atomic.Bool
-	timer := time.AfterFunc(s.liveStart, func() {
-		timeUp.Store(true)
-		cancel(livelogs.ErrTurnOver)
-	})
-	defer timer.Stop()
+	defer context.AfterFunc(s.liveCtx, func() { cancel(errShutdown) })()
+	silent := time.AfterFunc(s.liveStart, func() { cancel(errDockerSilent) })
+	defer silent.Stop()
+	var turn *time.Timer
+	defer func() {
+		if turn != nil {
+			turn.Stop()
+		}
+	}()
 	// Whoever does not read holds nothing back once the view is over.
 	answer := http.NewResponseController(w)
 	hurried := make(chan struct{})
@@ -141,7 +152,8 @@ func (s *Server) sendLiveLog(w http.ResponseWriter, r *http.Request, v livelogs.
 	send := func(e livelogs.Event) error {
 		if !begun {
 			begun = true
-			timer.Reset(max(0, s.liveTurn-time.Since(asked)))
+			silent.Stop()
+			turn = time.AfterFunc(max(0, s.liveTurn-time.Since(asked)), func() { cancel(livelogs.ErrTurnOver) })
 			w.Header().Set("Content-Type", "text/event-stream")
 		}
 		position = e.Position
@@ -157,15 +169,12 @@ func (s *Server) sendLiveLog(w http.ResponseWriter, r *http.Request, v livelogs.
 		return answer.Flush()
 	}
 	err := s.liveLogs.Follow(ctx, v, send)
+	cause := context.Cause(ctx)
 	switch {
-	case !begun && ctx.Err() != nil && errors.Is(err, context.Canceled): // nothing was found out
-		if timeUp.Load() {
-			return &Error{Status: http.StatusGatewayTimeout, Code: "docker", Message: "Docker does not answer"}
-		}
-		return &Error{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "Marineris is shutting down"}
 	case !begun:
-		return err
-	case timeUp.Load() && s.liveCtx.Err() == nil:
+		return logRefused(ctx, err)
+	// Docker may answer at the very moment when it no longer has time to.
+	case (errors.Is(cause, livelogs.ErrTurnOver) || errors.Is(cause, errDockerSilent)) && s.liveCtx.Err() == nil:
 		_ = send(livelogs.Event{Kind: "end", Data: struct{}{}, Position: position})
 	default:
 		// A container that joined may not be read (MayRead): the next turn is refused,

@@ -71,7 +71,7 @@ func newPlaces() *places { return &places{taken: map[*seat]bool{}, freed: make(c
 // not fit. A new view that does not fit whole has none.
 func (p *places) take(ctx context.Context, l Limits, w wanted) (*seat, error) {
 	if w.containers > l.Containers && !w.goesOn {
-		return nil, TooMany(fmt.Sprintf("this view has %d containers, and %d can be followed at once on this server: open the logs of one service", w.containers, l.Containers))
+		return nil, TooMany(fmt.Sprintf("this view has %d containers, and %d can be read at once on this server: open the logs of one service", w.containers, l.Containers))
 	}
 	wait := time.NewTimer(l.Wait)
 	defer wait.Stop()
@@ -123,7 +123,7 @@ func (p *places) try(l Limits, w wanted) (s *seat, freed <-chan struct{}, err er
 	case views >= l.Views:
 		return nil, p.freed, TooMany(fmt.Sprintf("you already have %d live logs open, the most there can be: close a tab that shows one, then open this log again", l.Views))
 	case w.containers > free:
-		return nil, p.freed, TooMany(fmt.Sprintf("too many logs are being read on this server, which follows %d containers at once: close a tab that shows logs, then open this one again", l.Containers))
+		return nil, p.freed, TooMany(fmt.Sprintf("too many logs are being read on this server, which reads those of %d containers at once: close a tab that shows logs, then open this one again", l.Containers))
 	}
 	p.taken[s] = true
 	return s, nil, nil
