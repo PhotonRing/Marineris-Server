@@ -182,6 +182,10 @@ _Avoid_: Alert, info alert, tip
 The call Marineris makes every minute to an outside monitoring service, when set up, so that this service can warn when the calls stop: Marineris cannot announce its own failure.
 _Avoid_: ping, health check (a container's)
 
+**Live log**:
+What a container writes, shown to the Administrators as it is written, for one container, a service or a whole Stack. Marineris keeps none of it: the lines are gone when the container is replaced.
+_Avoid_: follow (see Follower), tail, stream, audit log (what people did in Marineris)
+
 **Status dashboard**:
 The Administrators' page showing the server's state and its history: open Alerts, Suggestions, graphs, certificates and CrowdSec. It can replace the Hub as their home page.
 _Avoid_: dashboard (alone), monitoring page
