@@ -19,35 +19,63 @@ const wait = (ms, signal) =>
 
 const sent = (id, event, data) => `id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
+const COLORS = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
+
+// shown is a line as a container wrote it: on its error output after "stderr: ", with
+// the codes of the basic colours, bold and reset. internal/livelogs/colours.go knows
+// all the others.
+function shown(raw) {
+  const output = raw.startsWith('stderr: ') ? 'stderr' : 'stdout';
+  let text = '';
+  let look = {};
+  const styles = [];
+  for (const [, code, part] of raw.replace(/^stderr: /, '').matchAll(/(?:\x1b\[(\d+)m)?([^\x1b]*)/g)) {
+    const n = Number(code);
+    if (n === 0) look = {};
+    else if (n === 1) look = { ...look, bold: true };
+    else if (n >= 90) look = { ...look, color: `bright-${COLORS[n - 90]}` };
+    else if (n >= 30) look = { ...look, color: COLORS[n - 30] };
+    if (part && (look.color || look.bold)) styles.push({ from: text.length, to: text.length + part.length, ...look });
+    text += part;
+  }
+  return { output, text, ...(styles.length && { styles }) };
+}
+
 // What "Docker" keeps, by container: every view of it reads the same lines.
 const logs = new Map();
 
-// written gives the lines of a container up to now: { at, text }.
+// request is what a container says of a request: one in ten fails.
+const request = (name, n) => {
+  const said = `${name}: request ${n} answered in ${2 + Math.floor(Math.random() * 40)} ms`;
+  return n % 10 ? said : `stderr: ${said} \x1b[1m\x1b[31mERROR\x1b[0m \x1b[90mno answer from the database\x1b[0m`;
+};
+
+// written gives the lines of a container up to now: { at, output, text, styles }.
 function written(c, samples) {
   const now = Date.now();
   const every = TALKATIVE[c.name];
   const pause = () => every ?? 1500 + Math.random() * 1500;
   let log = logs.get(c.name);
   if (!log) {
-    log = { lines: samples(c).split('\n').map((l) => ({ at: l.slice(0, l.indexOf(' ')), text: l.slice(l.indexOf(' ') + 1) })), requests: 0 };
+    log = { lines: samples(c).split('\n').map((l) => ({ at: l.slice(0, l.indexOf(' ')), ...shown(l.slice(l.indexOf(' ') + 1)) })), requests: 0 };
     if (every) log.lines = [];
     log.next = every ? now - BEFORE * every : now + pause();
     logs.set(c.name, log);
   }
   if (c.state !== 'running') log.next = now + pause();
   for (; log.next <= now; log.next += pause()) {
-    log.lines.push({ at: new Date(log.next).toISOString(), text: `${c.name}: request ${++log.requests} answered in ${2 + Math.floor(Math.random() * 40)} ms` });
+    log.lines.push({ at: new Date(log.next).toISOString(), ...shown(request(c.name, ++log.requests)) });
   }
   if (log.lines.length > KEPT) log.lines = log.lines.slice(-KEPT);
   return log.lines;
 }
 
 // liveLog gives the text of one turn of a view. containers() are those it has now,
-// and samples(c) the lines one has at first, each "time text"; position is the time
+// and samples(c) the lines one has at first, each "time text", as the container wrote it (shown); position is the time
 // of the last line the page has, '' at first: here, no line comes late. first is how
 // many lines a new view begins with, and service the one looked at, if any.
 export async function* liveLog(containers, samples, position, signal, { first = FIRST_LINES, service } = {}) {
-  const line = (c) => ({ at, text }) => ({ container: c.name, ...(c.service && { service: c.service }), at, output: 'stdout', text });
+  const line = (c) => ({ at, ...wrote }) => ({ container: c.name, ...(c.service && { service: c.service }), at, ...wrote });
   const all = () => containers().flatMap((c) => written(c, samples).map(line(c))).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
   const over = Date.now() + TURN;
   const start = all();

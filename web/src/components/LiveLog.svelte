@@ -8,7 +8,11 @@
   import { earlierLines } from '../lib/earlierlines.js';
   import { followLog } from '../lib/followlog.js';
   import { earlierStep, earlierText, freshText, pause, prepend, readHigher, resume, toEnd } from '../lib/livelines.js';
-  import { clock, markerText, newView, received, skippedText, speakerOf, stateOf } from '../lib/livelog.js';
+  import { markerText, newView, received, skippedText, stateOf } from '../lib/livelog.js';
+  import { rememberedSettings, rememberSettings } from '../lib/logsettings.js';
+  import { filtered, filterOf, freshMatches, matchText } from '../lib/logtools.js';
+  import LogLine from './LogLine.svelte';
+  import LogTools from './LogTools.svelte';
 
   let { path, name, who = '' } = $props();
 
@@ -35,10 +39,45 @@
     });
   });
 
+  // The reading tools (logtools.js): rows are those on screen, of view.rows.
+  let typed = $state('');
+  let shows = $state(rememberedSettings());
+  let filter = $derived(filterOf(typed, who));
+  let rows = $derived(filtered(view.rows, filter));
+  function change({ typed: text, ...settings }) {
+    keepingPlace(() => {
+      typed = text ?? typed;
+      shows = { ...shows, ...settings };
+    });
+    rememberSettings(shows);
+  }
+  // Whoever reads higher up keeps the line at the top, or the next one that the filter
+  // leaves.
+  function keepingPlace(changes) {
+    if (!log || !view.reading) return changes();
+    // From the top of the log, which itself moves when the tools take one row more.
+    const away = (one) => one.getBoundingClientRect().top - log.getBoundingClientRect().top;
+    const lines = () => [...log.querySelectorAll('[data-row]')];
+    const line = lines().find((one) => away(one) + one.offsetHeight > 0);
+    const read = line && rows[lines().indexOf(line)];
+    const before = line && away(line);
+    flushSync(changes);
+    if (read) {
+      const left = new Set(rows);
+      const next = view.rows.slice(view.rows.indexOf(read)).find((row) => left.has(row));
+      const now = lines()[next ? rows.indexOf(next) : rows.length - 1];
+      if (now) log.scrollTop += away(now) - before;
+    }
+    scrolled(); // the end may be in sight now, without any scrolling
+  }
+
   // The newest lines stay in sight, unless someone scrolled up to read.
   let log = $state();
+  let short = $state(false); // all of it is in sight
   $effect(() => {
-    if (view.rows.length && log && !view.reading) log.scrollTop = log.scrollHeight;
+    shows;
+    if (rows.length && log && !view.reading) log.scrollTop = log.scrollHeight;
+    short = !!log && log.scrollHeight <= log.clientHeight;
   });
   // On the way down, close to the end is enough: a talkative container moves it.
   let was = 0;
@@ -109,32 +148,33 @@
     <button class="small" type="button" onclick={() => (view = view.paused ? resume(view) : pause(view))}>{view.paused ? 'Resume' : 'Pause'}</button>
   {/if}
   {#if view.fresh}
-    <button class="small" type="button" onclick={showNewest}>{freshText(view.fresh)} <ArrowDown size={14} aria-hidden="true" /></button>
+    <button class="small" type="button" onclick={showNewest}>{filter ? `${freshMatches(view, filter).toLocaleString('en')} of ` : ''}{freshText(view.fresh)} <ArrowDown size={14} aria-hidden="true" /></button>
   {/if}
 </div>
 <div class="visually-hidden" role="status">{#key hole?.key}{#if hole}<span>{skippedText(hole)}</span>{/if}{/key}</div>
 {#if error}<div class="alert error" role="alert">{error}</div>{/if}
 {#if link !== 'over' || view.rows.length}
-  <!-- What a container writes is hostile: only ever shown as text, never {@html}. -->
+  <LogTools {typed} {...shows} match={matchText(view.rows, filter)} onchange={change} />
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (the keyboard scrolls it) -->
-  <div class="live-log mono" role="region" aria-label={`Log of ${name}`} tabindex="0" bind:this={log} onscroll={scrolled} onkeydown={pressed}>
+  <div class="live-log mono" class:no-time={!shows.time} class:no-wrap={!shows.wrap} role="region" aria-label={`Log of ${name}`} tabindex="0" bind:this={log} onscroll={scrolled} onkeydown={pressed}>
     {#if step}
       <!-- Out of sight at the end of the log: the keyboard would jump up to it. -->
       <div class="earlier">
-        <button class="small" type="button" tabindex={view.reading ? 0 : -1} aria-disabled={loading} onclick={loadEarlier}>{loading ? 'Loading earlier lines…' : 'Load earlier lines'}</button>
+        <button class="small" type="button" tabindex={view.reading || short ? 0 : -1} aria-disabled={loading} onclick={loadEarlier}>{loading ? 'Loading earlier lines…' : 'Load earlier lines'}</button>
       </div>
     {:else if earlierText(view)}
       <div class="mark">{earlierText(view)}</div>
     {/if}
     {#if earlierError}<div class="alert error" role="alert">{earlierError}</div>{/if}
-    {#each view.rows as row (row.key)}
+    {#each rows as row (row.key)}
       {#if row.kind === 'line'}
-        <div class="line"><time datetime={row.at}>{clock(row.at)}</time>{#if who}{' '}<span class="speaker">{speakerOf(row, who)}</span>{/if} {row.text}{#if row.cut}<span class="muted"> … (long line, cut here)</span>{/if}</div>
+        <LogLine {row} {who} />
       {:else}
-        <div class="mark">{row.kind === 'marker' ? markerText(row) : skippedText(row)}{#if row.at}{' '}<time datetime={row.at}>{new Date(row.at).toLocaleString()}</time>{/if}</div>
+        <div class="mark" data-row>{row.kind === 'marker' ? markerText(row) : skippedText(row)}{#if row.at}{' '}<time datetime={row.at}>{new Date(row.at).toLocaleString()}</time>{/if}</div>
       {/if}
     {:else}
-      {#if view.begun}<div class="mark">Nothing written yet: this log is empty.</div>{/if}
+      {#if view.rows.length}<div class="mark">No line has this text.</div>
+      {:else if view.begun}<div class="mark">Nothing written yet: this log is empty.</div>{/if}
     {/each}
   </div>
 {/if}
@@ -154,19 +194,12 @@
     border-radius: var(--radius);
     font-size: 0.85rem;
   }
-  .line {
-    /* The next lines of a long one begin a little further. */
-    padding-left: 1.5rem;
-    text-indent: -1.5rem;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+  /* Classes, and not each line shown again (LogLine.svelte): there may be 5,000. */
+  .no-time :global(.at) {
+    display: none;
   }
-  time {
-    color: var(--muted);
-  }
-  .speaker {
-    color: var(--accent);
-    font-weight: 600;
+  .no-wrap :global(.line) {
+    white-space: pre;
   }
   .earlier {
     font-family: system-ui, sans-serif;

@@ -83,3 +83,48 @@ export async function oneOfSeveralContainers(page, open) {
   await shots(page, 'live-log-one-container');
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 }
+
+// The page has the real Content-Security-Policy here.
+export async function coloursOfALine(page) {
+  const { log } = parts(page);
+  const basic = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
+  const colors = [...basic, ...basic.map((name) => `bright-${name}`)];
+  const text = colors.join(' ');
+  const styles = colors.map((color) => ({ from: ` ${text} `.indexOf(` ${color} `), to: ` ${text} `.indexOf(` ${color} `) + color.length, color }));
+  const hostile = '<img src=x onerror="document.title=1"><style>*{display:none}</style>';
+  const wrote = [
+    { ...line(text)[0], styles },
+    { ...line(hostile)[0], output: 'stderr', styles: [{ from: 0, to: 4, bold: true }] },
+    ...line('no colour'),
+  ];
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate((mode) => localStorage.setItem('marineris-theme', mode), theme);
+    await page.goto('/containers'); // read again with that theme
+    await answers(page, sent('p1', 'lines', wrote));
+    await expect(page.locator(`html[data-theme=${theme}]`)).toHaveCount(1);
+    const all = log.locator('.line');
+    await expect(all).toHaveText([/bright-white$/, /error output: .*<style>\*\{display:none\}<\/style>$/, /no colour$/]);
+    await expect(all.nth(1)).toContainText(hostile);
+    await expect(log.locator('img, style')).toHaveCount(0);
+    await expect(all.nth(1).locator('.bold')).toHaveText('<img');
+    // Drawn, since a colour may be written in several ways.
+    const low = await log.evaluate((region) => {
+      const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      const light = (color) => {
+        canvas.fillStyle = color;
+        canvas.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const behind = light(getComputedStyle(region).backgroundColor);
+      return [...region.querySelectorAll('[class*=ansi-], time, .sign')].map((one) => {
+        const [high, less] = [light(getComputedStyle(one).color), behind].sort((a, b) => b - a);
+        return [one.className || one.tagName, (high + 0.05) / (less + 0.05)];
+      }).filter(([, contrast]) => contrast < 4.5);
+    });
+    expect(low, theme).toEqual([]);
+    await shots(page, `live-log-colours-${theme}`);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
+  await page.evaluate(() => localStorage.removeItem('marineris-theme'));
+}

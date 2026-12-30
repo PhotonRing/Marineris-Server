@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -47,7 +48,7 @@ func TestALiveLogShowsTheLastLinesThenTheNewOnes(t *testing.T) {
 	e.docker.logs.writes(id, noon.Add(time.Second), "stderr: it <b>fails</b>")
 	event, _ := live.next()
 	want := livelogs.Line{Container: "web-1", Service: "web", At: noon.Add(time.Second), Output: "stderr", Text: "it <b>fails</b>"}
-	if got := event.lines(t); event.Event != "lines" || len(got) != 1 || got[0] != want {
+	if got := event.lines(t); event.Event != "lines" || len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Errorf("a new line: %+v", event)
 	}
 	if got := owner.live(webLog+"?lines=5000", "").texts(601); got[0] != "line 0" {
