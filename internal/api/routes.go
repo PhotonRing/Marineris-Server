@@ -278,6 +278,7 @@ func (s *Server) table() []Route {
 		{G, "/api/containers", Authed, Administrator, false, s.handleContainerList},
 		{G, "/api/containers/{id}", Authed, Administrator, false, s.handleContainerGet},
 		{G, "/api/containers/{id}/logs", Authed, Administrator, false, s.handleContainerLogs},
+		{G, "/api/containers/{id}/logs/live", Authed, Administrator, false, s.handleContainerLiveLog},
 		{G, "/api/containers/{id}/measurements", Authed, Administrator, false, s.handleContainerMeasurements},
 		{P, "/api/containers/{id}/start", Authed, Administrator, false, s.handleContainerAction("start")},
 		{P, "/api/containers/{id}/stop", Authed, Administrator, false, s.handleContainerAction("stop")},

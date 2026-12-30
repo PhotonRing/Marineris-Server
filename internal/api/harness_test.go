@@ -136,6 +136,8 @@ type fakeDocker struct {
 	engine *fakeEngine
 	// events is what happens to the containers, as the test says.
 	events *fakeEvents
+	// logs is what the containers write.
+	logs *fakeLogs
 }
 
 func (f *fakeDocker) AppsEndpoint(_ context.Context, ref string) (docker.AppsEndpoint, error) {
@@ -222,6 +224,7 @@ func newFakeDocker() *fakeDocker {
 				Subnets: []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16"), netip.MustParsePrefix("fd42:4110:6713::/64")}},
 		},
 		events:          newFakeEvents(),
+		logs:            newFakeLogs(),
 		valkey:          docker.Container{ID: "vk", Name: "marineris-valkey", Stack: "marineris", Service: "valkey", State: "running", Health: "healthy", System: true, Ports: []int{}, Networks: []string{}},
 		caddyAt:         docker.AppsEndpoint{Joined: true, Aliases: []string{"marineris-caddy", "caddy"}},
 		autheliaCommand: []string{"/bin/sh", "-c", "X_AUTHELIA_CONFIG=/config/configuration.yml,/secrets/oidc.yml"},
@@ -286,7 +289,7 @@ func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, err
 	}
 	for _, c := range f.system {
 		if ref == c.Name || strings.HasPrefix(c.ID, ref) {
-			return &docker.Detail{Container: c}, nil
+			return f.logs.inspected(c), nil
 		}
 	}
 	if ref == f.crowdsec.Name {
@@ -671,6 +674,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		Log:          log, Version: "test",
 		UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>ui</html>")) }),
 	})
+	srv.liveTurn = 50 * time.Millisecond // a test that looks at a live log sets its own
 	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, receiver: frc, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out, procDir: procDir, spaces: spaces}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)
@@ -707,20 +711,8 @@ type resp struct {
 	Header http.Header
 }
 
-func (c *client) do(method, path string, body any) resp {
-	c.t.Helper()
-	var rd io.Reader
-	if body != nil {
-		switch b := body.(type) {
-		case string:
-			rd = strings.NewReader(b)
-		case []byte:
-			rd = bytes.NewReader(b)
-		default:
-			j, _ := json.Marshal(b)
-			rd = bytes.NewReader(j)
-		}
-	}
+// request is one that carries what a browser sends by itself.
+func (c *client) request(method, path string, rd io.Reader) *http.Request {
 	req, _ := http.NewRequest(method, c.base+path, rd)
 	if c.origin != "" {
 		req.Header.Set("Origin", c.origin)
@@ -735,6 +727,24 @@ func (c *client) do(method, path string, body any) resp {
 	for k, v := range c.header {
 		req.Header.Set(k, v)
 	}
+	return req
+}
+
+func (c *client) do(method, path string, body any) resp {
+	c.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		switch b := body.(type) {
+		case string:
+			rd = strings.NewReader(b)
+		case []byte:
+			rd = bytes.NewReader(b)
+		default:
+			j, _ := json.Marshal(b)
+			rd = bytes.NewReader(j)
+		}
+	}
+	req := c.request(method, path, rd)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		c.t.Fatal(err)

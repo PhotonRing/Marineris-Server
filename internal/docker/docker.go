@@ -278,6 +278,8 @@ type Detail struct {
 	ExposedPorts  []int             `json:"exposed_ports"`
 	StartedAt     string            `json:"started_at"`
 	ExitCode      int               `json:"exit_code"`
+	// FinishedAt is when it last stopped, zero when it never has.
+	FinishedAt time.Time `json:"-"`
 	// RestartCount counts the restarts of its restart policy.
 	RestartCount int `json:"-"`
 	// Healthcheck is nil when it has none.
@@ -351,6 +353,7 @@ func (c *Client) Inspect(ctx context.Context, ref string) (*Detail, error) {
 		d.State = string(in.State.Status)
 		d.StartedAt = in.State.StartedAt
 		d.ExitCode = in.State.ExitCode
+		d.FinishedAt, _ = time.Parse(time.RFC3339Nano, in.State.FinishedAt) // "0001-01-01T00:00:00Z" is zero
 		if in.State.Health != nil {
 			d.Health = string(in.State.Health.Status)
 		}

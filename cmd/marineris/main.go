@@ -358,6 +358,7 @@ func serve() error {
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	srv.EndLiveViews() // Shutdown waits for the answers under way
 	for _, s := range servers {
 		_ = s.Shutdown(shutdown)
 	}

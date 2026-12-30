@@ -1,0 +1,309 @@
+package api
+
+import (
+	"bufio"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	cerrdefs "github.com/containerd/errdefs"
+
+	"github.com/photonring/marineris-server/internal/docker"
+	"github.com/photonring/marineris-server/internal/livelogs"
+)
+
+// dockerPiece is where Docker cuts a line.
+const dockerPiece = 16 << 10
+
+// fakeLogs are the logs that Docker keeps, by ID of container. They go through the
+// real reader of the Docker client, in the bytes a real Docker sends
+// (internal/docker/testdata/log-*.bin).
+type fakeLogs struct {
+	mu      sync.Mutex
+	changed *sync.Cond // something below did
+	of      map[string]*fakeLog
+	// followed counts the logs being followed.
+	followed int
+}
+
+// fakeLog is the log of a container that runs, empty at first.
+type fakeLog struct {
+	pieces []docker.LogLine
+	// terminal: one raw stream. unreadable: its log driver gives nothing back.
+	terminal, unreadable bool
+	// broken cuts the logs followed, as a socket proxy that restarts.
+	broken bool
+	// ended is when it stopped, with this exit code; zero while it runs.
+	ended time.Time
+	code  int
+}
+
+func newFakeLogs() *fakeLogs {
+	f := &fakeLogs{of: map[string]*fakeLog{}}
+	f.changed = sync.NewCond(&f.mu)
+	return f
+}
+
+// set changes the log of a container.
+func (f *fakeLogs) set(id string, change func(*fakeLog)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change(f.log(id))
+	f.changed.Broadcast()
+}
+
+// log is that of a container. The caller holds mu.
+func (f *fakeLogs) log(id string) *fakeLog {
+	if f.of[id] == nil {
+		f.of[id] = &fakeLog{}
+	}
+	return f.of[id]
+}
+
+// writes adds a line to a log, on the error output when it begins with "stderr: ".
+func (f *fakeLogs) writes(id string, at time.Time, text string) {
+	text, stderr := strings.CutPrefix(text, "stderr: ")
+	f.set(id, func(l *fakeLog) {
+		for {
+			n := min(len(text), dockerPiece)
+			l.pieces = append(l.pieces, docker.LogLine{At: at, Stderr: stderr && !l.terminal, Text: []byte(text[:n]), GoesOn: n < len(text)})
+			if text = text[n:]; text == "" {
+				return
+			}
+		}
+	})
+}
+
+// inspected is what Docker says of a container, whose state is that of its log.
+func (f *fakeLogs) inspected(c docker.Container) *docker.Detail {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	d := &docker.Detail{Container: c}
+	if l := f.of[c.ID]; l != nil && !l.ended.IsZero() {
+		d.State, d.FinishedAt, d.ExitCode = "exited", l.ended, l.code
+	}
+	return d
+}
+
+// sent is a piece of a line as Docker sends it.
+func sent(p docker.LogLine, terminal bool) []byte {
+	out := []byte(p.At.UTC().Format("2006-01-02T15:04:05.000000000Z07:00") + " " + string(p.Text))
+	if terminal && !p.GoesOn {
+		out = append(out, '\r')
+	}
+	if !p.GoesOn {
+		out = append(out, '\n')
+	}
+	if terminal {
+		return out
+	}
+	head := make([]byte, 8)
+	head[0] = 1
+	if p.Stderr {
+		head[0] = 2
+	}
+	binary.BigEndian.PutUint32(head[4:], uint32(len(out)))
+	return append(head, out...)
+}
+
+func (d *fakeDocker) FollowLog(ctx context.Context, id string, start docker.LogStart) (*docker.Log, error) {
+	f := d.logs
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	l := f.log(id)
+	if l.unreadable {
+		return nil, cerrdefs.ErrNotImplemented.WithMessage("configured logging driver does not support reading")
+	}
+	out, in := io.Pipe()
+	f.followed++
+	next := max(0, len(l.pieces)-start.Tail)
+	for next < len(l.pieces) && l.pieces[next].At.Before(start.Since) {
+		next++
+	}
+	stop := context.AfterFunc(ctx, func() {
+		_ = in.CloseWithError(ctx.Err())
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.changed.Broadcast()
+	})
+	go func() {
+		defer stop()
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		defer func() { f.followed--; f.changed.Broadcast() }()
+		for {
+			switch {
+			case ctx.Err() != nil:
+				return
+			case next < len(l.pieces):
+				bytes := sent(l.pieces[next], l.terminal)
+				next++
+				f.mu.Unlock()
+				_, err := in.Write(bytes)
+				f.mu.Lock()
+				if err != nil {
+					return
+				}
+			case l.broken:
+				_ = in.CloseWithError(io.ErrUnexpectedEOF)
+				return
+			case !l.ended.IsZero():
+				_ = in.Close()
+				return
+			default:
+				f.changed.Wait()
+			}
+		}
+	}()
+	return docker.NewLog(out, l.terminal), nil
+}
+
+// waitFollowed waits until so many logs are followed.
+func (f *fakeLogs) waitFollowed(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for f.followed != n {
+		f.changed.Wait()
+	}
+}
+
+// liveEvent is an event of a live log, as the browser receives it.
+type liveEvent struct{ ID, Event, Data string }
+
+func (e liveEvent) lines(t *testing.T) (out []livelogs.Line) {
+	t.Helper()
+	if err := json.Unmarshal([]byte(e.Data), &out); err != nil {
+		t.Fatalf("%v: %s", err, e.Data)
+	}
+	return out
+}
+
+// liveAnswer is one turn of a live log.
+type liveAnswer struct {
+	t      *testing.T
+	events chan liveEvent // closed when the answer ends
+	// leave is what closing the tab does.
+	leave context.CancelFunc
+	// position is the ID of the last event taken from events.
+	position string
+}
+
+// live asks for a live log, from a position when it is not "". A refusal has the
+// form of any other answer: use do.
+func (c *client) live(path, position string) *liveAnswer {
+	c.t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	c.t.Cleanup(cancel)
+	req := c.request("GET", path, nil).WithContext(ctx)
+	if position != "" {
+		req.Header.Set("Last-Event-ID", position)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if kind := res.Header.Get("Content-Type"); res.StatusCode != 200 || kind != "text/event-stream" {
+		raw, _ := io.ReadAll(res.Body)
+		c.t.Fatalf("GET %s: %d %s %s", path, res.StatusCode, kind, raw)
+	}
+	a := &liveAnswer{t: c.t, events: make(chan liveEvent, 1000), leave: cancel}
+	go func() {
+		defer res.Body.Close()
+		defer close(a.events)
+		in := bufio.NewScanner(res.Body)
+		in.Buffer(nil, 32<<20)
+		var e liveEvent
+		for in.Scan() {
+			name, value, _ := strings.Cut(in.Text(), ": ")
+			switch name {
+			case "id":
+				e.ID = value
+			case "event":
+				e.Event = value
+			case "data":
+				e.Data = value
+			case "":
+				a.events <- e
+				e = liveEvent{}
+			}
+		}
+	}()
+	return a
+}
+
+// next is the next event; ok is false once the answer has ended.
+func (a *liveAnswer) next() (e liveEvent, ok bool) {
+	a.t.Helper()
+	select {
+	case e, ok = <-a.events:
+		if ok {
+			a.position = e.ID
+		}
+		return e, ok
+	case <-time.After(10 * time.Second):
+		a.t.Fatal("nothing more comes")
+		return
+	}
+}
+
+// texts waits for so many lines, and gives their texts.
+func (a *liveAnswer) texts(n int) []string {
+	a.t.Helper()
+	var out []string
+	for len(out) < n {
+		e, ok := a.next()
+		if !ok || e.Event != livelogs.KindLines {
+			a.t.Fatalf("after %q: %v %+v", out, ok, e)
+		}
+		for _, one := range e.lines(a.t) {
+			out = append(out, one.Text)
+		}
+	}
+	return out
+}
+
+// rest are the kinds of the events up to the end of the answer.
+func (a *liveAnswer) rest() (kinds []string) {
+	a.t.Helper()
+	for {
+		e, ok := a.next()
+		if !ok {
+			return kinds
+		}
+		kinds = append(kinds, e.Event)
+	}
+}
+
+// The bytes of the fake are those a real Docker sent.
+func TestTheFakeLogsAreThoseOfDocker(t *testing.T) {
+	t.Parallel()
+	for file, terminal := range map[string]bool{"log-two-outputs.bin": false, "log-terminal.bin": true} {
+		recorded, err := os.ReadFile("../docker/testdata/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw := string(recorded)
+		log := docker.NewLog(io.NopCloser(strings.NewReader(raw)), terminal)
+		var again []byte
+		for {
+			piece, err := log.Next()
+			if err != nil {
+				break
+			}
+			piece.Text = []byte(strings.TrimSuffix(string(piece.Text), "\r"))
+			again = append(again, sent(piece, terminal)...)
+		}
+		// Only the last line, which had no end, differs: up to its size or its time.
+		if raw = raw[:strings.LastIndex(raw, " no end")-31]; len(raw) < 16000 || !slices.Equal([]byte(raw), again[:len(raw)]) {
+			t.Errorf("%s: the fake sends something else", file)
+		}
+	}
+}

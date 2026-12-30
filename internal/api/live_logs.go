@@ -1,0 +1,115 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
+
+	cerrdefs "github.com/containerd/errdefs"
+
+	"github.com/photonring/marineris-server/internal/docker"
+	"github.com/photonring/marineris-server/internal/livelogs"
+)
+
+// A live log is sent as Server-Sent Events, in turns: the server ends the answer
+// after liveTurn, and the browser asks again from where it was. The session and the
+// rights are thus checked again at every turn, by Authelia and here, and nothing is
+// kept between two turns.
+//
+//	event  data
+//	lines    [{"container", "service", "at", "output", "text", "cut"}]
+//	marker   {"what", "container", "service", "at", "exit_code"}
+//	skipped  {"lines"}
+//	end      {}: the turn is over, ask again at once
+//
+// The id of an event is the livelogs.Event.Position, which the browser sends back
+// in Last-Event-ID. An answer that stops without "end" was cut: Marineris shut
+// down, or Docker or the connection failed.
+
+// lastWords is how long a browser that reads slowly has to take what was being
+// sent when its view ends.
+const lastWords = 2 * time.Second
+
+func (s *Server) handleContainerLiveLog(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	ref, err := containerRef(r)
+	if err != nil {
+		return err
+	}
+	err = s.sendLiveLog(w, r, livelogs.View{Container: ref, MayRead: func(_ context.Context, c docker.Container) error {
+		return s.mayReadLog(r, rc, "GET /api/containers/{id}/logs/live", c)
+	}})
+	if cerrdefs.IsNotFound(err) {
+		return &Error{Status: http.StatusNotFound, Code: "not_found", Message: "there is no container with this name"}
+	}
+	if err != nil {
+		return dockerErr(err)
+	}
+	return nil
+}
+
+// sendLiveLog answers with one turn of a view. The error is nil once something was
+// sent: the answer has begun.
+func (s *Server) sendLiveLog(w http.ResponseWriter, r *http.Request, v livelogs.View) error {
+	if err := s.requireDocker(); err != nil {
+		return err
+	}
+	if lines := r.URL.Query().Get("lines"); lines != "" {
+		n, err := strconv.Atoi(lines)
+		if err != nil || n < 1 || n > livelogs.MostLines {
+			return badRequest(fmt.Sprintf("lines: must be a number from 1 to %d", livelogs.MostLines))
+		}
+		v.Lines = n
+	}
+	v.From = r.Header.Get("Last-Event-ID")
+
+	ctx, cancel := context.WithTimeout(r.Context(), s.liveTurn)
+	defer cancel()
+	defer context.AfterFunc(s.liveCtx, cancel)()
+	// Whoever does not read holds nothing back once the view is over.
+	answer := http.NewResponseController(w)
+	hurried := make(chan struct{})
+	hurry := context.AfterFunc(ctx, func() {
+		defer close(hurried)
+		_ = answer.SetWriteDeadline(time.Now().Add(lastWords))
+	})
+	defer func() {
+		if !hurry() {
+			<-hurried
+			_ = answer.SetWriteDeadline(time.Time{}) // the connection serves other requests
+		}
+	}()
+
+	begun := false
+	position := v.From
+	send := func(e livelogs.Event) error {
+		data, err := json.Marshal(e.Data)
+		if err != nil {
+			return err
+		}
+		if !begun {
+			begun = true
+			w.Header().Set("Content-Type", "text/event-stream")
+		}
+		position = e.Position
+		if _, err := fmt.Fprintf(w, "id: %s\nevent: %s\ndata: %s\n\n", e.Position, e.Kind, data); err != nil {
+			return err
+		}
+		return answer.Flush()
+	}
+	err := s.liveLogs.Follow(ctx, v, send)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) && s.liveCtx.Err() == nil {
+		_ = send(livelogs.Event{Kind: "end", Data: struct{}{}, Position: position})
+		return nil
+	}
+	if !begun && ctx.Err() == nil {
+		return err
+	}
+	return nil
+}
+
+// EndLiveViews ends every live view at once, before Marineris exits.
+func (s *Server) EndLiveViews() { s.endLive() }
