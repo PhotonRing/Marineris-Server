@@ -34,6 +34,8 @@ type fakeLogs struct {
 	of      map[string]*fakeLog
 	// joined are the containers made since the test began.
 	joined []docker.Container
+	// read counts the pieces that Docker had to go through to answer, up to now.
+	read int
 	// followed counts the logs being followed, not those read once.
 	followed int
 }
@@ -233,16 +235,16 @@ func sent(p docker.LogLine, terminal, noEnd bool) []byte {
 }
 
 func (d *fakeDocker) FollowLog(ctx context.Context, id string, start docker.LogStart) (*docker.Log, error) {
-	return d.logs.read(ctx, id, start, true)
+	return d.logs.opens(ctx, id, start, true)
 }
 
 // PastLog ends with what is written. Tail and Since are then those of a followed log
 // (checked on Docker 29.10).
 func (d *fakeDocker) PastLog(ctx context.Context, id string, start docker.LogStart) (*docker.Log, error) {
-	return d.logs.read(ctx, id, start, false)
+	return d.logs.opens(ctx, id, start, false)
 }
 
-func (f *fakeLogs) read(ctx context.Context, id string, start docker.LogStart, follow bool) (*docker.Log, error) {
+func (f *fakeLogs) opens(ctx context.Context, id string, start docker.LogStart, follow bool) (*docker.Log, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	l := f.log(id)
@@ -261,6 +263,7 @@ func (f *fakeLogs) read(ctx context.Context, id string, start docker.LogStart, f
 	if start.Tail > 0 {
 		next = max(0, len(l.pieces)-start.Tail)
 	}
+	f.read += len(l.pieces) - next
 	for next < len(l.pieces) && l.pieces[next].At.Before(start.Since) {
 		next++
 	}

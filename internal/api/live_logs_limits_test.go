@@ -354,3 +354,60 @@ func TestAtTheLimitOnlyAReplacementJoins(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// Each view goes on every minute, and Docker reads all that it is asked for: a hundred
+// containers that write a lot would keep it busy for seconds, and the lines come late.
+func TestATurnThatGoesOnReadsLittleAgain(t *testing.T) {
+	t.Parallel()
+	e, owner, id := liveEnv(t, time.Minute)
+	n := 0
+	writes := func(more int) {
+		e.docker.logs.set(id, func(l *fakeLog) {
+			for range more {
+				l.pieces = append(l.pieces, docker.LogLine{At: noon.Add(time.Duration(n)), Text: fmt.Append(nil, "line ", n)})
+				n++
+			}
+		})
+	}
+	cost := func(during func()) int {
+		e.docker.logs.mu.Lock()
+		before := e.docker.logs.read
+		e.docker.logs.mu.Unlock()
+		during()
+		e.docker.logs.mu.Lock()
+		defer e.docker.logs.mu.Unlock()
+		return e.docker.logs.read - before
+	}
+	writes(6000)
+	live := owner.live(webLog, "")
+	live.texts(500)
+	position := live.position
+	live.leave()
+	e.docker.logs.waitFollowed(0)
+	// What was written since is all there, the little and the much.
+	for _, more := range []int{0, 300, 3000} {
+		from := n
+		writes(more)
+		read := cost(func() {
+			live = owner.live(webLog, position)
+			got := live.texts(more)
+			if more > 0 && (got[0] != fmt.Sprint("line ", from) || got[more-1] != fmt.Sprint("line ", n-1)) {
+				t.Errorf("%d lines later: from %q to %q", more, got[0], got[more-1])
+			}
+			e.docker.logs.waitFollowed(1)
+		})
+		if more <= 300 && read > 2500 {
+			t.Errorf("%d lines later: Docker reads %d", more, read)
+		}
+		if more > 0 {
+			position = live.position
+		}
+		live.leave()
+		e.docker.logs.waitFollowed(0)
+	}
+	// Past the most that a view may show, it says that lines are missing.
+	writes(6000)
+	if e, _ := owner.live(webLog, position).next(); e.Event != "skipped" || e.Data != `{"lines":null}` {
+		t.Errorf("a long time later: %+v", e)
+	}
+}

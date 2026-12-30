@@ -25,6 +25,11 @@ const (
 	FirstLines = 500
 	MostLines  = 5000
 
+	// nearLines is how far back a view that goes on first looks for its place. Docker reads
+	// all that it is asked for, for each container and at every turn: with a hundred
+	// that write a lot, MostLines keeps it busy for seconds, and the lines come late.
+	nearLines = 1000
+
 	// firstBytes bounds what a view begins with, whatever the number of lines.
 	firstBytes = 2 << 20
 
@@ -325,7 +330,7 @@ func (t *turn) past(ctx context.Context, containers []*docker.Detail, from posit
 		if goesOn && at.lines == 0 {
 			start.Tail++ // one too many: nothing else tells that lines are missing
 		}
-		log, err := t.docker.PastLog(ctx, c.ID, start)
+		log, err := open(ctx, t.docker.PastLog, c.ID, start, at)
 		if cerrdefs.IsNotImplemented(err) {
 			return nil
 		}
@@ -553,7 +558,7 @@ func (t *turn) read(ctx context.Context, c *docker.Detail, from place) error {
 	if from.lines == 0 {
 		start.Tail = 0 // it had written nothing: all of it is new
 	}
-	log, err := t.docker.FollowLog(ctx, c.ID, start)
+	log, err := open(ctx, t.docker.FollowLog, c.ID, start, from)
 	switch {
 	case cerrdefs.IsNotImplemented(err):
 		t.news.says(Marker{What: MarkerUnreadable, Container: c.Name, Service: c.Service}, "", nil)
@@ -575,10 +580,50 @@ func (t *turn) read(ctx context.Context, c *docker.Detail, from place) error {
 	return err
 }
 
+// opened is a log whose first line may be read already.
+type opened struct {
+	*docker.Log
+	first *docker.LogLine
+}
+
+func (o *opened) Next() (docker.LogLine, error) {
+	if first := o.first; first != nil {
+		o.first = nil
+		return *first, nil
+	}
+	return o.Log.Next()
+}
+
+// open opens the log of a container, that a view has up to a place, in the newest lines
+// first and from start if the place is not there.
+func open(ctx context.Context, ask func(context.Context, string, docker.LogStart) (*docker.Log, error), id string, start docker.LogStart, at place) (*opened, error) {
+	if at.lines > 0 && at.lines < nearLines && start.Tail > nearLines {
+		near := start
+		near.Tail = nearLines
+		log, err := ask(ctx, id, near)
+		if err != nil {
+			return nil, err
+		}
+		first, err := log.Next()
+		if err == nil && first.At.Equal(at.at) {
+			return &opened{log, &first}, nil
+		}
+		_ = log.Close()
+		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, docker.ErrNotALog) {
+			return nil, err
+		}
+	}
+	log, err := ask(ctx, id, start)
+	if err != nil {
+		return nil, err
+	}
+	return &opened{Log: log}, nil
+}
+
 // linesOf gives the lines of a log but those that the view has (from), until the log
 // ends, with its error, and tells how many pieces Docker gave. hole is called first
 // when lines are missing after from.
-func linesOf(log *docker.Log, from place, hole func(), give func(docker.LogLine)) (pieces int, err error) {
+func linesOf(log *opened, from place, hole func(), give func(docker.LogLine)) (pieces int, err error) {
 	last := map[bool]docker.LogLine{} // by output
 	for first := true; ; pieces++ {
 		piece, err := log.Next()
