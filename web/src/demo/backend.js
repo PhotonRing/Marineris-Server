@@ -844,9 +844,23 @@ const logsHidden = (c) => ['marineris-caddy', 'marineris-authelia'].includes(c.n
 
 const containerNamed = (name) => db.containers.find((c) => c.name === name);
 
-function logRefused(name) {
-  const c = containerNamed(name);
-  if (!c) return fail(404, 'not_found', 'there is no container with this name');
+// logView is the live log at a path: { containers(), service }, or { refused }.
+function logView(path) {
+  const [, container, stack, service] = (/^\/api\/(?:containers\/([^/]+)|stacks\/([^/]+)(?:\/services\/([^/]+))?)\/logs\/live$/.exec(path) ?? []).map((v) => v && decodeURIComponent(v));
+  if (container) {
+    const c = containerNamed(container);
+    return c ? { refused: logRefused(c), containers: () => [containerNamed(container) ?? c] } : { refused: fail(404, 'not_found', 'there is no container with this name') };
+  }
+  if (!stack) return { refused: notFound() };
+  const s = db.stacks.find((x) => x.name === stack);
+  if (!s) return { refused: fail(404, 'not_found', 'there is no stack with this name: it was deleted or renamed') };
+  if (stack === OWN_PROJECT) return { refused: fail(403, 'protected', ownProject) };
+  if (service && !parseServices(s.compose).some((d) => d.name === service)) return { refused: fail(404, 'not_found', 'no such service in this stack') };
+  const containers = () => db.containers.filter((c) => c.stack === stack && (!service || c.service === service));
+  return { refused: containers().map(logRefused).find(Boolean), containers, service };
+}
+
+function logRefused(c) {
   return logsHidden(c) ? fail(403, 'not_allowed', 'the logs of Caddy and Authelia may quote an Override: only the Owner and Proxy & SSO Administrators read them') : null;
 }
 
@@ -1138,7 +1152,6 @@ const routes = [
 
   ['GET', '/api/containers', () => ok(db.containers.map((c) => ({ ...c, ...(logsHidden(c) && { logs_hidden: true }), ...(isUpdating(db.stacks.find((s) => s.name === c.stack)) && { update_running: true }), ...(servicePage(c) && { service_page: true }) })))],
   ['GET', '/api/containers/{id}', (p) => { const c = db.containers.find((x) => x.name === p.id); return c ? ok(containerDetail(c)) : notFound(); }],
-  ['GET', '/api/containers/{id}/logs', (p) => logRefused(p.id) || ok({ logs: logs(containerNamed(p.id)) })],
   ['GET', '/api/containers/{id}/measurements', (p, b, q) => {
     const c = db.containers.find((x) => x.name === p.id);
     if (!c) return fail(404, 'not_found', 'there is no container with this name');
@@ -1656,7 +1669,7 @@ export async function handle(method, url, body) {
 // stream answers what goes on: the live logs. body gives its text, piece by piece.
 export async function stream(url, headers, signal) {
   const [path, query] = url.split('?');
-  const name = /^\/api\/containers\/([^/]+)\/logs\/live$/.exec(path)?.[1];
-  const refused = db.session ? (name ? logRefused(decodeURIComponent(name)) : notFound()) : unauthenticated();
-  return refused || { ok: true, status: 200, body: liveLog(containerNamed(decodeURIComponent(name)), logs, headers['Last-Event-ID'] || '', signal, Number(new URLSearchParams(query).get('lines')) || undefined) };
+  const { refused, containers, service } = db.session ? logView(path) : { refused: unauthenticated() };
+  const first = Number(new URLSearchParams(query).get('lines')) || undefined;
+  return refused || { ok: true, status: 200, body: liveLog(containers, logs, headers['Last-Event-ID'] || '', signal, { first, service }) };
 }

@@ -4,7 +4,6 @@
 package docker
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,7 +11,6 @@ import (
 	"net/netip"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -436,36 +434,6 @@ func (c *Client) Remove(ctx context.Context, ref string) error {
 	return err
 }
 
-// MaxLogBytes caps the amount of log data returned in one call.
-const MaxLogBytes = 2 << 20
-
-// Logs returns the last tail lines of a container's output.
-func (c *Client) Logs(ctx context.Context, ref string, tail int) (string, error) {
-	if err := checkRef(ref); err != nil {
-		return "", err
-	}
-	if tail <= 0 || tail > 5000 {
-		tail = 500
-	}
-	rc, err := c.api.ContainerLogs(ctx, ref, client.ContainerLogsOptions{
-		ShowStdout: true, ShowStderr: true, Timestamps: true, Tail: strconv.Itoa(tail),
-	})
-	if err != nil {
-		return "", err
-	}
-	defer rc.Close()
-	raw, err := io.ReadAll(io.LimitReader(rc, MaxLogBytes))
-	if err != nil {
-		return "", err
-	}
-	// Containers without a TTY multiplex stdout/stderr; demux when possible.
-	var out bytes.Buffer
-	if _, err := stdcopy.StdCopy(&out, &out, bytes.NewReader(raw)); err != nil {
-		return string(raw), nil
-	}
-	return out.String(), nil
-}
-
 // ConnectToApps attaches a container to the apps network so Caddy can reach
 // it. It is a no-op when already attached.
 func (c *Client) ConnectToApps(ctx context.Context, ref string) error {
@@ -694,8 +662,20 @@ func (c *Client) Run(ctx context.Context, spec RunSpec) (int64, string, error) {
 	case <-ctx.Done():
 		return 0, "", ctx.Err()
 	}
-	logs, _ := c.Logs(context.Background(), created.ID, 200)
-	return code, logs, nil
+	return code, c.outputOf(created.ID), nil
+}
+
+// outputOf returns the end of what a helper wrote, on both outputs, each line
+// with its time; what could be read of it, if Docker fails.
+func (c *Client) outputOf(id string) string {
+	logs, err := c.api.ContainerLogs(context.Background(), id, client.ContainerLogsOptions{ShowStdout: true, ShowStderr: true, Timestamps: true, Tail: "200"})
+	if err != nil {
+		return ""
+	}
+	defer logs.Close()
+	var out strings.Builder
+	_, _ = stdcopy.StdCopy(&out, &out, io.LimitReader(logs, 2<<20))
+	return out.String()
 }
 
 // Hostname returns the host name reported by the Docker daemon.

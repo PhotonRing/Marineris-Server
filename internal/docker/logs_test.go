@@ -124,6 +124,14 @@ func TestAFollowedLogAsksDockerForWhatItNeeds(t *testing.T) {
 	if got, want := <-asked, "follow=1&since=1798641495.055197702&stderr=1&stdout=1&tail=5000&timestamps=1"; got != want {
 		t.Errorf("asked for %s, want %s", got, want)
 	}
+	past, err := c.PastLog(ctx, "web", LogStart{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer past.Close()
+	if got, want := <-asked, "stderr=1&stdout=1&timestamps=1"; got != want {
+		t.Errorf("what is written: asked for %s, want %s", got, want)
+	}
 	// That it has a terminal comes from its settings.
 	if line, err := log.Next(); err != nil || string(line.Text) != "\x1b[31mred\x1b[0m <b>\r" {
 		t.Errorf("first line %q %v", line.Text, err)

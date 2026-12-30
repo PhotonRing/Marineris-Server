@@ -313,9 +313,6 @@ func (f *fakeDocker) Inspect(ctx context.Context, ref string) (*docker.Detail, e
 	return d, nil
 }
 func (f *fakeDocker) Remove(context.Context, string) error { return nil }
-func (f *fakeDocker) Logs(_ context.Context, ref string, _ int) (string, error) {
-	return "log line of " + ref, nil
-}
 func (f *fakeDocker) ConnectToApps(_ context.Context, ref string) error {
 	f.engine.attach(ref)
 	return nil

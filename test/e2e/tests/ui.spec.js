@@ -3,9 +3,9 @@ import { failuresOnThePage, oldComposeOnThePage } from './crowdsec-health.js';
 import { alertHistoryByPage, alertSettingsOnThePage, bellOnEveryPage, heartbeatOnThePage, openAlertsOnThePage } from './alerts.js';
 import { eachPartLoadsByItself } from './status-parts.js';
 import { updatesNeedTheNewCompose } from './updates-old-compose.js';
-import { updateResults, updateThroughSilence } from './updates-states.js';
+import { open as openStack, service, updateResults, updateThroughSilence } from './updates-states.js';
 import { searchesOnThePage } from './crowdsec-search.js';
-import { refusedInTheMiddle, takesUpAgain } from './live-logs.js';
+import { oneOfSeveralContainers, refusedInTheMiddle, takesUpAgain } from './live-logs.js';
 import { PASSWORD, noUpdates, setupToken, totp, watchConsole } from './helpers.js';
 import { otherDisks } from './other-disks.js';
 import { portalInFront, visitorsWithoutAuthelia } from './visitors.js';
@@ -547,6 +547,15 @@ test('a live log that is cut says so, and goes on from its last line', async ({ 
   const problems = watchConsole(page);
   await login(page);
   await takesUpAgain(page);
+  expect(problems).toEqual([]);
+});
+
+test('a service with several containers shows the logs of all, or of one', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page);
+  const worker = service('worker');
+  worker.containers.push({ ...worker.containers[0], id: 'worker-2', name: 'media-worker-2' });
+  await oneOfSeveralContainers(page, (address) => openStack(page, () => ({ services: [service('app'), worker] }), address));
   expect(problems).toEqual([]);
 });
 

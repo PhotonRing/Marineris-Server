@@ -335,7 +335,7 @@ func TestTheLogOfAStoppedContainer(t *testing.T) {
 	e.docker.logs.set(id, func(l *fakeLog) { l.ended, l.code = noon.Add(time.Second), 137 })
 	live := owner.live(webLog, "")
 	live.texts(1)
-	stopped := `{"what":"stopped","container":"web-1","service":"web","at":"2026-12-30T12:00:01Z","exit_code":137}`
+	stopped := `{"what":"stopped","container":"web-1","service":"web","at":"2026-12-30T12:00:01Z","exit_code":137,"nothing_runs":true}`
 	if got, _ := live.next(); got.Event != "marker" || got.Data != stopped {
 		t.Errorf("%+v", got)
 	}
@@ -464,9 +464,10 @@ func TestWhoMayReadTheLiveLogsOfCaddyAndAuthelia(t *testing.T) {
 	id := func(c string) string { return strings.Repeat(c, 64) }
 	e.docker.system = []docker.Container{
 		{ID: id("1"), Name: "marineris-caddy", Service: "caddy", System: true},
+		// Compose renames a container while it replaces it.
 		{ID: id("2"), Name: "0123456789ab_marineris-authelia", Service: "authelia", System: true},
 		{ID: id("3"), Name: "marineris-authelia"},
-		{ID: id("4"), Name: "eager_curie", Helper: true},
+		{ID: id("4"), Name: "eager_curie", Helper: true}, // validates a configuration
 		{ID: id("5"), Name: "marineris", Service: "marineris", System: true},
 		{ID: id("6"), Name: "blog-caddy-1", Service: "caddy", Stack: "blog"},
 	}
@@ -474,6 +475,18 @@ func TestWhoMayReadTheLiveLogsOfCaddyAndAuthelia(t *testing.T) {
 		e.docker.logs.writes(c.ID, noon, "written by "+c.ID)
 	}
 	secret := map[string]bool{"1": true, "2": true, "3": true, "4": true}
+	// The list says so too: the page then has no button.
+	for _, user := range []string{testUser, "erin", "bob"} {
+		hidden := map[any]bool{}
+		for _, item := range e.autheliaClient(user).do("GET", "/api/containers", nil).array() {
+			hidden[item["name"]] = item["logs_hidden"] == true
+		}
+		for _, ct := range e.docker.system {
+			if hidden[ct.Name] != (user == "bob" && secret[ct.ID[:1]]) {
+				t.Errorf("%s: the log of %s is hidden in the list: %v", user, ct.Name, hidden[ct.Name])
+			}
+		}
+	}
 	refusals := 0
 	t.Run("reads", func(t *testing.T) { // side by side: each one waits for its first lines
 		for _, user := range []string{testUser, "erin", "bob"} {

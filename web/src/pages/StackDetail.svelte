@@ -1,5 +1,6 @@
 <script>
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import ScrollText from '@lucide/svelte/icons/scroll-text';
   import Star from '@lucide/svelte/icons/star';
   import Rocket from '@lucide/svelte/icons/rocket';
   import CheckCheck from '@lucide/svelte/icons/check-check';
@@ -13,11 +14,11 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   // One stack: its services with their status and actions, and per-service
   // tabs to read logs and measurements, and edit the service (written back to compose.yaml).
-  import { onMount, onDestroy, tick } from 'svelte';
+  import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { get, post, put, del, describe } from '../lib/api.js';
   import { deletedToast } from '../lib/keptvolumes.js';
   import { path, navigate, link } from '../lib/router.js';
-  import { readStackAddress } from '../lib/stackaddress.js';
+  import { logsAddress, metricsAddress, readStackAddress, stackAddress } from '../lib/stackaddress.js';
   import { app, toast } from '../lib/state.svelte.js';
   import { isUp } from '../lib/containerstate.js';
   import { fromNow } from '../lib/fromnow.js';
@@ -37,12 +38,13 @@
   import AcceptDialog from '../components/AcceptDialog.svelte';
   import UpdateProblem from '../components/UpdateProblem.svelte';
   import UpdateDialog from '../components/UpdateDialog.svelte';
+  import LiveLog from '../components/LiveLog.svelte';
   import ServiceGraphs from '../components/ServiceGraphs.svelte';
   import StackUse from '../components/StackUse.svelte';
   import UpdateProgress from '../components/UpdateProgress.svelte';
 
-  // metricsOf: the address leads to the graphs of this service.
-  const { stack: name, metricsOf } = readStackAddress($path);
+  // The rest of the address says what is shown (follow).
+  const { stack: name } = readStackAddress($path);
   const base = `/api/stacks/${encodeURIComponent(name)}`;
   const restartPolicies = ['', 'no', 'always', 'unless-stopped', 'on-failure'];
   const tabs = [
@@ -60,7 +62,7 @@
   let summary = $state(null);
   let stack = $state(null);
   let error = $state('');
-  let selected = $state(''); // service name; '' = the compose file
+  let selected = $state(''); // service name; '' = the compose file, or the logs of all
   let tab = $state('overview');
   let form = $state(null);
   let saved = $state(''); // JSON of the form as loaded, to detect changes
@@ -81,11 +83,8 @@
   let automaticOff = $state([]); // services a change stopped updating automatically
   let outdated = $state(false); // unsaved text, of a file that changed since
 
-  // Logs.
-  let logs = $state('');
+  // Logs: the container chosen among those of the service, '' for all.
   let logsFrom = $state('');
-  let follow = $state(false);
-  let logsTimer;
 
   // Icon.
   let iconMode = $state('name');
@@ -102,6 +101,8 @@
   let deleteVolumes = $state(false);
 
   let svc = $derived(summary?.services.find((s) => s.name === selected));
+  // The one chosen stays while a deployment replaces it.
+  let logChoices = $derived([...new Set([...(svc?.containers ?? []).map((c) => c.name), logsFrom])].filter(Boolean));
   let dirty = $derived(!!form && JSON.stringify(form) !== saved);
   let long = $derived(new Set(svc?.long_syntax || []));
 
@@ -153,11 +154,11 @@
       return;
     }
     await loadSummary();
-    // Under a reserved name there is only the file to read.
-    if (summary && !stack.reserved && summary.services.some((s) => s.name === metricsOf)) {
-      pick(metricsOf);
-      openTab('metrics');
-    } else if (summary) pick(stack.reserved ? '' : summary.main || summary.services[0]?.name || '');
+    if (summary) {
+      pick(stack.reserved ? '' : summary.main || summary.services[0]?.name || '');
+      follow($path);
+      opened = true;
+    }
     get('/api/networks')
       .then((ns) => (networkNames = ns.map((n) => n.name)))
       .catch(() => {});
@@ -172,8 +173,6 @@
     const timer = setInterval(() => !document.hidden && loadSummary(), updating ? 1000 : 5000);
     return () => clearInterval(timer);
   });
-
-  onDestroy(() => clearInterval(logsTimer));
 
   function resetForm() {
     if (!svc) {
@@ -192,6 +191,44 @@
     saved = JSON.stringify(form);
   }
 
+  // follow shows what an address of this stack leads to. One that says nothing, or
+  // names no service of the stack, leaves the graphs and the logs.
+  function follow(address) {
+    const { stack: of, metricsOf, logsOf, allLogs } = readStackAddress(address);
+    // Under a reserved name there is only the file to read.
+    if (of !== name || stack.reserved) return;
+    const service = metricsOf || logsOf;
+    if (allLogs) {
+      pick('');
+      tab = 'logs';
+    } else if (service && summary.services.some((s) => s.name === service)) {
+      if (selected !== service) pick(service);
+      tab = metricsOf ? 'metrics' : 'logs';
+    } else if (selected === '' && tab === 'logs') {
+      tab = 'overview';
+      pick(summary.main || summary.services[0]?.name || '');
+    } else if (['logs', 'metrics'].includes(tab)) tab = 'overview';
+  }
+  let opened = $state(false);
+  $effect(() => {
+    const address = $path;
+    // What is shown has this address already, unless the browser went back or a link led here.
+    untrack(() => opened && address !== shownAddress() && follow(address));
+  });
+
+  function shownAddress() {
+    if (tab === 'logs') return logsAddress(name, selected);
+    return tab === 'metrics' ? metricsAddress(name, selected) : stackAddress(name);
+  }
+  // The page stays as it is scrolled.
+  const showAddress = () => navigate(shownAddress(), { stay: true });
+
+  // What the menu and the tabs open.
+  function choose(service) {
+    pick(service);
+    showAddress();
+  }
+
   function pick(service) {
     selected = service;
     if (!service) {
@@ -202,33 +239,18 @@
     }
     resetForm();
     iconName = summary?.services.find((s) => s.name === service)?.image.split('/').pop().split(':')[0] || '';
-    logs = '';
-    if (tab === 'logs') loadLogs();
+    logsFrom = '';
   }
 
   function openTab(t) {
     tab = t;
-    if (t === 'logs') loadLogs();
+    showAddress();
   }
 
-  async function loadLogs() {
-    const c = svc?.containers.find((x) => x.name === logsFrom) || svc?.containers[0];
-    if (!c) {
-      logs = 'This service has no container yet: deploy the stack.';
-      return;
-    }
-    logsFrom = c.name;
-    try {
-      logs = (await get(`/api/containers/${encodeURIComponent(c.name)}/logs?tail=500`)).logs || '(no output)';
-    } catch (err) {
-      logs = describe(err);
-    }
+  function openAllLogs() {
+    pick('');
+    openTab('logs');
   }
-
-  $effect(() => {
-    clearInterval(logsTimer);
-    if (follow && tab === 'logs') logsTimer = setInterval(() => !document.hidden && loadLogs(), 3000);
-  });
 
   // Nothing changes the stack during its Update (the API refuses it too).
   let updating = $derived(isUpdating(summary));
@@ -602,7 +624,7 @@
       {#if !stack.reserved}
         <nav class="card service-list" aria-label="Services">
           {#each summary.services as s (s.name)}
-            <button class="service-item" class:active={selected === s.name} onclick={() => pick(s.name)}>
+            <button class="service-item" class:active={selected === s.name} onclick={() => choose(s.name)}>
               <AppIcon src={s.icon} name={s.name} size={32} />
               <span class="service-text">
                 <span class="service-name">{s.name}{#if s.main}<span class="main-star" title="Main service: its icon is the stack's"><Star size={13} aria-label="main service" /></span>{/if}</span>
@@ -612,7 +634,11 @@
               <span class="dot {s.state === 'running' ? 'ok' : s.state === 'not_deployed' ? '' : s.state === 'stopped' || s.state === 'unhealthy' ? 'error' : 'warn'}" title={s.state}></span>
             </button>
           {/each}
-          <button class="service-item" class:active={selected === ''} onclick={() => pick('')}>
+          <button class="service-item" class:active={selected === '' && tab === 'logs'} onclick={openAllLogs}>
+            <span class="app-icon tile-initials file-icon" aria-hidden="true"><ScrollText size={18} /></span>
+            <span class="service-text"><span class="service-name">Logs · all services</span><span class="muted small">live, merged by time</span></span>
+          </button>
+          <button class="service-item" class:active={selected === '' && tab !== 'logs'} onclick={() => choose('')}>
             <span class="app-icon tile-initials file-icon" aria-hidden="true">{'{ }'}</span>
             <span class="service-text"><span class="service-name">compose.yaml</span><span class="muted small">whole stack and .env</span></span>
           </button>
@@ -620,7 +646,10 @@
       {/if}
 
       <section class="card service-panel" bind:this={panel}>
-        {#if selected === ''}
+        {#if selected === '' && tab === 'logs'}
+          <h3>Logs · all services</h3>
+          <LiveLog path={`${base}/logs/live`} name={`${name}, all services`} who="service" />
+        {:else if selected === ''}
           <h3>compose.yaml</h3>
           {#if outdated}
             <div class="alert warning outdated" role="status">
@@ -724,16 +753,16 @@
               <p class="muted">No container: deploy the stack to create it.</p>
             {/if}
           {:else if tab === 'logs'}
-            <div class="row">
-              {#if svc.containers.length > 1}
-                <select bind:value={logsFrom} onchange={loadLogs} aria-label="Container">
-                  {#each svc.containers as c (c.id)}<option value={c.name}>{c.name}</option>{/each}
+            {#if logChoices.length > 1}
+              <div class="field">
+                <select bind:value={logsFrom} aria-label="Container">
+                  <option value="">All {svc.containers.length} containers</option>
+                  {#each logChoices as c (c)}<option value={c}>{c}</option>{/each}
                 </select>
-              {/if}
-              <button class="small" onclick={loadLogs} title="Load the latest lines">Refresh</button>
-              <label class="check small"><input type="checkbox" bind:checked={follow} /> Follow</label>
-            </div>
-            <pre class="logs mt">{logs || 'Loading…'}</pre>
+              </div>
+            {/if}
+            <LiveLog path={logsFrom ? `/api/containers/${logsFrom}/logs/live` : `${base}/services/${encodeURIComponent(selected)}/logs/live`}
+              name={logsFrom || selected} who={!logsFrom && logChoices.length > 1 ? 'container' : ''} />
           {:else if tab === 'metrics'}
             <ServiceGraphs path={`${base}/services/${encodeURIComponent(selected)}/measurements`} stack={name} onservice={(service) => showTab(service, 'metrics')} />
           {:else if tab === 'env'}

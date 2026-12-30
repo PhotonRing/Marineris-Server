@@ -30,7 +30,7 @@ type fakeLogs struct {
 	mu      sync.Mutex
 	changed *sync.Cond // something below did
 	of      map[string]*fakeLog
-	// followed counts the logs being followed.
+	// followed counts the logs being followed, not those read once.
 	followed int
 }
 
@@ -41,6 +41,8 @@ type fakeLog struct {
 	terminal, unreadable bool
 	// broken cuts the logs followed, as a socket proxy that restarts.
 	broken bool
+	// removed: Docker still lists the container, and no longer finds it.
+	removed bool
 	// ended is when it stopped, with this exit code; zero while it runs.
 	ended time.Time
 	code  int
@@ -115,16 +117,33 @@ func sent(p docker.LogLine, terminal bool) []byte {
 }
 
 func (d *fakeDocker) FollowLog(ctx context.Context, id string, start docker.LogStart) (*docker.Log, error) {
-	f := d.logs
+	return d.logs.read(ctx, id, start, true)
+}
+
+// PastLog ends with what is written. Tail and Since are then those of a followed log
+// (checked on Docker 29.10).
+func (d *fakeDocker) PastLog(ctx context.Context, id string, start docker.LogStart) (*docker.Log, error) {
+	return d.logs.read(ctx, id, start, false)
+}
+
+func (f *fakeLogs) read(ctx context.Context, id string, start docker.LogStart, follow bool) (*docker.Log, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	l := f.log(id)
+	if l.removed {
+		return nil, errRemoved
+	}
 	if l.unreadable {
 		return nil, cerrdefs.ErrNotImplemented.WithMessage("configured logging driver does not support reading")
 	}
 	out, in := io.Pipe()
-	f.followed++
-	next := max(0, len(l.pieces)-start.Tail)
+	if follow {
+		f.followed++
+	}
+	next := 0
+	if start.Tail > 0 {
+		next = max(0, len(l.pieces)-start.Tail)
+	}
 	for next < len(l.pieces) && l.pieces[next].At.Before(start.Since) {
 		next++
 	}
@@ -138,10 +157,16 @@ func (d *fakeDocker) FollowLog(ctx context.Context, id string, start docker.LogS
 		defer stop()
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		defer func() { f.followed--; f.changed.Broadcast() }()
+		defer func() {
+			if follow {
+				f.followed--
+				f.changed.Broadcast()
+			}
+		}()
 		for {
 			switch {
 			case ctx.Err() != nil:
+				_ = in.CloseWithError(ctx.Err()) // stop may come before the function above
 				return
 			case next < len(l.pieces):
 				bytes := sent(l.pieces[next], l.terminal)
@@ -155,7 +180,7 @@ func (d *fakeDocker) FollowLog(ctx context.Context, id string, start docker.LogS
 			case l.broken:
 				_ = in.CloseWithError(io.ErrUnexpectedEOF)
 				return
-			case !l.ended.IsZero():
+			case !follow || !l.ended.IsZero():
 				_ = in.Close()
 				return
 			default:

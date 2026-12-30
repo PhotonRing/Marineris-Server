@@ -73,7 +73,7 @@ type DockerAPI interface {
 	Inspect(ctx context.Context, ref string) (*docker.Detail, error)
 	Action(ctx context.Context, ref, action string) error
 	Remove(ctx context.Context, ref string) error
-	Logs(ctx context.Context, ref string, tail int) (string, error)
+	PastLog(ctx context.Context, ref string, start docker.LogStart) (*docker.Log, error)
 	FollowLog(ctx context.Context, ref string, start docker.LogStart) (*docker.Log, error)
 	ConnectToApps(ctx context.Context, ref string) error
 	Networks(ctx context.Context) ([]docker.Network, error)

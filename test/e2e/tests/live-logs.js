@@ -57,3 +57,29 @@ export async function refusedInTheMiddle(page) {
   await expect(page.getByLabel('Username')).toBeVisible();
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 }
+
+// A service with two containers, which the demo does not have.
+export async function oneOfSeveralContainers(page, open) {
+  const at = (n) => `2026-12-30T12:00:0${n}Z`;
+  const said = (container, n) => ({ container, service: 'worker', at: at(n), output: 'stdout', text: `written by ${container}` });
+  const asked = [];
+  const answer = (path, lines) => page.route(`**${path}`, async (r) => {
+    // Never ended: the page asks once.
+    if (asked.push(path) && asked.filter((p) => p === path).length > 1) return;
+    await r.fulfill({ contentType: 'text/event-stream', body: sent('p', 'lines', lines) });
+  });
+  const whole = '/api/stacks/media/services/worker/logs/live';
+  await answer(whole, [said('media-worker-1', 1), said('media-worker-2', 2)]);
+  await answer('/api/containers/media-worker-2/logs/live', [said('media-worker-2', 2)]);
+  await open('/stacks/media/services/worker/logs');
+  const log = (name) => page.getByRole('region', { name: `Log of ${name}`, exact: true });
+  const choice = page.getByRole('combobox', { name: 'Container' });
+  await expect(choice.getByRole('option')).toHaveText(['All 2 containers', 'media-worker-1', 'media-worker-2']);
+  await expect(log('worker').locator('.line')).toHaveText([/worker-1 written by media-worker-1$/, /worker-2 written by media-worker-2$/]);
+  await shots(page, 'live-log-containers');
+  await choice.selectOption('media-worker-2');
+  await expect(log('media-worker-2').locator('.line')).toHaveText([/^\s*\d\d:\d\d:\d\d written by media-worker-2$/]);
+  await expect(page).toHaveURL(/\/services\/worker\/logs$/);
+  await shots(page, 'live-log-one-container');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+}

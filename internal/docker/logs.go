@@ -38,11 +38,11 @@ type LogLine struct {
 // LogStart is where a followed log begins: at the first line written at Since or
 // after, within the last Tail lines. Docker counts each piece of a line as one.
 type LogStart struct {
-	Tail  int
+	Tail  int       // zero: all that Docker keeps
 	Since time.Time // zero: whatever the time
 }
 
-// Log is the log of a container, followed.
+// Log is the log of a container, being read.
 type Log struct {
 	from io.Closer
 	in   *bufio.Reader
@@ -60,6 +60,15 @@ func NewLog(from io.ReadCloser, tty bool) *Log {
 // Docker gives none for some log drivers ("none"): the error is then
 // cerrdefs.IsNotImplemented.
 func (c *Client) FollowLog(ctx context.Context, ref string, start LogStart) (*Log, error) {
+	return c.log(ctx, ref, start, true)
+}
+
+// PastLog is FollowLog for what is written already: the log then ends, with io.EOF.
+func (c *Client) PastLog(ctx context.Context, ref string, start LogStart) (*Log, error) {
+	return c.log(ctx, ref, start, false)
+}
+
+func (c *Client) log(ctx context.Context, ref string, start LogStart, follow bool) (*Log, error) {
 	if err := checkRef(ref); err != nil {
 		return nil, err
 	}
@@ -67,7 +76,10 @@ func (c *Client) FollowLog(ctx context.Context, ref string, start LogStart) (*Lo
 	if err != nil {
 		return nil, err
 	}
-	options := client.ContainerLogsOptions{ShowStdout: true, ShowStderr: true, Timestamps: true, Follow: true, Tail: strconv.Itoa(start.Tail)}
+	options := client.ContainerLogsOptions{ShowStdout: true, ShowStderr: true, Timestamps: true, Follow: follow, Tail: "all"}
+	if start.Tail > 0 {
+		options.Tail = strconv.Itoa(start.Tail)
+	}
 	if !start.Since.IsZero() {
 		options.Since = fmt.Sprintf("%d.%09d", start.Since.Unix(), start.Since.Nanosecond())
 	}
@@ -81,7 +93,8 @@ func (c *Client) FollowLog(ctx context.Context, ref string, start LogStart) (*Lo
 // Close ends the log.
 func (l *Log) Close() error { return l.from.Close() }
 
-// Next waits for the next line. The error is io.EOF once the container has stopped.
+// Next waits for the next line. The error is io.EOF once the container has stopped,
+// or at the end of a PastLog.
 func (l *Log) Next() (LogLine, error) {
 	if l.tty {
 		return l.nextRaw()

@@ -97,7 +97,8 @@ for (const width of [1280, 390]) {
     await page.getByRole('group', { name: 'Last update' }).getByRole('button', { name: 'Logs of paperless' }).click();
     await expect(page.getByRole('heading', { name: 'paperless' })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Logs' })).toBeFocused();
-    await expect(page.locator('pre.logs')).not.toHaveText('Loading…');
+    await expect(page.getByRole('region', { name: 'Log of paperless' })).toContainText('documents-paperless-1: started');
+    await expect(page).toHaveURL(/#\/stacks\/documents\/services\/paperless\/logs$/);
 
     // The whole stack has a private image, which cannot be downloaded.
     await button(page, 'Update').click();

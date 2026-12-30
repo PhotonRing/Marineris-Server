@@ -1,15 +1,16 @@
 <script>
-  // A log, live: what the API sends at a path (…/logs/live), as it comes. name says
-  // whose log it is.
+  // A log, live: what the API sends at a path (…/logs/live, without a query), as it
+  // comes. name says whose log it is. who puts a name in front of each line, when
+  // several containers write: 'service' or 'container'.
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import { flushSync } from 'svelte';
   import { describe, stream } from '../lib/api.js';
   import { earlierLines } from '../lib/earlierlines.js';
   import { followLog } from '../lib/followlog.js';
   import { earlierStep, earlierText, freshText, pause, prepend, readHigher, resume, toEnd } from '../lib/livelines.js';
-  import { clock, markerText, newView, received, skippedText, stateOf } from '../lib/livelog.js';
+  import { clock, markerText, newView, received, skippedText, speakerOf, stateOf } from '../lib/livelog.js';
 
-  let { path, name } = $props();
+  let { path, name, who = '' } = $props();
 
   // The page that gives the path may work it out again and find the same one.
   const from = $derived(path);
@@ -128,7 +129,7 @@
     {#if earlierError}<div class="alert error" role="alert">{earlierError}</div>{/if}
     {#each view.rows as row (row.key)}
       {#if row.kind === 'line'}
-        <div class="line"><time datetime={row.at}>{clock(row.at)}</time> {row.text}{#if row.cut}<span class="muted"> … (long line, cut here)</span>{/if}</div>
+        <div class="line"><time datetime={row.at}>{clock(row.at)}</time>{#if who}{' '}<span class="speaker">{speakerOf(row, who)}</span>{/if} {row.text}{#if row.cut}<span class="muted"> … (long line, cut here)</span>{/if}</div>
       {:else}
         <div class="mark">{row.kind === 'marker' ? markerText(row) : skippedText(row)}{#if row.at}{' '}<time datetime={row.at}>{new Date(row.at).toLocaleString()}</time>{/if}</div>
       {/if}
@@ -140,6 +141,7 @@
 
 <style>
   .tools {
+    margin-bottom: 0.5rem;
     min-height: 1.9rem; /* the log does not move when a button comes */
   }
   .live-log {
@@ -161,6 +163,10 @@
   }
   time {
     color: var(--muted);
+  }
+  .speaker {
+    color: var(--accent);
+    font-weight: 600;
   }
   .earlier {
     font-family: system-ui, sans-serif;

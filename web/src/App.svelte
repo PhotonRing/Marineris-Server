@@ -3,6 +3,7 @@
   import { app, loadMeta, loadHomeMeta, loadSession, loadTheme, loadVisitorsHub, logout, applyBrand, applyTheme, refreshSession } from './lib/state.svelte.js';
   import { onChanged, onSignedOut, onSlow, onStepUp, onUnauthenticated } from './lib/api.js';
   import { path, link, navigate } from './lib/router.js';
+  import { readStackAddress, stackAddress } from './lib/stackaddress.js';
   import AlertBell from './components/AlertBell.svelte';
   import SuspendedBanner from './components/SuspendedBanner.svelte';
   import StepUp from './components/StepUp.svelte';
@@ -86,14 +87,14 @@
   // "/" shows the page chosen in Settings → Home page (always the Hub for
   // non-Administrators). /stacks/<name> is the page of one stack
   // (highlighted as Stacks in the menu; lib/stackaddress.js has the rest of
-  // the address),
+  // the address, which the page follows by itself),
   // /alerts/history a tab of the Alerts page,
   // /containers/<name>/metrics the Containers page with the graphs of one, and
   // /oidc-clients/new/<route> the OIDC clients page with a new one. An admin page opened by someone
   // else shows that they may not open it.
   let current = $derived.by(() => {
     const page = $path.startsWith('/stacks/')
-      ? { path: $path, nav: '/stacks', label: 'Stacks', component: StackDetail, admin: true }
+      ? { path: stackAddress(readStackAddress($path).stack), nav: '/stacks', label: 'Stacks', component: StackDetail, admin: true }
       : $path.startsWith('/users/')
       ? { path: $path, nav: '/users', label: 'User', component: UserDetail, admin: true }
       : $path.startsWith('/containers/')

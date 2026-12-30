@@ -97,31 +97,6 @@ func (s *Server) handleContainerGet(w http.ResponseWriter, r *http.Request, rc *
 	return ok(w, d)
 }
 
-func (s *Server) handleContainerLogs(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	if err := s.requireDocker(); err != nil {
-		return err
-	}
-	ref, err := containerRef(r)
-	if err != nil {
-		return err
-	}
-	// Docker takes a name, an ID or the start of one: decide on the container
-	// it finds, and read that one.
-	c, err := s.Docker.Inspect(r.Context(), ref)
-	if err != nil {
-		return dockerErr(err)
-	}
-	if err := s.mayReadLog(r, rc, "GET /api/containers/{id}/logs", c.Container); err != nil {
-		return err
-	}
-	tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))
-	logs, err := s.Docker.Logs(r.Context(), c.ID, tail)
-	if err != nil {
-		return dockerErr(err)
-	}
-	return ok(w, map[string]string{"logs": logs})
-}
-
 // changingContainer is changingStack for the stack a container belongs to, if
 // any. It returns the container as it was before its turn.
 func (s *Server) changingContainer(ctx context.Context, ref string) (c *docker.Detail, end func(), err error) {

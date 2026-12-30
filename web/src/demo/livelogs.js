@@ -42,26 +42,33 @@ function written(c, samples) {
   return log.lines;
 }
 
-// liveLog gives the text of one turn. samples(c) are the lines a container has at
-// first, each "time text"; position is the time of the last line the page has, '' at
-// first; first, how many lines a new view begins with.
-export async function* liveLog(c, samples, position, signal, first = FIRST_LINES) {
-  const line = ({ at, text }) => ({ container: c.name, ...(c.service && { service: c.service }), at, output: 'stdout', text });
+// liveLog gives the text of one turn of a view. containers() are those it has now,
+// and samples(c) the lines one has at first, each "time text"; position is the time
+// of the last line the page has, '' at first: here, no line comes late. first is how
+// many lines a new view begins with, and service the one looked at, if any.
+export async function* liveLog(containers, samples, position, signal, { first = FIRST_LINES, service } = {}) {
+  const line = (c) => ({ at, text }) => ({ container: c.name, ...(c.service && { service: c.service }), at, output: 'stdout', text });
+  const all = () => containers().flatMap((c) => written(c, samples).map(line(c))).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
   const over = Date.now() + TURN;
-  const start = written(c, samples);
+  const start = all();
   let lines = position ? start.filter(({ at }) => at > position) : start.slice(-first);
   let id = position || new Date().toISOString();
   const send = (group) => {
     id = group.at(-1)?.at ?? id;
-    return sent(id, 'lines', group.map(line));
+    return sent(id, 'lines', group);
   };
-  yield send(lines.slice(0, GROUP_LINES));
+  const found = containers();
+  const nothingRuns = !found.some((c) => c.state !== 'exited');
+  if (found.length) yield send(lines.slice(0, GROUP_LINES));
+  else yield sent(id, 'marker', { what: 'absent', ...(service && { service }), nothing_runs: true });
   for (let i = GROUP_LINES; i < lines.length; i += GROUP_LINES) yield send(lines.slice(i, i + GROUP_LINES));
-  if (c.state === 'exited') yield sent(id, 'marker', { what: 'stopped', container: c.name, exit_code: 0 });
+  for (const c of found) {
+    if (c.state === 'exited') yield sent(id, 'marker', { what: 'stopped', container: c.name, ...(c.service && { service: c.service }), exit_code: 0, ...(nothingRuns && { nothing_runs: true }) });
+  }
   while (Date.now() < over) {
     await wait(Math.min(GROUPS, over - Date.now()), signal);
     if (signal?.aborted) return;
-    lines = written(c, samples).filter(({ at }) => at > id);
+    lines = all().filter(({ at }) => at > id);
     if (lines.length) yield send(lines);
   }
   yield sent(id, 'end', {});

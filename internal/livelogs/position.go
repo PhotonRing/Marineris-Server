@@ -36,17 +36,15 @@ const maxPlaces = 200
 
 func shortID(id string) string { return id[:min(12, len(id))] }
 
-// passes moves the place of a container past a line it gave: every line, in the
-// order Docker gives them.
-func (p position) passes(id string, at time.Time) {
-	was := p[id]
+// after is the place past the next line, written at a time: every line has to be
+// passed, in the order Docker gives them.
+func (p place) after(at time.Time) place {
 	// After a clock was set back, the newest time ends up out of what Docker is
 	// asked for: the place moves back with the clock.
-	if at.After(was.at) || was.lines >= MostLines {
-		p[id] = place{at, 1}
-		return
+	if at.After(p.at) || p.lines >= MostLines {
+		return place{at, 1}
 	}
-	p[id] = place{was.at, was.lines + 1}
+	return place{p.at, p.lines + 1}
 }
 
 func (p position) String() string {

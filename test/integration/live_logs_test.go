@@ -6,8 +6,10 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,19 +56,19 @@ func logsAreLive(t *testing.T, a *api, secret string) {
 	})
 
 	type line struct {
-		At           time.Time
-		Output, Text string
+		At                    time.Time
+		Service, Output, Text string
 	}
 	// turn gives the events of one turn to each, until it says that it has enough.
-	turn := func(container, position string, each func(event, data string) (enough bool)) (last string) {
+	turn := func(path, position string, each func(event, data string) (enough bool)) (last string) {
 		t.Helper()
-		res, err := ask("/api/containers/"+container+"/logs/live", position)
+		res, err := ask(path, position)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer res.Body.Close()
 		if kind := res.Header.Get("Content-Type"); res.StatusCode != http.StatusOK || kind != "text/event-stream" {
-			t.Fatalf("%s: HTTP %d, %s", container, res.StatusCode, kind)
+			t.Fatalf("%s: HTTP %d, %s", path, res.StatusCode, kind)
 		}
 		in := bufio.NewScanner(res.Body)
 		in.Buffer(nil, 32<<20)
@@ -84,9 +86,11 @@ func logsAreLive(t *testing.T, a *api, secret string) {
 				}
 			}
 		}
-		t.Fatalf("%s: the answer stopped before its end: %v", container, in.Err())
+		t.Fatalf("%s: the answer stopped before its end: %v", path, in.Err())
 		return ""
 	}
+
+	container := func(name string) string { return "/api/containers/" + name + "/logs/live" }
 
 	next, slowest := 1, time.Duration(0)
 	began := time.Now()
@@ -112,29 +116,99 @@ func logsAreLive(t *testing.T, a *api, secret string) {
 			return until(event)
 		}
 	}
-	position := turn(writes, "", follow(func(event string) bool { return event == "end" }))
+	position := turn(container(writes), "", follow(func(event string) bool { return event == "end" }))
 	if took := time.Since(began); took < 55*time.Second || took > 70*time.Second {
 		t.Errorf("a turn of %v", took)
 	}
 	so := next
-	turn(writes, position, follow(func(string) bool { return next > so+5 }))
+	turn(container(writes), position, follow(func(string) bool { return next > so+5 }))
 	if slowest > 2*time.Second {
 		t.Errorf("a line came %v after it was written", slowest)
 	}
 	t.Logf("%d lines, the slowest after %v", next-1, slowest)
 
 	var got []string
-	turn(ended, "", func(event, data string) bool { got = append(got, event+" "+data); return event == "marker" })
+	turn(container(ended), "", func(event, data string) bool { got = append(got, event+" "+data); return event == "marker" })
 	all := strings.Join(got, "\n")
 	for _, want := range []string{`"output":"stdout","text":"out"`, `"output":"stderr","text":"problem"`, `"what":"stopped"`, `"exit_code":3`} {
 		if !strings.Contains(all, want) {
 			t.Errorf("a container that stopped: no %s in %s", want, all)
 		}
 	}
-	turn(silent, "", func(event, data string) bool {
+	turn(container(silent), "", func(event, data string) bool {
 		if event != "marker" || !strings.Contains(data, `"what":"unreadable"`) {
 			t.Errorf("without a log: %s %s", event, data)
 		}
 		return true
 	})
+
+	// A stack of two services that write in turn.
+	const stack = "it-logs"
+	writer := func(name string) string {
+		return "  " + name + ":\n    image: busybox:1.37.0\n    command: [\"sh\", \"-c\", \"i=0; while [ $$i -lt 1500 ]; do i=$$((i+1)); echo " + name +
+			" $$i; done; while :; do i=$$((i+1)); echo " + name + " $$i; sleep 1; done\"]\n"
+	}
+	a.must("POST", "/api/stacks", map[string]any{"name": stack, "compose": "services:\n" + writer("app") + writer("db")})
+	defer a.must("DELETE", "/api/stacks/"+stack, nil)
+	a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
+	waitFor(t, "both services to have written their first lines", time.Minute, func() error {
+		for _, name := range []string{"app", "db"} {
+			n, out := 0, docker(t, "logs", "--tail", "1", stack+"-"+name+"-1")
+			if _, err := fmt.Sscanf(out, name+" %d", &n); err != nil || n < 1500 {
+				return fmt.Errorf("%s: %q", name, out)
+			}
+		}
+		return nil
+	})
+	last := map[string]int{} // by service: the number of its last line
+	var first []line
+	// reads checks that the numbers of each service follow one another.
+	reads := func(until func(event string) bool) func(event, data string) bool {
+		return func(event, data string) bool {
+			if event == "skipped" {
+				t.Fatalf("lines are missing: %s", data)
+			}
+			if event == "lines" {
+				var lines []line
+				if err := json.Unmarshal([]byte(data), &lines); err != nil {
+					t.Fatalf("%v: %s", err, data)
+				}
+				for i, one := range lines {
+					var n int
+					if _, err := fmt.Sscanf(one.Text, one.Service+" %d", &n); err != nil {
+						t.Fatalf("%s wrote %q", one.Service, one.Text)
+					}
+					if was, seen := last[one.Service]; seen && n != was+1 {
+						t.Fatalf("%s: line %d after line %d", one.Service, n, was)
+					}
+					last[one.Service] = n
+					if i > 0 && one.At.Before(lines[i-1].At) {
+						t.Fatalf("a group is not sorted: %v after %v", one.At, lines[i-1].At)
+					}
+				}
+				first = append(first, lines...)
+			}
+			return until(event)
+		}
+	}
+	whole := "/api/stacks/" + stack + "/logs/live"
+	position = turn(whole, "", reads(func(string) bool { return len(first) >= 500 && len(last) == 2 }))
+	was := maps.Clone(last)
+	turn(whole, position, reads(func(string) bool { return last["app"] > was["app"]+3 && last["db"] > was["db"]+3 }))
+
+	// "Load earlier lines": the same lines, and those before.
+	top := first[0].At
+	clear(last)
+	first = nil
+	turn(whole+"?lines=2000", "", reads(func(string) bool { return len(first) >= 2000 }))
+	if !first[0].At.Before(top) || !slices.IsSortedFunc(first[:2000], func(a, b line) int { return a.At.Compare(b.At) }) {
+		t.Errorf("2,000 lines from %v, 500 from %v", first[0].At, top)
+	}
+
+	clear(last)
+	first = nil
+	turn("/api/stacks/"+stack+"/services/db/logs/live", "", reads(func(string) bool { return len(first) >= 500 }))
+	if last["db"] == 0 || len(last) != 1 {
+		t.Errorf("one service: %v", last)
+	}
 }

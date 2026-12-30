@@ -6,7 +6,7 @@ import { noUpdates } from './helpers.js';
 
 const when = '2026-12-20T08:00:00Z';
 const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
-const service = (name, extra = {}) => {
+export const service = (name, extra = {}) => {
   const container = { id: name, name: `media-${name}-1`, image: `example/${name}:2`, state: 'running', status: 'Up 2 minutes', health: 'healthy', created: 0, ports: [], stack: 'media', service: name, networks: ['media_default'], system: false, routable: false };
   return { name, image: container.image, restart: '', environment: [], mounts: [], labels: [], ports: [], networks: [], long_syntax: [], main: name === 'app', icon: '', icon_source: '', state: 'running', containers: [container],
     update_check: { state: 'up_to_date', tag: '2', checked_at: ago(60) }, previous_image: null, automatic: false, pinned: false, ...extra };
@@ -16,7 +16,7 @@ const ended = { ...base, ended_at: ago(5) };
 const broken = { service: 'database', reason: 'it stopped with exit code 1' };
 
 // Answers for the stack: answer() gives what changes in that of its services.
-async function open(page, answer) {
+export async function open(page, answer, address = '/stacks/media') {
   const stack = { name: 'media', created_at: when, updated_at: when, deployed_at: when, reserved: false, locked: false, policy: 'ok' };
   await page.route('**/api/stacks/media', (r) => r.fulfill({ json: { ...stack, compose: 'services: {}\n', env: '', version: '1', images: [], findings: [] } }));
   await page.route('**/api/stacks/media/services', (r) => {
@@ -25,9 +25,8 @@ async function open(page, answer) {
     if (!given) return r.abort();
     return r.fulfill({ json: { main: 'app', icon: '', state: 'running', services: [service('app'), service('database')], volumes: [], bind_roots: [], pending_changes: false, ...noUpdates, ...given } });
   });
-  await page.route('**/api/containers/*/logs?*', (r) => r.fulfill({ json: { logs: `logs of ${r.request().url().match(/media-(\w+)-1/)[1]}` } }));
   await page.route(/\/api\/(networks|volumes)$/, (r) => r.fulfill({ json: [] }));
-  await page.goto('/stacks/media');
+  await page.goto(address);
 }
 
 const progress = (page) => page.getByRole('group', { name: 'Last update' });
@@ -40,6 +39,11 @@ const fits = async (page) => {
 export async function updateResults(page) {
   let given = {};
   await open(page, () => given);
+  await page.route('**/api/stacks/media/services/*/logs/live', (r) => {
+    const name = r.request().url().match(/services\/(\w+)/)[1];
+    const line = { container: `media-${name}-1`, service: name, at: when, output: 'stdout', text: `written by ${name}` };
+    return r.fulfill({ contentType: 'text/event-stream', body: `id: p\nevent: lines\ndata: ${JSON.stringify([line])}\n\n` });
+  });
   const states = [
     ['waiting', { update: { ...base, updated: [], step: 'waiting' } }, ['Waiting', 'once the update of another stack is over'], []],
     ['returned', { update: { ...ended, outcome: 'returned', failure: broken } },
@@ -66,7 +70,9 @@ export async function updateResults(page) {
   await expect(page.getByRole('button', { name: 'Return to previous image' })).toBeDisabled();
   await expect(page.getByText('is no longer on the server: there is nothing to return to.')).toBeVisible();
   await page.getByRole('button', { name: 'Logs of app' }).click();
-  await expect(page.locator('pre.logs')).toHaveText('logs of app');
+  await expect(page.getByRole('region', { name: 'Log of app' })).toContainText('written by app');
+  await expect(page).toHaveURL(/\/stacks\/media\/services\/app\/logs$/);
+  await page.goto('/stacks/media');
   // What a recreation does to the others is said before.
   given = { services: [service('app', { followers: ['database', 'worker'] }), service('database')] };
   await page.reload();

@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MOST_ROWS, pause, readHigher, resume } from './livelines.js';
-import { clock, markerText, newView, received, skippedText, stateOf } from './livelog.js';
+import { clock, markerText, newView, received, skippedText, speakerOf, stateOf } from './livelog.js';
 
 const lines = (...texts) => ({ event: 'lines', data: texts.map((text) => ({ container: 'web', at: '2026-12-30T12:00:00Z', output: 'stdout', text })) });
 const end = { event: 'end', data: {} };
-const stopped = { event: 'marker', data: { what: 'stopped', container: 'web', at: '2026-12-30T12:00:01Z', exit_code: 1 } };
+const stopped = { event: 'marker', data: { what: 'stopped', container: 'web', at: '2026-12-30T12:00:01Z', exit_code: 1, nothing_runs: true } };
 const view = (...events) => events.reduce(received, newView());
 const texts = (v) => v.rows.map((row) => row.text ?? row.what ?? `skipped ${row.lines}`);
 
@@ -70,6 +70,32 @@ test('the state says what the connection does', () => {
   assert.equal(stateOf(v, 'lost'), 'Reconnecting');
   assert.equal(stateOf(v, 'over'), '');
   assert.equal(stateOf(view({ event: 'marker', data: { what: 'unreadable', container: 'web' } }), 'on'), 'Not readable');
+});
+
+test('a view of several containers stops with the last one', () => {
+  const one = { event: 'marker', data: { what: 'stopped', container: 'db', at: '2026-12-30T12:00:01Z', exit_code: 0 } };
+  assert.equal(stateOf(view(lines('a'), one, end), 'on'), 'Live');
+  assert.equal(stateOf(view(lines(), one, stopped, end), 'on'), 'Stopped');
+  // One that cannot be read, next to one that has written nothing yet.
+  const unreadable = { event: 'marker', data: { what: 'unreadable', container: 'db' } };
+  assert.equal(stateOf(view(lines(), unreadable), 'on'), 'Live');
+});
+
+test('a service without a container is said once, and again when it has none again', () => {
+  const absent = { event: 'marker', data: { what: 'absent', service: 'db', nothing_runs: true } };
+  let v = view(absent, end, absent, end);
+  assert.deepEqual([texts(v), stateOf(v, 'on')], [['absent'], 'Stopped']);
+  v = [lines('ready'), end, absent].reduce(received, v);
+  assert.deepEqual([texts(v), stateOf(v, 'on')], [['absent', 'ready', 'absent'], 'Stopped']);
+  assert.match(markerText(absent.data), /^The service db has no container: deploy the stack/);
+  assert.match(markerText({ what: 'absent' }), /^This stack has no container/);
+});
+
+test('who speaks', () => {
+  const row = { container: 'shop-worker-2', service: 'worker' };
+  assert.deepEqual(['', 'service', 'container'].map((who) => speakerOf(row, who)), ['', 'worker', 'worker-2']);
+  assert.equal(speakerOf({ container: 'jellyfin', service: 'media' }, 'container'), 'jellyfin');
+  assert.equal(speakerOf({ container: 'whoami' }, 'service'), 'whoami');
 });
 
 test('what the marks say', () => {

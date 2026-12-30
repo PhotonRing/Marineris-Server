@@ -14,6 +14,7 @@ import (
 
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/livelogs"
+	"github.com/photonring/marineris-server/internal/store"
 )
 
 // A live log is sent as Server-Sent Events, in turns: the server ends the answer
@@ -23,7 +24,7 @@ import (
 //
 //	event  data
 //	lines    [{"container", "service", "at", "output", "text", "cut"}]
-//	marker   {"what", "container", "service", "at", "exit_code"}
+//	marker   {"what", "container", "service", "at", "exit_code", "nothing_runs"}
 //	skipped  {"lines"}
 //	end      {}: the turn is over, ask again at once
 //
@@ -40,16 +41,47 @@ func (s *Server) handleContainerLiveLog(w http.ResponseWriter, r *http.Request, 
 	if err != nil {
 		return err
 	}
-	err = s.sendLiveLog(w, r, livelogs.View{Container: ref, MayRead: func(_ context.Context, c docker.Container) error {
-		return s.mayReadLog(r, rc, "GET /api/containers/{id}/logs/live", c)
-	}})
+	err = s.liveLog(w, r, rc, "GET /api/containers/{id}/logs/live", livelogs.View{Container: ref})
 	if cerrdefs.IsNotFound(err) {
 		return &Error{Status: http.StatusNotFound, Code: "not_found", Message: "there is no container with this name"}
 	}
+	return err
+}
+
+func (s *Server) handleStackLiveLog(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	st, err := s.actionableStack(r.Context(), r)
 	if err != nil {
-		return dockerErr(err)
+		return noStackToRead(err)
 	}
-	return nil
+	return s.liveLog(w, r, rc, "GET /api/stacks/{name}/logs/live", livelogs.View{Stack: st.Name})
+}
+
+func (s *Server) handleServiceLiveLog(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	st, svc, err := s.lookupService(r.Context(), r, s.actionableStack)
+	if err != nil {
+		return noStackToRead(err)
+	}
+	return s.liveLog(w, r, rc, "GET /api/stacks/{name}/services/{service}/logs/live", livelogs.View{Stack: st.Name, Service: svc})
+}
+
+// noStackToRead says in words what ends the view of a stack that is deleted
+// meanwhile.
+func noStackToRead(err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return &Error{Status: http.StatusNotFound, Code: "not_found", Message: "there is no stack with this name: it was deleted or renamed"}
+	}
+	return err
+}
+
+// liveLog answers with one turn of a view, whose right to read is asked for each
+// container. route is that of the request, for the audit log.
+func (s *Server) liveLog(w http.ResponseWriter, r *http.Request, rc *reqCtx, route string, v livelogs.View) error {
+	v.MayRead = func(_ context.Context, c docker.Container) error { return s.mayReadLog(r, rc, route, c) }
+	err := s.sendLiveLog(w, r, v)
+	if err == nil || cerrdefs.IsNotFound(err) {
+		return err
+	}
+	return dockerErr(err)
 }
 
 // sendLiveLog answers with one turn of a view. The error is nil once something was

@@ -97,6 +97,8 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - A live log through Caddy, Authelia and the socket proxy: each line comes within two
   seconds, a second turn goes on from the first, and what a stopped container and one
   without a log say.
+- The live log of a stack of two services, merged by time, taken up again without a line
+  lost or shown twice, and read again with more lines; that of one service alone.
 - A service that crashes is an Alert, until it runs again, also when the socket proxy
   restarted before it; `docker stop`, `docker kill`, a stop from Marineris and a task that
   ends are none.
