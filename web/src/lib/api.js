@@ -90,6 +90,10 @@ async function send(method, path, body, raw) {
     // The server finishes what it started, whether or not anyone waits.
     throw new Error('The connection was lost before the answer. The change may still be going on: wait a few minutes and reload the page before trying again.', { cause: err });
   }
+  return answerOf(res);
+}
+
+async function answerOf(res) {
   if (res.type === 'opaqueredirect') return { ok: false, status: 0, data: { code: SIGNED_OUT, error: 'please sign in' } };
   const text = await res.text();
   let data = null;
@@ -109,8 +113,7 @@ export async function api(method, path, body, { raw = false, retry = true, signI
     if (err.code === 'reauth_required' && retry && stepUpHandler) {
       if (await stepUpHandler()) return api(method, path, body, { raw, retry: false, signIn });
     }
-    if (err.code === 'unauthenticated' && unauthenticatedHandler) unauthenticatedHandler();
-    if (err.code === SIGNED_OUT && signIn) signedOutHandler?.();
+    if (signIn || err.code !== SIGNED_OUT) signedOut(err);
     throw err;
   }
   if (data && typeof data === 'object' && data.csrf_token) csrf = data.csrf_token;
@@ -118,6 +121,35 @@ export async function api(method, path, body, { raw = false, retry = true, signI
   return data;
 }
 
+function signedOut(err) {
+  if (err.code === 'unauthenticated') unauthenticatedHandler?.();
+  if (err.code === SIGNED_OUT) signedOutHandler?.();
+}
+
+// stream reads an answer that goes on, and gives its text piece by piece as it
+// comes. A refusal is an ApiError, as in api(). EventSource would hide it, and
+// follow Authelia's redirect to its portal.
+export async function* stream(path, { headers = {}, signal } = {}) {
+  const res = await (demo ? (await demo).stream(path, headers, signal) : fetch(path, { headers, signal, credentials: 'same-origin', redirect: 'manual' }));
+  if (!res.ok) {
+    const { status, data } = demo ? res : await answerOf(res);
+    const err = new ApiError(status, data);
+    signedOut(err);
+    throw err;
+  }
+  if (demo) return yield* res.body;
+  const text = new TextDecoder();
+  const reader = res.body.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      yield text.decode(value, { stream: true });
+    }
+  } finally {
+    reader.cancel().catch(() => {}); // whoever reads has left
+  }
+}
 
 export const get = (p) => api('GET', p);
 export const post = (p, b) => api('POST', p, b ?? {});

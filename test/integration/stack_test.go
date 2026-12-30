@@ -532,6 +532,9 @@ networks:
 	// --- Marineris's own containers, and those made outside it -------------
 	part("container-metrics", func(t *testing.T) { containersOutsideTheStacksAreMeasured(t, a) })
 
+	// --- Logs as they are written, through Caddy and Authelia --------------
+	part("live-logs", func(t *testing.T) { logsAreLive(t, a, secret) })
+
 	// --- An Update, and one whose Previous image comes back ----------------
 	part("stack-update", func(t *testing.T) { imagesAreUpdatedAndReturned(t, a) })
 

@@ -1,12 +1,13 @@
 <script>
   import { onMount } from 'svelte';
   import { get, post, del, describe } from '../lib/api.js';
-  import { containerMetricsAddress, readContainerAddress } from '../lib/containeraddress.js';
+  import { containerLogsAddress, containerMetricsAddress, readContainerAddress } from '../lib/containeraddress.js';
   import { isUp } from '../lib/containerstate.js';
   import { navigate, path } from '../lib/router.js';
   import { metricsAddress } from '../lib/stackaddress.js';
   import { toast } from '../lib/state.svelte.js';
   import { updatingTitle } from '../lib/stackupdate.js';
+  import LiveLog from '../components/LiveLog.svelte';
   import Modal from '../components/Modal.svelte';
   import ServiceGraphs from '../components/ServiceGraphs.svelte';
 
@@ -15,9 +16,6 @@
   let error = $state('');
   let filter = $state('');
   let busy = $state('');
-  let logsOpen = $state(false);
-  let logs = $state('');
-  let logsTitle = $state('');
   let detailOpen = $state(false);
   let detail = $state(null);
 
@@ -38,7 +36,7 @@
 
   // The graphs open for the container of the address. One whose service has a page
   // has them there.
-  let measuredName = $derived(readContainerAddress($path));
+  let measuredName = $derived(readContainerAddress($path).metricsOf);
   let measured = $derived(list.find((c) => c.name === measuredName));
   // Compose made it: the history is that of its service.
   let together = $derived(measured?.stack && measured.service ? list.filter((c) => c.stack === measured.stack && c.service === measured.service) : []);
@@ -50,6 +48,9 @@
     if (c.service_page) navigate(metricsAddress(c.stack, c.service));
     else navigate(containerMetricsAddress(c.name), { stay: true });
   }
+
+  // The log open is that of the container of the address too.
+  let logName = $derived(readContainerAddress($path).logsOf);
 
   // The buttons come back once the Updates are over.
   let updating = $derived(list.some((c) => c.update_running));
@@ -80,17 +81,6 @@
       await load();
     } catch (err) {
       toast(describe(err), 'error');
-    }
-  }
-
-  async function showLogs(c) {
-    logsTitle = c.name;
-    logs = 'Loading…';
-    logsOpen = true;
-    try {
-      logs = (await get(`/api/containers/${encodeURIComponent(c.name)}/logs?tail=500`)).logs || '(no output)';
-    } catch (err) {
-      logs = describe(err);
     }
   }
 
@@ -140,7 +130,7 @@
                   <button class="small" disabled={!!busy || c.update_running} onclick={() => act(c, 'start')}>Start</button>
                   {#if !c.system}<button class="small danger" disabled={c.update_running} onclick={() => remove(c)}>Remove</button>{/if}
                 {/if}
-                {#if !c.logs_hidden}<button class="small" onclick={() => showLogs(c)}>Logs</button>{/if}
+                {#if !c.logs_hidden}<button class="small" onclick={() => navigate(containerLogsAddress(c.name), { stay: true })}>Logs</button>{/if}
                 <button class="small" onclick={() => showMetrics(c)}>Metrics</button>
               </div>
             </td>
@@ -153,8 +143,8 @@
   </div>
 </div>
 
-<Modal bind:open={logsOpen} title={'Logs · ' + logsTitle} wide>
-  <pre>{logs}</pre>
+<Modal open={!!logName} title={'Logs · ' + logName} wide onclose={() => logName && navigate('/containers', { stay: true })}>
+  <LiveLog path={`/api/containers/${logName}/logs/live`} name={logName} />
 </Modal>
 
 <Modal open={loaded && !!measuredName && !measured?.service_page} title={'Metrics · ' + measuredName} wide onclose={() => measuredName && navigate('/containers', { stay: true })}>

@@ -7,6 +7,7 @@ import { seed } from './data.js';
 import { emailRoutes } from './email.js';
 import { emailError, emailShared } from './emails.js';
 import { crowdsec } from './crowdsec/index.js';
+import { liveLog } from './livelogs.js';
 import { knownPeriod, measurements } from './measurements.js';
 import { oidcClients } from './oidc.js';
 import { overrides } from './override.js';
@@ -841,6 +842,14 @@ function containerDetail(c) {
 // As logMayQuoteOverride in internal/api/docker_handlers.go.
 const logsHidden = (c) => ['marineris-caddy', 'marineris-authelia'].includes(c.name) && !override.mayEdit();
 
+const containerNamed = (name) => db.containers.find((c) => c.name === name);
+
+function logRefused(name) {
+  const c = containerNamed(name);
+  if (!c) return fail(404, 'not_found', 'there is no container with this name');
+  return logsHidden(c) ? fail(403, 'not_allowed', 'the logs of Caddy and Authelia may quote an Override: only the Owner and Proxy & SSO Administrators read them') : null;
+}
+
 function logs(c) {
   const t = (s) => new Date(Date.now() - s * 1000).toISOString();
   if (c.name === 'marineris') {
@@ -1129,11 +1138,7 @@ const routes = [
 
   ['GET', '/api/containers', () => ok(db.containers.map((c) => ({ ...c, ...(logsHidden(c) && { logs_hidden: true }), ...(isUpdating(db.stacks.find((s) => s.name === c.stack)) && { update_running: true }), ...(servicePage(c) && { service_page: true }) })))],
   ['GET', '/api/containers/{id}', (p) => { const c = db.containers.find((x) => x.name === p.id); return c ? ok(containerDetail(c)) : notFound(); }],
-  ['GET', '/api/containers/{id}/logs', (p) => { const c = db.containers.find((x) => x.name === p.id); 
-    if (!c) return notFound();
-    if (logsHidden(c)) return fail(403, 'not_allowed', 'the logs of Caddy and Authelia may quote an Override: only the Owner and Proxy & SSO Administrators read them');
-    return ok({ logs: logs(c) });
-  }],
+  ['GET', '/api/containers/{id}/logs', (p) => logRefused(p.id) || ok({ logs: logs(containerNamed(p.id)) })],
   ['GET', '/api/containers/{id}/measurements', (p, b, q) => {
     const c = db.containers.find((x) => x.name === p.id);
     if (!c) return fail(404, 'not_found', 'there is no container with this name');
@@ -1646,4 +1651,11 @@ export async function handle(method, url, body) {
     return answer;
   }
   return notFound();
+}
+
+// stream answers what goes on: the live logs. body gives its text, piece by piece.
+export async function stream(url, headers, signal) {
+  const name = /^\/api\/containers\/([^/]+)\/logs\/live$/.exec(url.split('?')[0])?.[1];
+  const refused = db.session ? (name ? logRefused(decodeURIComponent(name)) : notFound()) : unauthenticated();
+  return refused || { ok: true, status: 200, body: liveLog(containerNamed(decodeURIComponent(name)), logs, headers['Last-Event-ID'] || '', signal) };
 }
