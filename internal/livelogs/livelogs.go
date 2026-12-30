@@ -101,8 +101,10 @@ type Line struct {
 	Service   string    `json:"service,omitempty"`
 	At        time.Time `json:"at"`
 	Output    string    `json:"output"` // "stdout" or "stderr"
-	// Text is safe to show as text, and only as text (plain).
+	// Text is safe to show as text, and only as text (shown).
 	Text string `json:"text"`
+	// Styles are the parts of Text in colour or in bold, in order.
+	Styles []Style `json:"styles,omitempty"`
 	// Cut is set when the line was longer than what is shown of it.
 	Cut bool `json:"cut,omitempty"`
 }
@@ -379,7 +381,7 @@ func (t *turn) follow(ctx context.Context, first *queue, containers []*docker.De
 func (t *turn) sends(batches []batch) error {
 	for _, b := range batches {
 		if b.Kind == KindLines {
-			b.Data = shown(b.lines)
+			b.Data = asLines(b.lines)
 		}
 		if err := t.send(b.Event); err != nil {
 			return err
@@ -388,11 +390,12 @@ func (t *turn) sends(batches []batch) error {
 	return nil
 }
 
-// shown is a group of lines as a browser gets it, sorted by time.
-func shown(group []entry) []Line {
+// asLines is a group of lines as a browser gets it, sorted by time.
+func asLines(group []entry) []Line {
 	lines := make([]Line, len(group))
 	for i, e := range group {
-		lines[i] = Line{Container: e.of.Name, Service: e.of.Service, At: e.line.At, Output: "stdout", Text: plain(e.line.Text), Cut: e.line.GoesOn}
+		text, styles := shown(e.line.Text)
+		lines[i] = Line{Container: e.of.Name, Service: e.of.Service, At: e.line.At, Output: "stdout", Text: text, Styles: styles, Cut: e.line.GoesOn}
 		if e.line.Stderr {
 			lines[i].Output = "stderr"
 		}

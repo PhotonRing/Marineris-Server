@@ -19,19 +19,18 @@ import (
 
 // aHundredContainersAreFollowed opens as many live logs as there can be, of
 // containers that write a lot, and looks at the memory it takes. Part of TestStack.
-//
-// To measure something else: IT_LOG_LINES, how many lines each container writes ten
-// times a second, and IT_LOG_LENGTH, how long they are.
 func aHundredContainersAreFollowed(t *testing.T, a *api) {
 	const stack = "it-many-logs"
-	lines, length := env("IT_LOG_LINES", "20"), env("IT_LOG_LENGTH", "200")
+	// How many lines each container writes ten times a second, and how long they are:
+	// change both to measure something else.
+	const lines, length = 20, 200
 	var compose strings.Builder
 	compose.WriteString("services:\n")
 	for i := range 10 {
 		fmt.Fprintf(&compose, `  s%d:
     image: busybox:1.37.0
     init: true
-    command: ["sh", "-c", "t=$$(head -c %s /dev/zero | tr '\\0' x); while :; do i=0; while [ $$i -lt %s ]; do i=$$((i+1)); echo $$t; done; usleep 100000; done"]
+    command: ["sh", "-c", "t=$$(head -c %d /dev/zero | tr '\\0' x); while :; do i=0; while [ $$i -lt %d ]; do i=$$((i+1)); echo $$t; done; usleep 100000; done"]
     logging: {driver: json-file, options: {max-size: 20m}}
     deploy: {replicas: 10}
 `, i, length, lines)

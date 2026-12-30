@@ -5,6 +5,7 @@
 //   waiting  what came since and is not on screen, for want of room or because of
 //            a Pause. Those that leave it are counted in a "skipped" row, its first
 //   fresh    how many lines came since someone left the end of the log, or paused
+//   freshFrom  the key of the first of them
 //   reading  someone scrolled up; the oldest rows then stay
 //   paused   the rows do not change
 //   asked    how many lines were last asked for, to have earlier ones
@@ -21,7 +22,7 @@ export const MOST_TEXT = 2 * 1024 * 1024;
 export const FIRST_LINES = 500;
 const STEPS = [2000, 5000];
 
-export const noLines = () => ({ rows: [], waiting: [], fresh: 0, reading: false, paused: false, asked: 0, whole: false, full: false, key: 0 });
+export const noLines = () => ({ rows: [], waiting: [], fresh: 0, freshFrom: 0, reading: false, paused: false, asked: 0, whole: false, full: false, key: 0 });
 
 const isLine = (row) => row.kind === 'line';
 
@@ -45,6 +46,7 @@ export function arrive(view, came) {
   const next = { ...view, key: view.key + came.length };
   const rows = came.map((row, i) => ({ ...row, key: view.key + i }));
   if (!view.reading && !view.paused) return shown(next, rows);
+  if (!view.fresh) next.freshFrom = view.key;
   next.fresh += rows.filter(isLine).length;
   const room = view.paused || view.waiting.length ? 0 : roomFor(rows, view);
   next.rows = room ? [...view.rows, ...rows.slice(0, room)] : view.rows;
