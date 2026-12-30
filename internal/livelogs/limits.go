@@ -20,7 +20,8 @@ type Limits struct {
 	Keep time.Duration
 }
 
-// DefaultLimits are measured: docs/testing.md.
+// DefaultLimits are measured on the real stack (live-logs-limits, test/integration): the
+// socket proxy, with its 64 MB and 64 threads, is what gives way first.
 var DefaultLimits = Limits{Views: 10, Containers: 100, Wait: 2 * time.Second, Keep: 5 * time.Second}
 
 // TooMany says, in words for the Viewer, why there is no place for a view.
