@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -65,15 +64,13 @@ func logsAreDownloaded(t *testing.T, a *api, secret string) {
 	measuring.Go(func() {
 		for !over.Load() {
 			for name := range limits {
-				out := docker(t, "stats", "--no-stream", "--format", "{{.MemUsage}}", name)
-				used, _, _ := strings.Cut(out, "MiB")
-				mib, err := strconv.ParseFloat(used, 64)
+				now, err := takenBy(name)
 				if err != nil {
-					t.Errorf("%s: %s", name, out)
+					t.Error(err)
 					return
 				}
-				if was, seen := highest.Load(name); !seen || was.(float64) < mib {
-					highest.Store(name, mib)
+				if was, seen := highest.Load(name); !seen || was.(float64) < now.mib {
+					highest.Store(name, now.mib)
 				}
 			}
 		}

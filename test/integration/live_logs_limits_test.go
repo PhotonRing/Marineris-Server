@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,13 +20,37 @@ import (
 	"github.com/photonring/marineris-server/internal/auth"
 )
 
+// taken is what a container takes at a moment: memory in MiB, percents of a processor, and
+// threads.
+type taken struct{ mib, processor, threads float64 }
+
+func takenBy(name string) (now taken, err error) {
+	out, err := exec.Command("docker", "stats", "--no-stream", "--format", "{{.MemUsage}} / {{.CPUPerc}} / {{.PIDs}}", name).CombinedOutput()
+	if err != nil {
+		return now, fmt.Errorf("docker stats %s: %w\n%s", name, err, out)
+	}
+	parts := strings.Split(strings.TrimSpace(string(out)), " / ")
+	used, inMiB := strings.CutSuffix(parts[0], "MiB")
+	if !inMiB || len(parts) != 4 {
+		return now, fmt.Errorf("%s has just started again, or takes far too much: %s", name, out)
+	}
+	var err1, err2, err3 error
+	now.mib, err1 = strconv.ParseFloat(used, 64)
+	now.processor, err2 = strconv.ParseFloat(strings.TrimSuffix(parts[2], "%"), 64)
+	now.threads, err3 = strconv.ParseFloat(parts[3], 64)
+	return now, errors.Join(err1, err2, err3)
+}
+
 // aHundredContainersAreFollowed opens as many live logs as there can be, of
 // containers that write a lot, and looks at the memory it takes. Part of TestStack.
 func aHundredContainersAreFollowed(t *testing.T, a *api) {
 	const stack = "it-many-logs"
 	// How many lines each container writes ten times a second, and how long they are:
-	// change both to measure something else.
-	const lines, length = 50, 200
+	// change both to measure something else. They follow the size of the machine, or the
+	// writers alone keep it busy and Docker takes seconds to answer anything. Ten
+	// containers always write more than what a view shows (1,000 lines a second).
+	const length = 200
+	lines := min(max(12, 4*runtime.NumCPU()), 50)
 	var compose strings.Builder
 	compose.WriteString("services:\n")
 	for i := range 10 {
@@ -39,6 +65,7 @@ func aHundredContainersAreFollowed(t *testing.T, a *api) {
 	a.must("POST", "/api/stacks", map[string]any{"name": stack, "compose": compose.String()})
 	defer a.must("DELETE", "/api/stacks/"+stack, nil)
 	a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
+	t.Logf("%d processors: each container writes %d lines a second", runtime.NumCPU(), 10*lines)
 	waitFor(t, "a hundred containers", 5*time.Minute, func() error {
 		if n := len(strings.Fields(docker(t, "ps", "-q", "--filter", "label=com.docker.compose.project="+stack))); n != 100 {
 			return fmt.Errorf("%d run", n)
@@ -117,29 +144,15 @@ func aHundredContainersAreFollowed(t *testing.T, a *api) {
 		}
 		return nil
 	}
-	// takes is what a container takes: memory in MiB, percents of a processor, and
-	// threads.
-	takes := func(name string) (mib, processor, threads float64) {
-		out := docker(t, "stats", "--no-stream", "--format", "{{.MemUsage}} / {{.CPUPerc}} / {{.PIDs}}", name)
-		parts := strings.Split(strings.TrimSpace(out), " / ")
-		used, inMiB := strings.CutSuffix(parts[0], "MiB")
-		if !inMiB || len(parts) != 4 {
-			t.Fatalf("%s has just started again, or takes far too much: %s", name, out)
-		}
-		mib, err1 := strconv.ParseFloat(used, 64)
-		processor, err2 := strconv.ParseFloat(strings.TrimSuffix(parts[2], "%"), 64)
-		threads, err3 := strconv.ParseFloat(parts[3], 64)
-		if err := errors.Join(err1, err2, err3); err != nil {
-			t.Fatal(err)
-		}
-		return mib, processor, threads
-	}
 	// The socket proxy may have 64 threads (pids_limit), and stops when it needs more.
 	const threads = 64
 	limits := map[string]float64{"marineris": 512, "marineris-socket-proxy": 64}
 	for name := range limits {
-		mib, _, _ := takes(name)
-		t.Logf("before: %s takes %.0f MiB", name, mib)
+		now, err := takenBy(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("before: %s takes %.0f MiB", name, now.mib)
 	}
 
 	refused := func(path, words string) {
@@ -162,11 +175,35 @@ func aHundredContainersAreFollowed(t *testing.T, a *api) {
 				}
 			})
 		}
+		// The same log straight from Docker, at the same moment: a small machine that is
+		// late to write what the containers say is not a view that falls behind.
+		var ownDelay time.Duration
+		own := exec.CommandContext(ctx, "docker", "logs", "--follow", "--timestamps", "--tail", "1", stack+"-s0-1")
+		out, err := own.StdoutPipe()
+		if err == nil {
+			err = own.Start()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		all.Go(func() {
+			defer func() { _ = own.Wait() }() // stop kills it
+			in := bufio.NewScanner(out)
+			for in.Scan() {
+				at, _, _ := strings.Cut(in.Text(), " ")
+				if written, err := time.Parse(time.RFC3339Nano, at); err == nil {
+					ownDelay = max(ownDelay, time.Since(written))
+				}
+			}
+		})
 		began, highest, busiest, most := time.Now(), map[string]float64{}, map[string]float64{}, map[string]float64{}
 		for time.Since(began) < 75*time.Second { // more than a turn
 			for name := range limits {
-				mib, processor, threads := takes(name)
-				highest[name], busiest[name], most[name] = max(highest[name], mib), max(busiest[name], processor), max(most[name], threads)
+				now, err := takenBy(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				highest[name], busiest[name], most[name] = max(highest[name], now.mib), max(busiest[name], now.processor), max(most[name], now.threads)
 			}
 		}
 		during()
@@ -176,8 +213,8 @@ func aHundredContainersAreFollowed(t *testing.T, a *api) {
 		for err := range failed {
 			t.Error(err)
 		}
-		t.Logf("%s: %d lines sent, %d skipped, %d holes of an unknown size, the newest %v after it was written at worst", what, got.sent, got.skipped, got.unknown, got.slowest)
-		if got.sent == 0 || got.skipped == 0 || got.slowest > 3*time.Second {
+		t.Logf("%s: %d lines sent, %d skipped, %d holes of an unknown size, the newest %v after it was written at worst, and %v straight from Docker", what, got.sent, got.skipped, got.unknown, got.slowest, ownDelay)
+		if got.sent == 0 || got.skipped == 0 || ownDelay == 0 || got.slowest > ownDelay+3*time.Second {
 			t.Errorf("%s: nothing sent, nothing skipped or lines that come late", what)
 		}
 		for name, limit := range limits {
