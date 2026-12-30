@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MOST_ROWS, pause, readHigher, resume } from './livelines.js';
+import { earlierStep, earlierText, FIRST_LINES, MOST_ROWS, pause, readHigher, resume } from './livelines.js';
 import { clock, markerText, newView, received, skippedText, speakerOf, stateOf } from './livelog.js';
 
 const lines = (...texts) => ({ event: 'lines', data: texts.map((text) => ({ container: 'web', at: '2026-12-30T12:00:00Z', output: 'stdout', text })) });
@@ -142,6 +142,13 @@ test('a view that begins with a hole has nothing earlier to ask for', () => {
   const v = view({ event: 'skipped', data: { lines: 291 } }, lines('a'));
   assert.deepEqual([texts(v), v.full], [['skipped 291', 'a'], true]);
   assert.equal(view(lines('a'), { event: 'skipped', data: { lines: 3 } }).full, false);
+});
+
+test('a log that was empty at first can have earlier lines, once some were skipped', () => {
+  const many = Array.from({ length: FIRST_LINES }, (_, i) => `${i}`);
+  const v = view(lines(), { event: 'skipped', data: { lines: 3 } }, lines(...many));
+  assert.equal(earlierStep(v), 2000);
+  assert.equal(earlierText(v), '');
 });
 
 test('a container left out is said once', () => {

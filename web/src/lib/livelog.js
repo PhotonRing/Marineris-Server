@@ -37,8 +37,9 @@ export function received(view, { event, data }) {
       return arrive(next, [{ ...data, kind: 'marker' }]);
     }
     case 'skipped':
-      // Before any line: those that a view begins with did not all fit.
-      return arrive({ ...view, full: view.full || !view.rows.length }, [{ ...data, kind: 'skipped' }]);
+      // Before all the rest: what a view begins with did not all fit. In a log that was
+      // empty, it is only that its container writes fast.
+      return arrive({ ...view, full: view.full || !view.begun }, [{ ...data, kind: 'skipped' }]);
     case 'end':
       // A turn that did not say that the container is stopped: it runs again.
       return { ...view, stopped: view.stoppedNow, stoppedNow: false };
