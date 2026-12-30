@@ -475,24 +475,34 @@ func TestWhoMayReadTheLiveLogsOfCaddyAndAuthelia(t *testing.T) {
 	}
 	secret := map[string]bool{"1": true, "2": true, "3": true, "4": true}
 	refusals := 0
-	for _, user := range []string{testUser, "erin", "bob"} {
-		c := e.autheliaClient(user)
-		for _, ct := range e.docker.system {
-			for _, ref := range []string{ct.Name, ct.ID, ct.ID[:12], ct.ID[:1]} {
-				path := "/api/containers/" + ref + "/logs/live"
-				if user != "bob" || !secret[ct.ID[:1]] {
-					if got := c.live(path, "").texts(1); got[0] != "written by "+ct.ID {
-						t.Errorf("%s reads %s: %q", user, ref, got)
+	t.Run("reads", func(t *testing.T) { // side by side: each one waits for its first lines
+		for _, user := range []string{testUser, "erin", "bob"} {
+			for _, ct := range e.docker.system {
+				may := user != "bob" || !secret[ct.ID[:1]]
+				refs := []string{ct.Name, ct.ID, ct.ID[:12], ct.ID[:1]}
+				if !may {
+					refusals += len(refs)
+				}
+				t.Run(user+" "+ct.Name, func(t *testing.T) {
+					t.Parallel()
+					c := e.autheliaClient(user)
+					c.t = t
+					for _, ref := range refs {
+						path := "/api/containers/" + ref + "/logs/live"
+						if may {
+							if got := c.live(path, "").texts(1); got[0] != "written by "+ct.ID {
+								t.Errorf("%s: %q", ref, got)
+							}
+							continue
+						}
+						if r := c.do("GET", path, nil); !refused(r) || !strings.Contains(string(r.Raw), "may quote an Override") || strings.Contains(string(r.Raw), "written by") {
+							t.Errorf("%s: %d %s", ref, r.Status, r.Raw)
+						}
 					}
-					continue
-				}
-				refusals++
-				if r := c.do("GET", path, nil); !refused(r) || !strings.Contains(string(r.Raw), "may quote an Override") || strings.Contains(string(r.Raw), "written by") {
-					t.Errorf("%s reads %s: %d %s", user, ref, r.Status, r.Raw)
-				}
+				})
 			}
 		}
-	}
+	})
 	if r := e.autheliaClient("carol").do("GET", "/api/containers/marineris/logs/live", nil); !refused(r) {
 		t.Errorf("another User: %d %s", r.Status, r.Raw)
 	}
@@ -511,6 +521,48 @@ func TestWhoMayReadTheLiveLogsOfCaddyAndAuthelia(t *testing.T) {
 	}
 	if audited != refusals+1 { // and the other User
 		t.Errorf("%d entries for %d refusals", audited, refusals+1)
+	}
+}
+
+// The length of a turn does not eat into the check of the rights: whatever time
+// Docker takes to say which container it is, a refusal is the answer.
+func TestASlowDockerChangesNoAnswerOfALiveLog(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.completeSetup()
+	e.setAutheliaProtection(true)
+	e.addUser("bob", store.GroupAdmins)
+	caddy := strings.Repeat("1", 64)
+	e.docker.system = []docker.Container{{ID: caddy, Name: "marineris-caddy", Service: "caddy", System: true}}
+	e.docker.logs.writes(caddy, noon, "written")
+	e.srv.liveTurn = time.Millisecond
+	e.docker.onInspect = func(ctx context.Context) error {
+		select {
+		case <-time.After(50 * time.Millisecond):
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	bob, owner := e.autheliaClient("bob"), e.autheliaClient(testUser)
+	if r := bob.do("GET", "/api/containers/marineris-caddy/logs/live", nil); !refused(r) {
+		t.Errorf("refused: %d %s", r.Status, r.Raw)
+	}
+	if r := owner.do("GET", "/api/containers/engine-99/logs/live", nil); r.Status != 404 {
+		t.Errorf("not there: %d %s", r.Status, r.Raw)
+	}
+	live := owner.live("/api/containers/marineris-caddy/logs/live", "")
+	if got := live.texts(1); got[0] != "written" {
+		t.Errorf("%q", got)
+	}
+	if kinds := live.rest(); !slices.Equal(kinds, []string{"end"}) {
+		t.Errorf("then %q", kinds)
+	}
+
+	// One that does not answer at all is an error, not a turn without a line.
+	e.srv.liveStart = 20 * time.Millisecond
+	if r := owner.do("GET", "/api/containers/marineris-caddy/logs/live", nil); r.Status != 504 || r.Body["error"] != "Docker does not answer" {
+		t.Errorf("Docker hangs: %d %s", r.Status, r.Raw)
 	}
 }
 

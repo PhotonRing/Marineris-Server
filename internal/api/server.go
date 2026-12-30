@@ -272,11 +272,12 @@ type Server struct {
 	eventsPause time.Duration
 
 	// liveLogs has the logs shown as they are written, in turns of liveTurn
-	// (live_logs.go). liveCtx is that of the views, which endLive ends.
-	liveLogs *livelogs.Logs
-	liveTurn time.Duration
-	liveCtx  context.Context
-	endLive  context.CancelFunc
+	// (live_logs.go), which Docker has liveStart to begin. liveCtx is that of the
+	// views, which endLive ends.
+	liveLogs            *livelogs.Logs
+	liveTurn, liveStart time.Duration
+	liveCtx             context.Context
+	endLive             context.CancelFunc
 
 	// certificates checks them for watch (watch_certificates.go).
 	certificates certificateWatch
@@ -340,7 +341,7 @@ func (s *Server) ResumeUpdates(ctx context.Context) error {
 // New creates the API server.
 func New(d Deps) *Server {
 	s := &Server{Deps: d, mfa: map[string]*mfaPending{}, totpEnrol: map[int64]*totpPending{}, tickets: map[string]*portalTicket{},
-		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second, eventsPause: time.Second, liveTurn: time.Minute, sendingGrace: 5 * time.Second}
+		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second, eventsPause: time.Second, liveTurn: time.Minute, liveStart: 30 * time.Second, sendingGrace: 5 * time.Second}
 	if s.CrowdSec == nil {
 		s.CrowdSec = noCrowdSec{}
 	}

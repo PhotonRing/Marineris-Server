@@ -120,6 +120,9 @@ type fakeDocker struct {
 	autheliaCommand []string
 	// inspectErr fails the inspection of a container.
 	inspectErr error
+	// onInspect, when set, is called at the start of every inspection, which fails
+	// with its error.
+	onInspect func(context.Context) error
 	// crowdsec is CrowdSec's container; a restart changes when it started.
 	crowdsec docker.Detail
 	// actionErr fails the actions on containers.
@@ -277,7 +280,12 @@ func (f *fakeDocker) List(ctx context.Context) ([]docker.Container, error) {
 		{ID: "jkl", Name: "tools-app-1", Stack: "tools", Service: "app", State: "running", Ports: []int{80}, Networks: []string{}},
 	}, append(f.valkeys(), f.system...)...), append(f.engine.list(), f.counters.list()...)...), nil
 }
-func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, error) {
+func (f *fakeDocker) Inspect(ctx context.Context, ref string) (*docker.Detail, error) {
+	if f.onInspect != nil {
+		if err := f.onInspect(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if f.inspectErr != nil {
 		return nil, f.inspectErr
 	}

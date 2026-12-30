@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -66,9 +67,19 @@ func (s *Server) sendLiveLog(w http.ResponseWriter, r *http.Request, v livelogs.
 	}
 	v.From = r.Header.Get("Last-Event-ID")
 
-	ctx, cancel := context.WithTimeout(r.Context(), s.liveTurn)
+	// The turn is counted from the request, whose session and rights were checked, but
+	// it does not end before the first event: until then the answer can be a refusal
+	// or an error, and Docker has liveStart to begin.
+	asked := time.Now()
+	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	defer context.AfterFunc(s.liveCtx, cancel)()
+	var timeUp atomic.Bool
+	timer := time.AfterFunc(s.liveStart, func() {
+		timeUp.Store(true)
+		cancel()
+	})
+	defer timer.Stop()
 	// Whoever does not read holds nothing back once the view is over.
 	answer := http.NewResponseController(w)
 	hurried := make(chan struct{})
@@ -92,6 +103,7 @@ func (s *Server) sendLiveLog(w http.ResponseWriter, r *http.Request, v livelogs.
 		}
 		if !begun {
 			begun = true
+			timer.Reset(max(0, s.liveTurn-time.Since(asked)))
 			w.Header().Set("Content-Type", "text/event-stream")
 		}
 		position = e.Position
@@ -101,12 +113,16 @@ func (s *Server) sendLiveLog(w http.ResponseWriter, r *http.Request, v livelogs.
 		return answer.Flush()
 	}
 	err := s.liveLogs.Follow(ctx, v, send)
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) && s.liveCtx.Err() == nil {
-		_ = send(livelogs.Event{Kind: "end", Data: struct{}{}, Position: position})
-		return nil
-	}
-	if !begun && ctx.Err() == nil {
+	switch {
+	case !begun && ctx.Err() != nil && errors.Is(err, context.Canceled): // nothing was found out
+		if timeUp.Load() {
+			return &Error{Status: http.StatusGatewayTimeout, Code: "docker", Message: "Docker does not answer"}
+		}
+		return &Error{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "Marineris is shutting down"}
+	case !begun:
 		return err
+	case timeUp.Load() && s.liveCtx.Err() == nil:
+		_ = send(livelogs.Event{Kind: "end", Data: struct{}{}, Position: position})
 	}
 	return nil
 }
