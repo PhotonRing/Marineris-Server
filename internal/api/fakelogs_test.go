@@ -139,6 +139,7 @@ func (f *fakeLogs) read(ctx context.Context, id string, start docker.LogStart, f
 	out, in := io.Pipe()
 	if follow {
 		f.followed++
+		f.changed.Broadcast()
 	}
 	next := 0
 	if start.Tail > 0 {
