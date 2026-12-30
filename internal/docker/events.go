@@ -23,7 +23,10 @@ const (
 
 // Event is something that happened to a container.
 type Event struct {
-	ID     string // of the container
+	ID string // of the container
+	// Name is that of the container, Stack and Service those Compose gave it.
+	Name, Stack, Service string
+
 	Action string
 	At     time.Time
 	// ExitCode is that of an EventDie, Signal the number of an EventKill.
@@ -83,6 +86,8 @@ func EventOf(m events.Message) Event {
 		n, _ := strconv.Atoi(m.Actor.Attributes[attribute])
 		return n
 	}
-	return Event{ID: m.Actor.ID, Action: string(m.Action), At: time.Unix(0, m.TimeNano).UTC(), ExitCode: number("exitCode"), Signal: number("signal"),
+	of := m.Actor.Attributes // the labels of the container too
+	return Event{ID: m.Actor.ID, Name: of["name"], Stack: of[ProjectLabel], Service: of[ServiceLabel],
+		Action: string(m.Action), At: time.Unix(0, m.TimeNano).UTC(), ExitCode: number("exitCode"), Signal: number("signal"),
 		Restarting: m.Actor.Attributes["restarting"] == "true"}
 }

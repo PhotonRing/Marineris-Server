@@ -277,7 +277,8 @@ func (s *Server) table() []Route {
 		// Containers
 		{G, "/api/containers", Authed, Administrator, false, s.handleContainerList},
 		{G, "/api/containers/{id}", Authed, Administrator, false, s.handleContainerGet},
-		{G, "/api/containers/{id}/logs", Authed, Administrator, false, s.handleContainerLogs},
+		{G, "/api/containers/{id}/logs/live", Authed, Administrator, false, s.handleContainerLiveLog},
+		{G, "/api/containers/{id}/logs/download", Authed, Administrator, false, s.handleLogDownload},
 		{G, "/api/containers/{id}/measurements", Authed, Administrator, false, s.handleContainerMeasurements},
 		{P, "/api/containers/{id}/start", Authed, Administrator, false, s.handleContainerAction("start")},
 		{P, "/api/containers/{id}/stop", Authed, Administrator, false, s.handleContainerAction("stop")},
@@ -300,6 +301,8 @@ func (s *Server) table() []Route {
 		{P, "/api/stacks/{name}/update", Authed, Administrator, false, s.handleImageUpdate},
 		{P, "/api/stacks/{name}/automatic-failure/close", Authed, Administrator, false, s.handleAutomaticFailureClose},
 		{G, "/api/stacks/{name}/services", Authed, Administrator, false, s.handleStackServices},
+		{G, "/api/stacks/{name}/logs/live", Authed, Administrator, false, s.handleStackLiveLog},
+		{G, "/api/stacks/{name}/services/{service}/logs/live", Authed, Administrator, false, s.handleServiceLiveLog},
 		{G, "/api/stacks/{name}/services/{service}/measurements", Authed, Administrator, false, s.handleServiceMeasurements},
 		{U, "/api/stacks/{name}/services/{service}", Authed, Administrator, false, s.handleServiceUpdate},
 		{P, "/api/stacks/{name}/services/{service}/start", Authed, Administrator, false, s.handleServiceAction("start")},

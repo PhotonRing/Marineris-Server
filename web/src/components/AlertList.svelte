@@ -6,6 +6,7 @@
   import CircleCheck from '@lucide/svelte/icons/circle-check';
   import OctagonAlert from '@lucide/svelte/icons/octagon-alert';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+  import { whoseLogs } from '../lib/alertlogs.js';
   import { fromNow } from '../lib/fromnow.js';
   import { link, path } from '../lib/router.js';
   import AutomaticFailure from './AutomaticFailure.svelte';
@@ -34,7 +35,10 @@
             <AutomaticFailure stack={a.stack} update={a.update} alert={a.id} onclosed={onchanged} linked bare>{@render mute(a)}</AutomaticFailure>
           {:else}
             {a.message}
-            {#if a.link && a.link !== $path}<a href={a.link} use:link class="row tight inline">open<ArrowRight size={14} aria-hidden="true" /></a>{/if}
+            <span class="links">
+              {#if a.link && a.link !== $path}<a href={a.link} use:link class="row tight inline">open<ArrowRight size={14} aria-hidden="true" /></a>{/if}
+              {#if a.logs}<a href={a.logs} use:link class="row tight inline">Logs<span class="visually-hidden">of {whoseLogs(a.logs)}</span><ArrowRight size={14} aria-hidden="true" /></a>{/if}
+            </span>
             {#if a.opened_at}<div class="muted small">Opened <time datetime={a.opened_at} title={new Date(a.opened_at).toLocaleString()}>{fromNow(a.opened_at)}</time></div>{/if}
             <div class="row">{@render mute(a)}</div>
           {/if}
@@ -87,6 +91,11 @@
   }
   .row {
     margin-top: 0.5rem;
+  }
+  /* Side by side, also where they do not fit after the message. */
+  .links {
+    display: inline-flex;
+    gap: 0.9rem;
   }
   .fine {
     display: flex;

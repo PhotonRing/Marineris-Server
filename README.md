@@ -18,9 +18,9 @@
 > since 0.2.6, **the CrowdSec page** (Bans, Detections, Trusted addresses),
 > since 0.2.7, **the Hub for people who are not signed in**, since 0.2.8,
 > **updates of your apps**, since 0.2.9, **measurements and the Status
-> dashboard** and, since 0.2.10, **Alerts** by e-mail and webhook are implemented.
-> Live logs, backups, web terminal, marketplace and disk manager come next
-> (see [Roadmap](#roadmap)).
+> dashboard**, since 0.2.10, **Alerts** by e-mail and webhook and, since 0.2.11,
+> **live logs** are implemented. Backups, web terminal, marketplace and disk
+> manager come next (see [Roadmap](#roadmap)).
 
 <p align="center">
   <img src="docs/images/hub.webp" alt="The Marineris hub: server widgets and app tiles over the Mars background" width="900">
@@ -51,7 +51,7 @@
   the generated files. Set session lifetimes, the login ban, the password
   policy and an e-mail server there, and add your own Caddy or Authelia
   configuration as **Overrides**, kept when the rest is generated again.
-- **Containers & stacks.** List, start, stop, restart, logs and details;
+- **Containers & stacks.** List, start, stop, restart, live logs and details;
   docker-compose stacks (Docker Compose SDK) with a **security policy**: every
   Compose setting is allowed, unsafe (`privileged`, host namespaces, dangerous
   capabilities, devices, GPUs...) or refused (host-system mounts, any setting
@@ -60,7 +60,7 @@
   server](docs/install.md#6-access-to-docker).
   Each stack has its own page: the status and icon of every service; start,
   stop, restart, recreate or update one service or the whole stack; tabs to
-  follow a service's logs and edit its image, environment, mounts (volume —
+  read a service's logs and edit its image, environment, mounts (volume —
   of the stack, another existing one or a new one — or host folder,
   read-only), networks, ports and labels (with suggestions for the Marineris
   labels), all written back to `compose.yaml` and checked against the policy;
@@ -81,6 +81,11 @@
   Choose what opens an Alert and where the critical ones and the warnings go, mute one, and look
   back over 90 days. A **Heartbeat** lets an outside service warn you when the whole server is
   down. See [Alerts](docs/monitoring.md#alerts-what-opens-each-one-and-what-to-do).
+- **Live logs.** What a container, a service or a whole stack writes, as it writes it, merged
+  by time. Filter, pause, go back up to 5,000 lines, keep the app's colours, and go on by
+  itself when a container restarts or is replaced. Download the whole log of a container. An
+  Alert about a service leads straight to them. See
+  [Reading the logs](docs/monitoring.md#reading-the-logs-of-your-apps).
 - **Updates of your apps.** Once a day, Marineris looks for newer images and shows
   "Update available". One button updates a service or a whole stack, recreating
   only what changed. If the new version does not start properly, **the previous
@@ -203,7 +208,7 @@ Full guide: [docs/install.md](docs/install.md).
 | Phase | Scope |
 |---|---|
 | 1 ✅ | Repository, CI, compose stack, first-run setup, containers/stacks (stack page with per-service status, actions, editing of mounts, labels and more, icons), routes (public, 2FA or admins only), multi-domain certificates with DNS profiles, passkeys, branding from the UI, Proxy & SSO overview |
-| 2 | In this order: **users and groups** ✅ 0.2.0 (an Owner, administrators, invites and reset links that work without e-mail, users who only see the hub and their account); **per-route access** ✅ 0.2.2 by user and group (Restricted routes with an Allow-list of Users and Groups); **Proxy & SSO editing** ✅ 0.2.3 for the Owner and the administrators they delegate it to: Authelia settings from the UI (session lifetimes, login ban, password policy, optional e-mail notifier) and raw Caddy/Authelia edits kept across regenerations (validated overrides); **OIDC clients** ✅ 0.2.5 (apps sign their users in through Marineris, with presets, Restricted or open to any User); **CrowdSec UI** ✅ 0.2.6 (Bans, Detections, Trusted addresses, sharing); **Hub for Visitors** ✅ 0.2.7 (people who are not signed in see the public apps you choose, off by default); **stack updates** ✅ 0.2.8 (a daily check, an Update button for one service or the whole stack, the previous image back when the new one does not start properly, Automatic updates for the services you choose, news of Marineris's own versions); **measurements and the Status dashboard** ✅ 0.2.9 (90 days of graphs of the server and of every service, collected by Marineris itself, the services using the most, problems apart from advice); **Alerts** ✅ 0.2.10 about stopped services, full disks and late certificates, in the UI, by e-mail or by webhook (ntfy, Gotify, Discord), and a Heartbeat for the server itself; **live log streaming**; mount options beyond read-only (tmpfs, bind propagation, volume sub-paths, NFS/CIFS volumes) |
+| 2 | In this order: **users and groups** ✅ 0.2.0 (an Owner, administrators, invites and reset links that work without e-mail, users who only see the hub and their account); **per-route access** ✅ 0.2.2 by user and group (Restricted routes with an Allow-list of Users and Groups); **Proxy & SSO editing** ✅ 0.2.3 for the Owner and the administrators they delegate it to: Authelia settings from the UI (session lifetimes, login ban, password policy, optional e-mail notifier) and raw Caddy/Authelia edits kept across regenerations (validated overrides); **OIDC clients** ✅ 0.2.5 (apps sign their users in through Marineris, with presets, Restricted or open to any User); **CrowdSec UI** ✅ 0.2.6 (Bans, Detections, Trusted addresses, sharing); **Hub for Visitors** ✅ 0.2.7 (people who are not signed in see the public apps you choose, off by default); **stack updates** ✅ 0.2.8 (a daily check, an Update button for one service or the whole stack, the previous image back when the new one does not start properly, Automatic updates for the services you choose, news of Marineris's own versions); **measurements and the Status dashboard** ✅ 0.2.9 (90 days of graphs of the server and of every service, collected by Marineris itself, the services using the most, problems apart from advice); **Alerts** ✅ 0.2.10 about stopped services, full disks and late certificates, in the UI, by e-mail or by webhook (ntfy, Gotify, Discord), and a Heartbeat for the server itself; **live logs** ✅ 0.2.11 (one container, a service or a whole stack merged by time, with a filter, colours and a download); mount options beyond read-only (tmpfs, bind propagation, volume sub-paths, NFS/CIFS volumes) |
 | 3 | Backups (restic); **web terminal** inside containers (the stack page's Terminal tab: needs Docker `exec` through the socket proxy, with audit and step-up); stacks built from a Git repository or Dockerfile ("rebuild"); marketplace (Cosmos-compatible catalogs, compose templates, app icons); hub bookmarks to external sites |
 | 4 | Disk manager: SMART, mdadm RAID (incl. RAID10), privileged helper with a fixed command set |
 

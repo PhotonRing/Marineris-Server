@@ -54,6 +54,8 @@ type AlertFigures struct {
 	Percent int `json:"percent,omitempty"`
 	// Stack is the one it is about, if any: that stack then has a mark.
 	Stack string `json:"stack,omitempty"`
+	// Container is the name of the one it is about, of a service that may have several.
+	Container string `json:"container,omitempty"`
 	// Reason tells apart what may be wrong: one of Marineris's own codes.
 	Reason string `json:"reason,omitempty"`
 	// Name is that of a webhook, whose subject is a number.

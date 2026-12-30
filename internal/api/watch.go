@@ -140,9 +140,9 @@ func (s *Server) tell(ctx context.Context, at time.Time, st store.AlertSettings,
 }
 
 // FollowDocker follows what happens to the containers, for the Alerts of the
-// services, until ctx ends.
+// services and the live logs, until ctx ends.
 func (s *Server) FollowDocker(ctx context.Context) {
-	s.services.Follow(ctx, s.eventsPause)
+	s.services.Follow(ctx, s.eventsPause, s.liveLogs.Happened)
 }
 
 // renameStack renames a stack in the database, and in its Alerts.

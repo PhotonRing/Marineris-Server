@@ -18,11 +18,62 @@ the list of commits and the image digests — then deletes merged branches.
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-30
+
+The logs are now **live**: lines appear as your apps write them, for one container, for a
+service, or for a whole stack, merged by time. Read the guide:
+[Reading the logs of your apps](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/monitoring.md#reading-the-logs-of-your-apps).
+
+**⚠ Docker Engine 28 or newer is required** (24 before). Check yours with `docker version`,
+and upgrade Docker first if it is older. Docker no longer maintains 24 since June 2024, and it
+was never tried whole; the tests run on 28 and 29.
+
+**Upgrading from 0.2.10: changing the image tags is enough.** `compose.yml` did not change.
+
+1. In `deploy/.env`, set `MARINERIS_IMAGE` and `MARINERIS_CADDY_IMAGE` to the `0.2.11`
+   tags.
+2. In `deploy`, run `sudo docker compose pull && sudo docker compose up -d` (details in the
+   [upgrade runbook](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/runbooks/upgrade.md)).
+
+If you come from a version older than 0.2.8, follow the steps of 0.2.8 first: it needs its
+new `compose.yml`.
+
+On start, Marineris and Caddy are created again: your sites are unreachable for a moment.
+Nobody is signed out, and your stacks are not touched.
+
+### Added
+
+- **Live logs**, in the Logs tab of a service and in the window of the Containers page. A
+  service with several containers shows them together, or one of them.
+- **Logs of a whole stack**: "Logs · all services" on the stack page, with the service's name
+  in front of each line.
+- **Reading in peace**: scroll up and the view stays there while lines keep arriving; a button
+  says how many are new and goes back to the end. Pause freezes everything. Earlier lines
+  come on request, up to 5,000.
+- **Stops, restarts and replacements** leave the lines in place, add a mark with the time, and
+  the view goes on by itself: watch a deployment or an Update from one place.
+- **Reading tools**: a text filter, times in your own time zone or hidden, line wrap, the
+  app's colours, and a sign on the lines of the error output.
+- **Download**: all that Docker keeps of a container's log, whatever its size, or the lines
+  shown for several containers. A log may contain secrets: read it before sharing it.
+- **A "Logs" link on the Alerts** about a service that stopped, restarts in a loop or is
+  unhealthy.
+- The logs have an address: a reload or a bookmark brings you back.
+
 ### Changed
 
-- **Docker Engine 28 or newer is required** (24 before). Docker no longer maintains 24
-  since June 2024, and it was never tried whole; the tests run on 28 and 29. Check yours
-  with `docker version`.
+- When an app writes more than about 1,000 lines a second, lines are skipped on screen, and
+  the view says how many. The download has them all.
+- Limits protect the server: 10 live views per user, 100 containers read at once and 3
+  downloads at once on the whole server. Past them, a message says so.
+- A live view ends within a minute for someone who loses their rights or signs out.
+- Marineris still stores no log: it shows what Docker keeps. The log of a replaced container
+  is gone once you leave the view.
+
+### Removed
+
+- The "Follow" box and the "Refresh" button of the logs, and
+  `GET /api/containers/{id}/logs`, which the live endpoints replace.
 
 ## [0.2.10] - 2026-12-30
 

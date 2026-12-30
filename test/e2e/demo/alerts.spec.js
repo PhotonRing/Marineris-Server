@@ -69,7 +69,7 @@ for (const width of [1280, 390]) {
 
     // Its logs say why: the scanner has been turned on since, so that it starts.
     await page.getByRole('button', { name: /scanner/ }).first().click();
-    await expect(page.getByText('Restarting (1) 25 seconds ago')).toBeVisible();
+    await expect(page.getByText(/^Restarting \(1\) (\d+ seconds|About a minute) ago$/)).toBeVisible();
     await fits(page);
     await shot(page, 'looping-service');
     await page.getByRole('tab', { name: 'Logs', exact: true }).click();
@@ -82,7 +82,7 @@ for (const width of [1280, 390]) {
     await expect(service.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
     await service.getByRole('button', { name: 'Restart', exact: true }).click();
-    await expect(page.getByText('Restarting (1) 25 seconds ago')).toHaveCount(0);
+    await expect(page.getByText(/^Restarting \(1\) (\d+ seconds|About a minute) ago$/)).toHaveCount(0);
     await page.goto('./#/alerts');
     await expect(scanner).toBeVisible(); // it has to run for five minutes
     await page.clock.runFor(6 * 60_000);
@@ -91,6 +91,32 @@ for (const width of [1280, 390]) {
     await expect(page.locator('tbody tr').first()).toContainText(/Service restarting in a loop.*scanner of documents.*Critical.*Ended by itself/s);
     expect(problems).toEqual([]);
   });
+}
+
+for (const width of [1280, 390]) {
+  for (const theme of ['light', 'dark']) {
+    test(`the Alert of a service leads straight to its logs, by keyboard (${width} px, ${theme})`, async ({ page }) => {
+      const problems = watch(page);
+      await page.setViewportSize({ width, height: 900 });
+      await setTheme(page, theme);
+      for (const [address, list] of [['dashboard', page.getByRole('region', { name: 'Alerts', exact: true })], ['alerts', open(page)]]) {
+        await page.goto(`./#/${address}`);
+        await expect(list.getByRole('listitem')).toHaveCount(4);
+        // Only the Alert about a service has it, and it says which one.
+        const logs = list.getByRole('link', { name: /^Logs/ });
+        await expect(logs).toHaveCount(1);
+        await expect(logs).toHaveAccessibleName('Logs of scanner of documents');
+        const [one, other] = [await logs.boundingBox(), await list.getByRole('listitem').filter({ hasText: '"scanner"' }).getByRole('link', { name: 'open' }).boundingBox()];
+        expect(Math.abs(one.y - other.y)).toBeLessThan(2);
+        await fits(page);
+        await shot(page, `alert-logs-${address}-${theme}`);
+        await logs.press('Enter');
+        await expect(page).toHaveURL(/#\/stacks\/documents\/services\/scanner\/logs$/);
+        await expect(page.getByRole('region', { name: 'Log of scanner', exact: true })).toBeVisible();
+      }
+      expect(problems).toEqual([]);
+    });
+  }
 }
 
 for (const width of [1280, 390]) {

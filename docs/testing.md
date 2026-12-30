@@ -8,7 +8,7 @@ below runs in GitHub Actions (see [When the CI runs](#when-the-ci-runs)).
 | Unit | Crypto, store, auth (RFC 6238 vectors), validators, config builders, policy, apply/rollback engine | `internal/**/*_test.go` | `make test` |
 | API security | Golden route table; every route × anonymous / missing CSRF / foreign origin / no Origin / cross-site / stale step-up; login, MFA, replay, throttling, fixation, enumeration; secrets never returned; failed apply reverts the DB; with the Hub open to Visitors, every endpoint and page tried against the paths Authelia lets through | `internal/api/*_test.go` | `make test` |
 | Updates of stacks | With a stand-in for Docker whose containers follow a script, the real registry client against a stand-in registry over HTTPS, and a clock the tests move: each way an Update succeeds, fails and returns, what is deleted and what is not, a restart of Marineris at each step, the daily check, Automatic updates and what skips a stack, the news of a version. The daily check and Automatic updates are only tested here: the real stack covers the Updates they start | `internal/api/stack_updates*_test.go`, `automatic_updates_test.go`, `update_checks_test.go`, `daily_check_test.go`, `new_version_test.go`, `internal/registry` | `make test` |
-| Fuzzing | Hostnames, paths, folders, upstream URLs, sealed values, password hashes, compose pre-scan, Caddy JSON injection, the values and texts of Overrides, the names of the Server e-mail, the titles shown to Users, the client IDs, Callback addresses and secret hashes of OIDC clients, the addresses and ranges of Bans, the names of images, the addresses and tokens of webhooks | `Fuzz*` | `make fuzz` (CI: seed corpus with the unit tests, 4 min each weekly, in 4 parallel jobs). A test fails when a validator of `internal/validate` has no fuzz test |
+| Fuzzing | Hostnames, paths, folders, upstream URLs, sealed values, password hashes, compose pre-scan, Caddy JSON injection, the values and texts of Overrides, the names of the Server e-mail, the titles shown to Users, the client IDs, Callback addresses and secret hashes of OIDC clients, the addresses and ranges of Bans, the names of images, the addresses and tokens of webhooks, the lines of logs | `Fuzz*` | `make fuzz` (CI: seed corpus with the unit tests, 4 min each weekly, in 4 parallel jobs). A test fails when a validator of `internal/validate` has no fuzz test |
 | Real binaries | Generated Caddy config through `caddy validate` (every module and field exists), then run in the real Caddy with a stand-in for CrowdSec: the page of a banned visitor on every site, those of an Override included, and every other error unchanged; generated Authelia config through `authelia validate-config` | `TestCaddyValidate`, `TestCaddyServesTheBannedPage`, `TestAutheliaValidateConfig` | CI job *real-tools* |
 | Browser e2e | Setup wizard, login, wrong credentials, every page without CSP violations, **passkey registration and login** with a virtual authenticator, cookie flags, the Visitors' Hub without Authelia in front (an Invite, Sign in, log out) | `test/e2e` | `make e2e` |
 | Browser e2e, whole stack | Against `deploy/demo/demo.sh up` (Caddy, Authelia, Valkey): [the list](#in-the-browser-on-the-whole-stack) | `test/e2e/stack` | `npx playwright test -c playwright.stack.config.js` in `test/e2e`, on a fresh demo (CI job *e2e-stack*) |
@@ -94,6 +94,23 @@ One line per behaviour: a new test adds its own line, next to its subject.
   service to look at.
 - The measurements of the containers outside the stacks: every one of Marineris's own, one on
   the network of the server, and the two of an outside project's service, added up.
+- A live log through Caddy, Authelia and the socket proxy: each line comes within two
+  seconds, a view of more than two turns has every line once, and what a stopped container
+  and one without a log say.
+- The logs of Caddy and Authelia, live and by download, by name and by ID: the Owner reads
+  them, an Administrator who may not see the Overrides is refused, and each refusal is in the
+  audit log.
+- The live log of a stack of two services, merged by time, taken up again without a line
+  lost or shown twice, and read again with more lines; that of one service alone.
+- The live log of a service that is recreated, then restarted: the same view goes on, with a
+  marker for each stop and start, and every line of the new container once.
+- A hundred containers that write without end, shown in ten live views: Marineris and the
+  socket proxy stay under three quarters of their memory (and threads, for the proxy), the lines still arrive within three
+  seconds, and one more view or container is refused.
+- A log of 700 MB, more than the memory of Marineris, downloaded through Caddy: every line is
+  there. Then as many slow browsers as there may be: Marineris and the socket proxy stay under
+  three quarters of their memory, one more is refused, one of them has the whole log, and
+  the others are cut within a minute once their User signs out at the portal.
 - A service that crashes is an Alert, until it runs again, also when the socket proxy
   restarted before it; `docker stop`, `docker kill`, a stop from Marineris and a task that
   ends are none.

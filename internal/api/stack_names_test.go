@@ -121,6 +121,12 @@ func TestAStackNamedLikeMarinerisProjectIsOnlyOpenedAndDeleted(t *testing.T) {
 			e, owner := namesEnv(t, projectDocker{project: "homelab"})
 			namedStack(t, e, name)
 
+			// Nor are its logs read here: its containers may be Marineris's.
+			for _, path := range []string{"/logs/live", "/services/app/logs/live"} {
+				if r := owner.do("GET", "/api/stacks/"+name+path, nil); r.Status != http.StatusForbidden || r.Body["code"] != "protected" {
+					t.Errorf("GET %s: %d %s", path, r.Status, r.Raw)
+				}
+			}
 			for _, c := range stackChanges {
 				r := owner.do(c.method, "/api/stacks/"+name+c.path, c.body)
 				if r.Status != http.StatusForbidden || r.Body["code"] != "protected" || !strings.Contains(string(r.Raw), "Compose project") {
@@ -162,6 +168,9 @@ func TestStackActionsWaitForTheNameOfMarinerisProject(t *testing.T) {
 	namedStack(t, e, "media")
 	namedStack(t, e, "marineris")
 
+	if r := owner.do("GET", "/api/stacks/media/logs/live", nil); r.Status != http.StatusServiceUnavailable {
+		t.Errorf("its logs: %d %s", r.Status, r.Raw)
+	}
 	for _, c := range stackChanges {
 		if c.path == "" || strings.HasPrefix(c.path, "/icons/") {
 			continue // changes no container

@@ -38,6 +38,7 @@ import (
 	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/email"
 	"github.com/photonring/marineris-server/internal/icons"
+	"github.com/photonring/marineris-server/internal/livelogs"
 	"github.com/photonring/marineris-server/internal/measurements"
 	"github.com/photonring/marineris-server/internal/outbound"
 	"github.com/photonring/marineris-server/internal/secrets"
@@ -72,7 +73,8 @@ type DockerAPI interface {
 	Inspect(ctx context.Context, ref string) (*docker.Detail, error)
 	Action(ctx context.Context, ref, action string) error
 	Remove(ctx context.Context, ref string) error
-	Logs(ctx context.Context, ref string, tail int) (string, error)
+	PastLog(ctx context.Context, ref string, start docker.LogStart) (*docker.Log, error)
+	FollowLog(ctx context.Context, ref string, start docker.LogStart) (*docker.Log, error)
 	ConnectToApps(ctx context.Context, ref string) error
 	Networks(ctx context.Context) ([]docker.Network, error)
 	Volumes(ctx context.Context) ([]docker.Volume, error)
@@ -269,6 +271,17 @@ type Server struct {
 	// eventsPause is the time between two tries to follow Docker's events.
 	eventsPause time.Duration
 
+	// liveLogs has the logs shown as they are written, in turns of liveTurn
+	// (live_logs.go), which Docker has liveStart to begin. liveCtx is that of the
+	// views, which endLive ends.
+	liveLogs            *livelogs.Logs
+	liveTurn, liveStart time.Duration
+	// downloadWait is how long the download of a log waits for its browser
+	// (log_download.go).
+	downloadWait time.Duration
+	liveCtx      context.Context
+	endLive      context.CancelFunc
+
 	// certificates checks them for watch (watch_certificates.go).
 	certificates certificateWatch
 
@@ -331,13 +344,15 @@ func (s *Server) ResumeUpdates(ctx context.Context) error {
 // New creates the API server.
 func New(d Deps) *Server {
 	s := &Server{Deps: d, mfa: map[string]*mfaPending{}, totpEnrol: map[int64]*totpPending{}, tickets: map[string]*portalTicket{},
-		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second, eventsPause: time.Second, sendingGrace: 5 * time.Second}
+		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second, eventsPause: time.Second, liveTurn: time.Minute, liveStart: 30 * time.Second, downloadWait: 15 * time.Minute, sendingGrace: 5 * time.Second}
 	if s.CrowdSec == nil {
 		s.CrowdSec = noCrowdSec{}
 	}
 	s.detections = newDetectionCache()
 	s.alerts = alerts.New(d.Store, d.Log)
 	s.sendingCtx, s.cutSending = context.WithCancel(context.Background()) //nolint:gosec // Stop calls it
+	s.liveLogs = livelogs.New(d.Docker)
+	s.liveCtx, s.endLive = context.WithCancel(context.Background()) //nolint:gosec // EndLiveViews calls it
 	s.outbox = alerts.NewOutbox(d.Store, s.alerts, sentAfter, d.Log)
 	s.services = services.New(d.Log, d.Docker, d.Store, d.Config.AlertGrace)
 	s.components.wait = componentWait

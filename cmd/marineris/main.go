@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -206,6 +207,11 @@ func initData() error {
 }
 
 func serve() error {
+	// The container has 512 MB (mem_limit in compose.yml): near three quarters of it,
+	// garbage is collected more often. A hundred live logs opened at once make a lot.
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(384 << 20)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	a, err := openApp(ctx)
@@ -358,6 +364,7 @@ func serve() error {
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	srv.EndLiveViews() // Shutdown waits for the answers under way
 	for _, s := range servers {
 		_ = s.Shutdown(shutdown)
 	}

@@ -1241,10 +1241,6 @@ dialog::backdrop {
 textarea.code.tall {
   min-height: 26rem;
 }
-pre.logs {
-  max-height: 32rem;
-  white-space: pre-wrap;
-}
 .list-editor {
   display: flex;
   flex-direction: column;

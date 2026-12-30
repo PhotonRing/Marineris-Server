@@ -4,7 +4,6 @@
 package docker
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,7 +11,6 @@ import (
 	"net/netip"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -278,6 +276,8 @@ type Detail struct {
 	ExposedPorts  []int             `json:"exposed_ports"`
 	StartedAt     string            `json:"started_at"`
 	ExitCode      int               `json:"exit_code"`
+	// FinishedAt is when it last stopped, zero when it never has.
+	FinishedAt time.Time `json:"-"`
 	// RestartCount counts the restarts of its restart policy.
 	RestartCount int `json:"-"`
 	// Healthcheck is nil when it has none.
@@ -351,6 +351,7 @@ func (c *Client) Inspect(ctx context.Context, ref string) (*Detail, error) {
 		d.State = string(in.State.Status)
 		d.StartedAt = in.State.StartedAt
 		d.ExitCode = in.State.ExitCode
+		d.FinishedAt, _ = time.Parse(time.RFC3339Nano, in.State.FinishedAt) // "0001-01-01T00:00:00Z" is zero
 		if in.State.Health != nil {
 			d.Health = string(in.State.Health.Status)
 		}
@@ -431,36 +432,6 @@ func (c *Client) Remove(ctx context.Context, ref string) error {
 	}
 	_, err = c.api.ContainerRemove(ctx, ref, client.ContainerRemoveOptions{})
 	return err
-}
-
-// MaxLogBytes caps the amount of log data returned in one call.
-const MaxLogBytes = 2 << 20
-
-// Logs returns the last tail lines of a container's output.
-func (c *Client) Logs(ctx context.Context, ref string, tail int) (string, error) {
-	if err := checkRef(ref); err != nil {
-		return "", err
-	}
-	if tail <= 0 || tail > 5000 {
-		tail = 500
-	}
-	rc, err := c.api.ContainerLogs(ctx, ref, client.ContainerLogsOptions{
-		ShowStdout: true, ShowStderr: true, Timestamps: true, Tail: strconv.Itoa(tail),
-	})
-	if err != nil {
-		return "", err
-	}
-	defer rc.Close()
-	raw, err := io.ReadAll(io.LimitReader(rc, MaxLogBytes))
-	if err != nil {
-		return "", err
-	}
-	// Containers without a TTY multiplex stdout/stderr; demux when possible.
-	var out bytes.Buffer
-	if _, err := stdcopy.StdCopy(&out, &out, bytes.NewReader(raw)); err != nil {
-		return string(raw), nil
-	}
-	return out.String(), nil
 }
 
 // ConnectToApps attaches a container to the apps network so Caddy can reach
@@ -691,8 +662,20 @@ func (c *Client) Run(ctx context.Context, spec RunSpec) (int64, string, error) {
 	case <-ctx.Done():
 		return 0, "", ctx.Err()
 	}
-	logs, _ := c.Logs(context.Background(), created.ID, 200)
-	return code, logs, nil
+	return code, c.outputOf(created.ID), nil
+}
+
+// outputOf returns the end of what a helper wrote, on both outputs, each line
+// with its time; what could be read of it, if Docker fails.
+func (c *Client) outputOf(id string) string {
+	logs, err := c.api.ContainerLogs(context.Background(), id, client.ContainerLogsOptions{ShowStdout: true, ShowStderr: true, Timestamps: true, Tail: "200"})
+	if err != nil {
+		return ""
+	}
+	defer logs.Close()
+	var out strings.Builder
+	_, _ = stdcopy.StdCopy(&out, &out, io.LimitReader(logs, 2<<20))
+	return out.String()
 }
 
 // Hostname returns the host name reported by the Docker daemon.

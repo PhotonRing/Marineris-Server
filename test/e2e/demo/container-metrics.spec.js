@@ -14,8 +14,8 @@ for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript((mode) => localStorage.setItem('marineris-theme', mode), theme);
       await page.goto('./#/containers');
-      await expect(page.getByRole('row')).toHaveCount(17);
-      await expect(page.getByRole('button', { name: 'Metrics', exact: true })).toHaveCount(16);
+      await expect(page.getByRole('row')).toHaveCount(19);
+      await expect(page.getByRole('button', { name: 'Metrics', exact: true })).toHaveCount(18);
       // The buttons of a container are on one line, in the page's width on a computer.
       const [first, last] = await Promise.all(['Restart', 'Metrics'].map((name) => page.getByRole('row', { name: /documents-database-1/ }).getByRole('button', { name, exact: true }).boundingBox()));
       expect(last.y).toBe(first.y);
@@ -114,5 +114,5 @@ test('the address of a container that is not there says so', async ({ page }) =>
   await page.goto('./#/containers/gone/metrics');
   await expect(dialog(page).getByRole('alert')).toContainText('there is no container with this name');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('row')).toHaveCount(17);
+  await expect(page.getByRole('row')).toHaveCount(19);
 });

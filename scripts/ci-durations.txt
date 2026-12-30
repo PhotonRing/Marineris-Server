@@ -41,3 +41,7 @@ stack/users.spec.js 94
 stack/visitors.spec.js 236
 service-metrics 84
 container-metrics 16
+live-logs 190
+live-logs-rights 35
+live-logs-limits 220
+live-logs-download 240

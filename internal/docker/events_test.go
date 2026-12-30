@@ -1,8 +1,10 @@
 package docker
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -12,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/moby/moby/api/types/events"
 )
 
 // testdata/events.jsonl is what Docker 29.10 answered through the socket proxy,
@@ -55,11 +59,11 @@ func TestTheEventsOfDockerAreFollowed(t *testing.T) {
 	}
 	const refuses = "c61ee84d83cebf1f94b3cac52bc93ebf08d4cedae6144cd9e48c5a6eb5d4793e"
 	stop := []Event{
-		{ID: refuses, Action: EventStart, At: time.Unix(0, 1798567455563758300).UTC()},
-		{ID: refuses, Action: EventKill, At: time.Unix(0, 1798567457227316000).UTC(), Signal: 15},
-		{ID: refuses, Action: EventKill, At: time.Unix(0, 1798567458248653300).UTC(), Signal: 9},
-		{ID: refuses, Action: EventStop, At: time.Unix(0, 1798567458381758200).UTC()},
-		{ID: refuses, Action: EventDie, At: time.Unix(0, 1798567458390122200).UTC(), ExitCode: 137},
+		{ID: refuses, Name: "ev-stop-refuses", Action: EventStart, At: time.Unix(0, 1798567455563758300).UTC()},
+		{ID: refuses, Name: "ev-stop-refuses", Action: EventKill, At: time.Unix(0, 1798567457227316000).UTC(), Signal: 15},
+		{ID: refuses, Name: "ev-stop-refuses", Action: EventKill, At: time.Unix(0, 1798567458248653300).UTC(), Signal: 9},
+		{ID: refuses, Name: "ev-stop-refuses", Action: EventStop, At: time.Unix(0, 1798567458381758200).UTC()},
+		{ID: refuses, Name: "ev-stop-refuses", Action: EventDie, At: time.Unix(0, 1798567458390122200).UTC(), ExitCode: 137},
 	}
 	for i, want := range stop {
 		if got[4+i] != want {
@@ -135,5 +139,32 @@ func TestAnOlderDockerIsAskedWhetherItStartsAContainerAgain(t *testing.T) {
 	})
 	if !slices.Equal(again, []string{"loops", "back"}) {
 		t.Errorf("started again: %v", again)
+	}
+}
+
+// testdata/events-compose.jsonl is what Docker 29.10 said of a service that was
+// restarted, then replaced by "docker compose up".
+func TestAnEventNamesTheServiceOfItsContainer(t *testing.T) {
+	f, err := os.Open("testdata/events-compose.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var got []string
+	for lines := bufio.NewScanner(f); lines.Scan(); {
+		var m events.Message
+		if err := json.Unmarshal(lines.Bytes(), &m); err != nil {
+			t.Fatal(err)
+		}
+		e := EventOf(m)
+		if e.Name != "rec05-app-1" || e.Stack != "rec05" || e.Service != "app" {
+			t.Errorf("%+v", e)
+		}
+		got = append(got, e.ID[:4]+" "+e.Action)
+	}
+	want := []string{"efff start", "efff kill", "efff kill", "efff stop", "efff die", "efff start",
+		"efff kill", "efff kill", "efff stop", "efff die", "3bc2 start"}
+	if !slices.Equal(got, want) {
+		t.Errorf("%q", got)
 	}
 }

@@ -47,6 +47,7 @@ const PLEX_GONE = 3 * 1440;
 const RENEWED = at(27, '19:12');
 const FAILED_MEDIA = at(21, '04:05');
 const FAILED_WIKI = at(62, '04:07');
+const RETURNED = unix(296); // Paperless-ngx, and the scanner with it, after the Update that failed
 
 // Sample app icons drawn here, so that the demo loads nothing from elsewhere.
 const svg = (body) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${body}</svg>`);
@@ -89,18 +90,20 @@ export function seed() {
     container(3, 'marineris-authelia', 'authelia/authelia:4.39.28', { health: 'healthy', status: 'Up 3 days (healthy)', ports: [9091], stack: 'marineris', service: 'authelia', networks: ['marineris_auth'], system: true }),
     container(4, 'marineris-crowdsec', 'crowdsecurity/crowdsec:v1.8.1', { ports: [6060, 8080], stack: 'marineris', service: 'crowdsec', networks: ['marineris_crowdsec'], system: true }),
     container(5, 'marineris-socket-proxy', 'wollomatic/socket-proxy:1', { ports: [2375], stack: 'marineris', service: 'socket-proxy', networks: ['marineris_docker-api'], system: true }),
-    container(6, 'jellyfin', 'jellyfin/jellyfin:10.11', { runs: 'jellyfin of last week', status: 'Up 2 days', ports: [8096, 8920], stack: 'media', service: 'jellyfin', networks: ['marineris-apps', 'media_default'], routable: true }),
-    container(9, 'jellyseerr', 'fallenbagel/jellyseerr:2', { status: 'Up 2 days', ports: [5055], stack: 'media', service: 'jellyseerr', networks: ['media_default'] }),
-    container(7, 'uptime-kuma', 'louislam/uptime-kuma:2', { health: 'healthy', status: 'Up 2 days (healthy)', ports: [3001], stack: 'monitoring', service: 'uptime-kuma', networks: ['marineris-apps', 'monitoring_default'], routable: true }),
-    container(10, 'backup-restic-1', 'mazzolino/restic:1.8', { status: 'Up 2 days', stack: 'backup', service: 'restic', networks: ['backup_default'] }),
-    container(11, 'documents-paperless-1', 'ghcr.io/paperless-ngx/paperless-ngx:2.20', { health: 'healthy', status: 'Up 2 days (healthy)', ports: [8000], stack: 'documents', service: 'paperless', networks: ['documents_default'] }),
-    container(12, 'documents-database-1', PINNED_IMAGE, { status: 'Up 2 days', ports: [5432], stack: 'documents', service: 'database', networks: ['documents_default'] }),
-    container(13, 'documents-scanner-1', 'ghcr.io/mars-example/scanner:3', { state: 'restarting', status: 'Restarting (1) 25 seconds ago', stack: 'documents', service: 'scanner' }),
+    container(6, 'jellyfin', 'jellyfin/jellyfin:10.11', { runs: 'jellyfin of last week', status: 'Up 3 days', ports: [8096, 8920], stack: 'media', service: 'jellyfin', networks: ['marineris-apps', 'media_default'], routable: true }),
+    container(9, 'jellyseerr', 'fallenbagel/jellyseerr:2', { status: 'Up 3 days', ports: [5055], stack: 'media', service: 'jellyseerr', networks: ['media_default'] }),
+    container(7, 'uptime-kuma', 'louislam/uptime-kuma:2', { health: 'healthy', status: 'Up 3 days (healthy)', ports: [3001], stack: 'monitoring', service: 'uptime-kuma', networks: ['marineris-apps', 'monitoring_default'], routable: true }),
+    container(17, 'devices-probe-1', 'ghcr.io/mars-example/lan-probe:1', { stack: 'devices', service: 'probe', networks: ['devices_default'] }),
+    container(18, 'devices-probe-2', 'ghcr.io/mars-example/lan-probe:1', { stack: 'devices', service: 'probe', networks: ['devices_default'] }),
+    container(10, 'backup-restic-1', 'mazzolino/restic:1.8', { status: 'Up 3 days', stack: 'backup', service: 'restic', networks: ['backup_default'] }),
+    container(11, 'documents-paperless-1', 'ghcr.io/paperless-ngx/paperless-ngx:2.20', { health: 'healthy', status: 'Up 4 hours (healthy)', created: RETURNED, ports: [8000], stack: 'documents', service: 'paperless', networks: ['documents_default'] }),
+    container(12, 'documents-database-1', PINNED_IMAGE, { status: 'Up 3 days', ports: [5432], stack: 'documents', service: 'database', networks: ['documents_default'] }),
+    container(13, 'documents-scanner-1', 'ghcr.io/mars-example/scanner:3', { state: 'restarting', status: 'Restarting (1) 25 seconds ago', created: RETURNED, stack: 'documents', service: 'scanner' }),
     // Made outside Marineris: by hand on the server's network, and by a Compose
     // project with two containers for one service.
-    container(14, 'home-assistant', 'ghcr.io/home-assistant/home-assistant:2026.12', { status: 'Up 2 days', network_mode: 'host' }),
-    container(15, 'photos-worker-1', 'ghcr.io/mars-example/photos:5', { status: 'Up 2 days', stack: 'photos', service: 'worker', networks: ['photos_default'] }),
-    container(16, 'photos-worker-2', 'ghcr.io/mars-example/photos:5', { status: 'Up 2 days', stack: 'photos', service: 'worker', networks: ['photos_default'] }),
+    container(14, 'home-assistant', 'ghcr.io/home-assistant/home-assistant:2026.12', { status: 'Up 3 days', network_mode: 'host' }),
+    container(15, 'photos-worker-1', 'ghcr.io/mars-example/photos:5', { status: 'Up 3 days', stack: 'photos', service: 'worker', networks: ['photos_default'] }),
+    container(16, 'photos-worker-2', 'ghcr.io/mars-example/photos:5', { status: 'Up 3 days', stack: 'photos', service: 'worker', networks: ['photos_default'] }),
     container(8, 'whoami', 'traefik/whoami:v1.11', { state: 'exited', status: 'Exited (0) 5 hours ago', ports: [80], networks: ['marineris-apps'], routable: true }),
   ];
   // Group ids as the server gives them (admins and proxy-admins first).
@@ -199,14 +202,21 @@ export function seed() {
     // Ran until then: a service removed from its stack, one that restarts in a loop,
     // and a container that stopped.
     before: [{ stack: 'media', name: 'plex', until: now - PLEX_GONE * 60000 }, { stack: 'documents', name: 'scanner', until: now - LOOPS * 60000 }, { stack: '', name: 'whoami', until: now - 5 * 3600000 }],
+    // Those that started again since they were created.
+    restarted: { marineris: now - 38 * 60000 },
     stacks: [
       {
         name: 'media', acceptances: [], created_at: ago(155000), updated_at: ago(PLEX_GONE + 1), deployed_at: ago(PLEX_GONE), env: 'TZ=Europe/Paris\n',
-        compose: '# Films and series, and a request page for the family.\nservices:\n  jellyfin:\n    image: jellyfin/jellyfin:10.11\n    container_name: jellyfin\n    restart: unless-stopped\n    mem_limit: 1g\n    environment:\n      TZ: ${TZ}\n      JELLYFIN_PublishedServerUrl: "https://media.mars.example"\n    volumes:\n      - config:/config\n      - /srv/media:/media:ro\n    networks:\n      - default\n      - apps\n    labels:\n      io.marineris.main: "true"\n  jellyseerr:\n    image: fallenbagel/jellyseerr:2\n    container_name: jellyseerr\n    restart: unless-stopped\n    environment:\n      TZ: ${TZ}\n      LOG_LEVEL: info\n    volumes:\n      - requests:/app/config\nvolumes:\n  config: {}\n  requests: {}\nnetworks:\n  apps:\n    external: true\n    name: marineris-apps\n',
+        compose: '# Films and series, and a request page for the family.\nservices:\n  jellyfin:\n    image: jellyfin/jellyfin:10.11\n    container_name: jellyfin\n    restart: unless-stopped\n    mem_limit: 1g\n    environment:\n      TZ: ${TZ}\n      JELLYFIN_PublishedServerUrl: "https://media.mars.example"\n    volumes:\n      - config:/config\n      - /srv/media:/media:ro\n    networks:\n      - default\n      - apps\n    labels:\n      io.marineris.main: "true"\n  jellyseerr:\n    image: fallenbagel/jellyseerr:2\n    container_name: jellyseerr\n    restart: unless-stopped\n    environment:\n      TZ: ${TZ}\n      LOG_LEVEL: debug\n    volumes:\n      - requests:/app/config\nvolumes:\n  config: {}\n  requests: {}\nnetworks:\n  apps:\n    external: true\n    name: marineris-apps\n',
       },
       {
         name: 'monitoring', acceptances: [], created_at: ago(142500), updated_at: ago(142500), deployed_at: ago(142000), env: '',
         compose: 'services:\n  uptime-kuma:\n    image: louislam/uptime-kuma:2\n    container_name: uptime-kuma\n    restart: unless-stopped\n    mem_limit: 512m\n    volumes:\n      - data:/app/data\n    networks:\n      - default\n      - apps\nvolumes:\n  data: {}\nnetworks:\n  apps:\n    external: true\n    name: marineris-apps\n',
+      },
+      {
+        // A service with two containers, which write a lot.
+        name: 'devices', acceptances: [], created_at: ago(142100), updated_at: ago(142100), deployed_at: ago(142100), env: '',
+        compose: '# Which devices of the home answer. Each container asks half of them.\nservices:\n  probe:\n    image: ghcr.io/mars-example/lan-probe:1\n    restart: unless-stopped\n    deploy:\n      replicas: 2\n    environment:\n      LOG_LEVEL: debug\n',
       },
       {
         // Deployed, and refused as it is: volumes_from. The Automatic updates skip it.
@@ -214,12 +224,12 @@ export function seed() {
         compose: '# Saves the data of Jellyfin every night.\nservices:\n  restic:\n    image: mazzolino/restic:1.8\n    restart: unless-stopped\n    environment:\n      BACKUP_CRON: "0 30 3 * * *"\n    volumes:\n      - repository:/mnt/restic\n    volumes_from:\n      - container:jellyfin:ro\nvolumes:\n  repository: {}\n',
       },
       {
-        // An image pinned by digest, and a private one whose service shares the
+        // An image pinned by digest, whose log is not kept, and a private one whose service shares the
         // network of the first. The Automatic update of last night failed.
         name: 'documents', acceptances: [], automatic: { paperless: false }, update: FAILED_UPDATE, automatic_failure: FAILED_UPDATE,
         remembered: { paperless: { image: 'ghcr.io/paperless-ngx/paperless-ngx:2.20', left: { runs: 'paperless of yesterday', why: 'update_failed' } } },
         created_at: ago(135000), updated_at: ago(135000), deployed_at: ago(134500), env: '',
-        compose: `# Scanned papers, sorted and searchable.\nservices:\n  paperless:\n    image: ghcr.io/paperless-ngx/paperless-ngx:2.20\n    restart: unless-stopped\n    depends_on: [database]\n    volumes:\n      - papers:/usr/src/paperless/media\n  database:\n    image: ${PINNED_IMAGE}\n    restart: unless-stopped\n    volumes:\n      - database:/var/lib/postgresql\n  scanner:\n    image: ghcr.io/mars-example/scanner:3\n    restart: unless-stopped\n    network_mode: service:paperless\nvolumes:\n  papers: {}\n  database: {}\n`,
+        compose: `# Scanned papers, sorted and searchable.\nservices:\n  paperless:\n    image: ghcr.io/paperless-ngx/paperless-ngx:2.20\n    restart: unless-stopped\n    depends_on: [database]\n    volumes:\n      - papers:/usr/src/paperless/media\n  database:\n    image: ${PINNED_IMAGE}\n    restart: unless-stopped\n    # A log could quote what the papers say: none is kept.\n    logging:\n      driver: none\n    volumes:\n      - database:/var/lib/postgresql\n  scanner:\n    image: ghcr.io/mars-example/scanner:3\n    restart: unless-stopped\n    network_mode: service:paperless\nvolumes:\n  papers: {}\n  database: {}\n`,
       },
       {
         // Waits for the Owner: its USB stick comes from .env.
@@ -242,6 +252,7 @@ export function seed() {
         'fallenbagel/jellyseerr:2': { digest: 'fallenbagel/jellyseerr:2 today', at: ago(300) },
         'ghcr.io/paperless-ngx/paperless-ngx:2.20': { digest: 'paperless of yesterday', at: ago(300) },
         'ghcr.io/mars-example/scanner:3': { reason: 'sign_in_required', at: ago(300) },
+        'ghcr.io/mars-example/lan-probe:1': { digest: 'ghcr.io/mars-example/lan-probe:1 today', at: ago(300) },
         'mazzolino/restic:1.8': { digest: 'mazzolino/restic:1.8 today', failure: 'timeout', at: ago(3180) },
         // Not checked yet: louislam/uptime-kuma:2.
       },
@@ -268,6 +279,7 @@ export function seed() {
       { id: id(130), name: 'media_default', driver: 'bridge', scope: 'local', internal: false, stack: 'media' },
       { id: id(132), name: 'backup_default', driver: 'bridge', scope: 'local', internal: false, stack: 'backup' },
       { id: id(133), name: 'documents_default', driver: 'bridge', scope: 'local', internal: false, stack: 'documents' },
+      { id: id(134), name: 'devices_default', driver: 'bridge', scope: 'local', internal: false, stack: 'devices' },
       { id: id(131), name: 'monitoring_default', driver: 'bridge', scope: 'local', internal: false, stack: 'monitoring' },
     ],
     configs: { caddy: configs.caddy, authelia: configs.authelia },
@@ -302,6 +314,7 @@ export function seed() {
       ['stack.deploy', 'documents', '', 134500],
       ['stack.deploy', 'backup', '', 141250],
       ['stack.deploy', 'monitoring', '', 142000],
+      ['stack.deploy', 'devices', '', 142100],
       ['route.create', 'jellyfin', 'media.mars.example', 145000],
       ['stack.deploy', 'media', '', 147500],
       ['dns_profile.test', 'OVH personal / mars.example', '', 149500],

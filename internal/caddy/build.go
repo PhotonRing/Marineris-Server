@@ -565,6 +565,9 @@ func hostRoute(hosts []string, prefix string, chain []obj) obj {
 //
 // The identity headers are always deleted from the client request first, so
 // a client can never inject its own Remote-User.
+//
+// Authelia takes 4 KB of headers and answers 431 past that: where a live log is, a
+// position per container, is not for it.
 func forwardAuth(authelia string) obj {
 	var copyRoutes []obj
 	copyRoutes = append(copyRoutes, obj{"handle": []obj{dropIdentity()}})
@@ -579,10 +582,13 @@ func forwardAuth(authelia string) obj {
 		"handler":   "reverse_proxy",
 		"upstreams": []obj{{"dial": authelia}},
 		"rewrite":   obj{"method": "GET", "uri": "/api/authz/forward-auth"},
-		"headers": obj{"request": obj{"set": obj{
-			"X-Forwarded-Method": []string{"{http.request.method}"},
-			"X-Forwarded-Uri":    []string{"{http.request.uri}"},
-		}}},
+		"headers": obj{"request": obj{
+			"set": obj{
+				"X-Forwarded-Method": []string{"{http.request.method}"},
+				"X-Forwarded-Uri":    []string{"{http.request.uri}"},
+			},
+			"delete": []string{"Last-Event-ID"},
+		}},
 		"handle_response": []obj{{
 			"match":  obj{"status_code": []int{2}},
 			"routes": copyRoutes,

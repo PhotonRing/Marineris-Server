@@ -3,8 +3,9 @@ import { failuresOnThePage, oldComposeOnThePage } from './crowdsec-health.js';
 import { alertHistoryByPage, alertSettingsOnThePage, bellOnEveryPage, heartbeatOnThePage, openAlertsOnThePage } from './alerts.js';
 import { eachPartLoadsByItself } from './status-parts.js';
 import { updatesNeedTheNewCompose } from './updates-old-compose.js';
-import { updateResults, updateThroughSilence } from './updates-states.js';
+import { open as openStack, service, updateResults, updateThroughSilence } from './updates-states.js';
 import { searchesOnThePage } from './crowdsec-search.js';
+import { answersWhileItWrites, coloursOfALine, downloadsALog, noPlaceLeft, oneOfSeveralContainers, refusedInTheMiddle, takesUpAgain } from './live-logs.js';
 import { PASSWORD, noUpdates, setupToken, totp, watchConsole } from './helpers.js';
 import { otherDisks } from './other-disks.js';
 import { portalInFront, visitorsWithoutAuthelia } from './visitors.js';
@@ -540,6 +541,47 @@ test("without Authelia in front, the Visitors' Hub leads to Marineris's own sign
 test('a session that ends at the portal leads to the sign-in, then to the same page', async ({ page }) => {
   await login(page);
   await portalInFront(page);
+});
+
+test('a live log that is cut says so, and goes on from its last line', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page);
+  await takesUpAgain(page);
+  expect(problems).toEqual([]);
+});
+
+test('a service with several containers shows the logs of all, or of one', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page);
+  const worker = service('worker');
+  worker.containers.push({ ...worker.containers[0], id: 'worker-2', name: 'media-worker-2' });
+  await oneOfSeveralContainers(page, (address) => openStack(page, () => ({ services: [service('app'), worker] }), address));
+  expect(problems).toEqual([]);
+});
+
+test('the colours of a live log are readable in both themes, and what it says is only text', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page);
+  await coloursOfALine(page);
+  expect(problems).toEqual([]);
+});
+
+test('a live log that is refused in the middle says why, and asks for nothing more', async ({ page }) => {
+  await login(page);
+  await refusedInTheMiddle(page);
+});
+
+test('the page answers while a container writes without end', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page);
+  await answersWhileItWrites(page);
+  expect(problems).toEqual([]);
+});
+
+test('a live log past the most there can be says to close a tab', async ({ page }) => {
+  await login(page);
+  await noPlaceLeft(page);
+  await downloadsALog(page);
 });
 
 test('session cookie is hardened', async ({ page, context }) => {

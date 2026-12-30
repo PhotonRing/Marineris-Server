@@ -91,7 +91,17 @@ func (s *Sessions) Load(ctx context.Context, r *http.Request) (*store.Session, *
 	if err != nil || len(c.Value) < 32 || len(c.Value) > 128 {
 		return nil, nil, ErrNoSession
 	}
-	se, err := s.store.GetSession(ctx, HashToken(c.Value))
+	return s.load(ctx, HashToken(c.Value))
+}
+
+// Reload is Load for a request that goes on: its session as it is now, which counts as
+// active.
+func (s *Sessions) Reload(ctx context.Context, se *store.Session) (*store.Session, *store.User, error) {
+	return s.load(ctx, se.IDHash)
+}
+
+func (s *Sessions) load(ctx context.Context, idHash string) (*store.Session, *store.User, error) {
+	se, err := s.store.GetSession(ctx, idHash)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, nil, ErrNoSession
 	}

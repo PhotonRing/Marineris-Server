@@ -120,6 +120,9 @@ type fakeDocker struct {
 	autheliaCommand []string
 	// inspectErr fails the inspection of a container.
 	inspectErr error
+	// onInspect, when set, is called at the start of every inspection, which fails
+	// with its error.
+	onInspect func(context.Context) error
 	// crowdsec is CrowdSec's container; a restart changes when it started.
 	crowdsec docker.Detail
 	// actionErr fails the actions on containers.
@@ -136,6 +139,8 @@ type fakeDocker struct {
 	engine *fakeEngine
 	// events is what happens to the containers, as the test says.
 	events *fakeEvents
+	// logs is what the containers write.
+	logs *fakeLogs
 }
 
 func (f *fakeDocker) AppsEndpoint(_ context.Context, ref string) (docker.AppsEndpoint, error) {
@@ -222,6 +227,7 @@ func newFakeDocker() *fakeDocker {
 				Subnets: []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16"), netip.MustParsePrefix("fd42:4110:6713::/64")}},
 		},
 		events:          newFakeEvents(),
+		logs:            newFakeLogs(),
 		valkey:          docker.Container{ID: "vk", Name: "marineris-valkey", Stack: "marineris", Service: "valkey", State: "running", Health: "healthy", System: true, Ports: []int{}, Networks: []string{}},
 		caddyAt:         docker.AppsEndpoint{Joined: true, Aliases: []string{"marineris-caddy", "caddy"}},
 		autheliaCommand: []string{"/bin/sh", "-c", "X_AUTHELIA_CONFIG=/config/configuration.yml,/secrets/oidc.yml"},
@@ -272,9 +278,14 @@ func (f *fakeDocker) List(ctx context.Context) ([]docker.Container, error) {
 		{ID: "def", Name: "media-jellyfin-1", Stack: "media", Service: "jellyfin", State: "running", Health: "healthy", Ports: []int{8096}, Networks: []string{}},
 		{ID: "ghi", Name: "media-helper-1", Stack: "media", Service: "helper", State: "exited", Ports: []int{}, Networks: []string{}},
 		{ID: "jkl", Name: "tools-app-1", Stack: "tools", Service: "app", State: "running", Ports: []int{80}, Networks: []string{}},
-	}, append(f.valkeys(), f.system...)...), append(f.engine.list(), f.counters.list()...)...), nil
+	}, append(f.valkeys(), f.logs.containers(f.system)...)...), append(f.engine.list(), f.counters.list()...)...), nil
 }
-func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, error) {
+func (f *fakeDocker) Inspect(ctx context.Context, ref string) (*docker.Detail, error) {
+	if f.onInspect != nil {
+		if err := f.onInspect(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if f.inspectErr != nil {
 		return nil, f.inspectErr
 	}
@@ -284,10 +295,13 @@ func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, err
 	if d, own, err := f.engine.inspect(ref); own {
 		return d, err
 	}
-	for _, c := range f.system {
+	for _, c := range f.logs.containers(f.system) {
 		if ref == c.Name || strings.HasPrefix(c.ID, ref) {
-			return &docker.Detail{Container: c}, nil
+			return f.logs.inspected(c), nil
 		}
+	}
+	if f.logs.had(f.system, ref) {
+		return nil, errRemoved
 	}
 	if ref == f.crowdsec.Name {
 		f.mu.Lock()
@@ -302,9 +316,6 @@ func (f *fakeDocker) Inspect(_ context.Context, ref string) (*docker.Detail, err
 	return d, nil
 }
 func (f *fakeDocker) Remove(context.Context, string) error { return nil }
-func (f *fakeDocker) Logs(_ context.Context, ref string, _ int) (string, error) {
-	return "log line of " + ref, nil
-}
 func (f *fakeDocker) ConnectToApps(_ context.Context, ref string) error {
 	f.engine.attach(ref)
 	return nil
@@ -671,6 +682,8 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		Log:          log, Version: "test",
 		UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>ui</html>")) }),
 	})
+	srv.liveTurn = 50 * time.Millisecond                                            // a test that looks at a live log sets its own
+	srv.liveLogs.Limits.Views, srv.liveLogs.Limits.Wait = 1000, 50*time.Millisecond // those of live_logs_limits_test.go set the real ones
 	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, receiver: frc, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out, procDir: procDir, spaces: spaces}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)
@@ -707,20 +720,8 @@ type resp struct {
 	Header http.Header
 }
 
-func (c *client) do(method, path string, body any) resp {
-	c.t.Helper()
-	var rd io.Reader
-	if body != nil {
-		switch b := body.(type) {
-		case string:
-			rd = strings.NewReader(b)
-		case []byte:
-			rd = bytes.NewReader(b)
-		default:
-			j, _ := json.Marshal(b)
-			rd = bytes.NewReader(j)
-		}
-	}
+// request is one that carries what a browser sends by itself.
+func (c *client) request(method, path string, rd io.Reader) *http.Request {
 	req, _ := http.NewRequest(method, c.base+path, rd)
 	if c.origin != "" {
 		req.Header.Set("Origin", c.origin)
@@ -735,6 +736,24 @@ func (c *client) do(method, path string, body any) resp {
 	for k, v := range c.header {
 		req.Header.Set(k, v)
 	}
+	return req
+}
+
+func (c *client) do(method, path string, body any) resp {
+	c.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		switch b := body.(type) {
+		case string:
+			rd = strings.NewReader(b)
+		case []byte:
+			rd = bytes.NewReader(b)
+		default:
+			j, _ := json.Marshal(b)
+			rd = bytes.NewReader(j)
+		}
+	}
+	req := c.request(method, path, rd)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		c.t.Fatal(err)

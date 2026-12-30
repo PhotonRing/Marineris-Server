@@ -2,7 +2,7 @@
 
 Every 10 seconds, Marineris measures your server and every container on it, and keeps the
 history for 90 days. There is nothing to install or to turn on. Only Administrators see
-the measurements.
+the measurements and the logs.
 
 - [Where to look](#where-to-look)
 - [Alerts: what opens each one, and what to do](#alerts-what-opens-each-one-and-what-to-do)
@@ -11,6 +11,7 @@ the measurements.
 - [Alerts sent to webhooks](#alerts-sent-to-webhooks) (ntfy, Gotify, Discord or your own program)
 - [Reminders, and messages that do not get through](#reminders-and-messages-that-do-not-get-through)
 - [Heartbeat: when the whole server is down](#heartbeat-when-the-whole-server-is-down)
+- [Reading the logs of your apps](#reading-the-logs-of-your-apps): live, their limits, what Docker keeps
 - [What is measured, and how to read it](#what-is-measured-and-how-to-read-it)
 - [How long it is kept](#how-long-it-is-kept)
 - [What it costs](#what-it-costs)
@@ -31,9 +32,10 @@ the measurements.
   has a mark, in the list of stacks and on its page, which leads there. The **Settings**
   tab chooses [what opens an Alert](#choosing-what-opens-an-alert).
 - **The page of a stack**: what the whole stack uses now, under its name, and a **Metrics**
-  tab with the graphs of each service.
+  tab with the graphs of each service. The [logs](#reading-the-logs-of-your-apps) are there too.
 - **Containers**: a **Metrics** button on every container. For one that is in a stack, it
-  opens the tab above. The others, Marineris's own included, show their graphs there.
+  opens the tab above. The others, Marineris's own included, show their graphs there. The
+  **Logs** button shows the log of the container.
 - **The bell**, at the top of every page: how many Alerts are open. It is red, and rings,
   when one of them is critical. It opens the **Alerts** page.
 
@@ -56,9 +58,9 @@ sees the same ones, and each one leads to the page where you can act. Alerts als
 
 | Alert | Opens | Level | What to do |
 |---|---|---|---|
-| **Service stopped** | Two minutes after a service ended by itself, with an exit code other than 0 | critical | Read its logs on the page of its stack, correct the cause, then start it |
-| **Service restarting in a loop** | When a service ended three times within ten minutes without being asked to | critical | Read its logs. Stop it while you look for the cause, if you need to |
-| **Service unhealthy** | When the health check of a service has failed for two minutes | warning | Read its logs: it runs, but says itself that it does not work |
+| **Service stopped** | Two minutes after a service ended by itself, with an exit code other than 0 | critical | Read [its logs](#reading-the-logs-of-your-apps), correct the cause, then start it |
+| **Service restarting in a loop** | When a service ended three times within ten minutes without being asked to | critical | Read [its logs](#reading-the-logs-of-your-apps). Stop it while you look for the cause, if you need to |
+| **Service unhealthy** | When the health check of a service has failed for two minutes | warning | Read [its logs](#reading-the-logs-of-your-apps): it runs, but says itself that it does not work |
 | **Disk nearly full** | At once, from 90 % on | warning, critical from 95 % | Delete what you no longer need. **Volumes & networks** shows the volumes; `sudo docker system df` says what the images take |
 | **Memory nearly full** | When the average over ten minutes is above 95 % | warning | Look on the Status dashboard for the services that use the most. Stop one, or give it a memory limit |
 | **Certificate renewal late** | When less than a sixth of its lifetime is left, looked at every hour. Caddy should have renewed it long before | warning, critical in its last seven days | [Certificate problems](runbooks/certificates.md) |
@@ -67,6 +69,10 @@ sees the same ones, and each one leads to the page where you can act. Alerts als
 | **DNS profile test failed** | When the last test of a profile failed | warning | Correct the profile in **DNS profiles**, then choose **Test** |
 | **Automatic update failed** | At once | warning | [Updates of your apps](updates.md). Close it by hand, or update the stack |
 | **Sending fails** | When every message to a Destination has failed for an hour | warning | [Below](#reminders-and-messages-that-do-not-get-through) |
+
+The three Alerts about a service have a **Logs** link, straight to its
+[log](#reading-the-logs-of-your-apps): on the page of its stack, or in the **Containers** page for a container that Marineris
+does not manage. There is none once the container is gone: its log went with it.
 
 "At once" means at the next check: there is one every ten seconds. The thresholds are those of a
 new installation: [you choose them](#choosing-what-opens-an-alert). In the settings, the three Alerts
@@ -313,6 +319,126 @@ outside service is the one that warns. The calls also stop when Marineris runs b
 finished checking the server for two minutes. They go on while Docker is down, which has its
 own Alert.
 
+## Reading the logs of your apps
+
+What a container writes appears by itself, as it writes it. Only Administrators read the logs,
+and those of Caddy and Authelia are for the Owner and Proxy & SSO Administrators: they may quote
+an Override.
+
+### Where they are
+
+| To read | Open |
+|---|---|
+| **A service** | Its stack, the service, then the **Logs** tab. If it has several containers, their lines are merged, with the name of the container in front; the list above chooses one of them |
+| **A whole stack** | Its stack, then **Logs · all services** in the list on the left. The lines are merged by time, with the name of the service in front |
+| **One container**, also one that Marineris did not make | **Containers** → **Logs** |
+| **The cause of an Alert** | The **Logs** link of the Alert, when it is about a service |
+
+Each of them has an address of its own: you can reload it or bookmark it.
+
+### Reading
+
+The word above the log says how it goes: **Live**, **Paused**, **Reconnecting** (the lines stay,
+and it tries again by itself) or **Stopped** (no container runs; it goes on when one starts).
+
+- **The last 500 lines** come first. **Load earlier lines** goes back to 2,000, then 5,000, the
+  most a page keeps. Very long lines make it fewer. To go further back, download the log.
+- **Scroll up** to read in peace: lines still arrive, and a button says how many are new and
+  leads back to the end. **Pause** freezes the screen until **Resume**.
+- **Filter** keeps the lines that hold a text, in capitals or not, among those loaded. It says
+  how many, such as "12 of 500 lines". It also looks at the name in front of the lines, when
+  there is one.
+- **Time** shows the time of each line, in your own time zone; point at it for the date.
+  **Wrap** folds the long lines. Your browser remembers both.
+- **A red "!"** marks a line of the error output. Many apps write ordinary messages there too.
+- **The colours of the app** are shown when they are among the 16 basic ones of a terminal.
+- **A stop, a start or a replacement** leaves the lines in place and adds a mark with its time.
+  The view goes on with the new container, so you can watch a deployment or an Update from there.
+- **A hidden tab** stops reading, and catches up when you come back to it.
+
+When lines are missing, the log says so where they would be: "1,200 lines skipped", or "Lines are
+missing here" when nobody knows how many. For one container, it points to the download of the whole
+log, which has what Docker still keeps of them. That happens:
+
+- when the containers of a view write more than about 1,000 lines, or 640 KB, a second for more than
+  a moment. The newest are shown, and the containers are never slowed down;
+- after a long absence, when more than 5,000 lines were written meanwhile;
+- when you stay higher up, or in Pause, while thousands of lines arrive.
+
+A line of more than 16 KB is cut on the screen. The download of the whole log has these lines whole, and those that were skipped.
+
+### What Docker keeps
+
+Marineris stores no log: it shows what Docker still has.
+
+- **The log goes with its container.** After an Update, "Recreate" or a changed Compose file, the
+  container is a new one. The lines of the former one stay on your screen, and are gone once you
+  leave: save them before, with **Download the lines shown here**. A restart keeps the log.
+- **A log can fill the disk.** Unless told otherwise, Docker usually keeps everything a container
+  writes, without a limit. Set one in the Compose file, for each service:
+
+  ```yaml
+  services:
+    app:
+      image: example/app
+      logging:
+        driver: json-file
+        options:
+          max-size: "10m"
+          max-file: "3"
+  ```
+
+  Docker then keeps 30 MB at most, and drops the oldest. Saving the file is not enough: the
+  service needs a new container, which **Apply changes** makes, and its log so far goes.
+- **For every container made from now on**, whatever its Compose file, set the same in
+  `/etc/docker/daemon.json` on the server, then restart Docker, which can stop your apps for a
+  moment:
+
+  ```json
+  {
+    "log-driver": "json-file",
+    "log-opts": { "max-size": "10m", "max-file": "3" }
+  }
+  ```
+
+- **With the logging driver `none`**, there is nothing to read, and the page says so.
+- **The files an app writes by itself**, in its container or its volumes, are not in this log.
+
+Marineris's own containers already have a limit: 50 MB each.
+
+### Downloading a log
+
+- **Download the whole log**, for one container: all that Docker keeps, whatever its size. Each
+  line begins with its time in UTC, and has no colour.
+- **Download the lines shown here**, for a stack, several containers or one that was replaced:
+  the lines loaded in the page, those that the filter hides included.
+
+**A log may contain secrets**, such as a password or a token that an app wrote. Marineris hides
+none of them: read the file before you share it.
+
+A download that is cut is shown as failed by your browser: start it again. It is cut when you sign
+out or lose the right to read the log, within a few minutes at most, and when your browser takes
+nothing for one minute: do not pause it. A very slow connection may have the same effect.
+
+### Limits
+
+| | At most | Past it |
+|---|---|---|
+| Logs open at once, for each Administrator | 10. A hidden tab does not count | The page asks you to close a tab |
+| Containers whose logs are read at once, for the whole server | 100. One that two people read counts twice, and a stopped one counts too | The log is not opened: close a tab that shows one, or open one service instead of the whole stack. A container that starts later is named in the log as not shown, and comes within a minute once there is room |
+| Downloads of whole logs at once, for the whole server | 3. Each one also counts as an open log of one container | The page asks you to try again once one is over |
+
+After such a message, open the log again: it does not come back by itself.
+
+**What 100 containers stand for.** Marineris reads the logs through a small component, the socket
+proxy (`marineris-socket-proxy`), whose memory is limited on purpose. A hundred containers that
+each write 400 lines a second take less than half of it. It gives way when about a hundred
+containers all write **as fast as they can**, such as apps stuck in a loop of errors, and someone
+has the logs of all of them open at once; it once did with 70. Docker then starts it again by itself. Your apps are not touched, but for
+a moment Marineris cannot reach Docker: the logs say "Reconnecting" then go on, lines can be
+missing, and the downloads under way fail. If it happens, open the log of one service instead of
+the whole stack, and stop the containers that write without end.
+
 ## What is measured, and how to read it
 
 | Figure | Of the server | Of a service or a container |
@@ -458,4 +584,6 @@ The history of a disk comes back if you add it again under the same name within 
 | The history starts again from nothing | The file was damaged, or was made by a version of Marineris with another format, also when you go back to an older version. The former one is kept as `measurements.db.old`, one at most: you can delete it. If there is none, look at the clock (next line) |
 | The history disappeared after a change of the clock | A clock set far ahead makes everything look too old, and Marineris deletes it. It cannot come back. Set the clock right: the history starts again |
 | New figures are missing, on every graph | The file cannot be written, often because the disk is full. The log of Marineris says so once: `sudo docker logs marineris`. The measurements start again by themselves once there is room |
-| You stay signed in while the page is open | The Status dashboard asks for new figures by itself, which counts as activity, as the widgets of the Hub do. Your session does not end after its usual time without activity. Close the page, or log out, when you leave |
+| A log stays empty | The app writes nothing there: some write to files of their own instead ([what Docker keeps](#what-docker-keeps)) |
+| "Lines are missing here", "skipped", or a log that is refused | [Reading](#reading) says why lines are missing, [Limits](#limits) how many logs can be open |
+| You stay signed in while the page is open | The Status dashboard asks for new figures by itself, which counts as activity, as a live log and the widgets of the Hub do. Your session does not end after its usual time without activity. Close the page, or log out, when you leave |

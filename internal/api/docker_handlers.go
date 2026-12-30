@@ -68,6 +68,20 @@ func (s *Server) logMayQuoteOverride(c docker.Container) bool {
 		c.System && (c.Service == configmgr.Caddy || c.Service == configmgr.Authelia)
 }
 
+// mayReadLog refuses, and audits, the reading of a log this User may not read.
+// c is the container Docker found: a name, an ID or the start of one all lead here.
+func (s *Server) mayReadLog(r *http.Request, rc *reqCtx, route string, c docker.Container) error {
+	if !s.logMayQuoteOverride(c) {
+		return nil
+	}
+	if allowed, err := s.seesOverrides(r.Context(), rc); err != nil || allowed {
+		return err
+	}
+	s.audit(r, rc, errNotAllowed.Code, route, false, c.Name)
+	return &Error{Status: http.StatusForbidden, Code: errNotAllowed.Code,
+		Message: "the logs of Caddy and Authelia may quote an Override: only the Owner and Proxy & SSO Administrators read them"}
+}
+
 func (s *Server) handleContainerGet(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	if err := s.requireDocker(); err != nil {
 		return err
@@ -81,37 +95,6 @@ func (s *Server) handleContainerGet(w http.ResponseWriter, r *http.Request, rc *
 		return dockerErr(err)
 	}
 	return ok(w, d)
-}
-
-func (s *Server) handleContainerLogs(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	if err := s.requireDocker(); err != nil {
-		return err
-	}
-	ref, err := containerRef(r)
-	if err != nil {
-		return err
-	}
-	// Docker takes a name, an ID or the start of one: decide on the container
-	// it finds, and read that one.
-	c, err := s.Docker.Inspect(r.Context(), ref)
-	if err != nil {
-		return dockerErr(err)
-	}
-	if s.logMayQuoteOverride(c.Container) {
-		if allowed, err := s.seesOverrides(r.Context(), rc); err != nil {
-			return err
-		} else if !allowed {
-			s.audit(r, rc, errNotAllowed.Code, "GET /api/containers/{id}/logs", false, c.Name)
-			return &Error{Status: http.StatusForbidden, Code: errNotAllowed.Code,
-				Message: "the logs of Caddy and Authelia may quote an Override: only the Owner and Proxy & SSO Administrators read them"}
-		}
-	}
-	tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))
-	logs, err := s.Docker.Logs(r.Context(), c.ID, tail)
-	if err != nil {
-		return dockerErr(err)
-	}
-	return ok(w, map[string]string{"logs": logs})
 }
 
 // changingContainer is changingStack for the stack a container belongs to, if
