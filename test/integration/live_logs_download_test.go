@@ -120,7 +120,7 @@ func logsAreDownloaded(t *testing.T, a *api, secret string) {
 			pace(i)
 		}
 		if _, err := in.ReadByte(); err != io.EOF {
-			return size, fmt.Errorf("after the last line: %v", err)
+			return size, fmt.Errorf("after the last line: %w", err)
 		}
 		return size, nil
 	}
