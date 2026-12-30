@@ -29,7 +29,8 @@ import (
 //	end      {}: the turn is over, ask again at once
 //
 // The id of an event is the livelogs.Event.Position, which the browser sends back
-// in Last-Event-ID. An answer that stops without "end" was cut: Marineris shut
+// in Last-Event-ID. "end" also comes early, when a container that this User may not
+// read joins the view: the next turn is the refusal. An answer that stops without "end" was cut: Marineris shut
 // down, or Docker or the connection failed.
 
 // lastWords is how long a browser that reads slowly has to take what was being
@@ -155,6 +156,12 @@ func (s *Server) sendLiveLog(w http.ResponseWriter, r *http.Request, v livelogs.
 		return err
 	case timeUp.Load() && s.liveCtx.Err() == nil:
 		_ = send(livelogs.Event{Kind: "end", Data: struct{}{}, Position: position})
+	default:
+		// A container that joined may not be read (MayRead): the next turn is refused,
+		// and says why.
+		if refusal := (*Error)(nil); errors.As(err, &refusal) {
+			_ = send(livelogs.Event{Kind: "end", Data: struct{}{}, Position: position})
+		}
 	}
 	return nil
 }

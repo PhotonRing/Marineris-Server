@@ -407,7 +407,9 @@ func TestAStackGoesOnWhenOneOfItsContainersStops(t *testing.T) {
 	live.texts(1)
 	e.docker.logs.waitFollowed(4)
 	e.docker.logs.set(idOf(shopDB), func(l *fakeLog) { l.ended = noon })
-	e.docker.logs.waitFollowed(3)
+	if got, _ := live.next(); got.Event != "marker" || !strings.Contains(got.Data, `"what":"stopped","container":"shop-db-1"`) || strings.Contains(got.Data, "nothing_runs") {
+		t.Errorf("%+v", got)
+	}
 	e.docker.logs.writes(idOf(shopApp), noon.Add(1), "two")
 	if got := live.texts(1); got[0] != "two" {
 		t.Errorf("%q", got)

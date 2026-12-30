@@ -320,7 +320,7 @@ func TestALogThatCannotBeReadIsNoError(t *testing.T) {
 	e, owner, id := liveEnv(t, 300*time.Millisecond)
 	e.docker.logs.set(id, func(l *fakeLog) { l.unreadable = true })
 	live := owner.live(webLog, "")
-	if got, _ := live.next(); got != (liveEvent{"", "marker", `{"what":"unreadable","container":"web-1","service":"web"}`}) {
+	if got, _ := live.next(); got != (liveEvent{"abababababab:0:0", "marker", `{"what":"unreadable","container":"web-1","service":"web"}`}) {
 		t.Errorf("%+v", got)
 	}
 	if kinds := live.rest(); !slices.Equal(kinds, []string{"end"}) {

@@ -239,8 +239,9 @@ func (l *life) asked() bool {
 const held = time.Minute
 
 // Follow follows Docker's events until ctx ends. A stream that breaks is taken up
-// again where it broke: at once if it had held, after a pause otherwise.
-func (t *Tracker) Follow(ctx context.Context, pause time.Duration) {
+// again where it broke: at once if it had held, after a pause otherwise. Each event is
+// also given to others, which must not wait.
+func (t *Tracker) Follow(ctx context.Context, pause time.Duration, others func(docker.Event)) {
 	var since time.Time
 	failing := false
 	for {
@@ -248,6 +249,7 @@ func (t *Tracker) Follow(ctx context.Context, pause time.Duration) {
 		err := t.docker.Events(ctx, since, func(e docker.Event) {
 			since = e.At
 			t.happened(e)
+			others(e)
 		})
 		if ctx.Err() != nil {
 			return

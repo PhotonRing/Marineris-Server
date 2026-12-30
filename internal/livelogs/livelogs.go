@@ -39,10 +39,16 @@ type Docker interface {
 }
 
 // Logs gives the live logs.
-type Logs struct{ docker Docker }
+type Logs struct {
+	docker Docker
 
-// New returns the live logs of a Docker.
-func New(d Docker) *Logs { return &Logs{docker: d} }
+	mu sync.Mutex
+	// views are those being followed, by the events they are given.
+	views map[chan docker.Event]View
+}
+
+// New returns the live logs of a Docker, whose events are to be given to Happened.
+func New(d Docker) *Logs { return &Logs{docker: d, views: map[chan docker.Event]View{}} }
 
 // View is what someone looks at: a container, or all those of a stack or of one of
 // its services.
@@ -58,8 +64,9 @@ type View struct {
 	// goes on from; "" for a new one. One that cannot be read counts as "".
 	From string
 	// MayRead returns why a container may not be read: Follow then returns that
-	// error, and nothing of the others is read. It is asked for each container, and
-	// given the one Docker finds, whatever Container is.
+	// error, and nothing of the others is read. It is asked for each container, those
+	// that join the view later included, and given the one Docker finds, whatever
+	// Container is.
 	MayRead func(ctx context.Context, c docker.Container) error
 }
 
@@ -94,15 +101,17 @@ type Line struct {
 // What a Marker says.
 const (
 	MarkerStopped    = "stopped"
+	MarkerStarted    = "started"    // for the first time in this view, or again
+	MarkerReplaced   = "replaced"   // the container is new, and takes the place of another
 	MarkerUnreadable = "unreadable" // Docker keeps no log it can give back
-	MarkerAbsent     = "absent"     // the service, or the stack, has no container
+	MarkerAbsent     = "absent"     // the service, or the stack, has no container, or the container is gone
 )
 
 // Marker is what happened to a container, or to its log. A view that goes on from
 // another one says again what still holds, with the same time.
 type Marker struct {
 	What      string `json:"what"`
-	Container string `json:"container,omitempty"` // "" when absent
+	Container string `json:"container,omitempty"` // "" for a service or a stack that has none
 	Service   string `json:"service,omitempty"`
 	// At is when it happened, if it is known.
 	At time.Time `json:"at,omitzero"`
@@ -120,14 +129,18 @@ type Skipped struct {
 // Follow gives the events of a view to send, one after the other, until ctx ends,
 // send fails or Docker does: it always returns an error. First what is written
 // already, sorted by time: its first event has lines, or none for an empty log,
-// unless a marker says that there is nothing to read. Then each new line. What was
-// read when ctx ends is still sent.
+// unless a marker says that there is nothing to read. Then each new line, also of
+// the containers that start later. What was read when ctx ends is still sent.
 //
 // An error before the first event is about the view itself: a container that is
-// not there, or that may not be read.
+// not there, or that may not be read. Once the view goes on from another one, a
+// container that is gone is waited for.
 func (l *Logs) Follow(ctx context.Context, v View, send func(Event) error) error {
+	events, leave := l.watch(v) // before the list: what comes after it is not missed
+	defer leave()
+	from := readPosition(v.From)
 	containers, err := l.containers(ctx, v)
-	if err != nil {
+	if err != nil && (len(from) == 0 || !cerrdefs.IsNotFound(err)) {
 		return err
 	}
 	for _, c := range containers {
@@ -137,18 +150,20 @@ func (l *Logs) Follow(ctx context.Context, v View, send func(Event) error) error
 	}
 	reading, stop := context.WithCancel(ctx)
 	defer stop()
-	t := &turn{docker: l.docker, view: v, send: send, at: position{}, nothingRuns: !slices.ContainsFunc(containers, runs)}
-	followed, err := t.past(reading, containers)
-	if err != nil {
+	t := &turn{docker: l.docker, view: v, send: send, at: position{}, members: map[string]*member{}, from: make(chan found, groupLines)}
+	if err := t.past(reading, containers, from); err != nil {
 		return err
 	}
-	return t.follow(reading, followed)
+	return t.follow(reading, events)
 }
 
 // runs tells whether a container writes, or will: one that restarts in a loop does.
 func runs(c *docker.Detail) bool {
-	return c.State != "exited" && c.State != "dead" && c.State != "created"
+	return !slices.Contains([]string{"exited", "dead", "created", "removing"}, c.State)
 }
+
+// restarts tells whether a container stopped, and waits for Docker to start it.
+func restarts(c *docker.Detail) bool { return c.State == "restarting" }
 
 // containers finds those of a view, by name. There may be none in a stack.
 func (l *Logs) containers(ctx context.Context, v View) ([]*docker.Detail, error) {
@@ -206,8 +221,17 @@ type turn struct {
 	view   View
 	send   func(Event) error
 	// at is where the view is, once it has all that was sent.
-	at          position
-	nothingRuns bool
+	at position
+	// lines were read, and are not sent yet.
+	lines []Line
+	// from is what the readers give.
+	from chan found
+
+	// members are the containers of the view, by ID (passage.go). lost are the
+	// places of those that are gone, and later the IDs of those that started, to be
+	// looked at once the log of the one they replace is read.
+	members     map[string]*member
+	lost, later []string
 }
 
 func (t *turn) sends(kind string, data any) error {
@@ -221,16 +245,25 @@ func (t *turn) sendsLines(group []Line) error {
 	return t.sends(KindLines, group)
 }
 
+// flush sends the lines read so far, if any.
+func (t *turn) flush() error {
+	if len(t.lines) == 0 {
+		return nil
+	}
+	group := t.lines
+	t.lines = nil
+	return t.sendsLines(group)
+}
+
 func (t *turn) passes(id string, line Line) { t.at[id] = t.at[id].after(line.At) }
 
-// past sends what the containers wrote until now, and gives those to follow: their
-// log can be read.
-func (t *turn) past(ctx context.Context, containers []*docker.Detail) (followed []*docker.Detail, err error) {
+// past sends what the containers wrote until now, with a marker where one started,
+// and says which ones do not run. from is where the view goes on from.
+func (t *turn) past(ctx context.Context, containers []*docker.Detail, from position) error {
 	most := t.view.Lines
 	if most <= 0 {
 		most = FirstLines
 	}
-	from := readPosition(t.view.From)
 	goesOn := len(from) > 0
 	if goesOn || most > MostLines {
 		most = MostLines
@@ -241,14 +274,19 @@ func (t *turn) past(ctx context.Context, containers []*docker.Detail) (followed 
 		places[i] = from[shortID(c.ID)]
 	}
 	lines := newNewest(most, slices.Clone(places))
-	opened, holes := make([]bool, len(containers)), make([]bool, len(containers))
-	err = together(ctx, len(containers), func(ctx context.Context, i int) error {
+	opened, gone := make([]bool, len(containers)), make([]bool, len(containers))
+	holes := make([]bool, len(containers))
+	err := together(ctx, len(containers), func(ctx context.Context, i int) error {
 		c := containers[i]
+		if c.State == "created" {
+			return nil // it is new for the view until it starts
+		}
 		log, err := t.docker.PastLog(ctx, c.ID, docker.LogStart{Tail: most, Since: places[i].at})
 		if cerrdefs.IsNotImplemented(err) {
 			return nil
 		}
 		if err != nil {
+			gone[i] = cerrdefs.IsNotFound(err)
 			return t.unlessGone(err)
 		}
 		defer log.Close()
@@ -263,13 +301,27 @@ func (t *turn) past(ctx context.Context, containers []*docker.Detail) (followed 
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 
+	t.loses(from, func(id string) bool {
+		return slices.ContainsFunc(containers, func(c *docker.Detail) bool { return shortID(c.ID) == id && !gone[slices.Index(containers, c)] })
+	})
+	firsts := make([]time.Time, len(containers))
 	for i, c := range containers {
-		if opened[i] {
+		if !gone[i] {
+			t.members[c.ID] = &member{Detail: c, down: !runs(c), unreadable: !opened[i] && c.State != "created"}
+		}
+		if len(lines.of[i]) > 0 {
+			firsts[i] = lines.of[i][0].At
+		}
+	}
+	starts := slices.DeleteFunc(t.starts(containers, from, firsts), func(s start) bool { return gone[s.of] })
+	for i, c := range containers {
+		// One that joins has a place once its marker is sent. One that cannot be read
+		// has one too: it is not new at the next turn.
+		if t.members[c.ID] != nil && c.State != "created" && !slices.ContainsFunc(starts, func(s start) bool { return s.joins && s.of == i }) {
 			t.at[shortID(c.ID)] = lines.places[i] // an empty log is a place too
-			followed = append(followed, c)
 		}
 	}
 	if hole := slices.Contains(holes, true); goesOn && (hole || lines.gone > 0) {
@@ -278,103 +330,158 @@ func (t *turn) past(ctx context.Context, containers []*docker.Detail) (followed 
 			skipped.Lines = &lines.gone
 		}
 		if err := t.sends(KindSkipped, skipped); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	for first := true; first && len(followed) > 0 || lines.kept > 0; first = false {
-		group := []Line{}
-		for len(group) < groupLines && lines.kept > 0 {
-			i, line := lines.next()
-			t.passes(shortID(containers[i].ID), line)
-			group = append(group, line)
-		}
-		if err := t.sendsLines(group); err != nil {
-			return nil, err
+	readable := slices.Contains(opened, true)
+	if readable && (lines.kept == 0 || len(starts) > 0) {
+		if err := t.sendsLines([]Line{}); err != nil {
+			return err
 		}
 	}
-	for i, c := range containers {
-		if !opened[i] {
-			if err := t.sends(KindMarker, Marker{What: MarkerUnreadable, Container: c.Name, Service: c.Service}); err != nil {
-				return nil, err
+	// begin sends the markers of the starts that come before a line, or all of them.
+	begin := func(of int, line *Line) error {
+		for len(starts) > 0 {
+			s := starts[0]
+			n := 0
+			if line != nil && s.mark.At.After(line.At) {
+				// The lines of a container stay after its marker, whatever their time.
+				if n = slices.IndexFunc(starts, func(s start) bool { return s.joins && s.of == of }); n < 0 {
+					return nil
+				}
+				s = starts[n]
+			}
+			starts = slices.Delete(starts, n, n+1)
+			if s.joins {
+				if err := t.flush(); err != nil {
+					return err
+				}
+				t.at[shortID(containers[s.of].ID)] = lines.places[s.of]
+			}
+			if err := t.says(s.mark); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for lines.kept > 0 {
+		i, line := lines.next()
+		if err := begin(i, &line); err != nil {
+			return err
+		}
+		t.passes(shortID(containers[i].ID), line)
+		if t.lines = append(t.lines, line); len(t.lines) == groupLines {
+			if err := t.flush(); err != nil {
+				return err
 			}
 		}
 	}
-	if len(containers) == 0 {
-		err = t.sends(KindMarker, Marker{What: MarkerAbsent, Service: t.view.Service, NothingRuns: true})
+	if err := begin(-1, nil); err != nil {
+		return err
 	}
-	return followed, err
+	if err := t.flush(); err != nil {
+		return err
+	}
+	return t.presents(containers)
 }
 
-// unlessGone is err, unless a container of a stack was removed meanwhile: the others
-// are still read.
+// presents says which containers cannot be read, and which do not run.
+func (t *turn) presents(containers []*docker.Detail) error {
+	for _, c := range containers {
+		m := t.members[c.ID]
+		if m == nil {
+			continue
+		}
+		if m.unreadable {
+			if err := t.says(Marker{What: MarkerUnreadable, Container: c.Name, Service: c.Service}); err != nil {
+				return err
+			}
+		}
+		// One that was only made is waited for while others run.
+		if restarts(c) || !runs(c) && (c.State != "created" || t.nothingRuns()) {
+			if err := t.saysEnd(m); err != nil {
+				return err
+			}
+		}
+	}
+	if len(t.members) == 0 {
+		return t.says(Marker{What: MarkerAbsent, Container: t.view.Container, Service: t.view.Service, NothingRuns: true})
+	}
+	return nil
+}
+
+// unlessGone is err, unless a container was removed meanwhile: the others of its
+// stack are still read, and a view that goes on waits for the next one.
 func (t *turn) unlessGone(err error) error {
-	if t.view.Container != "" {
+	if t.view.Container != "" && len(readPosition(t.view.From)) == 0 {
 		return err
 	}
 	return unlessGone(err)
 }
 
-// found is what the reader of a container has: a line, a mark, or why it cannot go
-// on.
+// found is what the reader of a container has: a line, a mark, or why it leaves.
 type found struct {
-	id   string // its shortID
+	id   string
 	line *Line
 	mark *Event // a Marker or a Skipped, without its Position
+	// over: the log ended, or there is none. The reader left.
+	over bool
 	err  error
 }
 
-// follow sends each new line of the containers, until ctx ends. Each of them has a
-// reader, which leaves by itself once its log ends: one more may join at any time.
-func (t *turn) follow(ctx context.Context, containers []*docker.Detail) error {
-	from := make(chan found, groupLines)
-	for _, c := range containers {
-		go t.read(ctx, c, t.at[shortID(c.ID)], from)
-	}
-	lines := []Line{}
-	flush := func() error {
-		if len(lines) == 0 {
-			return nil
+// follow sends each new line of the containers, and what happens to them, until ctx
+// ends. Each of them has a reader while it runs.
+func (t *turn) follow(ctx context.Context, events <-chan docker.Event) error {
+	for _, m := range t.members {
+		if !m.down && !m.ended && !m.unreadable {
+			t.reads(ctx, m)
 		}
-		group := lines
-		lines = []Line{}
-		return t.sendsLines(group)
 	}
 	tick := time.NewTicker(groupEvery)
 	defer tick.Stop()
 	for {
 		var err error
 		select {
-		case f := <-from:
+		case f := <-t.from:
 			switch {
 			case f.err != nil:
-				_ = flush()
-				return f.err
+				err = f.err
+			case f.over:
+				err = t.over(ctx, f.id)
 			case f.mark != nil:
-				if err = flush(); err == nil {
+				if err = t.flush(); err == nil {
 					err = t.sends(f.mark.Kind, f.mark.Data)
 				}
 			default:
-				t.passes(f.id, *f.line) // before any sorting
-				if lines = append(lines, *f.line); len(lines) == groupLines {
-					err = flush()
+				t.passes(shortID(f.id), *f.line) // before any sorting
+				if t.lines = append(t.lines, *f.line); len(t.lines) == groupLines {
+					err = t.flush()
 				}
 			}
+		case e := <-events:
+			err = t.happened(ctx, e)
 		case <-tick.C:
-			err = flush()
+			err = t.flush()
 		case <-ctx.Done():
-			_ = flush()
-			return ctx.Err()
+			err = ctx.Err()
 		}
 		if err != nil {
+			_ = t.flush()
 			return err
 		}
 	}
 }
 
+// reads has a reader give what a container writes from where the view is.
+func (t *turn) reads(ctx context.Context, m *member) {
+	m.reading = true
+	go t.read(ctx, m.Detail, t.at[shortID(m.ID)], t.from)
+}
+
 // read gives what a container writes from a place on, until ctx ends or its log does.
 func (t *turn) read(ctx context.Context, c *docker.Detail, from place, to chan<- found) {
 	give := func(f found) bool {
-		f.id = shortID(c.ID)
+		f.id = c.ID
 		select {
 		case to <- f:
 			return true
@@ -383,27 +490,30 @@ func (t *turn) read(ctx context.Context, c *docker.Detail, from place, to chan<-
 		}
 	}
 	log, err := t.docker.FollowLog(ctx, c.ID, docker.LogStart{Tail: MostLines, Since: from.at})
-	if err != nil {
-		if err = t.unlessGone(err); err != nil {
-			give(found{err: err})
+	switch {
+	case cerrdefs.IsNotImplemented(err):
+		if !give(found{mark: &Event{Kind: KindMarker, Data: Marker{What: MarkerUnreadable, Container: c.Name, Service: c.Service}}}) {
+			return
 		}
+		give(found{over: true})
+		return
+	case cerrdefs.IsNotFound(err):
+		give(found{over: true})
+		return
+	case err != nil:
+		give(found{err: err})
 		return
 	}
 	defer log.Close()
 	err = linesOf(log, c, from,
 		func() bool { return give(found{mark: &Event{Kind: KindSkipped, Data: Skipped{}}}) },
 		func(line Line) bool { return give(found{line: &line}) })
-	if err != nil && !errors.Is(err, io.EOF) {
+	switch {
+	case errors.Is(err, io.EOF):
+		give(found{over: true})
+	case err != nil:
 		give(found{err: err})
 	}
-	if !errors.Is(err, io.EOF) || runs(c) { // as it was before the log was read
-		return
-	}
-	stopped := Marker{What: MarkerStopped, Container: c.Name, Service: c.Service, NothingRuns: t.nothingRuns}
-	if c.State != "created" {
-		stopped.At, stopped.ExitCode = c.FinishedAt, &c.ExitCode
-	}
-	give(found{mark: &Event{Kind: KindMarker, Data: stopped}})
 }
 
 // linesOf gives the lines of a log but those that the view has (from), until the log

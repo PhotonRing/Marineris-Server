@@ -45,6 +45,35 @@ test('a marker that each turn repeats shows once', () => {
   assert.deepEqual(texts(received(v, later)), ['bye', 'stopped', 'stopped']);
 });
 
+test('a start ends the stop, and shows once', () => {
+  const at = '2026-12-30T12:00:05Z';
+  for (const what of ['started', 'replaced']) {
+    const start = { event: 'marker', data: { what, container: 'web', at } };
+    let v = view(lines('bye'), stopped, start);
+    assert.deepEqual([texts(v), stateOf(v, 'on')], [['bye', 'stopped', what], 'Live']);
+    v = [end, lines(), start, end].reduce(received, v);
+    assert.deepEqual([texts(v), stateOf(v, 'on')], [['bye', 'stopped', what], 'Live']);
+    // The turn says again when it started, then that it stopped since.
+    const later = { event: 'marker', data: { ...stopped.data, at: '2026-12-30T13:00:00Z' } };
+    v = [lines(), later, end, lines(), start, later, end].reduce(received, v);
+    assert.deepEqual([texts(v), stateOf(v, 'on')], [['bye', 'stopped', what, 'stopped'], 'Stopped']);
+  }
+});
+
+test('a turn that was cut after a stop does not keep the next one stopped', () => {
+  const v = [lines(), end].reduce(received, view(lines('bye'), stopped));
+  assert.equal(stateOf(v, 'on'), 'Live');
+});
+
+test('a container that is gone is said once, until another takes its name', () => {
+  const gone = { event: 'marker', data: { what: 'absent', container: 'web', nothing_runs: true } };
+  let v = view(lines('bye'), stopped, end, gone, end, gone, end);
+  assert.deepEqual([texts(v), stateOf(v, 'on')], [['bye', 'stopped', 'absent'], 'Stopped']);
+  v = [{ event: 'marker', data: { what: 'replaced', container: 'web', at: '2026-12-30T12:00:05Z' } }, end, gone].reduce(received, v);
+  assert.deepEqual(texts(v), ['bye', 'stopped', 'absent', 'replaced', 'absent']);
+  assert.match(markerText(gone.data), /^web was removed, and its log with it: .* gone once you leave/);
+});
+
 test('neither the end of a turn nor the next one changes the place or the count', () => {
   for (const held of [readHigher, pause]) {
     const before = received(held(view(lines('a'), stopped, end)), lines('b'));
@@ -102,6 +131,8 @@ test('what the marks say', () => {
   assert.match(markerText({ what: 'unreadable', container: 'web' }), /^The log of web cannot be read/);
   assert.equal(markerText(stopped.data), 'web stopped, with exit code 1.');
   assert.equal(markerText({ what: 'stopped', container: 'web' }), 'web has not run yet.');
+  assert.equal(markerText({ what: 'started', container: 'web' }), 'web started.');
+  assert.match(markerText({ what: 'replaced', container: 'web' }), /^web is a new container, .* gone once you leave this view\.$/);
   assert.deepEqual([null, 1, 12].map((n) => skippedText({ lines: n })), ['Lines are missing here.', '1 line skipped.', '12 lines skipped.']);
   assert.deepEqual(texts(view(lines('a'), { event: 'skipped', data: { lines: 3 } })), ['a', 'skipped 3']);
   assert.match(clock('2026-12-30T12:03:04.5Z'), /^\d\d:\d\d:04$/);

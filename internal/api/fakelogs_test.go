@@ -30,6 +30,8 @@ type fakeLogs struct {
 	mu      sync.Mutex
 	changed *sync.Cond // something below did
 	of      map[string]*fakeLog
+	// joined are the containers made since the test began.
+	joined []docker.Container
 	// followed counts the logs being followed, not those read once.
 	followed int
 }
@@ -43,9 +45,19 @@ type fakeLog struct {
 	broken bool
 	// removed: Docker still lists the container, and no longer finds it.
 	removed bool
+	// gone: Docker no longer has the container at all.
+	gone bool
 	// ended is when it stopped, with this exit code; zero while it runs.
 	ended time.Time
 	code  int
+	// stops are how many pieces there were each time it stopped: a followed log ends
+	// there, even when the container started again since.
+	stops []int
+	// started is when it last did, if a test needs it. created: it never did.
+	started time.Time
+	created bool
+	// restarting: Docker will start it again once it has ended.
+	restarting bool
 }
 
 func newFakeLogs() *fakeLogs {
@@ -89,10 +101,91 @@ func (f *fakeLogs) inspected(c docker.Container) *docker.Detail {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	d := &docker.Detail{Container: c}
-	if l := f.of[c.ID]; l != nil && !l.ended.IsZero() {
+	l := f.of[c.ID]
+	switch {
+	case l == nil:
+		return d
+	case l.created:
+		d.State, d.StartedAt = "created", time.Time{}.Format(time.RFC3339Nano)
+		return d
+	case !l.ended.IsZero():
 		d.State, d.FinishedAt, d.ExitCode = "exited", l.ended, l.code
+		if l.restarting {
+			d.State = "restarting"
+		}
+	}
+	if !l.started.IsZero() {
+		d.StartedAt = l.started.Format(time.RFC3339Nano)
 	}
 	return d
+}
+
+// containers are those of a test, without those that are gone.
+func (f *fakeLogs) containers(system []docker.Container) (out []docker.Container) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range slices.Concat(system, f.joined) {
+		if l := f.of[c.ID]; l == nil || !l.gone {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// had tells whether a container with this name or ID is gone.
+func (f *fakeLogs) had(system []docker.Container, ref string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.ContainsFunc(slices.Concat(system, f.joined), func(c docker.Container) bool {
+		l := f.of[c.ID]
+		return l != nil && l.gone && (ref == c.Name || strings.HasPrefix(c.ID, ref))
+	})
+}
+
+// What follows is said by an event too, as Docker does (events-compose.jsonl): the time
+// of an event is a little after the one Docker keeps of the container.
+
+// stops ends a container, by itself.
+func (d *fakeDocker) stops(id string, at time.Time, code int) {
+	d.logs.set(id, func(l *fakeLog) { l.ended, l.code, l.stops = at, code, append(l.stops, len(l.pieces)) })
+	d.said(id, docker.Event{Action: docker.EventDie, At: at.Add(time.Millisecond), ExitCode: code})
+}
+
+// starts starts it again.
+func (d *fakeDocker) starts(id string, at time.Time) {
+	d.logs.set(id, func(l *fakeLog) { l.created, l.started, l.ended = false, at, time.Time{} })
+	d.said(id, docker.Event{Action: docker.EventStart, At: at.Add(time.Millisecond)})
+}
+
+// joins makes a container, and starts it.
+func (d *fakeDocker) joins(c docker.Container, at time.Time) {
+	d.logs.mu.Lock()
+	d.logs.joined = append(d.logs.joined, c)
+	d.logs.mu.Unlock()
+	d.starts(c.ID, at)
+}
+
+// replaces stops a container, removes it and starts another with its name.
+func (d *fakeDocker) replaces(id, by string, at time.Time) {
+	var c docker.Container
+	for _, one := range d.logs.containers(d.system) {
+		if one.ID == id {
+			c = one
+		}
+	}
+	d.stops(id, at, 143)
+	d.logs.set(id, func(l *fakeLog) { l.gone = true })
+	c.ID = by
+	d.joins(c, at.Add(time.Second))
+}
+
+func (d *fakeDocker) said(id string, e docker.Event) {
+	for _, c := range slices.Concat(d.system, d.logs.containers(nil)) {
+		if c.ID == id {
+			e.ID, e.Name, e.Stack, e.Service = id, c.Name, c.Stack, c.Service
+		}
+	}
+	d.events.adds(e)
 }
 
 // sent is a piece of a line as Docker sends it.
@@ -130,7 +223,7 @@ func (f *fakeLogs) read(ctx context.Context, id string, start docker.LogStart, f
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	l := f.log(id)
-	if l.removed {
+	if l.removed || l.gone {
 		return nil, errRemoved
 	}
 	if l.unreadable {
@@ -139,8 +232,9 @@ func (f *fakeLogs) read(ctx context.Context, id string, start docker.LogStart, f
 	out, in := io.Pipe()
 	if follow {
 		f.followed++
+		f.changed.Broadcast()
 	}
-	next := 0
+	next, stops := 0, len(l.stops)
 	if start.Tail > 0 {
 		next = max(0, len(l.pieces)-start.Tail)
 	}
@@ -167,6 +261,9 @@ func (f *fakeLogs) read(ctx context.Context, id string, start docker.LogStart, f
 			switch {
 			case ctx.Err() != nil:
 				_ = in.CloseWithError(ctx.Err()) // stop may come before the function above
+				return
+			case follow && len(l.stops) > stops && next >= l.stops[stops]:
+				_ = in.Close()
 				return
 			case next < len(l.pieces):
 				bytes := sent(l.pieces[next], l.terminal)
