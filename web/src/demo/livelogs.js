@@ -58,6 +58,7 @@ function shown(raw) {
 const nano = (ms, more = 0) => `${new Date(ms).toISOString().slice(0, -1)}${String(more).padStart(6, '0')}Z`;
 const last = { ms: 0, more: 0 };
 function stamp(ms) {
+  ms = Math.floor(ms); // a pace drawn at random falls between two
   last.more = ms === last.ms ? last.more + 1 : 1;
   last.ms = ms;
   return nano(ms, last.more);
