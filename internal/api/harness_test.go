@@ -679,7 +679,8 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 		Log:          log, Version: "test",
 		UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("<html>ui</html>")) }),
 	})
-	srv.liveTurn = 50 * time.Millisecond // a test that looks at a live log sets its own
+	srv.liveTurn = 50 * time.Millisecond                                            // a test that looks at a live log sets its own
+	srv.liveLogs.Limits.Views, srv.liveLogs.Limits.Wait = 1000, 50*time.Millisecond // those of live_logs_limits_test.go set the real ones
 	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, receiver: frc, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out, procDir: procDir, spaces: spaces}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)

@@ -122,3 +122,27 @@ test('a turn that does not end in time was cut without a word', async () => {
     },
   ], { longest: 20 }), ['ask ', 'lines', 'lost', 'pause 1', 'ask p1']);
 });
+
+test('work done aside closes the turn, which then goes on', async () => {
+  const happened = [];
+  let stop;
+  const asked = new Promise((resolve) => {
+    const ask = async function* (position, signal) {
+      happened.push(`ask ${position}`);
+      if (position) return resolve();
+      signal.addEventListener('abort', () => happened.push('closed'));
+      yield sent('p1', 'lines', []);
+      await aborted(signal);
+    };
+    stop = followLog(ask, { onevent: (e) => happened.push(e.event), onlink: (link) => link === 'on' || happened.push(link), page: tab() });
+  });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(await stop.aside(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    happened.push('work');
+    return 'done';
+  }), 'done');
+  await asked;
+  stop();
+  assert.deepEqual(happened, ['ask ', 'lines', 'closed', 'work', 'ask p1']);
+});

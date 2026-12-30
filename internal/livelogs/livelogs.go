@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,10 +25,18 @@ const (
 	FirstLines = 500
 	MostLines  = 5000
 
-	// Lines go out in groups, this often at most. A group that is full does not
-	// wait.
+	// firstBytes bounds what a view begins with, whatever the number of lines.
+	firstBytes = 2 << 20
+
+	// Lines go out in groups, this often, of so many lines and bytes at most: that
+	// is the rate past which lines are skipped (docs/testing.md has the measures).
 	groupEvery = 200 * time.Millisecond
-	groupLines = 500
+	groupLines = 200
+	groupBytes = 128 << 10
+	// What waits to be sent: a burst goes through whole, and what comes on top of it
+	// pushes the oldest out.
+	waitingLines = 5 * groupLines
+	waitingBytes = 5 * groupBytes
 )
 
 // Docker is what this package needs of the Docker client.
@@ -39,10 +48,15 @@ type Docker interface {
 }
 
 // Logs gives the live logs.
-type Logs struct{ docker Docker }
+type Logs struct {
+	docker Docker
+	// Limits may be changed before the first view.
+	Limits Limits
+	places *places
+}
 
-// New returns the live logs of a Docker.
-func New(d Docker) *Logs { return &Logs{docker: d} }
+// New returns the live logs of a Docker, with the DefaultLimits.
+func New(d Docker) *Logs { return &Logs{docker: d, Limits: DefaultLimits, places: newPlaces()} }
 
 // View is what someone looks at: a container, or all those of a stack or of one of
 // its services.
@@ -57,6 +71,8 @@ type View struct {
 	// From is the Position of the last Event of an earlier view, which this one
 	// goes on from; "" for a new one. One that cannot be read counts as "".
 	From string
+	// Viewer is who looks: the views of each are counted (Limits).
+	Viewer string
 	// MayRead returns why a container may not be read: Follow then returns that
 	// error, and nothing of the others is read. It is asked for each container, and
 	// given the one Docker finds, whatever Container is.
@@ -96,6 +112,7 @@ const (
 	MarkerStopped    = "stopped"
 	MarkerUnreadable = "unreadable" // Docker keeps no log it can give back
 	MarkerAbsent     = "absent"     // the service, or the stack, has no container
+	MarkerLeftOut    = "left_out"   // it came to the view past the Limits: its log is not shown
 )
 
 // Marker is what happened to a container, or to its log. A view that goes on from
@@ -124,7 +141,9 @@ type Skipped struct {
 // read when ctx ends is still sent.
 //
 // An error before the first event is about the view itself: a container that is
-// not there, or that may not be read.
+// not there, or that may not be read, or no place left (TooMany).
+//
+// A browser that reads slowly holds nothing back: lines are then skipped.
 func (l *Logs) Follow(ctx context.Context, v View, send func(Event) error) error {
 	containers, err := l.containers(ctx, v)
 	if err != nil {
@@ -135,14 +154,22 @@ func (l *Logs) Follow(ctx context.Context, v View, send func(Event) error) error
 			return err
 		}
 	}
-	reading, stop := context.WithCancel(ctx)
-	defer stop()
-	t := &turn{docker: l.docker, view: v, send: send, at: position{}, nothingRuns: !slices.ContainsFunc(containers, runs)}
-	followed, err := t.past(reading, containers)
+	from := readPosition(v.From)
+	seat, err := l.places.take(ctx, l.Limits, v.Viewer, strings.Join([]string{v.Container, v.Stack, v.Service}, "/"), len(from) > 0, len(containers))
 	if err != nil {
 		return err
 	}
-	return t.follow(reading, followed)
+	defer func() { seat.leaves(context.Cause(ctx)) }()
+	reading, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	t := &turn{docker: l.docker, view: v, send: send, seat: seat, stop: stop, nothingRuns: !slices.ContainsFunc(containers, runs),
+		news: &queue{mostLines: waitingLines, mostBytes: waitingBytes, fair: true}}
+	containers = t.fitting(containers, from)
+	first, followed, err := t.past(reading, containers, from)
+	if err != nil {
+		return err
+	}
+	return t.follow(reading, first, followed)
 }
 
 // runs tells whether a container writes, or will: one that restarts in a loop does.
@@ -200,52 +227,69 @@ func together(ctx context.Context, n int, do func(ctx context.Context, i int) er
 	return context.Cause(ctx)
 }
 
-// turn is a view being sent. Only one goroutine sends, and moves the position.
+// turn is a view being sent.
 type turn struct {
-	docker Docker
-	view   View
-	send   func(Event) error
-	// at is where the view is, once it has all that was sent.
-	at          position
+	docker      Docker
+	view        View
+	send        func(Event) error
+	seat        *seat
+	stop        context.CancelCauseFunc // ends the turn, with what failed
+	news        *queue                  // what comes after the first lines
 	nothingRuns bool
 }
 
-func (t *turn) sends(kind string, data any) error {
-	return t.send(Event{kind, data, t.at.String()})
+// fitting gives the containers there is room for, those that the view had first. The
+// others are said.
+func (t *turn) fitting(containers []*docker.Detail, had position) []*docker.Detail {
+	if len(containers) <= t.seat.room {
+		return containers
+	}
+	var before, since []*docker.Detail
+	for _, c := range containers {
+		if _, known := had[shortID(c.ID)]; known {
+			before = append(before, c)
+		} else {
+			since = append(since, c)
+		}
+	}
+	containers = append(before, since...)
+	for _, c := range containers[t.seat.room:] {
+		t.leavesOut(c)
+	}
+	return containers[:t.seat.room]
 }
 
-// sendsLines sends a group, sorted by time. at has passed its lines already, in the
-// order Docker gave them.
-func (t *turn) sendsLines(group []Line) error {
-	slices.SortStableFunc(group, func(a, b Line) int { return a.At.Compare(b.At) })
-	return t.sends(KindLines, group)
+func (t *turn) leavesOut(c *docker.Detail) {
+	t.news.mark(shortID(c.ID), Marker{What: MarkerLeftOut, Container: c.Name, Service: c.Service})
 }
 
-func (t *turn) passes(id string, line Line) { t.at[id] = t.at[id].after(line.At) }
-
-// past sends what the containers wrote until now, and gives those to follow: their
+// past reads what the containers wrote until now, and gives those to follow: their
 // log can be read.
-func (t *turn) past(ctx context.Context, containers []*docker.Detail) (followed []*docker.Detail, err error) {
+func (t *turn) past(ctx context.Context, containers []*docker.Detail, from position) (first *queue, followed []*docker.Detail, err error) {
 	most := t.view.Lines
 	if most <= 0 {
 		most = FirstLines
 	}
-	from := readPosition(t.view.From)
 	goesOn := len(from) > 0
 	if goesOn || most > MostLines {
 		most = MostLines
 	}
-	// A container that an earlier view did not have is new: all of it is.
-	places := make([]place, len(containers))
-	for i, c := range containers {
-		places[i] = from[shortID(c.ID)]
+	first = &queue{mostLines: most, mostBytes: firstBytes}
+	for _, c := range containers {
+		// A container that an earlier view did not have is new: all of it is.
+		first.starts(shortID(c.ID), from[shortID(c.ID)])
 	}
-	lines := newNewest(most, slices.Clone(places))
-	opened, holes := make([]bool, len(containers)), make([]bool, len(containers))
+	opened, unreadable := make([]bool, len(containers)), make([]bool, len(containers))
 	err = together(ctx, len(containers), func(ctx context.Context, i int) error {
 		c := containers[i]
-		log, err := t.docker.PastLog(ctx, c.ID, docker.LogStart{Tail: most, Since: places[i].at})
+		id := shortID(c.ID)
+		start, pieces := docker.LogStart{Tail: most, Since: from[id].at}, 0
+		if goesOn && from[id].lines == 0 {
+			start.Tail++ // one too many: nothing else tells that lines are missing
+		}
+		log, err := t.docker.PastLog(ctx, c.ID, start)
 		if cerrdefs.IsNotImplemented(err) {
+			unreadable[i] = true
 			return nil
 		}
 		if err != nil {
@@ -253,56 +297,36 @@ func (t *turn) past(ctx context.Context, containers []*docker.Detail) (followed 
 		}
 		defer log.Close()
 		opened[i] = true
-		err = linesOf(log, c, places[i], func() bool { holes[i] = true; return true }, func(line Line) bool {
-			lines.add(i, line)
-			return true
-		})
+		err = linesOf(log, from[id], first.misses, func(line docker.LogLine) { first.add(id, entry{of: c, line: line}) }, &pieces)
+		if pieces > MostLines {
+			first.misses()
+		}
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-
+	first.of = slices.DeleteFunc(first.of, func(s *source) bool {
+		return !slices.ContainsFunc(containers, func(c *docker.Detail) bool { return shortID(c.ID) == s.id && opened[slices.Index(containers, c)] })
+	})
+	if !goesOn { // what is missing is what was asked for, and did not fit
+		first.gone = min(most, first.gone+first.lines) - first.lines
+	}
 	for i, c := range containers {
-		if opened[i] {
-			t.at[shortID(c.ID)] = lines.places[i] // an empty log is a place too
+		switch {
+		case opened[i]:
 			followed = append(followed, c)
-		}
-	}
-	if hole := slices.Contains(holes, true); goesOn && (hole || lines.gone > 0) {
-		skipped := Skipped{}
-		if !hole {
-			skipped.Lines = &lines.gone
-		}
-		if err := t.sends(KindSkipped, skipped); err != nil {
-			return nil, err
-		}
-	}
-	for first := true; first && len(followed) > 0 || lines.kept > 0; first = false {
-		group := []Line{}
-		for len(group) < groupLines && lines.kept > 0 {
-			i, line := lines.next()
-			t.passes(shortID(containers[i].ID), line)
-			group = append(group, line)
-		}
-		if err := t.sendsLines(group); err != nil {
-			return nil, err
-		}
-	}
-	for i, c := range containers {
-		if !opened[i] {
-			if err := t.sends(KindMarker, Marker{What: MarkerUnreadable, Container: c.Name, Service: c.Service}); err != nil {
-				return nil, err
-			}
+		case unreadable[i]:
+			t.news.mark("", Marker{What: MarkerUnreadable, Container: c.Name, Service: c.Service})
 		}
 	}
 	if len(containers) == 0 {
-		err = t.sends(KindMarker, Marker{What: MarkerAbsent, Service: t.view.Service, NothingRuns: true})
+		t.news.mark("", Marker{What: MarkerAbsent, Service: t.view.Service, NothingRuns: true})
 	}
-	return followed, err
+	return first, followed, nil
 }
 
 // unlessGone is err, unless a container of a stack was removed meanwhile: the others
@@ -314,109 +338,124 @@ func (t *turn) unlessGone(err error) error {
 	return unlessGone(err)
 }
 
-// found is what the reader of a container has: a line, a mark, or why it cannot go
-// on.
-type found struct {
-	id   string // its shortID
-	line *Line
-	mark *Event // a Marker or a Skipped, without its Position
-	err  error
-}
-
-// follow sends each new line of the containers, until ctx ends. Each of them has a
-// reader, which leaves by itself once its log ends: one more may join at any time.
-func (t *turn) follow(ctx context.Context, containers []*docker.Detail) error {
-	from := make(chan found, groupLines)
+// follow sends the first lines, then each new line of the containers, until ctx ends.
+// They are read meanwhile, whatever time it takes to send.
+func (t *turn) follow(ctx context.Context, first *queue, containers []*docker.Detail) error {
 	for _, c := range containers {
-		go t.read(ctx, c, t.at[shortID(c.ID)], from)
+		t.joins(ctx, c, first.end(shortID(c.ID)))
 	}
-	lines := []Line{}
-	flush := func() error {
-		if len(lines) == 0 {
-			return nil
+	for i := 0; i == 0 && len(containers) > 0 || first.lines > 0; i++ {
+		batches := first.take(groupLines, groupBytes)
+		if i == 0 && first.lines == 0 && !slices.ContainsFunc(batches, func(b batch) bool { return b.Kind == KindLines }) {
+			batches = append(batches, batch{Event: Event{KindLines, nil, first.position()}}) // an empty log
 		}
-		group := lines
-		lines = []Line{}
-		return t.sendsLines(group)
+		if err := t.sends(batches); err != nil {
+			return err
+		}
 	}
 	tick := time.NewTicker(groupEvery)
 	defer tick.Stop()
 	for {
-		var err error
-		select {
-		case f := <-from:
-			switch {
-			case f.err != nil:
-				_ = flush()
-				return f.err
-			case f.mark != nil:
-				if err = flush(); err == nil {
-					err = t.sends(f.mark.Kind, f.mark.Data)
-				}
-			default:
-				t.passes(f.id, *f.line) // before any sorting
-				if lines = append(lines, *f.line); len(lines) == groupLines {
-					err = flush()
-				}
+		over := ctx.Err() != nil // before the last look: what was read until then is sent
+		for {
+			batches := t.news.take(groupLines, groupBytes)
+			if err := t.sends(batches); err != nil {
+				return err
 			}
-		case <-tick.C:
-			err = flush()
-		case <-ctx.Done():
-			_ = flush()
-			return ctx.Err()
+			if !over || len(batches) == 0 {
+				break
+			}
 		}
-		if err != nil {
-			return err
+		if over {
+			return context.Cause(ctx)
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
 		}
 	}
 }
 
-// read gives what a container writes from a place on, until ctx ends or its log does.
-func (t *turn) read(ctx context.Context, c *docker.Detail, from place, to chan<- found) {
-	give := func(f found) bool {
-		f.id = shortID(c.ID)
-		select {
-		case to <- f:
-			return true
-		case <-ctx.Done():
-			return false
+func (t *turn) sends(batches []batch) error {
+	for _, b := range batches {
+		if b.Kind == KindLines {
+			b.Data = shown(b.lines)
+		}
+		if err := t.send(b.Event); err != nil {
+			return err
 		}
 	}
-	log, err := t.docker.FollowLog(ctx, c.ID, docker.LogStart{Tail: MostLines, Since: from.at})
+	return nil
+}
+
+// shown is a group of lines as a browser gets it, sorted by time.
+func shown(group []entry) []Line {
+	lines := make([]Line, len(group))
+	for i, e := range group {
+		lines[i] = Line{Container: e.of.Name, Service: e.of.Service, At: e.line.At, Output: "stdout", Text: plain(e.line.Text), Cut: e.line.GoesOn}
+		if e.line.Stderr {
+			lines[i].Output = "stderr"
+		}
+	}
+	slices.SortStableFunc(lines, func(a, b Line) int { return a.At.Compare(b.At) })
+	return lines
+}
+
+// joins follows a container of the view from a place on, until ctx ends or its log
+// does; one may join at any time. Past the Limits the view says that it is left out.
+func (t *turn) joins(ctx context.Context, c *docker.Detail, from place) {
+	if !t.seat.follows() {
+		t.leavesOut(c)
+		return
+	}
+	t.news.starts(shortID(c.ID), from)
+	go func() {
+		defer t.seat.ends()
+		t.read(ctx, c, from)
+	}()
+}
+
+// read queues what a container writes from a place on, until ctx ends or its log does.
+func (t *turn) read(ctx context.Context, c *docker.Detail, from place) {
+	id := shortID(c.ID)
+	start := docker.LogStart{Tail: MostLines, Since: from.at}
+	if from.lines == 0 {
+		start.Tail = 0 // it had written nothing: all of it is new
+	}
+	log, err := t.docker.FollowLog(ctx, c.ID, start)
 	if err != nil {
 		if err = t.unlessGone(err); err != nil {
-			give(found{err: err})
+			t.stop(err)
 		}
 		return
 	}
 	defer log.Close()
-	err = linesOf(log, c, from,
-		func() bool { return give(found{mark: &Event{Kind: KindSkipped, Data: Skipped{}}}) },
-		func(line Line) bool { return give(found{line: &line}) })
-	if err != nil && !errors.Is(err, io.EOF) {
-		give(found{err: err})
+	err = linesOf(log, from, t.news.misses, func(line docker.LogLine) { t.news.add(id, entry{of: c, line: line}) }, new(int))
+	if !errors.Is(err, io.EOF) {
+		t.stop(err) // does nothing once ctx has ended
+		return
 	}
-	if !errors.Is(err, io.EOF) || runs(c) { // as it was before the log was read
+	if runs(c) { // as it was before the log was read
 		return
 	}
 	stopped := Marker{What: MarkerStopped, Container: c.Name, Service: c.Service, NothingRuns: t.nothingRuns}
 	if c.State != "created" {
 		stopped.At, stopped.ExitCode = c.FinishedAt, &c.ExitCode
 	}
-	give(found{mark: &Event{Kind: KindMarker, Data: stopped}})
+	t.news.mark(id, stopped)
 }
 
 // linesOf gives the lines of a log but those that the view has (from), until the log
-// ends, with its error, or a function returns false, without one. hole is called
-// first when lines are missing after from.
-func linesOf(log *docker.Log, c *docker.Detail, from place, hole func() bool, give func(Line) bool) error {
-	first := true
+// ends, with its error, and counts what Docker gave in pieces. hole is called first
+// when lines are missing after from.
+func linesOf(log *docker.Log, from place, hole func(), give func(docker.LogLine), pieces *int) error {
 	goesOn := map[bool]bool{} // by output: the next piece is the rest of a line given already
-	for {
+	for first := true; ; {
 		piece, err := log.Next()
 		if err != nil {
 			return err
 		}
+		*pieces++
 		rest := goesOn[piece.Stderr]
 		goesOn[piece.Stderr] = piece.GoesOn
 		if rest {
@@ -424,21 +463,13 @@ func linesOf(log *docker.Log, c *docker.Detail, from place, hole func() bool, gi
 		}
 		if first && from.lines > 0 && !piece.At.Equal(from.at) {
 			from.lines = 0
-			if !hole() {
-				return nil
-			}
+			hole()
 		}
 		first = false
 		if from.lines > 0 {
 			from.lines-- // the view has it
 			continue
 		}
-		line := Line{Container: c.Name, Service: c.Service, At: piece.At, Output: "stdout", Text: plain(piece.Text), Cut: piece.GoesOn}
-		if piece.Stderr {
-			line.Output = "stderr"
-		}
-		if !give(line) {
-			return nil
-		}
+		give(piece)
 	}
 }

@@ -32,7 +32,9 @@ const sleep = (ms, signal) =>
 const refused = (err) => err.status !== undefined && err.status < 500 && !(err.status === 429 && !err.code);
 
 // followLog asks for turn after turn until the function it returns is called, or a
-// refusal. A hidden page closes its turn, and goes on when it is shown.
+// refusal. A hidden page closes its turn, and goes on when it is shown. So does
+// stop.aside(work), stop being that function, while work runs: a page never has two
+// views open, which are counted (internal/livelogs/limits.go).
 //   ask(position, signal)  gives the text of a turn, piece by piece (lib/api.js)
 //   onevent(event)         an event, "end" included
 //   onlink(link, err)      'on' once events come, 'lost' when a turn was cut and
@@ -50,6 +52,8 @@ export function followLog(ask, { onevent, onlink, pause = sleep, page = document
     page.removeEventListener('visibilitychange', changed);
     changed();
   });
+
+  let aside = 0; // how many works run
 
   let position = '';
   // turn is why it ended: 'end', 'cut' or 'refused'.
@@ -80,7 +84,7 @@ export function followLog(ask, { onevent, onlink, pause = sleep, page = document
     let wait = FIRST_PAUSE;
     while (!stop.signal.aborted) {
       const { signal } = seen;
-      if (page.hidden) {
+      if (page.hidden || aside) {
         await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
         continue;
       }
@@ -96,5 +100,16 @@ export function followLog(ask, { onevent, onlink, pause = sleep, page = document
       wait = Math.min(2 * wait, LONGEST_PAUSE);
     }
   })();
-  return () => stop.abort();
+  return Object.assign(() => stop.abort(), {
+    async aside(work) {
+      aside += 1;
+      changed();
+      try {
+        return await work();
+      } finally {
+        aside -= 1;
+        changed();
+      }
+    },
+  });
 }

@@ -106,3 +106,16 @@ test('what the marks say', () => {
   assert.deepEqual(texts(view(lines('a'), { event: 'skipped', data: { lines: 3 } })), ['a', 'skipped 3']);
   assert.match(clock('2026-12-30T12:03:04.5Z'), /^\d\d:\d\d:04$/);
 });
+
+test('a view that begins with a hole has nothing earlier to ask for', () => {
+  const v = view({ event: 'skipped', data: { lines: 291 } }, lines('a'));
+  assert.deepEqual([texts(v), v.full], [['skipped 291', 'a'], true]);
+  assert.equal(view(lines('a'), { event: 'skipped', data: { lines: 3 } }).full, false);
+});
+
+test('a container left out is said once', () => {
+  const out = { event: 'marker', data: { what: 'left_out', container: 'db' } };
+  const v = view(lines('a'), out, end, out);
+  assert.deepEqual([texts(v), stateOf(v, 'on')], [['a', 'left_out'], 'Live']);
+  assert.match(markerText(out.data), /^db is not shown: .*Close a tab/);
+});

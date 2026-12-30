@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FIRST_LINES, MOST_ROWS, arrive, earlierStep, earlierText, freshText, noLines, pause, prepend, readHigher, resume, toEnd } from './livelines.js';
+import { FIRST_LINES, MOST_ROWS, MOST_TEXT, arrive, earlierStep, earlierText, freshText, noLines, pause, prepend, readHigher, resume, toEnd } from './livelines.js';
 
 // Line n of a container is written at the second n.
 const at = (n) => new Date(Date.UTC(2026, 11, 30) + n * 1000).toISOString();
@@ -198,4 +198,39 @@ test('how many earlier lines can be asked', () => {
 
 test('what the button of the new lines says', () => {
   assert.deepEqual([1, 2, 12345].map(freshText), ['1 new line', '2 new lines', '12,345 new lines']);
+});
+
+// Rows of 100,000 characters: 20 of them fit.
+const long = (from, to) => range(from, to).map((row) => ({ ...row, text: row.text.padEnd(100_000, '.') }));
+const numbers = (rows) => rows.map((row) => (row.text ? Number.parseInt(row.text, 10) : `skipped ${row.lines}`));
+const texts = (v) => [...v.rows, ...v.waiting].reduce((all, row) => all + (row.text?.length ?? 0), 0);
+
+test('long lines leave before there are 5,000', () => {
+  const v = arrive(arrive(noLines(), long(0, 15)), long(15, 40));
+  assert.deepEqual(numbers(v.rows), Array.from({ length: 20 }, (_, i) => 20 + i));
+});
+
+test('higher up, long lines wait, and what does not fit is counted', () => {
+  let v = arrive(readHigher(arrive(noLines(), long(0, 15))), long(15, 70));
+  assert.deepEqual([v.rows.length, v.fresh, numbers(v.waiting)[0]], [20, 55, 'skipped 31']); // the mark takes a place
+  assert.ok(texts(v) <= 2 * MOST_TEXT);
+  v = toEnd(v);
+  assert.deepEqual([...numbers(v.rows).slice(0, 3), numbers(v.rows).at(-1)], [19, 'skipped 31', 51, 69]);
+});
+
+test('long earlier lines come as far as they fit, and the view says so', () => {
+  const v = prepend(readHigher(arrive(noLines(), long(30, 40))), long(0, 40), 2000);
+  assert.deepEqual(numbers(v.rows), Array.from({ length: 20 }, (_, i) => 20 + i));
+  assert.deepEqual([earlierStep(v), earlierText(v)], [null, 'Earlier lines do not fit here: these are long.']);
+});
+
+test('earlier lines that the server could not send whole are the last ones', () => {
+  const v = prepend(view(1000, 1500), [{ kind: 'skipped', lines: 200 }, ...range(700, 1500)], 2000);
+  assert.deepEqual([said(v.rows)[0], said(v.rows)[1], v.rows.length], ['skipped 200', '700', 801]);
+  assert.deepEqual([earlierStep(v), earlierText(v)], [null, 'Earlier lines do not fit here: these are long.']);
+});
+
+test('an answer that does not reach the screen does not say that nothing is earlier', () => {
+  const v = prepend(view(0, 500), range(9000, 11_000), 2000);
+  assert.deepEqual([v.rows.length, v.whole, earlierStep(v)], [500, false, 5000]);
 });

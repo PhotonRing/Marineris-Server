@@ -99,6 +99,9 @@ One line per behaviour: a new test adds its own line, next to its subject.
   without a log say.
 - The live log of a stack of two services, merged by time, taken up again without a line
   lost or shown twice, and read again with more lines; that of one service alone.
+- A hundred containers that write without end, followed by ten live views: Marineris and the
+  socket proxy stay under three quarters of their memory, the lines still arrive within three
+  seconds, and one more view or container is refused.
 - A service that crashes is an Alert, until it runs again, also when the socket proxy
   restarted before it; `docker stop`, `docker kill`, a stop from Marineris and a task that
   ends are none.

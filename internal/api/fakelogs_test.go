@@ -37,6 +37,8 @@ type fakeLogs struct {
 // fakeLog is the log of a container that runs, empty at first.
 type fakeLog struct {
 	pieces []docker.LogLine
+	// taken is how many of them a view that follows it has read.
+	taken int
 	// terminal: one raw stream. unreadable: its log driver gives nothing back.
 	terminal, unreadable bool
 	// broken cuts the logs followed, as a socket proxy that restarts.
@@ -169,13 +171,19 @@ func (f *fakeLogs) read(ctx context.Context, id string, start docker.LogStart, f
 				_ = in.CloseWithError(ctx.Err()) // stop may come before the function above
 				return
 			case next < len(l.pieces):
-				bytes := sent(l.pieces[next], l.terminal)
-				next++
+				var bytes []byte
+				for ; next < len(l.pieces) && len(bytes) < 64<<10; next++ {
+					bytes = append(bytes, sent(l.pieces[next], l.terminal)...)
+				}
 				f.mu.Unlock()
 				_, err := in.Write(bytes)
 				f.mu.Lock()
 				if err != nil {
 					return
+				}
+				if follow {
+					l.taken = max(l.taken, next)
+					f.changed.Broadcast()
 				}
 			case l.broken:
 				_ = in.CloseWithError(io.ErrUnexpectedEOF)
@@ -196,6 +204,15 @@ func (f *fakeLogs) waitFollowed(n int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for f.followed != n {
+		f.changed.Wait()
+	}
+}
+
+// waitTaken waits until all that a container wrote was read by one that follows it.
+func (f *fakeLogs) waitTaken(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for l := f.log(id); l.taken < len(l.pieces); {
 		f.changed.Wait()
 	}
 }
@@ -225,6 +242,13 @@ type liveAnswer struct {
 // form of any other answer: use do.
 func (c *client) live(path, position string) *liveAnswer {
 	c.t.Helper()
+	res, leave := c.open(path, position)
+	return c.answer(res, leave)
+}
+
+// open is live for a browser that does not read yet: answer reads. leave closes it.
+func (c *client) open(path, position string) (res *http.Response, leave context.CancelFunc) {
+	c.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	c.t.Cleanup(cancel)
 	req := c.request("GET", path, nil).WithContext(ctx)
@@ -239,7 +263,11 @@ func (c *client) live(path, position string) *liveAnswer {
 		raw, _ := io.ReadAll(res.Body)
 		c.t.Fatalf("GET %s: %d %s %s", path, res.StatusCode, kind, raw)
 	}
-	a := &liveAnswer{t: c.t, events: make(chan liveEvent, 1000), leave: cancel}
+	return res, cancel
+}
+
+func (c *client) answer(res *http.Response, leave context.CancelFunc) *liveAnswer {
+	a := &liveAnswer{t: c.t, events: make(chan liveEvent, 1000), leave: leave}
 	go func() {
 		defer res.Body.Close()
 		defer close(a.events)

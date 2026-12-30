@@ -19,20 +19,36 @@
   let error = $state('');
   let word = $derived(stateOf(view, link));
   // Read out, unlike the lines.
-  let hole = $derived(view.rows.findLast((row) => row.kind === 'skipped'));
+  let hole = $state();
+  let lastHole = $derived(view.rows.findLast((row) => row.kind === 'skipped'));
+  // A talkative container has a hole several times a second: one is enough for a while.
+  let saidAt = -Infinity;
+  $effect(() => {
+    const now = lastHole;
+    const say = () => {
+      if (now) saidAt = performance.now();
+      hole = now;
+    };
+    const wait = saidAt + HOLES_EVERY - performance.now();
+    if (!now || wait <= 0) return say();
+    const timer = setTimeout(say, wait);
+    return () => clearTimeout(timer);
+  });
 
+  let follower;
   $effect(() => {
     const at = from;
     view = newView();
     link = 'on';
     error = '';
-    return followLog((position, signal) => stream(at, { headers: position ? { 'Last-Event-ID': position } : {}, signal }), {
+    follower = followLog((position, signal) => stream(at, { headers: position ? { 'Last-Event-ID': position } : {}, signal }), {
       onevent: (event) => (view = received(view, event)),
       onlink: (now, err) => {
         link = now;
         error = err ? describe(err) : '';
       },
     });
+    return follower;
   });
 
   // The newest lines stay in sight, unless someone scrolled up to read.
@@ -84,7 +100,7 @@
     loading = true;
     earlierError = '';
     try {
-      const found = await earlierLines((until) => stream(`${from}?lines=${lines}`, { signal: until }), view, lines, { signal });
+      const found = await follower.aside(() => earlierLines((until) => stream(`${from}?lines=${lines}`, { signal: until }), view, lines, { signal }));
       if (!found) return;
       flushSync();
       const line = log.querySelector('.line');
@@ -100,6 +116,7 @@
     }
   }
 
+  const HOLES_EVERY = 10_000; // ms
   const BADGE = { Live: 'ok', Reconnecting: 'warn' };
 </script>
 

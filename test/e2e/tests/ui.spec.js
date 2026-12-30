@@ -5,7 +5,7 @@ import { eachPartLoadsByItself } from './status-parts.js';
 import { updatesNeedTheNewCompose } from './updates-old-compose.js';
 import { open as openStack, service, updateResults, updateThroughSilence } from './updates-states.js';
 import { searchesOnThePage } from './crowdsec-search.js';
-import { oneOfSeveralContainers, refusedInTheMiddle, takesUpAgain } from './live-logs.js';
+import { answersWhileItWrites, noPlaceLeft, oneOfSeveralContainers, refusedInTheMiddle, takesUpAgain } from './live-logs.js';
 import { PASSWORD, noUpdates, setupToken, totp, watchConsole } from './helpers.js';
 import { otherDisks } from './other-disks.js';
 import { portalInFront, visitorsWithoutAuthelia } from './visitors.js';
@@ -562,6 +562,18 @@ test('a service with several containers shows the logs of all, or of one', async
 test('a live log that is refused in the middle says why, and asks for nothing more', async ({ page }) => {
   await login(page);
   await refusedInTheMiddle(page);
+});
+
+test('the page answers while a container writes without end', async ({ page }) => {
+  const problems = watchConsole(page);
+  await login(page);
+  await answersWhileItWrites(page);
+  expect(problems).toEqual([]);
+});
+
+test('a live log past the most there can be says to close a tab', async ({ page }) => {
+  await login(page);
+  await noPlaceLeft(page);
 });
 
 test('session cookie is hardened', async ({ page, context }) => {

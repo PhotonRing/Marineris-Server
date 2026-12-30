@@ -9,16 +9,35 @@
 //   paused   the rows do not change
 //   asked    how many lines were last asked for, to have earlier ones
 //   whole    Docker had nothing before the first row
+//   full     what is before the first row does not fit: the lines are long
 
 // The most rows on screen. Half as many may wait, or more when there is room.
 export const MOST_ROWS = 5000;
+// The most text on screen, in characters: a page of long lines answers slowly well
+// before it has 5,000. As many may wait. It is also what the server gives at once
+// (firstBytes, internal/livelogs).
+export const MOST_TEXT = 2 * 1024 * 1024;
 // How many lines a view begins with (FirstLines, internal/livelogs), then goes to.
 export const FIRST_LINES = 500;
 const STEPS = [2000, 5000];
 
-export const noLines = () => ({ rows: [], waiting: [], fresh: 0, reading: false, paused: false, asked: 0, whole: false, key: 0 });
+export const noLines = () => ({ rows: [], waiting: [], fresh: 0, reading: false, paused: false, asked: 0, whole: false, full: false, key: 0 });
 
 const isLine = (row) => row.kind === 'line';
+
+const textOf = (row) => row.text?.length ?? 0;
+const sum = (rows) => rows.reduce((all, row) => all + textOf(row), 0);
+
+// fitting is how many of the rows there is room for, from the first one, or from the
+// last one.
+function fitting(rows, most, text, { fromEnd = false } = {}) {
+  const limit = Math.min(rows.length, Math.max(0, most));
+  let n = 0;
+  while (n < limit && (text -= textOf(rows.at(fromEnd ? -1 - n : n))) >= 0) n += 1;
+  return n;
+}
+const newest = (rows, most, text = MOST_TEXT) => rows.slice(rows.length - fitting(rows, most, text, { fromEnd: true }));
+const roomFor = (rows, view) => fitting(rows, MOST_ROWS - view.rows.length, MOST_TEXT - sum(view.rows));
 
 // arrive is the view once new rows came, without a key yet.
 export function arrive(view, came) {
@@ -27,7 +46,7 @@ export function arrive(view, came) {
   const rows = came.map((row, i) => ({ ...row, key: view.key + i }));
   if (!view.reading && !view.paused) return shown(next, rows);
   next.fresh += rows.filter(isLine).length;
-  const room = view.paused || view.waiting.length ? 0 : MOST_ROWS - view.rows.length;
+  const room = view.paused || view.waiting.length ? 0 : roomFor(rows, view);
   next.rows = room ? [...view.rows, ...rows.slice(0, room)] : view.rows;
   next.waiting = bounded([...view.waiting, ...rows.slice(room)], Math.max(MOST_ROWS / 2, MOST_ROWS - next.rows.length));
   return next;
@@ -36,14 +55,16 @@ export function arrive(view, came) {
 // shown adds rows at the end, and the oldest leave.
 function shown(view, rows) {
   const all = [...view.rows, ...rows];
-  return all.length > MOST_ROWS ? { ...view, rows: all.slice(-MOST_ROWS), whole: false } : { ...view, rows: all };
+  const kept = newest(all, MOST_ROWS);
+  return { ...view, rows: kept, whole: view.whole && kept.length === all.length };
 }
 
 // bounded keeps the newest rows, after one that counts the lines that left.
 function bounded(rows, most) {
-  if (rows.length <= most) return rows;
-  if (rows.slice(0, -most).every((row) => row.kind === 'marker')) return rows.slice(-most);
-  const gone = rows.slice(0, rows.length - most + 1);
+  const kept = newest(rows, most);
+  if (kept.length === rows.length) return rows;
+  if (rows.slice(0, -kept.length).every((row) => row.kind === 'marker')) return kept;
+  const gone = rows.slice(0, rows.length - kept.length + 1);
   const counts = gone.map((row) => (isLine(row) ? 1 : row.kind === 'skipped' ? row.lines : 0));
   const lines = counts.includes(null) ? null : counts.reduce((sum, n) => sum + n, 0);
   return [{ kind: 'skipped', lines, key: gone.at(-1).key }, ...rows.slice(gone.length)];
@@ -62,7 +83,7 @@ export function toEnd(view, { scrolled = false } = {}) {
 
 export function resume(view) {
   if (!view.reading) return toEnd(view);
-  const room = MOST_ROWS - view.rows.length;
+  const room = roomFor(view.waiting, view);
   return { ...view, paused: false, rows: [...view.rows, ...view.waiting.slice(0, room)], waiting: view.waiting.slice(room) };
 }
 
@@ -80,13 +101,17 @@ export function prepend(view, found, asked) {
   const before = earlierOf(view.rows, top);
   const foundLines = found.filter(isLine);
   const taken = new Set(foundLines.filter(before(foundLines)));
-  if (!taken.size) return { ...next, whole: true };
+  // All that was given is newer: the container writes faster than one reads.
+  if (!taken.size && foundLines.length >= asked) return next;
+  const full = found[0]?.kind === 'skipped';
+  if (!taken.size) return full ? { ...next, full } : { ...next, whole: true };
   // A mark above the first line said that these were missing.
   const rows = view.rows[0].kind === 'skipped' ? view.rows.slice(1) : view.rows;
   let added = [...taken];
-  if (found[0].kind === 'skipped') added.unshift(found[0]);
-  const room = MOST_ROWS - rows.length;
-  added = room > 0 ? added.slice(-room) : [];
+  if (full) added.unshift(found[0]);
+  const all = added.length;
+  added = newest(added, MOST_ROWS - rows.length, MOST_TEXT - sum(rows));
+  next.full = full || (added.length < all && rows.length + added.length < MOST_ROWS);
   if (!added.length) return next;
   return { ...next, key: view.key + added.length, rows: [...added.map((row, i) => ({ ...row, key: view.key + i })), ...rows] };
 }
@@ -123,15 +148,19 @@ const earlierOf = (rows, top) => (found) => {
 // can be none.
 export function earlierStep(view) {
   const lines = view.rows.filter(isLine).length;
-  if (view.whole || lines < FIRST_LINES || view.rows.length >= MOST_ROWS) return null;
+  if (view.whole || view.full || lines < FIRST_LINES || view.rows.length >= MOST_ROWS) return null;
   return STEPS.find((step) => step > Math.max(lines, view.asked)) ?? null;
 }
+
+const MOST_SAID = '5,000 lines at most are shown here.';
 
 // earlierText says why no more can be asked, to whoever reached the top.
 export function earlierText(view) {
   if (earlierStep(view)) return '';
   if (view.whole) return 'Docker keeps nothing earlier.';
-  return view.asked === STEPS.at(-1) || view.rows.length >= MOST_ROWS ? '5,000 lines at most are shown here.' : '';
+  if (view.rows.length >= MOST_ROWS) return MOST_SAID;
+  if (view.full) return 'Earlier lines do not fit here: these are long.';
+  return view.asked === STEPS.at(-1) ? MOST_SAID : '';
 }
 
 export const freshText = (n) => `${n.toLocaleString('en')} new ${n === 1 ? 'line' : 'lines'}`;

@@ -83,3 +83,68 @@ export async function oneOfSeveralContainers(page, open) {
   await shots(page, 'live-log-one-container');
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 }
+
+// writes makes a container that never stops writing: groups of lines as large and as
+// frequent as the server sends them (internal/livelogs), after 5,000 at once. Its
+// stream is made up in the page, since a route gives an answer only once it is whole.
+const writes = ({ lines, every, length }) => {
+  const real = window.fetch;
+  window.fetch = (url, options) => {
+    if (!String(url).includes('/api/containers/web-1/logs/live')) return real(url, options);
+    let n = 0;
+    const group = (count) => Array.from({ length: count }, () => ({ container: 'web-1', at: new Date().toISOString(), output: 'stdout', text: `line ${++n} `.padEnd(length, 'words of a log ') }));
+    const said = (event, data) => new TextEncoder().encode(`id: p\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    let timer;
+    const body = new ReadableStream({
+      start(to) {
+        to.enqueue(said('lines', group(5000)));
+        timer = setInterval(() => {
+          to.enqueue(said('skipped', { lines: 1234 }));
+          to.enqueue(said('lines', group(lines)));
+        }, every);
+      },
+      cancel: () => clearInterval(timer),
+    });
+    return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }));
+  };
+};
+
+export async function answersWhileItWrites(page) {
+  const { dialog, log, states } = parts(page);
+  await page.addInitScript(writes, { lines: 200, every: 200, length: 200 });
+  await page.goto('/containers/web-1/logs');
+  await expect(log).toContainText('1,234 lines skipped.');
+  await expect(states.first()).toHaveText('Live');
+  // takes is how long the page has, from the click to what it changes.
+  const takes = async (click, change) => {
+    const began = Date.now();
+    await click();
+    await change();
+    expect(Date.now() - began).toBeLessThan(2000);
+  };
+  await takes(() => dialog.getByRole('button', { name: 'Pause' }).click(), () => expect(states.first()).toHaveText('Paused'));
+  await expect(dialog.getByRole('button', { name: /new lines$/ })).toBeVisible();
+  await takes(() => dialog.getByRole('button', { name: 'Resume' }).click(), () => expect(states.first()).toHaveText('Live'));
+  await shots(page, 'live-log-talkative');
+  // The skipped lines are not read out several times a second.
+  const said = await states.nth(1).evaluate((status) => new Promise((resolve) => {
+    let times = 0;
+    new MutationObserver(() => (times += 1)).observe(status, { childList: true, subtree: true });
+    setTimeout(() => resolve(times), 2000);
+  }));
+  expect(said).toBeLessThanOrEqual(1);
+  await takes(() => page.keyboard.press('Escape'), () => expect(dialog).toHaveCount(0));
+}
+
+// Every place is taken: the message of the server is on the page, and nothing more is
+// asked for.
+export async function noPlaceLeft(page) {
+  const { dialog } = parts(page);
+  const message = 'you already have 10 live logs open, the most there can be: close a tab that shows one, then open this log again';
+  const asked = await answers(page, { status: 429, json: { error: message, code: 'too_many' } });
+  await expect(dialog.getByRole('alert')).toHaveText(message);
+  await shots(page, 'live-log-too-many');
+  await page.waitForTimeout(1500);
+  expect(asked).toEqual(['']);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+}

@@ -31,7 +31,8 @@ export function received(view, { event, data }) {
       return arrive({ ...now, marked: { ...view.marked, [about]: data.at } }, [{ ...data, kind: 'marker' }]);
     }
     case 'skipped':
-      return arrive(view, [{ ...data, kind: 'skipped' }]);
+      // Before any line: those that a view begins with did not all fit.
+      return arrive({ ...view, full: view.full || !view.rows.length }, [{ ...data, kind: 'skipped' }]);
     case 'end':
       // A turn that did not say that the container is stopped: it runs again.
       return { ...view, stopped: view.stoppedNow, stoppedNow: false };
@@ -55,6 +56,7 @@ export function markerText({ what, container, service, exit_code }) {
   if (what === 'absent') return `${service ? `The service ${service}` : 'This stack'} has no container: deploy the stack to create ${service ? 'it' : 'its containers'}. Its log then comes here.`;
   if (what === 'unreadable') return `The log of ${container} cannot be read: its logging driver (“none”, for example) keeps nothing that Docker can give back.`;
   if (what === 'stopped') return exit_code === undefined ? `${container} has not run yet.` : `${container} stopped, with exit code ${exit_code}.`;
+  if (what === 'left_out') return `${container} is not shown: this server follows as many logs as it can. Close a tab that shows logs, and its lines come here within a minute.`;
   return `${container}: ${what}.`;
 }
 

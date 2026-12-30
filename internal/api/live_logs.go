@@ -76,8 +76,13 @@ func noStackToRead(err error) error {
 // liveLog answers with one turn of a view, whose right to read is asked for each
 // container. route is that of the request, for the audit log.
 func (s *Server) liveLog(w http.ResponseWriter, r *http.Request, rc *reqCtx, route string, v livelogs.View) error {
+	v.Viewer = strconv.FormatInt(rc.user.ID, 10)
 	v.MayRead = func(_ context.Context, c docker.Container) error { return s.mayReadLog(r, rc, route, c) }
 	err := s.sendLiveLog(w, r, v)
+	var tooMany livelogs.TooMany
+	if errors.As(err, &tooMany) {
+		return &Error{Status: http.StatusTooManyRequests, Code: "too_many", Message: tooMany.Error()}
+	}
 	if err == nil || cerrdefs.IsNotFound(err) {
 		return err
 	}
@@ -103,13 +108,13 @@ func (s *Server) sendLiveLog(w http.ResponseWriter, r *http.Request, v livelogs.
 	// it does not end before the first event: until then the answer can be a refusal
 	// or an error, and Docker has liveStart to begin.
 	asked := time.Now()
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	defer context.AfterFunc(s.liveCtx, cancel)()
+	ctx, cancel := context.WithCancelCause(r.Context())
+	defer cancel(nil)
+	defer context.AfterFunc(s.liveCtx, func() { cancel(nil) })()
 	var timeUp atomic.Bool
 	timer := time.AfterFunc(s.liveStart, func() {
 		timeUp.Store(true)
-		cancel()
+		cancel(livelogs.ErrTurnOver)
 	})
 	defer timer.Stop()
 	// Whoever does not read holds nothing back once the view is over.
@@ -126,20 +131,26 @@ func (s *Server) sendLiveLog(w http.ResponseWriter, r *http.Request, v livelogs.
 		}
 	}()
 
+	// What a container writes is shown as text: "<" needs no escape, which would make
+	// it six times as long.
+	data := json.NewEncoder(w)
+	data.SetEscapeHTML(false)
 	begun := false
 	position := v.From
 	send := func(e livelogs.Event) error {
-		data, err := json.Marshal(e.Data)
-		if err != nil {
-			return err
-		}
 		if !begun {
 			begun = true
 			timer.Reset(max(0, s.liveTurn-time.Since(asked)))
 			w.Header().Set("Content-Type", "text/event-stream")
 		}
 		position = e.Position
-		if _, err := fmt.Fprintf(w, "id: %s\nevent: %s\ndata: %s\n\n", e.Position, e.Kind, data); err != nil {
+		if _, err := fmt.Fprintf(w, "id: %s\nevent: %s\ndata: ", e.Position, e.Kind); err != nil {
+			return err
+		}
+		if err := data.Encode(e.Data); err != nil { // with the end of the line
+			return err
+		}
+		if _, err := fmt.Fprintln(w); err != nil {
 			return err
 		}
 		return answer.Flush()

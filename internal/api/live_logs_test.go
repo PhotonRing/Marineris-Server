@@ -166,9 +166,9 @@ func TestAViewGoesOnAfterTheClockWasSetBack(t *testing.T) {
 	first := owner.live(webLog, "")
 	first.texts(1)
 	for i := range livelogs.MostLines + 10 {
-		e.docker.logs.writes(id, noon.Add(time.Duration(i)), "back")
+		e.docker.logs.writes(id, noon.Add(time.Duration(i)), fmt.Sprint("line ", i))
 	}
-	first.texts(livelogs.MostLines + 10)
+	first.tally(fmt.Sprint("line ", livelogs.MostLines+9)) // some are skipped
 	first.leave()
 	e.docker.logs.writes(id, noon.Add(time.Second), "next")
 	event, _ := owner.live(webLog, first.position).next()
