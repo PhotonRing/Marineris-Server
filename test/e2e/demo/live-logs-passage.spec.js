@@ -1,9 +1,7 @@
 import { test, expect } from '@playwright/test';
-import { call, progress, shot, update, watch } from './helpers.js';
+import { call, log, progress, shot, state, update, watch } from './helpers.js';
 
 // The live view goes on from one container to the next.
-const log = (page, name) => page.getByRole('region', { name: `Log of ${name}`, exact: true });
-const state = (page, word) => page.getByRole('status').getByText(word, { exact: true });
 // What the log shows after a text: its marks and its lines, without their times.
 const after = (region, text) => region.locator('.line, .mark').evaluateAll((all, text) => {
   const rows = all.map((one) => one.textContent);

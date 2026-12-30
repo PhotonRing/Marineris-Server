@@ -2,7 +2,7 @@ import { newView } from './livelog.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MOST_ROWS, noLines, arrive, pause, prepend, readHigher, resume, toEnd } from './livelines.js';
-import { downloadsOf, fileName, fileText, filtered, filterOf, freshMatches, matchText, partsOf, rowText } from './logtools.js';
+import { downloadsOf, fileName, fileText, filtered, filterOf, freshMatches, holeText, matchText, partsOf, rowText } from './logtools.js';
 
 const line = (text, more) => ({ kind: 'line', container: 'shop-db-1', service: 'db', at: '2026-12-30T12:00:00.5Z', output: 'stdout', text, ...more });
 const stopped = { kind: 'marker', what: 'stopped', container: 'shop-db-1', service: 'db', at: '2026-12-30T12:00:01Z', exit_code: 1 };
@@ -102,6 +102,25 @@ test('what can be downloaded: the whole log of one container, or the lines on sc
   // Docker no longer has the lines of a container that was replaced or removed.
   assert.deepEqual(of({ ...some, rows: [line('one'), { kind: 'marker', what: 'replaced', container: 'db-1' }] }, 'db-1'), { whole: true, shown: true });
   assert.deepEqual(of({ ...some, absent: true }, 'db-1'), { whole: false, shown: true });
+});
+
+test('a skipped mark says where its lines can be read', () => {
+  const replaced = { kind: 'marker', what: 'replaced', container: 'db-1' };
+  const said = (rows, container, who = '', more = {}) => {
+    const view = { ...newView(), readable: true, rows, ...more };
+    return rows.filter((row) => row.kind === 'skipped').map(holeText(view, container, who));
+  };
+  const whole = '3 lines skipped. Download the whole log to read them.';
+  assert.deepEqual(said([line('one'), hole], 'db-1'), [whole]);
+  assert.deepEqual(said([{ kind: 'skipped', lines: null }], 'db-1'), ['Lines are missing here. Download the whole log to read them.']);
+  assert.deepEqual(said([{ kind: 'skipped', lines: 1 }], 'db-1'), ['1 line skipped. Download the whole log to read it.']);
+  // Several containers have no whole log.
+  const one = '3 lines skipped. Open the log of one container to download it whole.';
+  assert.deepEqual(['service', 'container'].flatMap((who) => said([hole], '', who)), [one, one]);
+  // Docker no longer has the lines of a container that was replaced or removed.
+  assert.deepEqual(said([hole, replaced, { ...hole }], 'db-1'), ['3 lines skipped.', whole]);
+  assert.deepEqual(said([hole], 'db-1', '', { paused: true, waiting: [replaced] }), ['3 lines skipped.']);
+  assert.deepEqual(said([hole], 'db-1', '', { absent: true }), ['3 lines skipped.']);
 });
 
 test('the file of the lines on screen', () => {

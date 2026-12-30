@@ -1,8 +1,7 @@
 import { test, expect } from '@playwright/test';
-import { handOver, shot, watch } from './helpers.js';
+import { button, fromEnd, handOver, inSight, log, shot, watch } from './helpers.js';
 
 const dialog = (page) => page.getByRole('dialog');
-const log = (page, name) => page.getByRole('region', { name: `Log of ${name}`, exact: true });
 const logs = (page, container) =>
   page.getByRole('row').filter({ has: page.getByRole('button', { name: container, exact: true }) }).getByRole('button', { name: 'Logs', exact: true });
 
@@ -33,10 +32,9 @@ test('the log stays at its end, and the keyboard scrolls it', async ({ page }) =
   await page.setViewportSize({ width: 390, height: 300 });
   await page.goto('./#/containers/home-assistant/logs');
   const region = log(page, 'home-assistant');
-  const fromEnd = () => region.evaluate((r) => Math.round(r.scrollHeight - r.scrollTop - r.clientHeight));
   await expect(region.locator('.line')).not.toHaveCount(0);
   expect(await region.evaluate((r) => r.scrollHeight > r.clientHeight)).toBe(true);
-  await expect.poll(fromEnd).toBeLessThan(8);
+  await expect.poll(() => fromEnd(region)).toBeLessThan(8);
   await region.focus();
   await page.keyboard.press('Home');
   await expect.poll(() => region.evaluate((r) => r.scrollTop)).toBe(0);
@@ -81,16 +79,8 @@ const open = async (page, { width = 1280 } = {}) => {
   await expect(log(page, 'jellyseerr').locator('.line')).not.toHaveCount(0);
   return log(page, 'jellyseerr');
 };
-const button = (page, name) => dialog(page).getByRole('button', { name });
-const fromEnd = (region) => region.evaluate((r) => Math.round(r.scrollHeight - r.scrollTop - r.clientHeight));
 const requests = (region) => region.locator('.line').evaluateAll((all) => all.map((one) => Number(/Film (\d+),/.exec(one.textContent)[1])));
 const follow = (numbers) => numbers.every((n, i) => !i || n === numbers[i - 1] + 1);
-// The first line in sight, or the one that is given, and where it is.
-const inSight = (region, text) => region.evaluate((r, text) => {
-  const top = r.getBoundingClientRect().top;
-  const line = [...r.querySelectorAll('.line')].find((one) => (text ? one.textContent === text : one.getBoundingClientRect().top >= top));
-  return [line.textContent, Math.round(line.getBoundingClientRect().top - top)];
-}, text);
 
 test('scrolling up keeps the place while lines arrive, and a button goes back to the end', async ({ page }) => {
   const problems = watch(page);
@@ -195,8 +185,8 @@ test('a long Pause leaves a hole that is said, across several turns', async ({ p
   await expect(button(page, /^5,\d{3} new lines$/)).toBeVisible();
   expect(await requests(region)).toEqual(before);
   await button(page, 'Resume').click();
-  await expect(region.getByText(/^[\d,]+ lines skipped\.$/)).toHaveCount(1);
-  const [hole] = /[\d,]+/.exec(await region.getByText(/lines skipped\.$/).textContent());
+  await expect(region.getByText(/^[\d,]+ lines skipped\. Download the whole log to read them\.$/)).toHaveCount(1);
+  const [hole] = /[\d,]+/.exec(await region.getByText(/lines skipped\./).textContent());
   const after = await requests(region);
   const at = after.findIndex((n, i) => i && n !== after[i - 1] + 1);
   expect(after[at] - after[at - 1] - 1).toBe(Number(hole.replace(',', '')));

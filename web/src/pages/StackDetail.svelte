@@ -43,7 +43,7 @@
   import StackUse from '../components/StackUse.svelte';
   import UpdateProgress from '../components/UpdateProgress.svelte';
 
-  // The rest of the address says what is shown (follow).
+  // The rest of the address says what is shown (showFrom).
   const { stack: name } = readStackAddress($path);
   const base = `/api/stacks/${encodeURIComponent(name)}`;
   const restartPolicies = ['', 'no', 'always', 'unless-stopped', 'on-failure'];
@@ -156,7 +156,7 @@
     await loadSummary();
     if (summary) {
       pick(stack.reserved ? '' : summary.main || summary.services[0]?.name || '');
-      follow($path);
+      showFrom($path);
       opened = true;
     }
     get('/api/networks')
@@ -191,9 +191,9 @@
     saved = JSON.stringify(form);
   }
 
-  // follow shows what an address of this stack leads to. One that says nothing, or
+  // showFrom shows what an address of this stack leads to. One that says nothing, or
   // names no service of the stack, leaves the graphs and the logs.
-  function follow(address) {
+  function showFrom(address) {
     const { stack: of, metricsOf, logsOf, allLogs } = readStackAddress(address);
     // Under a reserved name there is only the file to read.
     if (of !== name || stack.reserved) return;
@@ -213,7 +213,7 @@
   $effect(() => {
     const address = $path;
     // What is shown has this address already, unless the browser went back or a link led here.
-    untrack(() => opened && address !== shownAddress() && follow(address));
+    untrack(() => opened && address !== shownAddress() && showFrom(address));
   });
 
   function shownAddress() {

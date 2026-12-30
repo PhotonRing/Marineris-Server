@@ -1,21 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { shot, watch } from './helpers.js';
+import { button, fromEnd, inSight, log, shot, watch } from './helpers.js';
 
 // jellyseerr writes 8 lines a second and has written 7,000; one in ten is an error, on
 // its error output and in colour.
-const region = (page) => page.getByRole('region', { name: /^Log of/ });
-const lines = (page) => region(page).locator('.line');
+const lines = (page) => log(page).locator('.line');
 const filter = (page) => page.getByRole('searchbox', { name: 'Filter the lines' });
 const box = (page, name) => page.getByRole('checkbox', { name, exact: true });
-const button = (page, name) => page.getByRole('button', { name });
 const count = (page) => page.locator('.match', { hasText: /^[\d,]+ of [\d,]+ lines$/ });
-const fromEnd = (page) => region(page).evaluate((r) => Math.round(r.scrollHeight - r.scrollTop - r.clientHeight));
-// The first line in sight, or the one that is given, and where it is.
-const inSight = (page, text) => region(page).evaluate((r, text) => {
-  const top = r.getBoundingClientRect().top;
-  const line = [...r.querySelectorAll('.line')].find((one) => (text ? one.textContent === text : one.getBoundingClientRect().bottom > top));
-  return [line.textContent, Math.round(line.getBoundingClientRect().top - top)];
-}, text);
 const open = async (page, address = 'containers/jellyseerr/logs', width = 1280) => {
   await page.setViewportSize({ width, height: 900 });
   await page.goto(`./#/${address}`);
@@ -31,10 +22,10 @@ test('the filter keeps the lines that match, new ones too', async ({ page }) => 
   const all = await lines(page).allTextContents();
   expect(all.length).toBeLessThan(100);
   expect(all.every((text) => text.includes('[error]'))).toBe(true);
-  await expect.poll(() => fromEnd(page)).toBeLessThan(8);
+  await expect.poll(() => fromEnd(log(page))).toBeLessThan(8);
   // One that matches comes within two seconds or so.
   await expect.poll(() => lines(page).count()).toBeGreaterThan(all.length + 1);
-  await expect.poll(() => fromEnd(page)).toBeLessThan(8);
+  await expect.poll(() => fromEnd(log(page))).toBeLessThan(8);
   // Escape empties it, without closing the window.
   await filter(page).press('Escape');
   await expect(filter(page)).toHaveValue('');
@@ -48,9 +39,9 @@ test('the filter keeps the lines that match, new ones too', async ({ page }) => 
 test('a filter that nothing matches says so, and earlier lines can still be asked for by keyboard', async ({ page }) => {
   await open(page);
   await filter(page).fill('no line has this');
-  await expect(region(page)).toContainText('No line has this text.');
+  await expect(log(page)).toContainText('No line has this text.');
   await expect(count(page)).toHaveText(/^0 of \d{3} lines$/);
-  await region(page).focus();
+  await log(page).focus();
   await page.keyboard.press('Tab');
   await expect(button(page, 'Load earlier lines')).toBeFocused();
   await page.keyboard.press('Enter');
@@ -63,15 +54,15 @@ test('markers stay whatever the filter', async ({ page }) => {
   await open(page, 'containers/whoami/logs');
   await filter(page).fill('STARTING');
   await expect(lines(page)).toHaveCount(1);
-  await expect(region(page)).toContainText('whoami stopped, with exit code 0.');
+  await expect(log(page)).toContainText('whoami stopped, with exit code 0.');
 });
 
 test('in the view of a stack, the filter also looks at the name of the service', async ({ page }) => {
   await open(page, 'stacks/media/logs');
-  await expect(region(page).locator('.speaker', { hasText: /^jellyseerr$/ })).not.toHaveCount(0);
+  await expect(log(page).locator('.speaker', { hasText: /^jellyseerr$/ })).not.toHaveCount(0);
   await filter(page).fill('JELLYSEERR');
-  await expect(region(page).locator('.speaker', { hasText: /^jellyfin$/ })).toHaveCount(0);
-  await expect(region(page).locator('.speaker', { hasText: /^jellyseerr$/ })).not.toHaveCount(0);
+  await expect(log(page).locator('.speaker', { hasText: /^jellyfin$/ })).toHaveCount(0);
+  await expect(log(page).locator('.speaker', { hasText: /^jellyseerr$/ })).not.toHaveCount(0);
 });
 
 test('with a filter, the new lines are all counted, and those that match apart', async ({ page }) => {
@@ -88,19 +79,19 @@ test('with a filter, the new lines are all counted, and those that match apart',
 
 test('filtering, wrapping and hiding the time keep the line being read', async ({ page }) => {
   await open(page, undefined, 390);
-  await region(page).hover();
+  await log(page).hover();
   await page.mouse.wheel(0, -9000);
   await expect(button(page, /new lines?$/)).toBeVisible();
   for (const name of ['Wrap', 'Time', 'Wrap', 'Time']) {
-    const [text, top] = await inSight(page);
+    const [text, top] = await inSight(log(page));
     await box(page, name).click();
-    await expect.poll(async () => Math.abs((await inSight(page, text))[1] - top)).toBeLessThanOrEqual(1);
+    await expect.poll(async () => Math.abs((await inSight(log(page), text))[1] - top)).toBeLessThanOrEqual(1);
   }
   await filter(page).fill('error');
-  const [found, top] = await inSight(page);
+  const [found, top] = await inSight(log(page));
   expect(found).toContain('[error]');
   await filter(page).fill('');
-  expect(Math.abs((await inSight(page, found))[1] - top)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await inSight(log(page), found))[1] - top)).toBeLessThanOrEqual(1);
 });
 
 test('time and wrap are remembered, and used by keyboard', async ({ page }) => {
@@ -111,7 +102,7 @@ test('time and wrap are remembered, and used by keyboard', async ({ page }) => {
   const shown = await time.evaluate((t) => [t.textContent, new Date(t.getAttribute('datetime')).toTimeString().slice(0, 8), t.title, String(new Date().getFullYear())]);
   expect(shown[0]).toBe(shown[1]);
   expect(shown[2]).toContain(shown[3]);
-  const wide = () => region(page).evaluate((r) => r.scrollWidth > r.clientWidth);
+  const wide = () => log(page).evaluate((r) => r.scrollWidth > r.clientWidth);
   expect(await wide()).toBe(false);
   await filter(page).focus();
   await page.keyboard.press('Tab');
@@ -122,7 +113,7 @@ test('time and wrap are remembered, and used by keyboard', async ({ page }) => {
   await page.keyboard.press('Space');
   await expect(time).toBeHidden();
   expect(await wide()).toBe(true);
-  await expect.poll(() => fromEnd(page)).toBeLessThan(8);
+  await expect.poll(() => fromEnd(log(page))).toBeLessThan(8);
   await page.reload();
   await expect(lines(page)).not.toHaveCount(0);
   await expect(box(page, 'Time')).not.toBeChecked();

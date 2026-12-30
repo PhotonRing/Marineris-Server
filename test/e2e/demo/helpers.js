@@ -62,3 +62,19 @@ export async function handOver(page) {
   await page.getByRole('button', { name: 'Make Owner…' }).click();
   await expect(page.locator('.toast', { hasText: 'lea is now the Owner' })).toBeVisible();
 }
+
+// The live logs: the region of the log with this name, or of the only one; the word that
+// says what the view does; a button.
+export const log = (page, name) => page.getByRole('region', name ? { name: `Log of ${name}`, exact: true } : { name: /^Log of/ });
+export const state = (page, word) => page.getByRole('status').getByText(word, { exact: true });
+export const button = (page, name) => page.getByRole('button', { name });
+
+// How far a log is from its end, in pixels.
+export const fromEnd = (region) => region.evaluate((r) => Math.round(r.scrollHeight - r.scrollTop - r.clientHeight));
+
+// The first line of a log in sight, or the one that is given, and where it is.
+export const inSight = (region, text) => region.evaluate((r, text) => {
+  const top = r.getBoundingClientRect().top;
+  const line = [...r.querySelectorAll('.line')].find((one) => (text ? one.textContent === text : one.getBoundingClientRect().bottom > top));
+  return [line.textContent, Math.round(line.getBoundingClientRect().top - top)];
+}, text);

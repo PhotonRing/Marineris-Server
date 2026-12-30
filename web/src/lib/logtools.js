@@ -1,8 +1,7 @@
 // The reading tools of a live log: the filter, the looks of a line and its plain
 // text. The rows are those of livelog.js, and never change here.
+import { isLine } from './livelines.js';
 import { markerText, skippedText, speakerOf } from './livelog.js';
-
-const isLine = (row) => row.kind === 'line';
 
 // CUT is said at the end of a line of which only the beginning is shown.
 export const CUT = ' … (long line, cut here)';
@@ -73,6 +72,22 @@ export function downloadsOf(view, container) {
   return {
     whole: !!container && view.readable && !view.absent,
     shown: (!container || gone) && view.rows.some(isLine),
+  };
+}
+
+// holeText gives what a skipped mark of a view says on screen, by row: how many lines, and
+// where they can be read. who: see speakerOf; container: see downloadsOf.
+export function holeText(view, container, who) {
+  const { whole } = downloadsOf(view, container);
+  const isReplaced = (row) => row.what === 'replaced';
+  // What is above such a marker was in a log that Docker no longer has.
+  const last = view.waiting.some(isReplaced) ? view.rows.length : view.rows.findLastIndex(isReplaced);
+  const gone = new Set(whole ? view.rows.slice(0, Math.max(0, last)).filter((row) => row.kind === 'skipped') : []);
+  return (row) => {
+    let help = '';
+    if (whole && !gone.has(row)) help = ` Download the whole log to read ${row.lines === 1 ? 'it' : 'them'}.`;
+    else if (who && !view.absent) help = ' Open the log of one container to download it whole.';
+    return skippedText(row) + help;
   };
 }
 

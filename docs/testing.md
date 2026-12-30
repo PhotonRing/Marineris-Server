@@ -104,7 +104,7 @@ One line per behaviour: a new test adds its own line, next to its subject.
   lost or shown twice, and read again with more lines; that of one service alone.
 - The live log of a service that is recreated, then restarted: the same view goes on, with a
   marker for each stop and start, and every line of the new container once.
-- A hundred containers that write without end, followed by ten live views: Marineris and the
+- A hundred containers that write without end, shown in ten live views: Marineris and the
   socket proxy stay under three quarters of their memory (and threads, for the proxy), the lines still arrive within three
   seconds, and one more view or container is refused.
 - A log of 700 MB, more than the memory of Marineris, downloaded through Caddy: every line is
