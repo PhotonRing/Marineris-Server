@@ -62,7 +62,7 @@ export function stateOf(view, link) {
 export function markerText({ what, container, service, exit_code }) {
   if (what === 'absent' && container) return `${container} was removed, and its log with it: the lines above are gone once you leave this view. If a container with this name starts, its log comes here.`;
   if (what === 'absent') return `${service ? `The service ${service}` : 'This stack'} has no container: deploy the stack to create ${service ? 'it' : 'its containers'}. Its log then comes here.`;
-  if (what === 'unreadable') return `The log of ${container} cannot be read: its logging driver (“none”, for example) keeps nothing that Docker can give back.`;
+  if (what === 'unreadable') return `The log of ${container} cannot be read: its logging driver (“none”, for example) keeps nothing that Docker can give back, or the log is damaged.`;
   if (what === 'stopped') return exit_code === undefined ? `${container} has not run yet.` : `${container} stopped, with exit code ${exit_code}.`;
   if (what === 'left_out') return `${container} is not shown: this server already reads as many logs as it can. Close a tab that shows logs, and its lines come here within a minute.`;
   if (what === 'replaced') return `${container} is a new container, in place of the one before. Docker no longer has the log of that one: its lines above are gone once you leave this view.`;
