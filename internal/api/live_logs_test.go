@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -104,10 +106,199 @@ func TestATurnGoesOnFromWhereTheLastOneEnded(t *testing.T) {
 		t.Errorf("a turn without a new line ends at %q, after %q", third.position, second.position)
 	}
 	// What is no position is that of a new view.
-	for _, position := range []string{"x", "abababababab:1", "abababababab:-5:1", "abababababab:5:-1", ":5:1", "cdcdcdcdcdcd:5:1", strings.Repeat("ab:5:1,", 300)} {
+	for _, position := range []string{"x", "abababababab:1", "abababababab:-5:1", "abababababab:5:-1", "abababababab:5:0", "abababababab:0:1", "abababababab:5:5001",
+		"abababababab:99999999999999999999:1", "abababababab:5:99999999999999999999", ":5:1", "cdcdcdcdcdcd:5:1", strings.Repeat("ab:5:1,", 300)} {
 		if got := owner.live(webLog, position).texts(5); got[0] != "one" {
 			t.Errorf("from %.20q: %q", position, got)
 		}
+	}
+}
+
+// The two outputs of a container cross by microseconds: Docker keeps and gives their
+// lines in the order it got them, which is not always that of their times. Recorded
+// on Docker 29.10 (json-file and local): "since" gives the first line of that time
+// or later, then every line after it, whatever its time.
+func TestATurnMissesNoOlderLineWrittenAfterTheCut(t *testing.T) {
+	t.Parallel()
+	e, owner, id := liveEnv(t, time.Minute)
+	e.docker.logs.writes(id, noon, "one")
+	e.docker.logs.writes(id, noon.Add(9), "two")
+	e.docker.logs.writes(id, noon.Add(5), "stderr: older, before the cut")
+	first := owner.live(webLog, "")
+	first.texts(3)
+	first.leave()
+	e.docker.logs.writes(id, noon.Add(7), "stderr: older, after the cut")
+	e.docker.logs.writes(id, noon.Add(9), "at the same time")
+	second := owner.live(webLog, first.position)
+	if got := second.texts(2); !slices.Equal(got, []string{"older, after the cut", "at the same time"}) {
+		t.Errorf("the next turn begins with %q", got)
+	}
+	second.leave()
+	e.docker.logs.writes(id, noon.Add(10), "three")
+	if got := owner.live(webLog, second.position).texts(1); got[0] != "three" {
+		t.Errorf("then %q", got)
+	}
+}
+
+// Wherever a view is cut, the next one has the rest: every line once, in order.
+func TestEveryLineComesOnceWhereverTheCutIs(t *testing.T) {
+	t.Parallel()
+	e, owner, id := liveEnv(t, time.Minute)
+	var all []string
+	live, position := owner.live(webLog, ""), ""
+	for i, at := range []time.Duration{3, 3, 1, 3, 2, 8, 6, 8, 7, 9, 9, 9, 4, 12} {
+		all = append(all, fmt.Sprint("line ", i))
+		e.docker.logs.writes(id, noon.Add(at), all[i])
+		if got := live.texts(1); !slices.Equal(got, all[i:]) {
+			t.Fatalf("from %q: %q, want %q", position, got, all[i])
+		}
+		live.leave()
+		position = live.position
+		live = owner.live(webLog, position)
+	}
+}
+
+// A clock that is set back leaves a line far ahead of the next ones.
+func TestAViewGoesOnAfterTheClockWasSetBack(t *testing.T) {
+	t.Parallel()
+	e, owner, id := liveEnv(t, time.Minute)
+	e.docker.logs.writes(id, noon.Add(time.Hour), "ahead")
+	first := owner.live(webLog, "")
+	first.texts(1)
+	for i := range livelogs.MostLines + 10 {
+		e.docker.logs.writes(id, noon.Add(time.Duration(i)), "back")
+	}
+	first.texts(livelogs.MostLines + 10)
+	first.leave()
+	e.docker.logs.writes(id, noon.Add(time.Second), "next")
+	event, _ := owner.live(webLog, first.position).next()
+	if got := event.lines(t); len(got) != 1 || got[0].Text != "next" {
+		t.Errorf("%d lines", len(got))
+	}
+}
+
+// Docker is asked for the last 5,000 lines: when the last line that the view has is
+// not among them, some may be missing, and nobody knows how many.
+func TestAHoleAfterALongAbsenceIsSaid(t *testing.T) {
+	t.Parallel()
+	e, owner, id := liveEnv(t, time.Minute)
+	e.docker.logs.writes(id, noon, "seen")
+	first := owner.live(webLog, "")
+	first.texts(1)
+	first.leave()
+	write := func(from, to int) {
+		for i := from; i < to; i++ {
+			e.docker.logs.writes(id, noon.Add(time.Duration(i+1)), fmt.Sprint("line ", i))
+		}
+	}
+	// events gives those of a view, with the lines all together.
+	events := func(position string, lines int) (kinds []string, texts []string) {
+		live := owner.live(webLog, position)
+		defer live.leave()
+		for len(texts) < lines {
+			event, _ := live.next()
+			if event.Event != "lines" {
+				kinds = append(kinds, event.Event+" "+event.Data)
+				continue
+			}
+			for _, one := range event.lines(t) {
+				texts = append(texts, one.Text)
+			}
+		}
+		return kinds, texts
+	}
+	write(0, livelogs.MostLines-1) // the line seen is the first of the last 5,000
+	if kinds, texts := events(first.position, livelogs.MostLines-1); len(kinds) != 0 || texts[0] != "line 0" {
+		t.Errorf("%q, from %q", kinds, texts[0])
+	}
+	write(livelogs.MostLines-1, livelogs.MostLines+1)
+	if kinds, texts := events(first.position, livelogs.MostLines); !slices.Equal(kinds, []string{`skipped {"lines":null}`}) || texts[0] != "line 1" {
+		t.Errorf("%q, from %q", kinds, texts[0])
+	}
+}
+
+// A view that began with an empty log has all that was written since, not only the
+// 500 lines of a new one.
+func TestAnEmptyLogIsAPositionToo(t *testing.T) {
+	t.Parallel()
+	e, owner, id := liveEnv(t, time.Minute)
+	first := owner.live(webLog, "")
+	first.next()
+	first.leave()
+	for i := range 700 {
+		e.docker.logs.writes(id, noon.Add(time.Duration(i)), fmt.Sprint("line ", i))
+	}
+	if got := owner.live(webLog, first.position).texts(700); got[0] != "line 0" {
+		t.Errorf("from %q", got[0])
+	}
+}
+
+// A live view lasts as long as the rights: they are asked for at each turn.
+func TestALiveViewEndsWithTheRights(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		lose   func(e *env, owner, bob *client)
+		status int
+	}{
+		"no longer an Administrator": {func(e *env, _, _ *client) {
+			if err := e.store.RemoveGroupMember(e.t.Context(), e.userID("bob"), store.GroupAdmins); err != nil {
+				e.t.Fatal(err)
+			}
+		}, 403},
+		"disabled": {func(e *env, owner, _ *client) {
+			mustDo(e.t, owner, "POST", userPath(e.userID("bob"), "/disable"), nil)
+		}, 401},
+		"session ended": {func(e *env, _, bob *client) {
+			mustDo(e.t, bob, "POST", "/api/auth/logout", nil) // from another tab
+		}, 401},
+		"session at its longest": {func(e *env, _, _ *client) {
+			e.exec(e.openDB(), `UPDATE sessions SET expires_at = ? WHERE user_id = ?`, time.Now().UTC(), e.userID("bob"))
+		}, 401},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, owner, id := liveEnv(t, 300*time.Millisecond)
+			e.docker.logs.writes(id, noon, "before")
+			secret := e.addUser("bob", store.GroupAdmins)
+			bob := e.edgeClient()
+			if r := e.signInDirectAs(bob, "bob", testPassword, secret); r.Status != 200 {
+				t.Fatalf("%d %s", r.Status, r.Raw)
+			}
+			tab := *bob
+			live := bob.live(webLog, "")
+			live.texts(1)
+			c.lose(e, owner, &tab)
+			live.rest() // it ends by itself
+			e.docker.logs.writes(id, noon.Add(1), "after")
+			req := bob.request("GET", webLog, nil)
+			req.Header.Set("Last-Event-ID", live.position)
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			if raw, _ := io.ReadAll(res.Body); res.StatusCode != c.status || strings.Contains(string(raw), "after") {
+				t.Errorf("the next turn: %d %s", res.StatusCode, raw)
+			}
+		})
+	}
+}
+
+// Each turn counts as activity.
+func TestALiveViewKeepsTheSessionActive(t *testing.T) {
+	t.Parallel()
+	e, owner, id := liveEnv(t, 50*time.Millisecond)
+	e.docker.logs.writes(id, noon, "one")
+	db, position := e.openDB(), ""
+	for range 3 { // the session ends after 30 minutes without a request
+		e.exec(db, `UPDATE sessions SET last_seen_at = ?`, time.Now().UTC().Add(-29*time.Minute))
+		live := owner.live(webLog, position)
+		live.rest()
+		position = live.position
+	}
+	var seen time.Time
+	if err := db.QueryRow(`SELECT last_seen_at FROM sessions`).Scan(&seen); err != nil || time.Since(seen) > time.Minute {
+		t.Errorf("last seen at %v: %v", seen, err)
 	}
 }
 
@@ -115,7 +306,7 @@ func TestAnEmptyLogIsSaidAtOnce(t *testing.T) {
 	t.Parallel()
 	e, owner, id := liveEnv(t, time.Minute)
 	live := owner.live(webLog, "")
-	if got, _ := live.next(); got != (liveEvent{"", "lines", "[]"}) {
+	if got, _ := live.next(); got != (liveEvent{"abababababab:0:0", "lines", "[]"}) {
 		t.Errorf("%+v", got)
 	}
 	e.docker.logs.writes(id, noon, "at last")

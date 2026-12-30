@@ -105,12 +105,12 @@ type Skipped struct {
 	Lines *int `json:"lines"`
 }
 
-// found is what the reader of a container has: a line, a marker, that it has begun
+// found is what the reader of a container has: a line, a mark, that it has begun
 // to read (none of them), or why it cannot go on.
 type found struct {
-	line   *Line
-	marker *Marker
-	err    error
+	line *Line
+	mark *Event // a Marker or a Skipped, without its Position
+	err  error
 }
 
 // Follow gives the events of a view to send, one after the other, until ctx ends,
@@ -132,24 +132,25 @@ func (l *Logs) Follow(ctx context.Context, v View, send func(Event) error) error
 		v.Lines = FirstLines
 	}
 	v.Lines = min(v.Lines, MostLines)
+	id := shortID(d.ID)
 	at := position{} // of this container only, whatever else From names
-	if was, ok := readPosition(v.From)[shortID(d.ID)]; ok {
-		at[shortID(d.ID)] = was
+	was, goesOn := readPosition(v.From)[id]
+	start := docker.LogStart{Tail: v.Lines}
+	if goesOn {
+		at[id] = was
+		start = docker.LogStart{Tail: MostLines, Since: was.at}
 	}
 
 	reading, stop := context.WithCancel(ctx)
 	defer stop()
 	from := make(chan found, groupLines)
-	go l.read(reading, d, v.Lines, at[shortID(d.ID)], from)
+	go l.read(reading, d, start, was, from)
 
 	lines := []Line{}
 	begun := false // something was sent
 	flush := func() error {
 		group := lines
 		lines = []Line{}
-		for _, one := range group {
-			at.passes(shortID(d.ID), one.At)
-		}
 		begun = true
 		return send(Event{KindLines, group, at.String()})
 	}
@@ -166,20 +167,22 @@ func (l *Logs) Follow(ctx context.Context, v View, send func(Event) error) error
 					_ = flush()
 				}
 				return f.err
-			case f.marker != nil:
+			case f.mark != nil:
 				if len(lines) > 0 || opened && !begun {
 					err = flush()
 				}
 				if err == nil {
 					begun = true
-					err = send(Event{KindMarker, *f.marker, at.String()})
+					err = send(Event{f.mark.Kind, f.mark.Data, at.String()})
 				}
 			case f.line != nil:
+				at.passes(id, f.line.At) // before any sorting
 				if lines = append(lines, *f.line); len(lines) == groupLines {
 					err = flush()
 				}
 			default:
 				opened = true
+				at[id] = was // an empty log is a place too
 			}
 		case <-tick.C:
 			if len(lines) > 0 || opened && !begun {
@@ -197,8 +200,9 @@ func (l *Logs) Follow(ctx context.Context, v View, send func(Event) error) error
 	}
 }
 
-// read gives what a container writes, until ctx ends or its log does.
-func (l *Logs) read(ctx context.Context, d *docker.Detail, lines int, from place, to chan<- found) {
+// read gives what a container writes from start on, but the lines that the view has
+// (from), until ctx ends or its log does.
+func (l *Logs) read(ctx context.Context, d *docker.Detail, start docker.LogStart, from place, to chan<- found) {
 	give := func(f found) bool {
 		select {
 		case to <- f:
@@ -207,13 +211,10 @@ func (l *Logs) read(ctx context.Context, d *docker.Detail, lines int, from place
 			return false
 		}
 	}
-	start := docker.LogStart{Tail: lines}
-	if !from.at.IsZero() {
-		start = docker.LogStart{Tail: MostLines, Since: from.at}
-	}
 	log, err := l.docker.FollowLog(ctx, d.ID, start)
+	says := func(m Marker) { give(found{mark: &Event{Kind: KindMarker, Data: m}}) }
 	if cerrdefs.IsNotImplemented(err) {
-		give(found{marker: &Marker{What: MarkerUnreadable, Container: d.Name, Service: d.Service}})
+		says(Marker{What: MarkerUnreadable, Container: d.Name, Service: d.Service})
 		return
 	}
 	if err != nil {
@@ -224,6 +225,7 @@ func (l *Logs) read(ctx context.Context, d *docker.Detail, lines int, from place
 	if !give(found{}) {
 		return
 	}
+	first := true
 	goesOn := map[bool]bool{} // by output: the next piece is the rest of a line given already
 	for {
 		piece, err := log.Next()
@@ -239,7 +241,14 @@ func (l *Logs) read(ctx context.Context, d *docker.Detail, lines int, from place
 		if rest {
 			continue
 		}
-		if piece.At.Equal(from.at) && from.lines > 0 {
+		if first && from.lines > 0 && !piece.At.Equal(from.at) {
+			from.lines = 0
+			if !give(found{mark: &Event{Kind: KindSkipped, Data: Skipped{}}}) {
+				return
+			}
+		}
+		first = false
+		if from.lines > 0 {
 			from.lines-- // the view has it
 			continue
 		}
@@ -253,8 +262,8 @@ func (l *Logs) read(ctx context.Context, d *docker.Detail, lines int, from place
 	}
 	switch d.State { // as it was before the log was read
 	case "exited", "dead":
-		give(found{marker: &Marker{What: MarkerStopped, Container: d.Name, Service: d.Service, At: d.FinishedAt, ExitCode: &d.ExitCode}})
+		says(Marker{What: MarkerStopped, Container: d.Name, Service: d.Service, At: d.FinishedAt, ExitCode: &d.ExitCode})
 	case "created":
-		give(found{marker: &Marker{What: MarkerStopped, Container: d.Name, Service: d.Service}})
+		says(Marker{What: MarkerStopped, Container: d.Name, Service: d.Service})
 	}
 }
