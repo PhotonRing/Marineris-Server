@@ -174,7 +174,9 @@ func (l *Logs) Follow(ctx context.Context, v View, send func(Event) error) error
 			return err
 		}
 	}
-	seat, err := l.places.take(ctx, l.Limits, v.Viewer, strings.Join([]string{v.Container, v.Stack, v.Service}, "/"), len(from) > 0, len(containers))
+	seat, err := l.places.take(ctx, l.Limits, wanted{
+		viewer: v.Viewer, what: strings.Join([]string{v.Container, v.Stack, v.Service}, "/"), containers: len(containers), goesOn: len(from) > 0,
+	})
 	if err != nil {
 		return err
 	}

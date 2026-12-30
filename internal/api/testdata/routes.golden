@@ -40,6 +40,7 @@ GET    /api/config/summary                        authed  admin  both
 GET    /api/config/versions/{id}                  authed  admin  both
 GET    /api/containers                            authed  admin  both
 GET    /api/containers/{id}                       authed  admin  both
+GET    /api/containers/{id}/logs/download         authed  admin  both
 GET    /api/containers/{id}/logs/live             authed  admin  both
 GET    /api/containers/{id}/measurements          authed  admin  both
 GET    /api/crowdsec/bans                         authed  admin  both

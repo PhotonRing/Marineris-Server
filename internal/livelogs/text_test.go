@@ -73,3 +73,28 @@ func FuzzPlain(f *testing.F) {
 		}
 	})
 }
+
+// A line that comes in pieces gives the same text, wherever it is cut.
+func TestALineInPiecesIsTheSameText(t *testing.T) {
+	const raw = "a\tb \x1b[1;31mred\x1b[0m é 日本 \U0001f600 \x1b]0;a title\x07x \x1b]8;;u\x1b\\link\x1b(B\u009b32mok\x1b7 end\r"
+	want, _ := shown([]byte(raw))
+	for first := range len(raw) + 1 {
+		for second := first; second <= len(raw); second++ {
+			var line cleaner
+			got := line.adds([]byte(raw[:first]), true) + line.adds([]byte(raw[first:second]), true) + line.adds([]byte(raw[second:]), false)
+			if got != want {
+				t.Fatalf("cut at %d and %d: %q, want %q", first, second, got, want)
+			}
+		}
+	}
+	// What never ends is not waited for.
+	var line cleaner
+	held := 0
+	for range 100 {
+		line.adds([]byte("\x1b]0;"+strings.Repeat("x", 1000)), true)
+		held = max(held, len(line.held))
+	}
+	if held > 2*mostHeld {
+		t.Errorf("%d bytes are held", held)
+	}
+}

@@ -13,6 +13,9 @@ type Limits struct {
 	// Views is how many one Viewer may have at once, and Containers how many are
 	// followed at once, for all: one that two views show counts twice.
 	Views, Containers int
+	// Downloads is how many logs may be downloaded at once, for all. Each also counts as
+	// a view of one container.
+	Downloads int
 	// Wait is how long a view waits for a place before it is refused: whoever closes
 	// a tab to open another one does not have to try twice.
 	Wait time.Duration
@@ -21,8 +24,9 @@ type Limits struct {
 }
 
 // DefaultLimits are measured on the real stack (live-logs-limits, test/integration): the
-// socket proxy, with its 64 MB and 64 threads, is what gives way first.
-var DefaultLimits = Limits{Views: 10, Containers: 100, Wait: 2 * time.Second, Keep: 5 * time.Second}
+// socket proxy, with its 64 MB and 64 threads, is what gives way first. Unlike a view, a download waits for its browser, and the proxy
+// then holds what the browser does not take: up to DOWNMB MB each.
+var DefaultLimits = Limits{Views: 10, Containers: 100, Downloads: 3, Wait: 2 * time.Second, Keep: 5 * time.Second}
 
 // TooMany says, in words for the Viewer, why there is no place for a view.
 type TooMany string
@@ -42,9 +46,9 @@ type places struct {
 
 // seat is the place of a view, for one turn.
 type seat struct {
-	of           *places
-	limits       Limits
-	viewer, what string
+	of     *places
+	limits Limits
+	wanted
 	// room is how many containers it counts for, and followed how many it follows.
 	// A container that ends leaves its room to the one that takes its place.
 	room, followed int
@@ -52,19 +56,27 @@ type seat struct {
 	until time.Time
 }
 
+// wanted is what asks for a place: a view of so many containers, or a download.
+type wanted struct {
+	viewer, what string
+	containers   int
+	// goesOn: it had a place in the turn before.
+	goesOn, download bool
+}
+
 func newPlaces() *places { return &places{taken: map[*seat]bool{}, freed: make(chan struct{})} }
 
-// take gives a place to a view of so many containers. One that goes on finds its own
+// take gives a place to a view, or to a download. One that goes on finds its own
 // again, with room for the containers it had, at least: those that came since may
 // not fit. A new view that does not fit whole has none.
-func (p *places) take(ctx context.Context, l Limits, viewer, what string, goesOn bool, containers int) (*seat, error) {
-	if containers > l.Containers && !goesOn {
-		return nil, TooMany(fmt.Sprintf("this view has %d containers, and %d can be followed at once on this server: open the logs of one service", containers, l.Containers))
+func (p *places) take(ctx context.Context, l Limits, w wanted) (*seat, error) {
+	if w.containers > l.Containers && !w.goesOn {
+		return nil, TooMany(fmt.Sprintf("this view has %d containers, and %d can be followed at once on this server: open the logs of one service", w.containers, l.Containers))
 	}
 	wait := time.NewTimer(l.Wait)
 	defer wait.Stop()
 	for last := false; ; {
-		s, freed, err := p.try(l, viewer, what, goesOn, containers)
+		s, freed, err := p.try(l, w)
 		if err == nil || last {
 			return s, err
 		}
@@ -78,10 +90,10 @@ func (p *places) take(ctx context.Context, l Limits, viewer, what string, goesOn
 	}
 }
 
-func (p *places) try(l Limits, viewer, what string, goesOn bool, containers int) (s *seat, freed <-chan struct{}, err error) {
+func (p *places) try(l Limits, w wanted) (s *seat, freed <-chan struct{}, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	views, followed := 0, 0
+	views, followed, downloads := 0, 0, 0
 	var own *seat
 	for other := range p.taken {
 		if !other.until.IsZero() && time.Now().After(other.until) {
@@ -89,23 +101,28 @@ func (p *places) try(l Limits, viewer, what string, goesOn bool, containers int)
 			continue
 		}
 		followed += other.room
-		if other.viewer == viewer {
+		if other.download {
+			downloads++
+		}
+		if other.viewer == w.viewer {
 			views++
-			if goesOn && other.what == what && !other.until.IsZero() {
+			if w.goesOn && other.what == w.what && !other.until.IsZero() {
 				own = other
 			}
 		}
 	}
 	free := l.Containers - followed
-	s = &seat{of: p, limits: l, viewer: viewer, what: what, room: containers}
+	s = &seat{of: p, limits: l, wanted: w, room: w.containers}
 	switch {
 	case own != nil:
 		delete(p.taken, own)
-		s.room = min(containers, own.room+max(0, free))
+		s.room = min(w.containers, own.room+max(0, free))
 		p.changed()
+	case w.download && downloads >= l.Downloads:
+		return nil, p.freed, TooMany(fmt.Sprintf("%d logs are already being downloaded from this server, the most there can be: try again once one of them is over", l.Downloads))
 	case views >= l.Views:
 		return nil, p.freed, TooMany(fmt.Sprintf("you already have %d live logs open, the most there can be: close a tab that shows one, then open this log again", l.Views))
-	case containers > free:
+	case w.containers > free:
 		return nil, p.freed, TooMany(fmt.Sprintf("too many logs are being read on this server, which follows %d containers at once: close a tab that shows logs, then open this one again", l.Containers))
 	}
 	p.taken[s] = true

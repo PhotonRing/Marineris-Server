@@ -276,8 +276,11 @@ type Server struct {
 	// views, which endLive ends.
 	liveLogs            *livelogs.Logs
 	liveTurn, liveStart time.Duration
-	liveCtx             context.Context
-	endLive             context.CancelFunc
+	// downloadWait is how long the download of a log waits for its browser
+	// (log_download.go).
+	downloadWait time.Duration
+	liveCtx      context.Context
+	endLive      context.CancelFunc
 
 	// certificates checks them for watch (watch_certificates.go).
 	certificates certificateWatch
@@ -341,7 +344,7 @@ func (s *Server) ResumeUpdates(ctx context.Context) error {
 // New creates the API server.
 func New(d Deps) *Server {
 	s := &Server{Deps: d, mfa: map[string]*mfaPending{}, totpEnrol: map[int64]*totpPending{}, tickets: map[string]*portalTicket{},
-		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second, eventsPause: time.Second, liveTurn: time.Minute, liveStart: 30 * time.Second, sendingGrace: 5 * time.Second}
+		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second, eventsPause: time.Second, liveTurn: time.Minute, liveStart: 30 * time.Second, downloadWait: 15 * time.Minute, sendingGrace: 5 * time.Second}
 	if s.CrowdSec == nil {
 		s.CrowdSec = noCrowdSec{}
 	}
