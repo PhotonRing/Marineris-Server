@@ -13,6 +13,8 @@
   let link = $state('on');
   let error = $state('');
   let word = $derived(stateOf(view, link));
+  // Read out, unlike the lines.
+  let hole = $derived(view.rows.findLast((row) => row.kind === 'skipped'));
 
   $effect(() => {
     const at = from;
@@ -39,7 +41,8 @@
   const BADGE = { Live: 'ok', Reconnecting: 'warn' };
 </script>
 
-{#if word}<div><span class="badge {BADGE[word] ?? ''}">{word}</span></div>{/if}
+<div role="status">{#if word}<span class="badge {BADGE[word] ?? ''}">{word}</span>{/if}</div>
+<div class="visually-hidden" role="status">{#key hole?.key}{#if hole}<span>{skippedText(hole)}</span>{/if}{/key}</div>
 {#if error}<div class="alert error" role="alert">{error}</div>{/if}
 {#if link !== 'over' || view.rows.length}
   <!-- What a container writes is hostile: only ever shown as text, never {@html}. -->

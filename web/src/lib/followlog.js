@@ -15,45 +15,85 @@ export function eventsIn() {
   };
 }
 
-const PAUSE = 3000; // ms
+const FIRST_PAUSE = 1000; // ms, then twice as long each time
+const LONGEST_PAUSE = 30_000;
+// The server ends a turn after a minute. One that lasts longer lost its connection
+// without a word: a computer that slept, another network.
+const LONGEST_TURN = 90_000;
+
 const sleep = (ms, signal) =>
   new Promise((resolve) => {
     const timer = setTimeout(resolve, ms);
     signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
   });
 
+// What Marineris answered ends the view. What is in front may only be busy: 5xx, and
+// Caddy's rate limit, which has no code.
+const refused = (err) => err.status !== undefined && err.status < 500 && !(err.status === 429 && !err.code);
+
 // followLog asks for turn after turn until the function it returns is called, or a
-// refusal.
+// refusal. A hidden page closes its turn, and goes on when it is shown.
 //   ask(position, signal)  gives the text of a turn, piece by piece (lib/api.js)
 //   onevent(event)         an event, "end" included
 //   onlink(link, err)      'on' once events come, 'lost' when a turn was cut and
 //                          will be asked again, 'over' after a refusal, err
-export function followLog(ask, { onevent, onlink, pause = sleep }) {
+export function followLog(ask, { onevent, onlink, pause = sleep, page = document, longest = LONGEST_TURN }) {
   const stop = new AbortController();
-  const { signal } = stop;
-  (async () => {
-    let position = '';
-    while (!signal.aborted) {
-      let ended = false;
-      try {
-        const read = eventsIn();
-        for await (const piece of await ask(position, signal)) {
-          for (const event of read(piece)) {
-            if (signal.aborted) return;
-            position = event.id;
-            ended = event.event === 'end';
-            onlink('on');
-            onevent(event);
-          }
+  // Ends when the page is hidden or shown, and with the view.
+  let seen = new AbortController();
+  const changed = () => {
+    seen.abort();
+    if (!stop.signal.aborted) seen = new AbortController();
+  };
+  page.addEventListener('visibilitychange', changed);
+  stop.signal.addEventListener('abort', () => {
+    page.removeEventListener('visibilitychange', changed);
+    changed();
+  });
+
+  let position = '';
+  // turn is why it ended: 'end', 'cut' or 'refused'.
+  async function turn(signal) {
+    let ended = false;
+    try {
+      const read = eventsIn();
+      for await (const piece of await ask(position, signal)) {
+        for (const event of read(piece)) {
+          if (signal.aborted) return 'cut';
+          position = event.id;
+          ended = event.event === 'end';
+          onlink('on');
+          onevent(event);
         }
-      } catch (err) {
-        if (signal.aborted) return;
-        // The server, or what is in front, answered: 5xx passes.
-        if (err.status !== undefined && err.status < 500) return onlink('over', err);
       }
-      if (ended || signal.aborted) continue;
+    } catch (err) {
+      if (!signal.aborted && refused(err)) {
+        onlink('over', err);
+        return 'refused';
+      }
+      return 'cut';
+    }
+    return ended ? 'end' : 'cut';
+  }
+
+  (async () => {
+    let wait = FIRST_PAUSE;
+    while (!stop.signal.aborted) {
+      const { signal } = seen;
+      if (page.hidden) {
+        await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+        continue;
+      }
+      const late = new AbortController();
+      const timer = setTimeout(() => late.abort(), longest);
+      const why = await turn(AbortSignal.any([signal, late.signal]));
+      clearTimeout(timer);
+      if (why === 'refused') return stop.abort();
+      if (why === 'end') wait = FIRST_PAUSE;
+      if (why === 'end' || signal.aborted) continue;
       onlink('lost');
-      await pause(PAUSE, signal);
+      await pause(wait, signal);
+      wait = Math.min(2 * wait, LONGEST_PAUSE);
     }
   })();
   return () => stop.abort();

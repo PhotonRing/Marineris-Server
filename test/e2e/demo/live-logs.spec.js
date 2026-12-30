@@ -72,3 +72,22 @@ test('the address of a log says why it cannot be read', async ({ page }) => {
   await expect(dialog(page).getByRole('alert')).toContainText('may quote an Override');
   await expect(page.getByRole('region', { name: /^Log of/ })).toHaveCount(0);
 });
+
+test('a hidden tab reads nothing, and goes on when it is shown', async ({ page }) => {
+  await page.goto('./#/containers/home-assistant/logs');
+  const region = log(page, 'home-assistant');
+  await expect(region).toContainText(/request 1 answered/);
+  const show = (shown) => page.evaluate((hidden) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, !shown);
+  await show(false);
+  const before = await region.textContent();
+  await page.waitForTimeout(4000); // a line comes every three seconds at most
+  expect(await region.textContent()).toBe(before);
+  await show(true);
+  await expect.poll(async () => (await region.textContent()).length).toBeGreaterThan(before.length);
+  expect((await region.textContent()).startsWith(before)).toBe(true);
+  expect((await region.textContent()).match(/home-assistant: started/g)).toHaveLength(before.match(/home-assistant: started/g).length);
+  await expect(dialog(page).getByText('Live', { exact: true })).toBeVisible();
+});
