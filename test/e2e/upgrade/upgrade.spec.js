@@ -19,7 +19,7 @@ const STACK = 'upgrade-app';
 const OLDER = 'busybox:1.36.1';
 const NAME = 'busybox:1.37.0';
 const compose = `services:\n  app:\n    image: ${NAME}\n    command: [sleep, infinity]\n    stop_grace_period: 1s\n`;
-// It ended with an error before the upgrade: nobody has to hear of it.
+// It ended with an error before the upgrade: the new version has nothing to add.
 const ENDED = 'upgrade-ended';
 const runs = () => docker('inspect', '-f', '{{.Image}}', docker('ps', '-q', '--filter', `label=com.docker.compose.project=${STACK}`));
 
@@ -69,6 +69,11 @@ test('an upgrade keeps the routes, the settings and the open sessions', async ({
   await call('POST', '/api/stacks', { name: STACK, compose });
   await call('POST', `/api/stacks/${STACK}/deploy`);
   const older = runs();
+  // From 0.2.10 on, the older version already tells of the container that ended.
+  const told = await call('GET', '/api/alerts').then(() => [`The container "${ENDED}" stopped by itself, with exit code 1.`], (e) => {
+    if (!/HTTP 404/.test(e.message)) throw e;
+    return [];
+  });
   const before = { image: image(), routes: await routes(call), settings: await call('GET', '/api/settings') };
   await ctx.dispose();
 
@@ -103,11 +108,11 @@ test('an upgrade keeps the routes, the settings and the open sessions', async ({
     await expect.poll(() => known(path, 'cpu', 'memory', 'in'), { message: path, timeout: 60_000 }).toEqual(['cpu', 'memory', 'in']);
   }
   expect((await call('GET', '/api/measurements/server?period=1h')).network.container_only).toBe(false);
-  // Nothing is wrong: no Alert opened, in the time the slowest one takes (two
-  // minutes, then a round), nor closed since.
-  const alerts = async () => [...(await call('GET', '/api/alerts')).alerts, ...(await call('GET', '/api/alerts/history')).alerts];
+  // Nothing else is wrong: no other Alert opened, in the time the slowest one
+  // takes (two minutes, then a round), nor closed since.
+  const alerts = async () => [...(await call('GET', '/api/alerts')).alerts, ...(await call('GET', '/api/alerts/history')).alerts].map((a) => a.message);
   await new Promise((done) => setTimeout(done, upgraded + 150_000 - Date.now()));
-  expect(await alerts()).toEqual([]);
+  expect(await alerts()).toEqual(told);
   await ctx.dispose();
 
   // The new compose file too.
@@ -119,7 +124,7 @@ test('an upgrade keeps the routes, the settings and the open sessions', async ({
   await call('POST', `/api/stacks/${STACK}/update`);
   await expect.poll(async () => (await app()).update.outcome, { timeout: 5 * 60_000 }).toBe('updated');
   expect(runs()).not.toBe(older);
-  expect(await alerts()).toEqual([]);
+  expect(await alerts()).toEqual(told);
   expect(await routes(call)).toEqual(before.routes);
   // Settings may be added, not changed.
   expect(await call('GET', '/api/settings')).toMatchObject(before.settings);
