@@ -878,10 +878,10 @@ function logs(c) {
   if (c.state === 'restarting') {
     return [145, 85, 25].flatMap((s) => [
       `${t(s + 6)} scanner: looking for the network scanner at 192.168.1.35`,
-      `${t(s)} scanner: 192.168.1.35 does not answer (is it turned on?), giving up`,
+      `${t(s)} stderr: scanner: \x1b[31m192.168.1.35 does not answer (is it turned on?), giving up\x1b[0m`,
     ]).join('\n');
   }
-  return [`${t(3600)} ${c.name}: started`, `${t(1800)} ${c.name}: ready`, `${t(60)} ${c.name}: healthy`].join('\n');
+  return [`${t(3600)} ${c.name}: started`, `${t(1800)} ${c.name}: \x1b[32mready\x1b[0m`, `${t(60)} ${c.name}: healthy`].join('\n');
 }
 
 function brand() {
