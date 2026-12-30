@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -23,7 +24,7 @@ func aHundredContainersAreFollowed(t *testing.T, a *api) {
 	const stack = "it-many-logs"
 	// How many lines each container writes ten times a second, and how long they are:
 	// change both to measure something else.
-	const lines, length = 20, 200
+	const lines, length = 50, 200
 	var compose strings.Builder
 	compose.WriteString("services:\n")
 	for i := range 10 {
@@ -113,23 +114,28 @@ func aHundredContainersAreFollowed(t *testing.T, a *api) {
 		}
 		return nil
 	}
-	// memory is what a container takes, in MiB, and its share of a processor.
-	memory := func(name string) (mib, processor float64) {
-		var used, share string
-		out := docker(t, "stats", "--no-stream", "--format", "{{.MemUsage}} {{.CPUPerc}}", name)
-		if _, err := fmt.Sscan(out, &used, new(string), new(string), &share); err != nil {
-			t.Fatalf("%v: %s", err, out)
+	// takes is what a container takes: memory in MiB, percents of a processor, and
+	// threads.
+	takes := func(name string) (mib, processor, threads float64) {
+		out := docker(t, "stats", "--no-stream", "--format", "{{.MemUsage}} / {{.CPUPerc}} / {{.PIDs}}", name)
+		parts := strings.Split(strings.TrimSpace(out), " / ")
+		used, inMiB := strings.CutSuffix(parts[0], "MiB")
+		if !inMiB || len(parts) != 4 {
+			t.Fatalf("%s has just started again, or takes far too much: %s", name, out)
 		}
-		mib, err := strconv.ParseFloat(strings.TrimSuffix(used, "MiB"), 64)
-		if err != nil {
+		mib, err1 := strconv.ParseFloat(used, 64)
+		processor, err2 := strconv.ParseFloat(strings.TrimSuffix(parts[2], "%"), 64)
+		threads, err3 := strconv.ParseFloat(parts[3], 64)
+		if err := errors.Join(err1, err2, err3); err != nil {
 			t.Fatal(err)
 		}
-		processor, _ = strconv.ParseFloat(strings.TrimSuffix(share, "%"), 64)
-		return mib, processor
+		return mib, processor, threads
 	}
+	// The socket proxy may have 64 threads (pids_limit), and stops when it needs more.
+	const threads = 64
 	limits := map[string]float64{"marineris": 512, "marineris-socket-proxy": 64}
 	for name := range limits {
-		mib, _ := memory(name)
+		mib, _, _ := takes(name)
 		t.Logf("before: %s takes %.0f MiB", name, mib)
 	}
 
@@ -153,11 +159,11 @@ func aHundredContainersAreFollowed(t *testing.T, a *api) {
 				}
 			})
 		}
-		began, highest, busiest := time.Now(), map[string]float64{}, map[string]float64{}
+		began, highest, busiest, most := time.Now(), map[string]float64{}, map[string]float64{}, map[string]float64{}
 		for time.Since(began) < 75*time.Second { // more than a turn
 			for name := range limits {
-				mib, processor := memory(name)
-				highest[name], busiest[name] = max(highest[name], mib), max(busiest[name], processor)
+				mib, processor, threads := takes(name)
+				highest[name], busiest[name], most[name] = max(highest[name], mib), max(busiest[name], processor), max(most[name], threads)
 			}
 		}
 		during()
@@ -172,9 +178,12 @@ func aHundredContainersAreFollowed(t *testing.T, a *api) {
 			t.Errorf("%s: nothing sent, nothing skipped or lines that come late", what)
 		}
 		for name, limit := range limits {
-			t.Logf("%s: %s takes %.0f MiB of %.0f, and %.0f %% of a processor", what, name, highest[name], limit, busiest[name])
+			t.Logf("%s: %s takes %.0f MiB of %.0f, %.0f %% of a processor and %.0f threads", what, name, highest[name], limit, busiest[name], most[name])
 			if highest[name] > limit*3/4 {
 				t.Errorf("%s: %s takes %.0f MiB", what, name, highest[name])
+			}
+			if name == "marineris-socket-proxy" && most[name] > threads*3/4 {
+				t.Errorf("%s: %s has %.0f threads of %d", what, name, most[name], threads)
 			}
 		}
 	}

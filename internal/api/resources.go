@@ -16,6 +16,7 @@ import (
 	"github.com/photonring/marineris-server/internal/caddy"
 	"github.com/photonring/marineris-server/internal/configmgr"
 	"github.com/photonring/marineris-server/internal/dnsprofiles"
+	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/store"
 	"github.com/photonring/marineris-server/internal/updatecheck"
 	"github.com/photonring/marineris-server/internal/validate"
@@ -59,8 +60,18 @@ func (s *Server) commit(ctx context.Context, rc *reqCtx, reason string, a affect
 
 // --- Overview, settings, audit ---------------------------------------------
 
-// overviewDockerWait: the Alert of a Docker that hangs must not wait for it.
-const overviewDockerWait = 3 * time.Second
+// dockerWait: the Alert of a Docker that hangs must not wait for it.
+const dockerWait = 3 * time.Second
+
+// listSoon lists the containers, unless Docker takes too long.
+func (s *Server) listSoon(ctx context.Context) ([]docker.Container, error) {
+	if err := s.requireDocker(); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, dockerWait)
+	defer cancel()
+	return s.Docker.List(ctx)
+}
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	ctx := r.Context()
@@ -82,17 +93,13 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 	}
 	containers := map[string]int{"total": 0, "running": 0}
 	dockerOK := false
-	if s.Docker != nil {
-		listing, cancel := context.WithTimeout(ctx, overviewDockerWait)
-		list, err := s.Docker.List(listing)
-		cancel()
-		if err == nil {
-			dockerOK = true
-			for _, c := range list {
-				containers["total"]++
-				if c.State == "running" {
-					containers["running"]++
-				}
+	list, err := s.listSoon(ctx)
+	if err == nil {
+		dockerOK = true
+		for _, c := range list {
+			containers["total"]++
+			if c.State == "running" {
+				containers["running"]++
 			}
 		}
 	}
@@ -102,7 +109,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, rc *reqC
 			enabled++
 		}
 	}
-	alerts, err := s.openAlerts(ctx, rc)
+	alerts, err := s.openAlerts(ctx, rc, list)
 	if err != nil {
 		return err
 	}

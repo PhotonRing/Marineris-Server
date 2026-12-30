@@ -278,7 +278,7 @@ func (f *fakeDocker) List(ctx context.Context) ([]docker.Container, error) {
 		{ID: "def", Name: "media-jellyfin-1", Stack: "media", Service: "jellyfin", State: "running", Health: "healthy", Ports: []int{8096}, Networks: []string{}},
 		{ID: "ghi", Name: "media-helper-1", Stack: "media", Service: "helper", State: "exited", Ports: []int{}, Networks: []string{}},
 		{ID: "jkl", Name: "tools-app-1", Stack: "tools", Service: "app", State: "running", Ports: []int{80}, Networks: []string{}},
-	}, append(f.valkeys(), f.system...)...), append(f.engine.list(), f.counters.list()...)...), nil
+	}, append(f.valkeys(), f.logs.containers(f.system)...)...), append(f.engine.list(), f.counters.list()...)...), nil
 }
 func (f *fakeDocker) Inspect(ctx context.Context, ref string) (*docker.Detail, error) {
 	if f.onInspect != nil {
@@ -295,10 +295,13 @@ func (f *fakeDocker) Inspect(ctx context.Context, ref string) (*docker.Detail, e
 	if d, own, err := f.engine.inspect(ref); own {
 		return d, err
 	}
-	for _, c := range f.system {
+	for _, c := range f.logs.containers(f.system) {
 		if ref == c.Name || strings.HasPrefix(c.ID, ref) {
 			return f.logs.inspected(c), nil
 		}
+	}
+	if f.logs.had(f.system, ref) {
+		return nil, errRemoved
 	}
 	if ref == f.crowdsec.Name {
 		f.mu.Lock()

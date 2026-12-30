@@ -3,14 +3,20 @@ package api
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/photonring/marineris-server/internal/docker"
+	"github.com/photonring/marineris-server/internal/services"
+	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
 )
 
 // handleAlerts lists the open Alerts, the critical first.
 func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	list, err := s.openAlerts(r.Context(), rc)
+	// Without an answer from Docker, no Alert leads to a log: none can be read.
+	containers, _ := s.listSoon(r.Context())
+	list, err := s.openAlerts(r.Context(), rc, containers)
 	if err != nil {
 		return err
 	}
@@ -18,7 +24,8 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request, rc *reqCtx
 }
 
 // openAlerts are the open Alerts as every page shows them to the signed-in User.
-func (s *Server) openAlerts(ctx context.Context, rc *reqCtx) ([]notice, error) {
+// containers are those of the server, none when they are not known.
+func (s *Server) openAlerts(ctx context.Context, rc *reqCtx, containers []docker.Container) ([]notice, error) {
 	list, err := s.alerts.Open(ctx)
 	if err != nil {
 		return nil, err
@@ -31,6 +38,7 @@ func (s *Server) openAlerts(ctx context.Context, rc *reqCtx) ([]notice, error) {
 	for _, st := range stored {
 		stacks[st.Name] = true
 	}
+	pages := servicesWithPage(stored)
 	failures, err := s.Store.AutomaticFailures(ctx)
 	if err != nil {
 		return nil, err
@@ -55,8 +63,9 @@ func (s *Server) openAlerts(ctx context.Context, rc *reqCtx) ([]notice, error) {
 		case kindService:
 			// The project of a container made outside Marineris has no page.
 			if stacks[a.Figures.Stack] {
-				n.Link = "/stacks/" + a.Figures.Stack
+				n.Link = stackPage(a.Figures.Stack)
 			}
+			n.Logs = logsPage(a, containers, pages)
 		case kindAutomaticUpdate:
 			for _, u := range failures {
 				if u.Stack == a.Subject {
@@ -67,6 +76,24 @@ func (s *Server) openAlerts(ctx context.Context, rc *reqCtx) ([]notice, error) {
 		out = append(out, n)
 	}
 	return out, nil
+}
+
+// logsPage is where to read the log of the service an Alert is about: on its page,
+// or in the window of the container in trouble when it has none. "" without a
+// container: its log is gone with it.
+func logsPage(a store.Alert, containers []docker.Container, pages map[stackService]bool) string {
+	n := services.ParseName(a.Subject)
+	of := n.Among(containers)
+	if len(of) == 0 {
+		return ""
+	}
+	// A stack stored under the name of Marineris's own project shows no log.
+	reserved := n.Stack == stacks.OwnProject || slices.ContainsFunc(containers, func(c docker.Container) bool { return c.System && c.Stack == n.Stack })
+	if pages[stackService{n.Stack, n.Name}] && !reserved {
+		return stackPage(n.Stack) + "/services/" + n.Name + "/logs"
+	}
+	i := slices.IndexFunc(of, func(c docker.Container) bool { return c.Name == a.Figures.Container })
+	return "/containers/" + of[max(i, 0)].Name + "/logs"
 }
 
 // whyNotApplied is the error of a configuration Alert, which is never kept with

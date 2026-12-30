@@ -26,7 +26,8 @@ export const noLines = () => ({ rows: [], waiting: [], fresh: 0, freshFrom: 0, r
 
 const isLine = (row) => row.kind === 'line';
 
-const textOf = (row) => row.text?.length ?? 0;
+// A part in colour counts too, as on the server (weightOf).
+const textOf = (row) => (row.text?.length ?? 0) + 45 * (row.styles?.length ?? 0);
 const sum = (rows) => rows.reduce((all, row) => all + textOf(row), 0);
 
 // fitting is how many of the rows there is room for, from the first one, or from the

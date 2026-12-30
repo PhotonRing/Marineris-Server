@@ -7,7 +7,7 @@ import { seed } from './data.js';
 import { emailRoutes } from './email.js';
 import { emailError, emailShared } from './emails.js';
 import { crowdsec } from './crowdsec/index.js';
-import { liveLog } from './livelogs.js';
+import { happened, liveLog } from './livelogs.js';
 import { knownPeriod, measurements } from './measurements.js';
 import { oidcClients } from './oidc.js';
 import { overrides } from './override.js';
@@ -207,7 +207,7 @@ function certificates() {
 }
 
 const alerting = alertSettings({ db, ok, fail, audit, unconfirmed });
-const alerts = alertsOf({ db, ok, fail, audit, newID: () => nextId++ });
+const alerts = alertsOf({ db, ok, fail, audit, newID: () => nextId++, hasPage: (...of) => hasPage(...of) });
 
 // What could be better (internal/api/notices.go).
 function suggestions() {
@@ -802,9 +802,11 @@ function converge(s, only, { applied = true, pull = false } = {}) {
     if (only && !only.includes(d.name)) continue;
     if (s.remembered?.[d.name] && s.remembered[d.name].image !== d.image) delete s.remembered[d.name];
     let c = db.containers.find((x) => x.stack === s.name && x.service === d.name);
-    if (!c) {
+    if (c) happened(c.name, ...(c.state === 'exited' ? [] : ['stopped']), 'replaced');
+    else {
       c = { id: (nextId++).toString(16).padStart(64, '0'), name: `${s.name}-${d.name}-1`, created: 0, ports: [], stack: s.name, service: d.name, networks: [], system: false, routable: false, health: 'none' };
       db.containers.push(c);
+      happened(c.name, 'replaced');
     }
     Object.assign(c, {
       image: d.image, runs: imageToRun(db.images, d.image, pull), state: 'running', status: 'Up less than a second', created: Math.floor(Date.now() / 1000),
@@ -842,14 +844,22 @@ function containerDetail(c) {
 // As logMayQuoteOverride in internal/api/docker_handlers.go.
 const logsHidden = (c) => ['marineris-caddy', 'marineris-authelia'].includes(c.name) && !override.mayEdit();
 
+// turned stops, starts or restarts a container, and its live log says so.
+function turned(c, action) {
+  const ran = c.state !== 'exited';
+  happened(c.name, ...(ran && action !== 'start' ? ['stopped'] : []), ...(action === 'restart' || (action === 'start' && !ran) ? ['started'] : []));
+  c.state = action === 'stop' ? 'exited' : 'running';
+}
+
 const containerNamed = (name) => db.containers.find((c) => c.name === name);
 
-// logView is the live log at a path: { containers(), service }, or { refused }.
-function logView(path) {
+// logView is the live log at a path: { containers(), container, service }, or
+// { refused }. A view that goes on from another one waits for a container that is gone.
+function logView(path, goesOn) {
   const [, container, stack, service] = (/^\/api\/(?:containers\/([^/]+)|stacks\/([^/]+)(?:\/services\/([^/]+))?)\/logs\/live$/.exec(path) ?? []).map((v) => v && decodeURIComponent(v));
   if (container) {
     const c = containerNamed(container);
-    return c ? { refused: logRefused(c), containers: () => [containerNamed(container) ?? c] } : { refused: fail(404, 'not_found', 'there is no container with this name') };
+    return c || goesOn ? { refused: c && logRefused(c), containers: () => [containerNamed(container)].filter(Boolean), container } : { refused: fail(404, 'not_found', 'there is no container with this name') };
   }
   if (!stack) return { refused: notFound() };
   const s = db.stacks.find((x) => x.name === stack);
@@ -1162,7 +1172,7 @@ const routes = [
     if (!c) return notFound();
     if (!['start', 'stop', 'restart'].includes(p.action)) return notFound();
     if (c.system && p.action === 'stop') return fail(403, 'forbidden', `${c.name} is part of Marineris and cannot be stopped from the UI`);
-    c.state = p.action === 'stop' ? 'exited' : 'running';
+    turned(c, p.action);
     c.status = p.action === 'stop' ? 'Exited (0) less than a second ago' : 'Up less than a second';
     audit(`container.${p.action}`, c.name);
     return ok({ ok: true });
@@ -1171,6 +1181,7 @@ const routes = [
     const c = db.containers.find((x) => x.name === p.id);
     if (!c) return notFound();
     if (c.system) return fail(403, 'forbidden', `${c.name} is part of Marineris and cannot be removed`);
+    turned(c, 'stop');
     db.containers = db.containers.filter((x) => x !== c);
     audit('container.remove', c.name);
     return ok({ ok: true });
@@ -1258,8 +1269,10 @@ const routes = [
       if (blocked) return blocked;
     }
     if (p.action === 'update') return startUpdate(s, parseServices(s.compose).map((d) => d.name), s.name);
+    const own = db.containers.filter((c) => c.stack === s.name);
+    if (p.action !== 'deploy') for (const c of own) turned(c, p.action === 'down' ? 'stop' : p.action);
     if (p.action === 'down') db.containers = db.containers.filter((c) => c.stack !== s.name);
-    else if (p.action === 'restart' || p.action === 'start') for (const c of db.containers.filter((x) => x.stack === s.name)) Object.assign(c, { state: 'running', status: 'Up less than a second' });
+    else if (p.action === 'restart' || p.action === 'start') for (const c of own) Object.assign(c, { state: 'running', status: 'Up less than a second' });
     else converge(s, null);
     audit(`stack.${p.action}`, s.name);
     return ok({ ok: true });
@@ -1338,6 +1351,7 @@ const routes = [
     else if (!['start', 'stop', 'restart'].includes(p.action)) return notFound();
     else if (!own.length) return fail(409, 'not_deployed', 'the service has no container: deploy the stack first');
     for (const c of own) {
+      if (p.action !== 'recreate') turned(c, p.action);
       if (p.action === 'stop') Object.assign(c, { state: 'exited', status: 'Exited (0) less than a second ago' });
       if (p.action === 'start' || p.action === 'restart') Object.assign(c, { state: 'running', status: 'Up less than a second' });
     }
@@ -1669,7 +1683,8 @@ export async function handle(method, url, body) {
 // stream answers what goes on: the live logs. body gives its text, piece by piece.
 export async function stream(url, headers, signal) {
   const [path, query] = url.split('?');
-  const { refused, containers, service } = db.session ? logView(path) : { refused: unauthenticated() };
+  const position = headers['Last-Event-ID'] || '';
+  const { refused, containers, container, service } = db.session ? logView(path, position) : { refused: unauthenticated() };
   const first = Number(new URLSearchParams(query).get('lines')) || undefined;
-  return refused || { ok: true, status: 200, body: liveLog(containers, logs, headers['Last-Event-ID'] || '', signal, { first, service }) };
+  return refused || { ok: true, status: 200, body: liveLog(containers, logs, position, signal, { first, container, service }) };
 }

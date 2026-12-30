@@ -328,3 +328,29 @@ func TestAContainerThatJoinsPastTheLimitIsSaid(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// During a turn too: one more is said, and one that takes the place of another has its
+// room.
+func TestAtTheLimitOnlyAReplacementJoins(t *testing.T) {
+	t.Parallel()
+	e, owner := crowd(t, time.Minute, 100)
+	followed(t, e)
+	live := owner.live(shopLog, "")
+	live.texts(100)
+	e.docker.logs.waitFollowed(100)
+	e.docker.joins(docker.Container{ID: idOf("db"), Name: "shop-db-1", Stack: "shop", Service: "db", State: "running"}, noon.Add(time.Hour))
+	if got, _ := live.next(); got.Data != `{"what":"left_out","container":"shop-db-1","service":"db"}` {
+		t.Errorf("%s %s", got.Event, got.Data)
+	}
+	first := e.docker.system[1]
+	e.docker.replaces(first.ID, idOf("ad"), noon.Add(2*time.Hour))
+	e.docker.logs.writes(idOf("ad"), noon.Add(3*time.Hour), "the new one")
+	for _, want := range []string{"stopped", "replaced"} {
+		if got, _ := live.next(); !strings.Contains(got.Data, `{"what":"`+want+`","container":"`+first.Name+`"`) {
+			t.Errorf("%s: %s %s", want, got.Event, got.Data)
+		}
+	}
+	if got := live.texts(1); got[0] != "the new one" {
+		t.Errorf("%q", got)
+	}
+}

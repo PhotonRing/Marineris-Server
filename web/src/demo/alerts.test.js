@@ -202,6 +202,14 @@ test('the Alerts follow a renamed stack, and keep the name of a deleted one', as
   assert.deepEqual(ofPapers.map((a) => [a.why, a.link]), [['ended', ''], ['ended', '']]);
 });
 
+test('the Alert of a service leads to its logs, and follows a renamed stack', async (t) => {
+  const { post, open } = await demo(t);
+  const logs = async () => (await open()).filter((a) => a.logs).map((a) => [a.message.split('"')[1], a.logs]);
+  assert.deepEqual(await logs(), [['scanner', '/stacks/documents/services/scanner/logs']]);
+  await post('/api/stacks/documents/rename', { name: 'papers' });
+  assert.deepEqual(await logs(), [['scanner', '/stacks/papers/services/scanner/logs']]);
+});
+
 test('two webhooks, of which one is not used, and a test that works', async (t) => {
   const { get, post } = await demo(t);
   const list = async () => (await get('/api/webhooks')).webhooks;

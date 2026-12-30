@@ -31,6 +31,9 @@ type notice struct {
 	Message string     `json:"message"`
 	// Link is the page where one can act.
 	Link string `json:"link"`
+	// Logs is the page with the log of the service an Alert is about, absent when it
+	// has no container.
+	Logs string `json:"logs,omitempty"`
 	// Code: the page adds what to do.
 	Code string `json:"code,omitempty"`
 	// Stack is the one an Alert is about; Update is that of

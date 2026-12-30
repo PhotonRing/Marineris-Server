@@ -1,6 +1,7 @@
 package livelogs
 
 import (
+	"bytes"
 	"slices"
 	"sync"
 	"time"
@@ -8,32 +9,39 @@ import (
 	"github.com/photonring/marineris-server/internal/docker"
 )
 
-// queue is what was read of the containers and not sent yet. It merges their lines
-// by time and never makes who adds to it wait: past its bounds, lines leave and are
-// counted. Those of a container stay in the order Docker gave them, and leave from
-// the oldest, so that a position can always tell what the view has.
+// queue is what a view is to be sent: the lines that were read, merged by time, and
+// the markers, each after what was there before it. It never makes who adds to it
+// wait: past its bounds, lines leave and are counted. Those of a container stay in the
+// order Docker gave them, and leave from the oldest, so that a position can always
+// tell what the view has.
 type queue struct {
 	mu sync.Mutex
-	// The most lines, and bytes of what the containers wrote.
+	// The most lines, and bytes (weightOf).
 	mostLines, mostBytes int
 	// fair makes the lines leave from the container that has the most of them, so
 	// that one that writes without end does not push out the others. Otherwise the
 	// oldest of all leave.
 	fair bool
 
-	of           []*source
-	lines, bytes int // now
-	gone         int // how many lines left since the last take
-	hole         bool
-	marks        []Marker // to send before the lines
+	of           []*source // the first one has the markers
+	lines, bytes int       // now
+	gone         int       // how many lines left since the last take
+	hole         bool      // others are missing, and nobody knows how many
+	begins       bool      // a group is sent, even without a line
+	turn         int       // of the next entry: see entry
 }
 
 // source is what the queue has of a container.
 type source struct {
-	id    string // its shortID
-	place place  // before its first entry
-	queue []entry
-	bytes int
+	id string // its shortID
+	// left: another took its place. Its ID then no longer leads here.
+	left bool
+	// sent is where the view is in its log, and read where it will be once it has all
+	// that is queued. The position has it once it is known: its marker is sent.
+	sent, read   place
+	known        bool
+	queue        []entry
+	lines, bytes int
 }
 
 // entry is a line as Docker gave it, or a marker.
@@ -41,72 +49,124 @@ type entry struct {
 	of   *docker.Detail
 	line docker.LogLine
 	mark *Marker
+	// joins is the container that the marker makes known, and leaves those whose
+	// place is forgotten with it.
+	joins  *source
+	leaves []*source
+	// Entries come out by turn, then by time.
+	turn int
+	at   time.Time
 }
 
-func (e entry) at() time.Time {
-	if e.mark != nil {
-		return e.mark.At
-	}
-	return e.line.At
+func (e entry) before(other entry) bool {
+	return e.turn < other.turn || e.turn == other.turn && e.at.Before(other.at)
 }
 
-// lineWeight is what a line counts for besides its text, when containers are compared.
-const lineWeight = 200
+// styleWeight is what a part of a line in colour adds to it, for a browser.
+const styleWeight = 45
 
-func (s *source) weight() int { return s.bytes + lineWeight*len(s.queue) }
-
-// starts adds a container, that the view has up to a place, or moves it there.
-func (q *queue) starts(id string, at place) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if s := q.source(id); s != nil {
-		s.place = at
-		return
-	}
-	q.of = append(q.of, &source{id: id, place: at})
+// weightOf is what a line counts for: its text, and its colours, of which there are no
+// more than escape sequences.
+func weightOf(line docker.LogLine) int {
+	return len(line.Text) + styleWeight*min(mostStyles, bytes.Count(line.Text, []byte("\x1b"))+bytes.Count(line.Text, []byte("\u009b")))
 }
 
-// source is that of a container that has started, or nil. The caller holds mu.
+func newQueue(lines, bytes int) *queue {
+	return &queue{mostLines: lines, mostBytes: bytes, of: []*source{{}}}
+}
+
+// source is that of a container, or nil. The caller holds mu.
 func (q *queue) source(id string) *source {
-	for _, s := range q.of {
-		if s.id == id {
+	for _, s := range q.of[1:] {
+		if s.id == id && !s.left {
 			return s
 		}
 	}
 	return nil
 }
 
-// add takes the next line of a container that has started.
-func (q *queue) add(id string, e entry) {
+// starts adds a container, that the view has up to a place.
+func (q *queue) starts(id string, at place, known bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	s := q.source(id)
-	s.queue = append(s.queue, e)
-	s.bytes += len(e.line.Text)
-	q.bytes += len(e.line.Text)
-	q.lines++
+	q.of = append(q.of, &source{id: id, sent: at, read: at, known: known})
+}
+
+// place is where the view will be in the log of a container once it has all that is
+// queued; had is false for one that has not started.
+func (q *queue) place(id string) (at place, had bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if s := q.source(id); s != nil {
+		return s.read, true
+	}
+	return place{}, false
+}
+
+// add takes the next line of a container that has started.
+func (q *queue) add(of *docker.Detail, line docker.LogLine) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	s := q.source(shortID(of.ID))
+	if s == nil {
+		return // another took its place
+	}
+	s.queue = append(s.queue, entry{of: of, line: line, turn: q.turn, at: line.At})
+	s.read = s.read.after(line.At)
+	weight := weightOf(line)
+	s.lines, s.bytes = s.lines+1, s.bytes+weight
+	q.lines, q.bytes = q.lines+1, q.bytes+weight
 	for q.lines > q.mostLines || q.bytes > q.mostBytes && q.lines > 1 {
-		s := q.oldest()
+		from := q.next()
 		if q.fair {
-			s = slices.MaxFunc(q.of, func(a, b *source) int { return a.weight() - b.weight() })
+			from = slices.MaxFunc(q.of, func(a, b *source) int { return a.weight() - b.weight() })
 		}
-		if left := q.pop(s); left.mark != nil {
-			q.marks = append(q.marks, *left.mark)
-		} else {
-			q.gone++
-		}
+		q.pop(from)
+		q.gone++
 	}
 }
 
-// mark adds a marker after what a container wrote until now.
-func (q *queue) mark(id string, m Marker) {
+// lineWeight is what a line counts for besides its text, when containers are compared.
+const lineWeight = 200
+
+func (s *source) weight() int { return s.bytes + lineWeight*s.lines }
+
+// says adds a marker after all that is queued. joins is the container it makes known,
+// or "", and leaves those whose place is then forgotten.
+func (q *queue) says(m Marker, joins string, leaves []string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if s := q.source(id); s != nil && len(s.queue) > 0 {
-		s.queue = append(s.queue, entry{mark: &m})
-	} else {
-		q.marks = append(q.marks, m)
+	q.turn++
+	q.of[0].queue = append(q.of[0].queue, q.marker(m, joins, leaves))
+	q.turn++
+}
+
+// marker makes an entry. The caller holds mu.
+func (q *queue) marker(m Marker, joins string, leaves []string) entry {
+	e := entry{mark: &m, joins: q.source(joins), turn: q.turn, at: m.At}
+	for _, id := range leaves {
+		if s := q.source(id); s != nil {
+			s.left = true
+			e.leaves = append(e.leaves, s)
+		}
 	}
+	return e
+}
+
+// puts adds a marker among the lines, at its time. With first, it comes before all the
+// lines of its container, whatever their time, and makes it known.
+func (q *queue) puts(m Marker, id string, first bool, leaves []string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !first {
+		q.of[0].queue = append(q.of[0].queue, q.marker(m, "", leaves))
+		return
+	}
+	e, s := q.marker(m, id, leaves), q.source(id)
+	if len(s.queue) > 0 && s.queue[0].at.Before(e.at) {
+		e.at = s.queue[0].at
+	}
+	s.queue = slices.Insert(s.queue, 0, e)
 }
 
 // misses says that lines are missing, and that nobody knows how many.
@@ -116,49 +176,54 @@ func (q *queue) misses() {
 	q.hole = true
 }
 
-// oldest is the container of the oldest entry, nil without any. The caller holds mu.
-func (q *queue) oldest() (found *source) {
+// after is an empty queue, for a view that has all of this one.
+func (q *queue) after(lines, bytes int) *queue {
+	next := newQueue(lines, bytes)
+	for _, s := range q.of[1:] {
+		if !s.left {
+			next.starts(s.id, s.read, true)
+		}
+	}
+	return next
+}
+
+// next is the source of the entry that comes first, nil without any. The caller holds
+// mu.
+func (q *queue) next() (found *source) {
 	for _, s := range q.of {
-		if len(s.queue) > 0 && (found == nil || s.queue[0].at().Before(found.queue[0].at())) {
+		if len(s.queue) > 0 && (found == nil || s.queue[0].before(found.queue[0])) {
 			found = s
 		}
 	}
 	return found
 }
 
-// pop takes the first entry of a container away. The caller holds mu.
+// pop takes the first entry of a source away. The caller holds mu.
 func (q *queue) pop(s *source) entry {
 	e := s.queue[0]
 	s.queue[0] = entry{} // its text is no longer held
 	s.queue = s.queue[1:]
 	if e.mark == nil {
-		s.place = s.place.after(e.line.At)
-		s.bytes -= len(e.line.Text)
-		q.bytes -= len(e.line.Text)
-		q.lines--
+		s.sent = s.sent.after(e.line.At)
+		weight := weightOf(e.line)
+		s.lines, s.bytes = s.lines-1, s.bytes-weight
+		q.lines, q.bytes = q.lines-1, q.bytes-weight
+		return e
 	}
+	if e.joins != nil {
+		e.joins.known = true
+	}
+	q.of = slices.DeleteFunc(q.of, func(s *source) bool { return slices.Contains(e.leaves, s) })
 	return e
-}
-
-// end is the place of a container once the view has all that is queued of it.
-func (q *queue) end(id string) place {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	s := q.source(id)
-	at := s.place
-	for _, e := range s.queue {
-		if e.mark == nil {
-			at = at.after(e.line.At)
-		}
-	}
-	return at
 }
 
 // position is where the view is once it has all that was taken. The caller holds mu.
 func (q *queue) position() string {
 	at := position{}
-	for _, s := range q.of {
-		at[s.id] = s.place
+	for _, s := range q.of[1:] {
+		if s.known {
+			at[s.id] = s.sent
+		}
 	}
 	return at.String()
 }
@@ -169,8 +234,8 @@ type batch struct {
 	lines []entry
 }
 
-// take gives what to send next, in order: what is missing, then lines, so many at
-// most, and the markers among them. It gives nothing when there is nothing.
+// take gives what to send next, in order: what is missing, then so many lines and
+// bytes at most, and the markers among them. It gives nothing when there is nothing.
 func (q *queue) take(lines, bytes int) (out []batch) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -183,13 +248,10 @@ func (q *queue) take(lines, bytes int) (out []batch) {
 		q.hole, q.gone = false, 0
 		out = append(out, batch{Event: Event{KindSkipped, skipped, q.position()}})
 	}
-	marks := func() {
-		for _, m := range q.marks {
-			out = append(out, batch{Event: Event{KindMarker, m, q.position()}})
-		}
-		q.marks = nil
+	if q.begins {
+		q.begins = false
+		out = append(out, batch{Event: Event{KindLines, nil, q.position()}})
 	}
-	marks()
 	var group []entry
 	flush := func() {
 		if len(group) > 0 {
@@ -197,19 +259,19 @@ func (q *queue) take(lines, bytes int) (out []batch) {
 			group = nil
 		}
 	}
-	for s := q.oldest(); s != nil; s = q.oldest() {
-		next := s.queue[0]
-		if next.mark == nil {
-			if lines--; lines < 0 || len(next.line.Text) > bytes {
+	for s := q.next(); s != nil; s = q.next() {
+		if next := s.queue[0]; next.mark == nil {
+			weight := weightOf(next.line)
+			if lines == 0 || weight > bytes && len(group) > 0 {
 				break
 			}
-			bytes -= len(next.line.Text)
+			lines, bytes = lines-1, bytes-weight
 			group = append(group, q.pop(s))
 			continue
 		}
 		flush()
-		q.marks = append(q.marks, *q.pop(s).mark)
-		marks()
+		mark := q.pop(s).mark
+		out = append(out, batch{Event: Event{KindMarker, *mark, q.position()}})
 	}
 	flush()
 	return out

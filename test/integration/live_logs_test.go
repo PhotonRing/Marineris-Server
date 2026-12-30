@@ -211,4 +211,65 @@ func logsAreLive(t *testing.T, a *api, secret string) {
 	if last["db"] == 0 || len(last) != 1 {
 		t.Errorf("one service: %v", last)
 	}
+
+	// The same view goes on when the service is redeployed, then restarted: the new
+	// container counts from 1, and a restarted one goes on in its log.
+	var seen []string
+	numbers := 0 // of the lines since the last marker
+	happens := func(event, data string) {
+		switch event {
+		case "marker":
+			var m struct {
+				What, Container string
+				At              time.Time
+				ExitCode        *int `json:"exit_code"`
+			}
+			if err := json.Unmarshal([]byte(data), &m); err != nil {
+				t.Fatalf("%v: %s", err, data)
+			}
+			if m.Container != stack+"-db-1" || time.Since(m.At) > time.Minute {
+				t.Errorf("a marker: %s", data)
+			}
+			if m.What == "stopped" && (m.ExitCode == nil || *m.ExitCode != 137) { // the shell ignores SIGTERM
+				t.Errorf("the exit code: %s", data)
+			}
+			seen, numbers = append(seen, m.What), 0
+		case "lines":
+			var lines []line
+			if err := json.Unmarshal([]byte(data), &lines); err != nil {
+				t.Fatalf("%v: %s", err, data)
+			}
+			for _, one := range lines {
+				if numbers++; len(seen) > 0 && one.Text != fmt.Sprint("db ", numbers) {
+					t.Fatalf("after %q, line %d is %q", seen, numbers, one.Text)
+				}
+			}
+		case "skipped":
+			t.Fatalf("lines are missing after %q: %s", seen, data)
+		}
+	}
+	service := "/api/stacks/" + stack + "/services/db"
+	asked := ""
+	do := func(action string) {
+		if asked != action {
+			asked = action
+			a.must("POST", service+"/"+action, nil)
+		}
+	}
+	position = ""
+	for turns := 0; !slices.Equal(seen, []string{"stopped", "replaced", "stopped", "started"}) || numbers < 1500; turns++ {
+		if turns == 3 {
+			t.Fatalf("after three turns: %q, then %d lines", seen, numbers)
+		}
+		position = turn(service+"/logs/live", position, func(event, data string) bool {
+			happens(event, data)
+			switch {
+			case len(seen) == 0 && numbers >= 500:
+				do("recreate")
+			case len(seen) == 2 && numbers >= 1500:
+				do("restart")
+			}
+			return event == "end" || len(seen) >= 4 && numbers >= 1500
+		})
+	}
 }

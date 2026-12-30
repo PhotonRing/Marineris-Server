@@ -1,6 +1,8 @@
 // The Alerts in the static demo: they open and close with the state of the sample
 // server, as internal/api/watch.go and internal/services judge the real one, and say
 // the same as internal/api/alerts.go and alert_history.go.
+import { containerLogsAddress } from '../lib/containeraddress.js';
+import { logsAddress } from '../lib/stackaddress.js';
 import { DISKS, disksAt, momentAt } from './usage.js';
 
 const STEADY = 5 * 60000; // how long a service has to run before its Alert closes
@@ -36,7 +38,7 @@ const MESSAGES = {
   automatic_update: (a) => `The last Automatic update of the stack ${a.subject} failed.`,
 };
 
-export function alertsOf({ db, ok, fail, audit, newID }) {
+export function alertsOf({ db, ok, fail, audit, newID, hasPage }) {
   const iso = () => new Date().toISOString();
   const same = (a, b) => a.kind === b.kind && a.subject === b.subject;
 
@@ -98,6 +100,14 @@ export function alertsOf({ db, ok, fail, audit, newID }) {
     }
   }
 
+  // Where the log of a service is, unless its container is gone: as logsPage in
+  // internal/api/alerts.go.
+  function logsPage({ kind, subject }) {
+    const c = kind === 'service' && db.containers.find((x) => `${x.stack}/${x.service}` === subject);
+    if (!c) return {};
+    return { logs: hasPage(c.stack, c.service) ? logsAddress(c.stack, c.service) : containerLogsAddress(c.name) };
+  }
+
   // The open Alerts, the critical first, then the latest.
   function open() {
     observe();
@@ -108,7 +118,7 @@ export function alertsOf({ db, ok, fail, audit, newID }) {
         const [, , page] = KINDS[a.kind](a);
         // A project made outside Marineris has no page.
         const link = a.kind === 'service' && !db.stacks.some((s) => s.name === stack) ? '/containers' : page;
-        return { id, level, opened_at, muted_by, muted_at, stack, message: MESSAGES[a.kind](a), link, ...update };
+        return { id, level, opened_at, muted_by, muted_at, stack, message: MESSAGES[a.kind](a), link, ...logsPage(a), ...update };
       })
       .sort((a, b) => (b.level === 'critical') - (a.level === 'critical') || b.opened_at.localeCompare(a.opened_at));
   }

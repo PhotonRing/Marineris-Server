@@ -11,6 +11,7 @@
   import { markerText, newView, received, skippedText, stateOf } from '../lib/livelog.js';
   import { rememberedSettings, rememberSettings } from '../lib/logsettings.js';
   import { filtered, filterOf, freshMatches, matchText } from '../lib/logtools.js';
+  import { paced } from '../lib/paced.js';
   import LogLine from './LogLine.svelte';
   import LogTools from './LogTools.svelte';
 
@@ -45,14 +46,18 @@
     view = newView();
     link = 'on';
     error = '';
+    const arrives = paced((events) => (view = events.reduce(received, view)));
     follower = followLog((position, signal) => stream(at, { headers: position ? { 'Last-Event-ID': position } : {}, signal }), {
-      onevent: (event) => (view = received(view, event)),
+      onevent: arrives,
       onlink: (now, err) => {
         link = now;
         error = err ? describe(err) : '';
       },
     });
-    return follower;
+    return () => {
+      follower();
+      arrives.stop();
+    };
   });
 
   // The reading tools (logtools.js): rows are those on screen, of view.rows.
