@@ -65,6 +65,23 @@ export function partsOf({ text, styles = [] }) {
   return parts;
 }
 
+// downloadsOf says what of a view can be saved: whole, the log Docker keeps of its
+// only container (its name, or ''), and shown, the lines on screen: those of several
+// containers, or of one that is gone, whose log Docker no longer has.
+export function downloadsOf(view, container) {
+  const gone = view.absent || view.rows.some((row) => row.what === 'replaced');
+  return {
+    whole: !!container && view.readable && !view.absent,
+    shown: (!container || gone) && view.rows.some(isLine),
+  };
+}
+
+// fileText is the rows as the file the server makes of a whole log.
+export const fileText = (rows, who) => rows.map((row) => `${rowText(row, who)}\n`).join('');
+
+// fileName is as the server's: what it is, and the date in UTC.
+export const fileName = (name, now = new Date()) => `${name.replace(/[^\w.-]+/g, '-')}_${now.toISOString().slice(0, 10)}.log`;
+
 // rowText is a row as text alone, for a file: the time in UTC, the name in front of
 // the line (who: see speakerOf), and no colour. What a container did not write is
 // between brackets.

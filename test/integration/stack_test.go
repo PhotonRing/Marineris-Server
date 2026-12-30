@@ -535,6 +535,7 @@ networks:
 	// --- Logs as they are written, through Caddy and Authelia --------------
 	part("live-logs", func(t *testing.T) { logsAreLive(t, a, secret) })
 	part("live-logs-limits", func(t *testing.T) { aHundredContainersAreFollowed(t, a) })
+	part("live-logs-download", func(t *testing.T) { logsAreDownloaded(t, a, secret) })
 
 	// --- An Update, and one whose Previous image comes back ----------------
 	part("stack-update", func(t *testing.T) { imagesAreUpdatedAndReturned(t, a) })

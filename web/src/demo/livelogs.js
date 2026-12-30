@@ -85,6 +85,9 @@ function written(c, samples) {
   return log.lines;
 }
 
+// wholeLog is all that is kept of a container, as the file the server makes of it.
+export const wholeLog = (c, samples) => written(c, samples).map(({ at, text }) => `${at} ${text}\n`).join('');
+
 const byTime = (a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
 
 // liveLog gives the text of one turn of a view. containers() are those it has now,

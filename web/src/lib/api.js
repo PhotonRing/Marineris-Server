@@ -1,7 +1,8 @@
 // Thin client for the Marineris API. It carries the CSRF token, turns error
 // responses into ApiError and transparently asks for a step-up confirmation
 // when an action needs a recent login.
-//
+import { saveFrom, saveText } from './savefile.js';
+
 // The static demo (VITE_DEMO=1) answers from an in-browser backend instead of
 // the network; that code is not part of the normal build.
 const demo = import.meta.env.VITE_DEMO === '1' ? import('../demo/backend.js') : null;
@@ -149,6 +150,18 @@ export async function* stream(path, { headers = {}, signal } = {}) {
   } finally {
     reader.cancel().catch(() => {}); // whoever reads has left
   }
+}
+
+// download has the browser save the file at a path. The page asks first whether it may
+// (?check=1): a refusal is an ApiError, which the browser would not show.
+export async function download(path) {
+  if (!demo) {
+    await get(`${path}?check=1`);
+    return saveFrom(path);
+  }
+  const { ok, status, data } = await (await demo).download(path);
+  if (!ok) throw new ApiError(status, data);
+  saveText(data.name, data.text);
 }
 
 export const get = (p) => api('GET', p);

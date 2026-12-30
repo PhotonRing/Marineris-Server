@@ -193,3 +193,27 @@ export async function coloursOfALine(page) {
   }
   await page.evaluate(() => localStorage.removeItem('marineris-theme'));
 }
+
+// The browser gets the file of a container by itself, once the page knows that it may:
+// what the server refuses is said on the page.
+export async function downloadsALog(page) {
+  const { dialog } = parts(page);
+  await answers(page, sent('p1', 'lines', line('first')));
+  const button = dialog.getByRole('button', { name: 'Download the whole log' });
+  await expect(dialog).toContainText('May contain secrets: read it before sharing it.');
+  const message = '3 logs are already being downloaded from this server, the most there can be: try again once one of them is over';
+  const path = '/api/containers/web-1/logs/download';
+  await page.route(`**${path}?check=1`, (r) => r.fulfill({ status: 429, json: { error: message, code: 'too_many' } }));
+  await button.click();
+  await expect(dialog.getByRole('alert')).toHaveText(message);
+  await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 });
+  await shots(page, 'live-log-download-refused');
+  await page.unroute(`**${path}?check=1`);
+  await page.route(`**${path}?check=1`, (r) => r.fulfill({ status: 204 }));
+  const [file] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  expect(new URL(file.url()).pathname).toBe(path);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(dialog).toBeVisible(); // the page stays
+  await file.cancel();
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+}

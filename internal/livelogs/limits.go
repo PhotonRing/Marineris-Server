@@ -25,7 +25,7 @@ type Limits struct {
 
 // DefaultLimits are measured on the real stack (live-logs-limits, test/integration): the
 // socket proxy, with its 64 MB and 64 threads, is what gives way first. Unlike a view, a download waits for its browser, and the proxy
-// then holds what the browser does not take: up to DOWNMB MB each.
+// then holds what the browser does not take yet: about 10 MB each (live-logs-download).
 var DefaultLimits = Limits{Views: 10, Containers: 100, Downloads: 3, Wait: 2 * time.Second, Keep: 5 * time.Second}
 
 // TooMany says, in words for the Viewer, why there is no place for a view.

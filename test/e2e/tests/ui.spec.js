@@ -5,7 +5,7 @@ import { eachPartLoadsByItself } from './status-parts.js';
 import { updatesNeedTheNewCompose } from './updates-old-compose.js';
 import { open as openStack, service, updateResults, updateThroughSilence } from './updates-states.js';
 import { searchesOnThePage } from './crowdsec-search.js';
-import { answersWhileItWrites, coloursOfALine, noPlaceLeft, oneOfSeveralContainers, refusedInTheMiddle, takesUpAgain } from './live-logs.js';
+import { answersWhileItWrites, coloursOfALine, downloadsALog, noPlaceLeft, oneOfSeveralContainers, refusedInTheMiddle, takesUpAgain } from './live-logs.js';
 import { PASSWORD, noUpdates, setupToken, totp, watchConsole } from './helpers.js';
 import { otherDisks } from './other-disks.js';
 import { portalInFront, visitorsWithoutAuthelia } from './visitors.js';
@@ -581,6 +581,7 @@ test('the page answers while a container writes without end', async ({ page }) =
 test('a live log past the most there can be says to close a tab', async ({ page }) => {
   await login(page);
   await noPlaceLeft(page);
+  await downloadsALog(page);
 });
 
 test('session cookie is hardened', async ({ page, context }) => {

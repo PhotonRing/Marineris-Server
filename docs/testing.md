@@ -104,6 +104,10 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - A hundred containers that write without end, followed by ten live views: Marineris and the
   socket proxy stay under three quarters of their memory (and threads, for the proxy), the lines still arrive within three
   seconds, and one more view or container is refused.
+- A log of 700 MB, more than the memory of Marineris, downloaded through Caddy: every line is
+  there. Then as many slow browsers as there may be: Marineris and the socket proxy stay under
+  three quarters of their memory, one more is refused, one of them has the whole log, and
+  the others are cut within a minute once their User signs out at the portal.
 - A service that crashes is an Alert, until it runs again, also when the socket proxy
   restarted before it; `docker stop`, `docker kill`, a stop from Marineris and a task that
   ends are none.

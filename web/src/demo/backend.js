@@ -7,7 +7,7 @@ import { seed } from './data.js';
 import { emailRoutes } from './email.js';
 import { emailError, emailShared } from './emails.js';
 import { crowdsec } from './crowdsec/index.js';
-import { happened, liveLog } from './livelogs.js';
+import { happened, liveLog, wholeLog } from './livelogs.js';
 import { knownPeriod, measurements } from './measurements.js';
 import { oidcClients } from './oidc.js';
 import { overrides } from './override.js';
@@ -1678,6 +1678,14 @@ export async function handle(method, url, body) {
     return answer;
   }
   return notFound();
+}
+
+// download answers with a file: the log of a container.
+export async function download(path) {
+  if (!db.session) return unauthenticated();
+  const c = containerNamed(decodeURIComponent(/^\/api\/containers\/([^/]+)\/logs\/download$/.exec(path)?.[1] ?? ''));
+  if (!c) return fail(404, 'not_found', 'there is no container with this name');
+  return logRefused(c) || ok({ name: `${c.name}_${new Date().toISOString().slice(0, 10)}.log`, text: wholeLog(c, logs) });
 }
 
 // stream answers what goes on: the live logs. body gives its text, piece by piece.

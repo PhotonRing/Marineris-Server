@@ -1,7 +1,8 @@
+import { newView } from './livelog.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MOST_ROWS, noLines, arrive, pause, prepend, readHigher, resume, toEnd } from './livelines.js';
-import { filterOf, filtered, freshMatches, matchText, partsOf, rowText } from './logtools.js';
+import { downloadsOf, fileName, fileText, filtered, filterOf, freshMatches, matchText, partsOf, rowText } from './logtools.js';
 
 const line = (text, more) => ({ kind: 'line', container: 'shop-db-1', service: 'db', at: '2026-12-30T12:00:00.5Z', output: 'stdout', text, ...more });
 const stopped = { kind: 'marker', what: 'stopped', container: 'shop-db-1', service: 'db', at: '2026-12-30T12:00:01Z', exit_code: 1 };
@@ -88,4 +89,23 @@ test('the plain text of a row has its time in UTC, the name in front, and no sty
   assert.equal(rowText(line('long', { cut: true })), '2026-12-30T12:00:00.5Z long … (long line, cut here)');
   assert.equal(rowText(stopped), '2026-12-30T12:00:01Z [shop-db-1 stopped, with exit code 1.]');
   assert.equal(rowText(hole), '[3 lines skipped.]');
+});
+
+test('what can be downloaded: the whole log of one container, or the lines on screen', () => {
+  const of = (view, container) => downloadsOf({ ...newView(), ...view }, container);
+  const some = { readable: true, rows: [line('one')] };
+  assert.deepEqual(of({}, 'db-1'), { whole: false, shown: false }); // nothing is known yet
+  assert.deepEqual(of({ readable: true }, 'db-1'), { whole: true, shown: false });
+  assert.deepEqual(of(some, 'db-1'), { whole: true, shown: false });
+  assert.deepEqual(of(some, ''), { whole: false, shown: true });
+  assert.deepEqual(of({ readable: true, rows: [stopped] }, ''), { whole: false, shown: false });
+  // Docker no longer has the lines of a container that was replaced or removed.
+  assert.deepEqual(of({ ...some, rows: [line('one'), { kind: 'marker', what: 'replaced', container: 'db-1' }] }, 'db-1'), { whole: true, shown: true });
+  assert.deepEqual(of({ ...some, absent: true }, 'db-1'), { whole: false, shown: true });
+});
+
+test('the file of the lines on screen', () => {
+  assert.equal(fileText([line('one'), stopped], 'service'), '2026-12-30T12:00:00.5Z db one\n2026-12-30T12:00:01Z [shop-db-1 stopped, with exit code 1.]\n');
+  assert.equal(fileName('shop, all services', new Date('2026-12-30T23:30:00-05:00')), 'shop-all-services_2026-12-31.log');
+  assert.equal(fileName('web-1.a_b', new Date('2026-12-30T12:00:00Z')), 'web-1.a_b_2026-12-30.log');
 });

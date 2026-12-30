@@ -762,7 +762,7 @@
               </div>
             {/if}
             <LiveLog path={logsFrom ? `/api/containers/${logsFrom}/logs/live` : `${base}/services/${encodeURIComponent(selected)}/logs/live`}
-              name={logsFrom || selected} who={!logsFrom && logChoices.length > 1 ? 'container' : ''} />
+              name={logsFrom || selected} who={!logsFrom && logChoices.length > 1 ? 'container' : ''} container={logsFrom || (logChoices.length === 1 ? logChoices[0] : '')} />
           {:else if tab === 'metrics'}
             <ServiceGraphs path={`${base}/services/${encodeURIComponent(selected)}/measurements`} stack={name} onservice={(service) => showTab(service, 'metrics')} />
           {:else if tab === 'env'}

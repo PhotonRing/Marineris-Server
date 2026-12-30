@@ -1,7 +1,8 @@
 <script>
   // A log, live: what the API sends at a path (…/logs/live, without a query), as it
   // comes. name says whose log it is. who puts a name in front of each line, when
-  // several containers write: 'service' or 'container'.
+  // several containers write: 'service' or 'container'. container is the only one it shows,
+  // whose whole log can be downloaded; '' for several.
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import { flushSync } from 'svelte';
   import { describe, stream } from '../lib/api.js';
@@ -12,10 +13,11 @@
   import { rememberedSettings, rememberSettings } from '../lib/logsettings.js';
   import { filtered, filterOf, freshMatches, matchText } from '../lib/logtools.js';
   import { paced } from '../lib/paced.js';
+  import LogDownload from './LogDownload.svelte';
   import LogLine from './LogLine.svelte';
   import LogTools from './LogTools.svelte';
 
-  let { path, name, who = '' } = $props();
+  let { path, name, who = '', container = '' } = $props();
 
   // The page that gives the path may work it out again and find the same one.
   const from = $derived(path);
@@ -199,6 +201,7 @@
       {:else if view.begun}<div class="mark">Nothing written yet: this log is empty.</div>{/if}
     {/each}
   </div>
+  <LogDownload {view} {name} {who} container={link === 'over' ? '' : container} />
 {/if}
 
 <style>

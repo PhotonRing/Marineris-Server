@@ -144,7 +144,7 @@
 </div>
 
 <Modal open={!!logName} title={'Logs · ' + logName} wide onclose={() => logName && navigate('/containers', { stay: true })}>
-  <LiveLog path={`/api/containers/${logName}/logs/live`} name={logName} />
+  <LiveLog path={`/api/containers/${logName}/logs/live`} name={logName} container={logName} />
 </Modal>
 
 <Modal open={loaded && !!measuredName && !measured?.service_page} title={'Metrics · ' + measuredName} wide onclose={() => measuredName && navigate('/containers', { stay: true })}>

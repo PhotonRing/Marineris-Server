@@ -43,3 +43,4 @@ service-metrics 84
 container-metrics 16
 live-logs 130
 live-logs-limits 220
+live-logs-download 240
