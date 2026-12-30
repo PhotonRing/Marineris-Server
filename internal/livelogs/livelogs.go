@@ -447,7 +447,9 @@ func (t *turn) follow(ctx context.Context, first *queue, events <-chan docker.Ev
 		}
 		if err != nil {
 			close(over) // what was read until now is still sent
-			<-sent
+			if failed := <-sent; failed != nil {
+				return failed
+			}
 			return err
 		}
 	}

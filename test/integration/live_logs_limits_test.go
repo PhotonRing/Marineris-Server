@@ -69,7 +69,10 @@ func aHundredContainersAreFollowed(t *testing.T, a *api) {
 		for ctx.Err() == nil {
 			res, err := ask(ctx, path, position)
 			if err != nil {
-				break
+				if ctx.Err() != nil {
+					err = nil // the view was left
+				}
+				return err
 			}
 			if res.StatusCode != http.StatusOK {
 				res.Body.Close()
