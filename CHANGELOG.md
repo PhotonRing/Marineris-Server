@@ -18,6 +18,12 @@ the list of commits and the image digests — then deletes merged branches.
 
 ## [Unreleased]
 
+### Changed
+
+- **Docker Engine 28 or newer is required** (24 before). Docker no longer maintains 24
+  since June 2024, and it was never tried whole; the tests run on 28 and 29. Check yours
+  with `docker version`.
+
 ## [0.2.10] - 2026-12-30
 
 Marineris now tells you when something goes wrong: a service that stops, a disk nearly full,

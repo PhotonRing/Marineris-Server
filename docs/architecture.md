@@ -438,8 +438,8 @@ exist on one network only, and tells them to Marineris:
 Docker routes a published port through the network that holds the container's
 default gateway: the first one by name, here `crowdsec`. The local listener
 therefore accepts one address of that network, its gateway, which is the host
-itself. `gw_priority` would choose the network instead, but the Compose of
-Docker 24 (tried: 2.29) refuses a file that uses it.
+itself. `gw_priority` would choose the network instead, but an older Compose, which is
+updated apart from Docker, refuses a file that uses it (tried: 2.29).
 
 When CrowdSec cannot be used, the CrowdSec page and the Status dashboard say why: it does
 not answer, takes too long, or refuses the account (`internal/api/crowdsec_health.go`).

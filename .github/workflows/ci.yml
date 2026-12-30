@@ -103,6 +103,8 @@ jobs:
         run: scripts/check-forbidden-files.sh
       - name: shellcheck
         run: scripts/lint-shell.sh
+      - name: No address looked for by pattern in the browser tests
+        run: scripts/check-url-patterns.sh
       - name: The coverage gate fails when it must
         run: scripts/coverage-gate-test.sh
       - name: The split of the long suites misses no test

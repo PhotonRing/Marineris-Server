@@ -219,7 +219,8 @@ for (const width of [1280, 390]) {
       await save.click();
       await expect(local).toBeHidden();
       const home = row(page, 'Home automation');
-      await expect(home).toContainText(/http:\/\/homeassistant\.lan:8123.*Local network, not encrypted/);
+      await expect(home).toContainText('http://homeassistant.lan:8123');
+      await expect(home).toContainText('Local network, not encrypted');
       await expect(page.locator('body')).not.toContainText('s3cret');
       await home.getByRole('button', { name: 'Edit' }).click();
       const edit = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Edit Home automation' }) });

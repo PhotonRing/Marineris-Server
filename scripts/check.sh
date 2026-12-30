@@ -74,6 +74,7 @@ go_in_docker() {
 
 shell_checks() {
   scripts/lint-shell.sh
+  scripts/check-url-patterns.sh
   scripts/coverage-gate-test.sh
   scripts/ci-split-test.sh
 }

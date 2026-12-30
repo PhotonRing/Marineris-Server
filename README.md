@@ -147,7 +147,7 @@ browser warns once per site). Nothing listens on your network.
 
 ## Quick start
 
-Requirements: a Linux server with Docker Engine 24+ and the compose plugin,
+Requirements: a Linux server with Docker Engine 28+ and the compose plugin,
 ports 80 and 443 reachable from the internet, DNS records of your domains
 pointing to the server.
 
