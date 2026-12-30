@@ -150,6 +150,10 @@ func TestForwardAuthStripsSpoofedHeaders(t *testing.T) {
 	if del < 0 || set < 0 || del > set {
 		t.Fatalf("identity headers not deleted before being set: %s", s)
 	}
+	// The positions of a long live log would not fit in what Authelia reads.
+	if !strings.Contains(s, `"delete":["Last-Event-ID"]`) {
+		t.Fatal("Last-Event-ID must not be sent to Authelia")
+	}
 	if !strings.Contains(s, `"X-Forwarded-Uri":["{http.request.uri}"]`) {
 		t.Fatal("X-Forwarded-Uri must be overwritten from the real request")
 	}
