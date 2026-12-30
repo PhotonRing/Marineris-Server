@@ -178,7 +178,7 @@
 <div class="visually-hidden" role="status">{#key hole?.key}{#if hole}<span>{skippedText(hole)}</span>{/if}{/key}</div>
 {#if error}<div class="alert error" role="alert">{error}</div>{/if}
 {#if link !== 'over' || view.rows.length}
-  <LogTools {typed} {...shows} match={matchText(view.rows, filter)} onchange={change} />
+  {#if word !== 'Not readable'}<LogTools {typed} {...shows} match={matchText(view.rows, filter)} onchange={change} />{/if}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (the keyboard scrolls it) -->
   <div class="live-log mono" class:no-time={!shows.time} class:no-wrap={!shows.wrap} role="region" aria-label={`Log of ${name}`} tabindex="0" bind:this={log} onscroll={scrolled} onkeydown={pressed}>
     {#if step}
