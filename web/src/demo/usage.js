@@ -73,6 +73,7 @@ const SERVICES = {
   'media/plex': { cpu: 0.7, memory: 910 * MIB, out: 9 * KIB, more: (at) => [at.cartoon * 9, 0, 0, at.cartoon * 700 * KIB] }, // removed since (data.js)
   'media/jellyseerr': { cpu: 0.2, memory: 210 * MIB, out: 3 * KIB },
   'monitoring/uptime-kuma': { cpu: 0.4, memory: 130 * MIB, out: 5 * KIB, limit: 512 * MIB },
+  'devices/probe': { cpu: 0.3, memory: 18 * MIB, out: 2 * KIB },
   'backup/restic': { cpu: 0.02, memory: 24 * MIB, out: 20, more: (at) => [at.backup * (17 + 3 * noise(at, 120, 15)), at.backup * 1100 * MIB, 0, 0] },
   'documents/paperless': { cpu: 0.7, memory: 640 * MIB, out: 6 * KIB },
   'documents/database': { cpu: 0.3, memory: 190 * MIB, out: 12 * KIB },

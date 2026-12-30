@@ -17,9 +17,10 @@ for (const width of [1280, 390]) {
       await expect(page).toHaveURL(/#\/containers\/home-assistant\/logs$/);
       await expect(dialog(page).getByRole('heading', { name: 'Logs · home-assistant' })).toBeVisible();
       await expect(dialog(page).getByText('Live', { exact: true })).toBeVisible();
-      await expect(log(page, 'home-assistant')).toContainText('home-assistant: started');
+      const newest = () => log(page, 'home-assistant').locator('.line time').last().getAttribute('datetime');
+      const before = await newest();
       // New lines come by themselves.
-      await expect(log(page, 'home-assistant')).toContainText(/request 1 answered/);
+      await expect.poll(newest, { timeout: 10_000 }).not.toBe(before);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       expect(await dialog(page).evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
       await shot(page, `live-log-${theme}`);
@@ -33,7 +34,7 @@ test('the log stays at its end, and the keyboard scrolls it', async ({ page }) =
   await page.goto('./#/containers/home-assistant/logs');
   const region = log(page, 'home-assistant');
   const fromEnd = () => region.evaluate((r) => Math.round(r.scrollHeight - r.scrollTop - r.clientHeight));
-  await expect(region).toContainText(/request 4 answered/, { timeout: 20_000 });
+  await expect(region.locator('.line')).not.toHaveCount(0);
   expect(await region.evaluate((r) => r.scrollHeight > r.clientHeight)).toBe(true);
   await expect.poll(fromEnd).toBeLessThan(8);
   await region.focus();
@@ -82,7 +83,7 @@ const open = async (page, { width = 1280 } = {}) => {
 };
 const button = (page, name) => dialog(page).getByRole('button', { name });
 const fromEnd = (region) => region.evaluate((r) => Math.round(r.scrollHeight - r.scrollTop - r.clientHeight));
-const requests = (region) => region.locator('.line').evaluateAll((all) => all.map((one) => Number(/request (\d+)/.exec(one.textContent)[1])));
+const requests = (region) => region.locator('.line').evaluateAll((all) => all.map((one) => Number(/Film (\d+),/.exec(one.textContent)[1])));
 const follow = (numbers) => numbers.every((n, i) => !i || n === numbers[i - 1] + 1);
 // The first line in sight, or the one that is given, and where it is.
 const inSight = (region, text) => region.evaluate((r, text) => {
@@ -204,8 +205,8 @@ test('a long Pause leaves a hole that is said, across several turns', async ({ p
 });
 
 test('a log that begins on screen has nothing earlier to load', async ({ page }) => {
-  await page.goto('./#/containers/home-assistant/logs');
-  await expect(log(page, 'home-assistant')).toContainText('home-assistant: started');
+  await page.goto('./#/containers/whoami/logs');
+  await expect(log(page, 'whoami')).toContainText('Starting up on port 80');
   await expect(button(page, 'Load earlier lines')).toHaveCount(0);
 });
 
@@ -231,9 +232,14 @@ test('a hidden tab reads nothing, and catches up when it is shown', async ({ pag
   const show = (shown) => page.evaluate((hidden) => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
     document.dispatchEvent(new Event('visibilitychange'));
+    return new Date().toISOString();
   }, !shown);
-  await show(false);
+  const hidden = await show(false);
+  // What was received before may show a little later: up to 2 s on a slow page (lib/paced.js).
+  await page.waitForTimeout(2500);
   const before = await requests(region);
+  const last = await region.locator('.line time').last().getAttribute('datetime');
+  expect(new Date(last).getTime()).toBeLessThanOrEqual(new Date(hidden).getTime());
   await page.waitForTimeout(2000); // sixteen lines are written
   expect(await requests(region)).toEqual(before);
   await show(true);
