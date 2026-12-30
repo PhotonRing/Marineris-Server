@@ -80,6 +80,27 @@ func TestATalkativeContainerIsSkippedAndCounted(t *testing.T) {
 	}
 }
 
+// The rate is 1,000 lines a second: what a burst may add to it is used up by whoever
+// goes on writing more, even less than twice as much.
+func TestTheRateHoldsForWhoeverGoesOnWriting(t *testing.T) {
+	t.Parallel()
+	e, owner, id := liveEnv(t, time.Minute)
+	live := owner.live(webLog, "")
+	live.next()
+	const each, lasts = 1900, 8 * time.Second
+	written, began := 0, time.Now()
+	for past := time.Duration(0); past < lasts; past = time.Since(began) {
+		for ; written < int(past.Seconds()*each); written++ {
+			e.docker.logs.writes(id, noon.Add(time.Duration(written+1)), fmt.Sprint("line ", written+1))
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	sent, skipped, _ := live.tally(fmt.Sprint("line ", written))
+	if sent+skipped != written || skipped < 1000 {
+		t.Errorf("%d sent and %d skipped of %d", sent, skipped, written)
+	}
+}
+
 // A burst, such as an app that starts, goes through whole.
 func TestABurstIsNotSkipped(t *testing.T) {
 	t.Parallel()

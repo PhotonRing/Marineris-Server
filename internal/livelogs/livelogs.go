@@ -485,15 +485,17 @@ func (t *turn) sending(first *queue, over <-chan struct{}) error {
 	burst := burstLines
 	for last := false; ; {
 		sent, err := t.sendsGroup()
-		for err == nil && sent > 0 && (last || burst > 0) {
-			if sent, err = t.sendsGroup(); !last {
-				burst -= sent
+		for more := sent; err == nil && more > 0 && (last || burst > 0); {
+			more, err = t.sendsGroup()
+			sent += more
+			if !last {
+				burst -= more
 			}
 		}
 		if err != nil || last {
 			return err
 		}
-		if t.news.empty() {
+		if t.news.empty() { // sent is all that came since the last tick
 			burst += max(0, groupLines-sent)
 		}
 		burst = min(max(burst, 0), burstLines)
