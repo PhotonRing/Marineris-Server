@@ -1,8 +1,12 @@
 <script>
   // A log, live: what the API sends at a path (…/logs/live), as it comes. name says
   // whose log it is.
+  import ArrowDown from '@lucide/svelte/icons/arrow-down';
+  import { flushSync } from 'svelte';
   import { describe, stream } from '../lib/api.js';
+  import { earlierLines } from '../lib/earlierlines.js';
   import { followLog } from '../lib/followlog.js';
+  import { earlierStep, earlierText, freshText, pause, prepend, readHigher, resume, toEnd } from '../lib/livelines.js';
   import { clock, markerText, newView, received, skippedText, stateOf } from '../lib/livelog.js';
 
   let { path, name } = $props();
@@ -30,21 +34,95 @@
 
   // The newest lines stay in sight, unless someone scrolled up to read.
   let log = $state();
-  let atBottom = true;
   $effect(() => {
-    if (view.rows.length && log && atBottom) log.scrollTop = log.scrollHeight;
+    if (view.rows.length && log && !view.reading) log.scrollTop = log.scrollHeight;
   });
-  const scrolled = () => (atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 8);
+  // On the way down, close to the end is enough: a talkative container moves it.
+  let was = 0;
+  function scrolled() {
+    const down = log.scrollTop > was;
+    was = log.scrollTop;
+    const atEnd = log.scrollHeight - was - log.clientHeight < (view.reading && down ? 60 : 8);
+    if (atEnd === view.reading) view = atEnd ? toEnd(view, { scrolled: true }) : readHigher(view);
+  }
+  // The browser scrolls little by little, to where the end was when the key was
+  // pressed, and lines that arrive meanwhile can stop it.
+  function pressed(event) {
+    if (event.target !== log || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.key === 'End' && !view.paused) showNewest();
+    else if (event.key === 'Home' && log.scrollHeight > log.clientHeight) {
+      view = readHigher(view);
+      log.scrollTop = 0;
+    } else return;
+    event.preventDefault();
+  }
+
+  function showNewest() {
+    view = toEnd(view);
+    log.focus(); // the button leaves
+  }
+
+  // Earlier lines go above the line being read, which does not move.
+  let step = $derived(earlierStep(view));
+  let loading = $state(false);
+  let earlierError = $state('');
+  let leaving;
+  $effect(() => {
+    from;
+    leaving = new AbortController();
+    loading = false;
+    earlierError = '';
+    return () => leaving.abort();
+  });
+  async function loadEarlier() {
+    if (loading) return;
+    const { signal } = leaving;
+    const lines = step;
+    loading = true;
+    earlierError = '';
+    try {
+      const found = await earlierLines((until) => stream(`${from}?lines=${lines}`, { signal: until }), view, lines, { signal });
+      if (!found) return;
+      flushSync();
+      const line = log.querySelector('.line');
+      const top = line?.getBoundingClientRect().top;
+      const focused = log.contains(document.activeElement);
+      flushSync(() => (view = prepend(view, found, lines)));
+      if (line?.isConnected) log.scrollTop += line.getBoundingClientRect().top - top;
+      if (focused && !log.contains(document.activeElement)) log.focus({ preventScroll: true });
+    } catch (err) {
+      if (!signal.aborted) earlierError = describe(err);
+    } finally {
+      if (!signal.aborted) loading = false;
+    }
+  }
 
   const BADGE = { Live: 'ok', Reconnecting: 'warn' };
 </script>
 
-{#if word}<div><span class="badge {BADGE[word] ?? ''}">{word}</span></div>{/if}
+<div class="row tools">
+  {#if word}<span class="badge {BADGE[word] ?? ''}">{word}</span>{/if}
+  {#if view.paused || (link !== 'over' && view.begun && word !== 'Not readable')}
+    <button class="small" type="button" onclick={() => (view = view.paused ? resume(view) : pause(view))}>{view.paused ? 'Resume' : 'Pause'}</button>
+  {/if}
+  {#if view.fresh}
+    <button class="small" type="button" onclick={showNewest}>{freshText(view.fresh)} <ArrowDown size={14} aria-hidden="true" /></button>
+  {/if}
+</div>
 {#if error}<div class="alert error" role="alert">{error}</div>{/if}
 {#if link !== 'over' || view.rows.length}
   <!-- What a container writes is hostile: only ever shown as text, never {@html}. -->
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex (the keyboard scrolls it) -->
-  <div class="live-log mono" role="region" aria-label={`Log of ${name}`} tabindex="0" bind:this={log} onscroll={scrolled}>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (the keyboard scrolls it) -->
+  <div class="live-log mono" role="region" aria-label={`Log of ${name}`} tabindex="0" bind:this={log} onscroll={scrolled} onkeydown={pressed}>
+    {#if step}
+      <!-- Out of sight at the end of the log: the keyboard would jump up to it. -->
+      <div class="earlier">
+        <button class="small" type="button" tabindex={view.reading ? 0 : -1} aria-disabled={loading} onclick={loadEarlier}>{loading ? 'Loading earlier lines…' : 'Load earlier lines'}</button>
+      </div>
+    {:else if earlierText(view)}
+      <div class="mark">{earlierText(view)}</div>
+    {/if}
+    {#if earlierError}<div class="alert error" role="alert">{earlierError}</div>{/if}
     {#each view.rows as row (row.key)}
       {#if row.kind === 'line'}
         <div class="line"><time datetime={row.at}>{clock(row.at)}</time> {row.text}{#if row.cut}<span class="muted"> … (long line, cut here)</span>{/if}</div>
@@ -58,9 +136,13 @@
 {/if}
 
 <style>
+  .tools {
+    min-height: 1.9rem; /* the log does not move when a button comes */
+  }
   .live-log {
     height: min(60vh, 40rem);
     overflow: auto;
+    overflow-anchor: none; /* loadEarlier keeps the place, in every browser */
     padding: 0.6rem 0.8rem;
     background: var(--surface-2);
     border: 1px solid var(--border);
@@ -76,6 +158,10 @@
   }
   time {
     color: var(--muted);
+  }
+  .earlier {
+    font-family: system-ui, sans-serif;
+    margin-bottom: 0.6rem;
   }
   .mark {
     margin: 0.4rem 0;

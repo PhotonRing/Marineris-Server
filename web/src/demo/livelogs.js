@@ -2,6 +2,14 @@
 // sample lines of a container and new ones made up while it runs.
 
 const TURN = 60_000; // ms
+const GROUPS = 200; // ms between two groups of lines, as in internal/livelogs
+const GROUP_LINES = 500;
+const FIRST_LINES = 500;
+const KEPT = 10_000; // lines, by container: the oldest leave
+
+// One that writes a lot, and has for a while: ms between two of its lines.
+const TALKATIVE = { jellyseerr: 125 };
+const BEFORE = 7000; // lines it wrote already
 
 const wait = (ms, signal) =>
   new Promise((resolve) => {
@@ -11,22 +19,50 @@ const wait = (ms, signal) =>
 
 const sent = (id, event, data) => `id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
-// liveLog gives the text of one turn. lines(c) are the sample lines, each "time text";
-// position is the time of the last line the page has, '' at first.
-export async function* liveLog(c, lines, position, signal) {
-  const line = (at, text) => ({ container: c.name, ...(c.service && { service: c.service }), at, output: 'stdout', text });
+// What "Docker" keeps, by container: every view of it reads the same lines.
+const logs = new Map();
+
+// written gives the lines of a container up to now: { at, text }.
+function written(c, samples) {
+  const now = Date.now();
+  const every = TALKATIVE[c.name];
+  const pause = () => every ?? 1500 + Math.random() * 1500;
+  let log = logs.get(c.name);
+  if (!log) {
+    log = { lines: samples(c).split('\n').map((l) => ({ at: l.slice(0, l.indexOf(' ')), text: l.slice(l.indexOf(' ') + 1) })), requests: 0 };
+    if (every) log.lines = [];
+    log.next = every ? now - BEFORE * every : now + pause();
+    logs.set(c.name, log);
+  }
+  if (c.state !== 'running') log.next = now + pause();
+  for (; log.next <= now; log.next += pause()) {
+    log.lines.push({ at: new Date(log.next).toISOString(), text: `${c.name}: request ${++log.requests} answered in ${2 + Math.floor(Math.random() * 40)} ms` });
+  }
+  if (log.lines.length > KEPT) log.lines = log.lines.slice(-KEPT);
+  return log.lines;
+}
+
+// liveLog gives the text of one turn. samples(c) are the lines a container has at
+// first, each "time text"; position is the time of the last line the page has, '' at
+// first; first, how many lines a new view begins with.
+export async function* liveLog(c, samples, position, signal, first = FIRST_LINES) {
+  const line = ({ at, text }) => ({ container: c.name, ...(c.service && { service: c.service }), at, output: 'stdout', text });
   const over = Date.now() + TURN;
-  const first = position ? [] : lines(c).split('\n').map((l) => line(l.slice(0, l.indexOf(' ')), l.slice(l.indexOf(' ') + 1)));
-  let id = position || first.at(-1)?.at || new Date().toISOString();
-  yield sent(id, 'lines', first);
+  const start = written(c, samples);
+  let lines = position ? start.filter(({ at }) => at > position) : start.slice(-first);
+  let id = position || new Date().toISOString();
+  const send = (group) => {
+    id = group.at(-1)?.at ?? id;
+    return sent(id, 'lines', group.map(line));
+  };
+  yield send(lines.slice(0, GROUP_LINES));
+  for (let i = GROUP_LINES; i < lines.length; i += GROUP_LINES) yield send(lines.slice(i, i + GROUP_LINES));
   if (c.state === 'exited') yield sent(id, 'marker', { what: 'stopped', container: c.name, exit_code: 0 });
-  for (let n = 1; ; n++) {
-    await wait(Math.min(1500 + Math.random() * 1500, over - Date.now()), signal);
+  while (Date.now() < over) {
+    await wait(Math.min(GROUPS, over - Date.now()), signal);
     if (signal?.aborted) return;
-    if (Date.now() >= over) break;
-    if (c.state !== 'running') continue;
-    id = new Date().toISOString();
-    yield sent(id, 'lines', [line(id, `${c.name}: request ${n} answered in ${2 + Math.floor(Math.random() * 40)} ms`)]);
+    lines = written(c, samples).filter(({ at }) => at > id);
+    if (lines.length) yield send(lines);
   }
   yield sent(id, 'end', {});
 }

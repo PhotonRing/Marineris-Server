@@ -1655,7 +1655,8 @@ export async function handle(method, url, body) {
 
 // stream answers what goes on: the live logs. body gives its text, piece by piece.
 export async function stream(url, headers, signal) {
-  const name = /^\/api\/containers\/([^/]+)\/logs\/live$/.exec(url.split('?')[0])?.[1];
+  const [path, query] = url.split('?');
+  const name = /^\/api\/containers\/([^/]+)\/logs\/live$/.exec(path)?.[1];
   const refused = db.session ? (name ? logRefused(decodeURIComponent(name)) : notFound()) : unauthenticated();
-  return refused || { ok: true, status: 200, body: liveLog(containerNamed(decodeURIComponent(name)), logs, headers['Last-Event-ID'] || '', signal) };
+  return refused || { ok: true, status: 200, body: liveLog(containerNamed(decodeURIComponent(name)), logs, headers['Last-Event-ID'] || '', signal, Number(new URLSearchParams(query).get('lines')) || undefined) };
 }
