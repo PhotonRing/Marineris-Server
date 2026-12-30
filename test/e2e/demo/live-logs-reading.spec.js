@@ -30,7 +30,7 @@ test('the filter keeps the lines that match, new ones too', async ({ page }) => 
   await expect(count(page)).toHaveText(/^\d\d of \d{3} lines$/);
   const all = await lines(page).allTextContents();
   expect(all.length).toBeLessThan(100);
-  expect(all.every((text) => text.includes('ERROR'))).toBe(true);
+  expect(all.every((text) => text.includes('[error]'))).toBe(true);
   await expect.poll(() => fromEnd(page)).toBeLessThan(8);
   // One that matches comes within two seconds or so.
   await expect.poll(() => lines(page).count()).toBeGreaterThan(all.length + 1);
@@ -61,17 +61,17 @@ test('a filter that nothing matches says so, and earlier lines can still be aske
 
 test('markers stay whatever the filter', async ({ page }) => {
   await open(page, 'containers/whoami/logs');
-  await filter(page).fill('READY');
+  await filter(page).fill('STARTING');
   await expect(lines(page)).toHaveCount(1);
   await expect(region(page)).toContainText('whoami stopped, with exit code 0.');
 });
 
 test('in the view of a stack, the filter also looks at the name of the service', async ({ page }) => {
   await open(page, 'stacks/media/logs');
-  await expect(region(page).locator('.speaker', { hasText: /^jellyfin$/ })).not.toHaveCount(0);
-  await filter(page).fill('JELLYFIN');
-  await expect(region(page).locator('.speaker', { hasText: /^jellyseerr$/ })).toHaveCount(0);
-  await expect(region(page).locator('.speaker', { hasText: /^jellyfin$/ })).not.toHaveCount(0);
+  await expect(region(page).locator('.speaker', { hasText: /^jellyseerr$/ })).not.toHaveCount(0);
+  await filter(page).fill('JELLYSEERR');
+  await expect(region(page).locator('.speaker', { hasText: /^jellyfin$/ })).toHaveCount(0);
+  await expect(region(page).locator('.speaker', { hasText: /^jellyseerr$/ })).not.toHaveCount(0);
 });
 
 test('with a filter, the new lines are all counted, and those that match apart', async ({ page }) => {
@@ -98,7 +98,7 @@ test('filtering, wrapping and hiding the time keep the line being read', async (
   }
   await filter(page).fill('error');
   const [found, top] = await inSight(page);
-  expect(found).toContain('ERROR');
+  expect(found).toContain('[error]');
   await filter(page).fill('');
   expect(Math.abs((await inSight(page, found))[1] - top)).toBeLessThanOrEqual(1);
 });
@@ -151,11 +151,11 @@ for (const width of [1280, 390]) {
       const problems = watch(page);
       await page.addInitScript((mode) => localStorage.setItem('marineris-theme', mode), theme);
       await open(page, undefined, width);
-      const failed = lines(page).filter({ hasText: 'ERROR' }).last();
+      const failed = lines(page).filter({ hasText: '[error]' }).last();
       await expect(failed.locator('.sign')).toBeVisible();
       await expect(failed).toContainText('error output:');
-      await expect(failed.locator('.ansi-red.bold')).toHaveText('ERROR');
-      await expect(lines(page).filter({ hasNotText: 'ERROR' }).locator('.sign')).toHaveCount(0);
+      await expect(failed.locator('.ansi-red.bold')).toHaveText('error');
+      await expect(lines(page).filter({ hasNotText: '[error]' }).locator('.sign')).toHaveCount(0);
       const fits = async () => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
         expect(await page.getByRole('dialog').evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
@@ -170,7 +170,7 @@ for (const width of [1280, 390]) {
       await fits();
       await shot(page, `reading-filter-${theme}`);
       await open(page, 'stacks/media/logs', width);
-      await filter(page).fill('jelly');
+      await filter(page).fill('now available');
       await expect(count(page)).toBeVisible();
       await shot(page, `reading-stack-${theme}`);
       expect(problems).toEqual([]);

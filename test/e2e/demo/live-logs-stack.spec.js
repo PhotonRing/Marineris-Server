@@ -25,7 +25,7 @@ for (const width of [1280, 390]) {
       await expect(page.getByText('Live', { exact: true })).toBeVisible();
       // Jellyfin and Jellyseerr, each with its name, by time.
       await expect(region.locator('.speaker', { hasText: /^jellyseerr$/ })).not.toHaveCount(0);
-      await expect(region.locator('.line', { hasText: /jellyfin jellyfin: request \d+ answered/ })).not.toHaveCount(0);
+      await expect(region.locator('.line', { hasText: /jellyfin \[.*Slow HTTP Response/ })).not.toHaveCount(0);
       const all = await times(region);
       expect(all).toEqual([...all].sort());
       for (const name of await region.locator('.speaker').all().then((some) => some.slice(-5))) {
@@ -43,7 +43,7 @@ for (const width of [1280, 390]) {
       await page.goto('./#/stacks/media');
       await tab(page, 'Logs').click();
       await expect(page).toHaveURL(/#\/stacks\/media\/services\/jellyfin\/logs$/);
-      await expect(log(page, 'jellyfin')).toContainText(/request 1 answered/);
+      await expect(log(page, 'jellyfin')).toContainText('Slow HTTP Response');
       // It has one container: nothing to choose, and no name to say.
       await expect(page.getByRole('combobox', { name: 'Container' })).toHaveCount(0);
       await expect(log(page, 'jellyfin').locator('.speaker')).toHaveCount(0);
@@ -73,7 +73,7 @@ test('each view has its address, which a reload keeps and the browser goes back 
   await expect(log(page, 'jellyseerr')).toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
   await page.reload();
-  await expect(log(page, 'jellyseerr')).toContainText(/request \d+ answered/);
+  await expect(log(page, 'jellyseerr')).toContainText(/Film \d+,/);
 
   await tab(page, 'Metrics').click();
   await expect(page).toHaveURL(/#\/stacks\/media\/services\/jellyseerr\/metrics$/);
@@ -109,7 +109,7 @@ test('a service without a container says so, and its log begins once it is deplo
   await expect(page.locator('.service-panel').getByText('Stopped', { exact: true })).toBeVisible();
   await shot(page, 'live-log-absent');
   await call(page, 'POST', '/api/stacks/media/deploy');
-  await expect(log(page, 'jellyseerr')).toContainText(/request \d+ answered/);
+  await expect(log(page, 'jellyseerr')).toContainText(/Film \d+,/);
   await expect(page.locator('.service-panel').getByText('Live', { exact: true })).toBeVisible();
   // Never deployed.
   await page.goto('./#/stacks/home/logs');
@@ -121,9 +121,9 @@ test('a stack deleted meanwhile ends the view, in words', async ({ page }) => {
   const backend = page.waitForResponse(/\/assets\/backend-[^/]+\.js$/);
   await page.clock.install();
   await page.goto('./#/stacks/media/logs');
-  await expect(log(page, 'media, all services')).toContainText(/request \d+ answered/);
+  await expect(log(page, 'media, all services')).toContainText(/Film \d+,/);
   await page.evaluate(async (file) => (await import(file)).handle('DELETE', '/api/stacks/media'), (await backend).url());
   await page.clock.runFor(62_000);
   await expect(page.getByRole('alert').filter({ hasText: 'there is no stack with this name: it was deleted or renamed' })).toBeVisible();
-  await expect(log(page, 'media, all services')).toContainText(/request \d+ answered/);
+  await expect(log(page, 'media, all services')).toContainText(/Film \d+,/);
 });

@@ -7,7 +7,7 @@ import { seed } from './data.js';
 import { emailRoutes } from './email.js';
 import { emailError, emailShared } from './emails.js';
 import { crowdsec } from './crowdsec/index.js';
-import { happened, liveLog, wholeLog } from './livelogs.js';
+import { logsOf } from './livelogs.js';
 import { knownPeriod, measurements } from './measurements.js';
 import { oidcClients } from './oidc.js';
 import { overrides } from './override.js';
@@ -766,10 +766,12 @@ async function playUpdate(s) {
   const updated = s.update.services.filter((name) => states[name] === 'update_available');
   if (!updated.length) return over('up_to_date', 'already up to date');
   now({ step: 'starting', updated });
+  const broken = updated.find((name) => db.images.registry[imageOf(name)]?.fails);
+  const recreated = db.containers.filter((c) => c.stack === s.name && [...updated, ...followersOf(s, updated)].includes(c.service));
+  for (const c of recreated) logs.happens(c, 'replace', { broken: c.service === broken });
   await later(STEP);
   now({ step: 'watching' });
   await later(STEP);
-  const broken = updated.find((name) => db.images.registry[imageOf(name)]?.fails);
   if (broken) {
     now({ step: 'returning', failure: { service: broken, reason: db.images.registry[imageOf(broken)].fails } });
     await later(STEP);
@@ -786,33 +788,55 @@ async function playUpdate(s) {
     const image = imageOf(name);
     s.remembered = { ...s.remembered, [name]: { image, previous: { runs: runsOf(s, name), replaced_at: iso() } } };
   }
-  converge(s, updated, { applied: false, pull: true });
-  converge(s, followersOf(s, updated), { applied: false });
+  converge(s, updated, { applied: false, pull: true, replaced: true });
+  converge(s, followersOf(s, updated), { applied: false, replaced: true });
   if (!Object.values(s.remembered).some((r) => r.left?.why === 'update_failed')) delete s.automatic_failure;
   over('updated', updated.join(', '));
 }
 
+// What the file of a stack says of one of its services, besides parseServices.
+function serviceOf(s, name) {
+  try {
+    return parseYaml(s.compose).services[name] ?? {};
+  } catch {
+    return {};
+  }
+}
+const replicasOf = (s, name) => Math.min(20, Number(serviceOf(s, name).deploy?.replicas ?? 1) || 0);
+
+// The logs of the containers. Docker keeps none for a service whose file says so.
+const unreadable = (c) => {
+  const s = c.service && db.stacks.find((x) => x.name === c.stack);
+  return !!s && serviceOf(s, c.service).logging?.driver === 'none';
+};
+const logs = logsOf(db, unreadable);
+
 // Creates or refreshes the containers of a stack's services (deploy), from newly
 // downloaded images with pull. applied: no change of the file is left to apply
-// afterwards.
-function converge(s, only, { applied = true, pull = false } = {}) {
+// afterwards. replaced: their logs already say so.
+function converge(s, only, { applied = true, pull = false, replaced = false } = {}) {
   const defs = parseServices(s.compose);
   db.containers = db.containers.filter((c) => c.stack !== s.name || defs.some((d) => d.name === c.service));
   for (const d of defs) {
     if (only && !only.includes(d.name)) continue;
     if (s.remembered?.[d.name] && s.remembered[d.name].image !== d.image) delete s.remembered[d.name];
-    let c = db.containers.find((x) => x.stack === s.name && x.service === d.name);
-    if (c) happened(c.name, ...(c.state === 'exited' ? [] : ['stopped']), 'replaced');
-    else {
-      c = { id: (nextId++).toString(16).padStart(64, '0'), name: `${s.name}-${d.name}-1`, created: 0, ports: [], stack: s.name, service: d.name, networks: [], system: false, routable: false, health: 'none' };
-      db.containers.push(c);
-      happened(c.name, 'replaced');
+    const runs = imageToRun(db.images, d.image, pull);
+    const own = db.containers.filter((x) => x.stack === s.name && x.service === d.name);
+    const wanted = replicasOf(s, d.name);
+    for (const c of own.splice(wanted)) {
+      logs.happens(c, 'stop');
+      db.containers = db.containers.filter((x) => x !== c);
     }
-    Object.assign(c, {
-      image: d.image, runs: imageToRun(db.images, d.image, pull), state: 'running', status: 'Up less than a second', created: Math.floor(Date.now() / 1000),
-      networks: d.networks.length ? d.networks.map((n) => (n === 'default' ? `${s.name}_default` : n === 'apps' ? 'marineris-apps' : n)) : [`${s.name}_default`],
-    });
-    c.routable = c.networks.includes('marineris-apps');
+    for (let i = 0; i < wanted; i++) {
+      const c = own[i] ?? { id: (nextId++).toString(16).padStart(64, '0'), name: `${s.name}-${d.name}-${i + 1}`, image: d.image, created: 0, ports: [], stack: s.name, service: d.name, networks: [], system: false, routable: false, health: 'none' };
+      if (!replaced) logs.happens(c, 'replace');
+      if (!own[i]) db.containers.push(c);
+      Object.assign(c, {
+        image: d.image, runs, state: 'running', status: 'Up less than a second', created: Math.floor(Date.now() / 1000),
+        networks: d.networks.length ? d.networks.map((n) => (n === 'default' ? `${s.name}_default` : n === 'apps' ? 'marineris-apps' : n)) : [`${s.name}_default`],
+      });
+      c.routable = c.networks.includes('marineris-apps');
+    }
   }
   if (applied || !s.deployed_at) s.deployed_at = iso();
 }
@@ -846,8 +870,7 @@ const logsHidden = (c) => ['marineris-caddy', 'marineris-authelia'].includes(c.n
 
 // turned stops, starts or restarts a container, and its live log says so.
 function turned(c, action) {
-  const ran = c.state !== 'exited';
-  happened(c.name, ...(ran && action !== 'start' ? ['stopped'] : []), ...(action === 'restart' || (action === 'start' && !ran) ? ['started'] : []));
+  logs.happens(c, action);
   c.state = action === 'stop' ? 'exited' : 'running';
 }
 
@@ -872,26 +895,6 @@ function logView(path, goesOn) {
 
 function logRefused(c) {
   return logsHidden(c) ? fail(403, 'not_allowed', 'the logs of Caddy and Authelia may quote an Override: only the Owner and Proxy & SSO Administrators read them') : null;
-}
-
-function logs(c) {
-  const t = (s) => new Date(Date.now() - s * 1000).toISOString();
-  if (c.name === 'marineris') {
-    return [
-      `${t(2270)} {"level":"INFO","msg":"listening","addr":":8080"}`,
-      `${t(2265)} {"level":"INFO","msg":"configuration applied","component":"caddy","version":${db.history[0]?.id ?? 1}}`,
-      `${t(300)} {"level":"INFO","msg":"certificate status checked","hosts":${certificates().length}}`,
-      `${t(5)} {"level":"INFO","msg":"login","user":"admin","method":"passkey"}`,
-    ].join('\n');
-  }
-  // Why it restarts in a loop, Docker waiting a minute between two tries.
-  if (c.state === 'restarting') {
-    return [145, 85, 25].flatMap((s) => [
-      `${t(s + 6)} scanner: looking for the network scanner at 192.168.1.35`,
-      `${t(s)} stderr: scanner: \x1b[31m192.168.1.35 does not answer (is it turned on?), giving up\x1b[0m`,
-    ]).join('\n');
-  }
-  return [`${t(3600)} ${c.name}: started`, `${t(1800)} ${c.name}: \x1b[32mready\x1b[0m`, `${t(60)} ${c.name}: healthy`].join('\n');
 }
 
 function brand() {
@@ -1248,6 +1251,7 @@ const routes = [
       if (c.name.startsWith(`${from}-`)) {
         const renamed = to + c.name.slice(from.length);
         for (const r of db.routes) if (r.kind === 'container' && r.target.container === c.name) r.target.container = renamed;
+        logs.renamed(c.name, renamed);
         c.name = renamed;
       }
     }
@@ -1672,6 +1676,7 @@ export async function handle(method, url, body) {
     const params = Object.fromEntries(r.names.map((n, i) => [n, decodeURIComponent(m[i + 1])]));
     const open = path === '/api/meta' || path === '/api/visitors/hub' || path.startsWith('/api/branding/') && method === 'GET' || path === '/api/health' || path.startsWith('/api/auth/login') || path === '/api/auth/passkey/begin';
     if (!open && !db.session) return unauthenticated();
+    for (const c of db.containers) if (c.state === 'restarting') c.status = logs.statusOf(c);
     const answer = crossesUpdate(method, r.pattern, params) || r.fn(params, body || {}, new URLSearchParams(qs));
     history.observe();
     alerts.observe();
@@ -1685,7 +1690,8 @@ export async function download(path) {
   if (!db.session) return unauthenticated();
   const c = containerNamed(decodeURIComponent(/^\/api\/containers\/([^/]+)\/logs\/download$/.exec(path)?.[1] ?? ''));
   if (!c) return fail(404, 'not_found', 'there is no container with this name');
-  return logRefused(c) || ok({ name: `${c.name}_${new Date().toISOString().slice(0, 10)}.log`, text: wholeLog(c, logs) });
+  if (unreadable(c)) return fail(409, 'unreadable', 'this log cannot be read: the logging driver of the container (“none”, for example) keeps nothing that Docker can give back');
+  return logRefused(c) || ok({ name: `${c.name}_${new Date().toISOString().slice(0, 10)}.log`, text: logs.wholeLog(c) });
 }
 
 // stream answers what goes on: the live logs. body gives its text, piece by piece.
@@ -1694,5 +1700,5 @@ export async function stream(url, headers, signal) {
   const position = headers['Last-Event-ID'] || '';
   const { refused, containers, container, service } = db.session ? logView(path, position) : { refused: unauthenticated() };
   const first = Number(new URLSearchParams(query).get('lines')) || undefined;
-  return refused || { ok: true, status: 200, body: liveLog(containers, logs, position, signal, { first, container, service }) };
+  return refused || { ok: true, status: 200, body: logs.liveLog(containers, position, signal, { first, container, service }) };
 }

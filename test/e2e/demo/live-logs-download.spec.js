@@ -21,8 +21,8 @@ test('the whole log of a container is a file, without its colours', async ({ pag
   expect(name).toBe(`jellyseerr_${today()}.log`);
   expect(lines.length).toBeGreaterThan(7000); // 500 are on screen
   expect(lines.pop()).toBe('');
-  for (const line of lines) expect(line).toMatch(new RegExp(`${TIME}jellyseerr: `));
-  expect(lines.some((line) => line.endsWith(' ERROR no answer from the database'))).toBe(true);
+  for (const line of lines) expect(line).toMatch(new RegExp(`${TIME}\\S+ \\[(debug|info|error)\\]\\[`));
+  expect(lines.some((line) => line.endsWith(': 429 Too Many Requests, trying again later'))).toBe(true);
   expect(problems).toEqual([]);
 });
 

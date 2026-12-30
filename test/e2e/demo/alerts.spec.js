@@ -69,7 +69,7 @@ for (const width of [1280, 390]) {
 
     // Its logs say why: the scanner has been turned on since, so that it starts.
     await page.getByRole('button', { name: /scanner/ }).first().click();
-    await expect(page.getByText('Restarting (1) 25 seconds ago')).toBeVisible();
+    await expect(page.getByText(/^Restarting \(1\) (\d+ seconds|About a minute) ago$/)).toBeVisible();
     await fits(page);
     await shot(page, 'looping-service');
     await page.getByRole('tab', { name: 'Logs', exact: true }).click();
@@ -82,7 +82,7 @@ for (const width of [1280, 390]) {
     await expect(service.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
     await service.getByRole('button', { name: 'Restart', exact: true }).click();
-    await expect(page.getByText('Restarting (1) 25 seconds ago')).toHaveCount(0);
+    await expect(page.getByText(/^Restarting \(1\) (\d+ seconds|About a minute) ago$/)).toHaveCount(0);
     await page.goto('./#/alerts');
     await expect(scanner).toBeVisible(); // it has to run for five minutes
     await page.clock.runFor(6 * 60_000);
