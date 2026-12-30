@@ -49,10 +49,10 @@ type entry struct {
 	of   *docker.Detail
 	line docker.LogLine
 	mark *Marker
-	// joins is the container that the marker makes known, and leaves those whose
-	// place is forgotten with it.
-	joins  *source
-	leaves []*source
+	// joins is the container that the marker makes known, and forgets those whose
+	// place is no longer kept.
+	joins   *source
+	forgets []*source
 	// Entries come out by turn, then by time.
 	turn int
 	at   time.Time
@@ -132,22 +132,22 @@ const lineWeight = 200
 func (s *source) weight() int { return s.bytes + lineWeight*s.lines }
 
 // says adds a marker after all that is queued. joins is the container it makes known,
-// or "", and leaves those whose place is then forgotten.
-func (q *queue) says(m Marker, joins string, leaves []string) {
+// or "", and forgets those whose place is no longer kept.
+func (q *queue) says(m Marker, joins string, forgets []string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.turn++
-	q.of[0].queue = append(q.of[0].queue, q.marker(m, joins, leaves))
+	q.of[0].queue = append(q.of[0].queue, q.marker(m, joins, forgets))
 	q.turn++
 }
 
 // marker makes an entry. The caller holds mu.
-func (q *queue) marker(m Marker, joins string, leaves []string) entry {
+func (q *queue) marker(m Marker, joins string, forgets []string) entry {
 	e := entry{mark: &m, joins: q.source(joins), turn: q.turn, at: m.At}
-	for _, id := range leaves {
+	for _, id := range forgets {
 		if s := q.source(id); s != nil {
 			s.left = true
-			e.leaves = append(e.leaves, s)
+			e.forgets = append(e.forgets, s)
 		}
 	}
 	return e
@@ -155,14 +155,14 @@ func (q *queue) marker(m Marker, joins string, leaves []string) entry {
 
 // puts adds a marker among the lines, at its time. With first, it comes before all the
 // lines of its container, whatever their time, and makes it known.
-func (q *queue) puts(m Marker, id string, first bool, leaves []string) {
+func (q *queue) puts(m Marker, id string, first bool, forgets []string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if !first {
-		q.of[0].queue = append(q.of[0].queue, q.marker(m, "", leaves))
+		q.of[0].queue = append(q.of[0].queue, q.marker(m, "", forgets))
 		return
 	}
-	e, s := q.marker(m, id, leaves), q.source(id)
+	e, s := q.marker(m, id, forgets), q.source(id)
 	if len(s.queue) > 0 && s.queue[0].at.Before(e.at) {
 		e.at = s.queue[0].at
 	}
@@ -226,7 +226,7 @@ func (q *queue) pop(s *source) entry {
 	if e.joins != nil {
 		e.joins.known = true
 	}
-	q.of = slices.DeleteFunc(q.of, func(s *source) bool { return slices.Contains(e.leaves, s) })
+	q.of = slices.DeleteFunc(q.of, func(s *source) bool { return slices.Contains(e.forgets, s) })
 	return e
 }
 

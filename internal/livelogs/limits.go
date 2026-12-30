@@ -16,10 +16,10 @@ type Limits struct {
 	// Downloads is how many logs may be downloaded at once, for all. Each also counts as
 	// a view of one container.
 	Downloads int
-	// Wait is how long a view waits for a place before it is refused: whoever closes
+	// Wait is how long a view waits for a seat before it is refused: whoever closes
 	// a tab to open another one does not have to try twice.
 	Wait time.Duration
-	// Keep is how long the place of a view is kept when its turn is over.
+	// Keep is how long the seat of a view is kept when its turn is over.
 	Keep time.Duration
 }
 
@@ -28,25 +28,25 @@ type Limits struct {
 // then holds what the browser does not take yet: about 10 MB each (live-logs-download).
 var DefaultLimits = Limits{Views: 10, Containers: 100, Downloads: 3, Wait: 2 * time.Second, Keep: 5 * time.Second}
 
-// TooMany says, in words for the Viewer, why there is no place for a view.
+// TooMany says, in words for the Viewer, why there is no seat for a view.
 type TooMany string
 
 func (e TooMany) Error() string { return string(e) }
 
 // ErrTurnOver, as the cause of the end of the context of Follow, says that the view
-// comes back at once: its place is kept a moment. It is a context.Canceled.
+// comes back at once: its seat is kept a moment. It is a context.Canceled.
 var ErrTurnOver = fmt.Errorf("the turn is over: %w", context.Canceled)
 
-// places are those of the views.
-type places struct {
+// seats are those of the views.
+type seats struct {
 	mu    sync.Mutex
 	taken map[*seat]bool
 	freed chan struct{} // closed at each change, for those who wait
 }
 
-// seat is the place of a view, for one turn.
+// seat is what a view takes on the server, for one turn.
 type seat struct {
-	of     *places
+	of     *seats
 	limits Limits
 	wanted
 	// room is how many containers it counts for, and followed how many it follows.
@@ -56,20 +56,20 @@ type seat struct {
 	until time.Time
 }
 
-// wanted is what asks for a place: a view of so many containers, or a download.
+// wanted is what asks for a seat: a view of so many containers, or a download.
 type wanted struct {
 	viewer, what string
 	containers   int
-	// goesOn: it had a place in the turn before.
+	// goesOn: it had a seat in the turn before.
 	goesOn, download bool
 }
 
-func newPlaces() *places { return &places{taken: map[*seat]bool{}, freed: make(chan struct{})} }
+func newSeats() *seats { return &seats{taken: map[*seat]bool{}, freed: make(chan struct{})} }
 
-// take gives a place to a view, or to a download. One that goes on finds its own
+// take gives a seat to a view, or to a download. One that goes on finds its own
 // again, with room for the containers it had, at least: those that came since may
 // not fit. A new view that does not fit whole has none.
-func (p *places) take(ctx context.Context, l Limits, w wanted) (*seat, error) {
+func (p *seats) take(ctx context.Context, l Limits, w wanted) (*seat, error) {
 	if w.containers > l.Containers && !w.goesOn {
 		return nil, TooMany(fmt.Sprintf("this view has %d containers, and %d can be read at once on this server: open the logs of one service", w.containers, l.Containers))
 	}
@@ -90,7 +90,7 @@ func (p *places) take(ctx context.Context, l Limits, w wanted) (*seat, error) {
 	}
 }
 
-func (p *places) try(l Limits, w wanted) (s *seat, freed <-chan struct{}, err error) {
+func (p *seats) try(l Limits, w wanted) (s *seat, freed <-chan struct{}, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	views, followed, downloads := 0, 0, 0
@@ -130,12 +130,12 @@ func (p *places) try(l Limits, w wanted) (s *seat, freed <-chan struct{}, err er
 }
 
 // changed wakes those who wait. The caller holds mu.
-func (p *places) changed() {
+func (p *seats) changed() {
 	close(p.freed)
 	p.freed = make(chan struct{})
 }
 
-// leaves gives the place back, or keeps it a moment for the next turn.
+// leaves gives the seat back, or keeps it a moment for the next turn.
 func (s *seat) leaves(why error) {
 	s.of.mu.Lock()
 	defer s.of.mu.Unlock()

@@ -263,7 +263,7 @@ func TestAViewKeepsItsPlaceBetweenTwoTurns(t *testing.T) {
 		position = live.position
 		refusedAsTooMany(t, owner.do("GET", "/api/containers/web-1/logs/live?lines=1", nil), "1 live logs")
 	}
-	// It did not come back: its place is given up.
+	// It did not come back: its seat is given up.
 	time.Sleep(time.Second)
 	owner.live(webLog, "").texts(1)
 }

@@ -24,7 +24,7 @@ type Download struct {
 }
 
 // Download opens the log of v.Container, for v.Viewer, until ctx ends. MayRead is asked
-// first, as Follow does; the error is TooMany when there is no place left, and
+// first, as Follow does; the error is TooMany when there is no seat left, and
 // cerrdefs.IsNotImplemented when Docker has no log to give back.
 func (l *Logs) Download(ctx context.Context, v View) (*Download, error) {
 	c, err := l.docker.Inspect(ctx, v.Container)
@@ -34,7 +34,7 @@ func (l *Logs) Download(ctx context.Context, v View) (*Download, error) {
 	if err := v.MayRead(ctx, c.Container); err != nil {
 		return nil, err
 	}
-	seat, err := l.places.take(ctx, l.Limits, wanted{viewer: v.Viewer, what: c.ID, containers: 1, download: true})
+	seat, err := l.seats.take(ctx, l.Limits, wanted{viewer: v.Viewer, what: c.ID, containers: 1, download: true})
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +46,7 @@ func (l *Logs) Download(ctx context.Context, v View) (*Download, error) {
 	return &Download{Container: c.Container, log: log, seat: seat}, nil
 }
 
-// Close ends the download, and frees its place.
+// Close ends the download, and frees its seat.
 func (d *Download) Close() {
 	_ = d.log.Close()
 	d.seat.leaves(nil)

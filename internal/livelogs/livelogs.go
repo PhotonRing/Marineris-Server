@@ -61,7 +61,7 @@ type Logs struct {
 	docker Docker
 	// Limits may be changed before the first view.
 	Limits Limits
-	places *places
+	seats  *seats
 
 	mu sync.Mutex
 	// views are those being followed, by the events they are given.
@@ -71,7 +71,7 @@ type Logs struct {
 // New returns the live logs of a Docker, with the DefaultLimits. Its events are to be
 // given to Happened.
 func New(d Docker) *Logs {
-	return &Logs{docker: d, Limits: DefaultLimits, places: newPlaces(), views: map[chan docker.Event]View{}}
+	return &Logs{docker: d, Limits: DefaultLimits, seats: newSeats(), views: map[chan docker.Event]View{}}
 }
 
 // View is what someone looks at: a container, or all those of a stack or of one of
@@ -166,7 +166,7 @@ type Skipped struct {
 // the containers that start later. What was read when ctx ends is still sent.
 //
 // An error before the first event is about the view itself: a container that is
-// not there, or that may not be read, or no place left (TooMany). Once the view goes on from another one, a
+// not there, or that may not be read, or no seat left (TooMany). Once the view goes on from another one, a
 // container that is gone is waited for.
 //
 // A browser that reads slowly holds nothing back: lines are then skipped.
@@ -183,7 +183,7 @@ func (l *Logs) Follow(ctx context.Context, v View, send func(Event) error) error
 			return err
 		}
 	}
-	seat, err := l.places.take(ctx, l.Limits, wanted{
+	seat, err := l.seats.take(ctx, l.Limits, wanted{
 		viewer: v.Viewer, what: strings.Join([]string{v.Container, v.Stack, v.Service}, "/"), containers: len(containers), goesOn: len(from) > 0,
 	})
 	if err != nil {
@@ -192,7 +192,7 @@ func (l *Logs) Follow(ctx context.Context, v View, send func(Event) error) error
 	defer func() { seat.leaves(context.Cause(ctx)) }()
 	reading, stop := context.WithCancel(ctx)
 	defer stop()
-	t := &turn{docker: l.docker, view: v, send: send, seat: seat, members: map[string]*member{}, from: make(chan found)}
+	t := &turn{docker: l.docker, view: v, send: send, seat: seat, members: map[string]*member{}, ended: make(chan found)}
 	containers, out := fitting(containers, from, seat.room)
 	first, err := t.past(reading, containers, from)
 	if err != nil {
@@ -296,15 +296,15 @@ type turn struct {
 	seat   *seat
 	// news is what comes after the first lines.
 	news *queue
-	// from is what the readers say when they leave.
-	from chan found
+	// ended is what the readers say when they leave.
+	ended chan found
 
 	// members are the containers of the view, by ID (passage.go). lost are the
 	// places of those that are gone, and later the IDs of those that started, to be
-	// looked at once the log of the one they replace is read. The places of leaves are
+	// looked at once the log of the one they replace is read. The places of forgets are
 	// forgotten with the next marker.
-	members             map[string]*member
-	lost, later, leaves []string
+	members              map[string]*member
+	lost, later, forgets []string
 }
 
 // past reads what the containers wrote until now, with a marker where one started,
@@ -390,7 +390,7 @@ func (t *turn) past(ctx context.Context, containers []*docker.Detail, from posit
 		if s.joins {
 			first.source(id).known = false // until its marker is sent
 		}
-		first.puts(s.mark, id, s.joins, s.leaves)
+		first.puts(s.mark, id, s.joins, s.forgets)
 	}
 	first.begins = slices.Contains(opened, true) && (first.lines == 0 || len(starts) > 0)
 	t.news = first.after(waitingLines+burstLines, waitingBytes+burstLines*burstBytes)
@@ -448,7 +448,7 @@ func (t *turn) follow(ctx context.Context, first *queue, events <-chan docker.Ev
 	for {
 		var err error
 		select {
-		case f := <-t.from:
+		case f := <-t.ended:
 			if err = f.err; err == nil {
 				err = t.over(ctx, f.id)
 			}
@@ -543,14 +543,14 @@ func asLines(group []entry) []Line {
 }
 
 // reads has a reader queue what a container writes from where the view is. It has a
-// place already (seat.follows).
+// seat already (seat.follows).
 func (t *turn) reads(ctx context.Context, m *member) {
 	m.reading = true
 	c := m.Detail
 	from, _ := t.news.place(shortID(c.ID))
 	go func() {
 		select {
-		case t.from <- found{c.ID, t.read(ctx, c, from)}:
+		case t.ended <- found{c.ID, t.read(ctx, c, from)}:
 		case <-ctx.Done():
 		}
 	}()

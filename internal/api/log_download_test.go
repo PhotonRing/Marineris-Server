@@ -72,8 +72,8 @@ func isCut(t *testing.T, res *http.Response) {
 	}
 }
 
-// freePlaces waits until nothing is downloaded.
-func freePlaces(t *testing.T, c *client) {
+// freeSeats waits until nothing is downloaded.
+func freeSeats(t *testing.T, c *client) {
 	t.Helper()
 	for range 200 {
 		if r := c.do("GET", webFile+"?check=1", nil); r.Status == 204 {
@@ -81,7 +81,7 @@ func freePlaces(t *testing.T, c *client) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Error("a place is still taken")
+	t.Error("a seat is still taken")
 }
 
 func TestALogIsDownloadedWhole(t *testing.T) {
@@ -227,7 +227,7 @@ func TestADownloadLastsAsLongAsItProgresses(t *testing.T) {
 
 	e.srv.downloadWait = 200 * time.Millisecond
 	res, _ = slow.download(webFile)
-	freePlaces(t, owner)
+	freeSeats(t, owner)
 	isCut(t, res)
 }
 
@@ -459,7 +459,7 @@ func TestDownloadsHaveLimits(t *testing.T) {
 		}
 	}
 	leave()
-	freePlaces(t, owner)
+	freeSeats(t, owner)
 
 	// Each is a view of its User, and a container of the server.
 	limits := &e.srv.liveLogs.Limits
@@ -479,7 +479,7 @@ func TestADownloadThatCannotBegin(t *testing.T) {
 		t.Errorf("%d %s", r.Status, r.Raw)
 	}
 	e.docker.logs.set(id, func(l *fakeLog) { l.unreadable = true })
-	for range livelogs.DefaultLimits.Downloads + 1 { // each frees its place
+	for range livelogs.DefaultLimits.Downloads + 1 { // each frees its seat
 		if r := owner.do("GET", webFile, nil); r.Status != 409 || r.Body["code"] != "unreadable" || r.Header.Get("Content-Disposition") != "" {
 			t.Errorf("%d %s", r.Status, r.Raw)
 		}

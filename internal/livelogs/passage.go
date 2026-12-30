@@ -96,8 +96,8 @@ func (t *turn) nothingRuns() bool {
 // says queues a marker, after the lines read so far. joins is the container, if any,
 // that the view has from then on.
 func (t *turn) says(m Marker, joins string) {
-	t.news.says(m, joins, t.leaves)
-	t.leaves = nil
+	t.news.says(m, joins, t.forgets)
+	t.forgets = nil
 }
 
 // saysEnd says that a container stopped, as Docker describes it.
@@ -128,8 +128,8 @@ type start struct {
 	mark Marker
 	// joins: the view did not have it. Its marker comes before all its lines.
 	joins bool
-	// leaves is the lost container whose place it takes, if any.
-	leaves []string
+	// forgets is the lost container whose place it takes, if any.
+	forgets []string
 }
 
 // starts finds which containers started since the view was last there: those it did
@@ -156,7 +156,7 @@ func (t *turn) starts(containers []*docker.Detail, from position, firsts []time.
 	for i := range out {
 		if out[i].joins && t.replacesLost() {
 			out[i].mark.What = MarkerReplaced
-			out[i].leaves, t.leaves = t.leaves, nil
+			out[i].forgets, t.forgets = t.forgets, nil
 		}
 	}
 	return out
@@ -168,7 +168,7 @@ func (t *turn) replacesLost() bool {
 	if len(t.lost) == 0 {
 		return false
 	}
-	t.leaves = append(t.leaves, t.lost[0])
+	t.forgets = append(t.forgets, t.lost[0])
 	t.lost = t.lost[1:]
 	return true
 }
@@ -249,7 +249,7 @@ func (t *turn) started(ctx context.Context, id string) error {
 			}
 			t.saysDeath(former)
 			delete(t.members, former.ID)
-			t.leaves = append(t.leaves, shortID(former.ID))
+			t.forgets = append(t.forgets, shortID(former.ID))
 			what = MarkerReplaced
 		}
 		if what == MarkerStarted && t.replacesLost() {
