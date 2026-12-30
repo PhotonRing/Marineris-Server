@@ -48,14 +48,15 @@ const logs = new Map();
 const marks = new Map();
 
 // happened says that a container stopped, started or was replaced: "stopped",
-// "started" or "replaced". A new container has a log of its own, empty at first, and
-// replaces none when there was no other.
+// "started" or "replaced". A new container has a log of its own, and replaces
+// none when there was no other.
 export function happened(name, ...whats) {
   const now = Date.now();
   const first = !marks.has(name) && !logs.has(name);
   if (!marks.has(name)) marks.set(name, []);
   whats.forEach((what, i) => marks.get(name).push({ what: first && what === 'replaced' ? 'started' : what, at: new Date(now + i).toISOString() }));
-  if (whats.includes('replaced')) logs.set(name, { lines: [], requests: 0, next: now + 500 });
+  const lines = [{ at: new Date(now + whats.length).toISOString(), ...shown(`${name}: started`) }];
+  if (whats.includes('replaced')) logs.set(name, { lines, requests: 0, next: now + 500 });
 }
 
 // request is what a container says of a request: one in ten fails.
