@@ -85,8 +85,10 @@ type Line struct {
 	Service   string    `json:"service,omitempty"`
 	At        time.Time `json:"at"`
 	Output    string    `json:"output"` // "stdout" or "stderr"
-	// Text is safe to show as text, and only as text (plain).
+	// Text is safe to show as text, and only as text (shown).
 	Text string `json:"text"`
+	// Styles are the parts of Text in colour or in bold, in order.
+	Styles []Style `json:"styles,omitempty"`
 	// Cut is set when the line was longer than what is shown of it.
 	Cut bool `json:"cut,omitempty"`
 }
@@ -433,7 +435,8 @@ func linesOf(log *docker.Log, c *docker.Detail, from place, hole func() bool, gi
 			from.lines-- // the view has it
 			continue
 		}
-		line := Line{Container: c.Name, Service: c.Service, At: piece.At, Output: "stdout", Text: plain(piece.Text), Cut: piece.GoesOn}
+		text, styles := shown(piece.Text)
+		line := Line{Container: c.Name, Service: c.Service, At: piece.At, Output: "stdout", Text: text, Styles: styles, Cut: piece.GoesOn}
 		if piece.Stderr {
 			line.Output = "stderr"
 		}
