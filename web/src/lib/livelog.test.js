@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MOST_ROWS, clock, markerText, newView, received, skippedText, stateOf } from './livelog.js';
+import { MOST_ROWS, pause, readHigher, resume } from './livelines.js';
+import { clock, markerText, newView, received, skippedText, stateOf } from './livelog.js';
 
 const lines = (...texts) => ({ event: 'lines', data: texts.map((text) => ({ container: 'web', at: '2026-12-30T12:00:00Z', output: 'stdout', text })) });
 const end = { event: 'end', data: {} };
@@ -42,6 +43,25 @@ test('a marker that each turn repeats shows once', () => {
   // It stopped again, later.
   const later = { event: 'marker', data: { ...stopped.data, at: '2026-12-30T13:00:00Z' } };
   assert.deepEqual(texts(received(v, later)), ['bye', 'stopped', 'stopped']);
+});
+
+test('neither the end of a turn nor the next one changes the place or the count', () => {
+  for (const held of [readHigher, pause]) {
+    const before = received(held(view(lines('a'), stopped, end)), lines('b'));
+    const after = [lines(), stopped, end, lines(), stopped, end].reduce(received, before);
+    assert.deepEqual([after.rows, after.waiting, after.fresh], [before.rows, before.waiting, 1]);
+  }
+});
+
+test('a marker whose row has left does not come back', () => {
+  const v = view(stopped, lines(...Array.from({ length: MOST_ROWS }, (_, i) => `${i}`)));
+  assert.equal(received(v, stopped).rows, v.rows);
+});
+
+test('a Pause is said, unless the connection is lost', () => {
+  const v = pause(view(lines('a'), stopped));
+  assert.deepEqual(['on', 'lost'].map((link) => stateOf(v, link)), ['Paused', 'Reconnecting']);
+  assert.equal(stateOf(resume(v), 'on'), 'Stopped');
 });
 
 test('the state says what the connection does', () => {
