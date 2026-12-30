@@ -11,7 +11,7 @@
   import { earlierStep, earlierText, freshText, pause, prepend, readHigher, resume, toEnd } from '../lib/livelines.js';
   import { markerText, newView, received, skippedText, stateOf } from '../lib/livelog.js';
   import { rememberedSettings, rememberSettings } from '../lib/logsettings.js';
-  import { filtered, filterOf, freshMatches, matchText } from '../lib/logtools.js';
+  import { filtered, filterOf, freshMatches, holeText, matchText } from '../lib/logtools.js';
   import { paced } from '../lib/paced.js';
   import LogDownload from './LogDownload.svelte';
   import LogLine from './LogLine.svelte';
@@ -42,14 +42,14 @@
     return () => clearTimeout(timer);
   });
 
-  let follower;
+  let connection;
   $effect(() => {
     const at = from;
     view = newView();
     link = 'on';
     error = '';
     const arrives = paced((events) => (view = events.reduce(received, view)));
-    follower = followLog((position, signal) => stream(at, { headers: position ? { 'Last-Event-ID': position } : {}, signal }), {
+    connection = followLog((position, signal) => stream(at, { headers: position ? { 'Last-Event-ID': position } : {}, signal }), {
       onevent: arrives,
       onlink: (now, err) => {
         link = now;
@@ -57,7 +57,7 @@
       },
     });
     return () => {
-      follower();
+      connection();
       arrives.stop();
     };
   });
@@ -67,6 +67,7 @@
   let shows = $state(rememberedSettings());
   let filter = $derived(filterOf(typed, who));
   let rows = $derived(filtered(view.rows, filter));
+  let holeSays = $derived(link === 'over' ? skippedText : holeText(view, container, who));
   function change({ typed: text, ...settings }) {
     keepingPlace(() => {
       typed = text ?? typed;
@@ -146,7 +147,7 @@
     loading = true;
     earlierError = '';
     try {
-      const found = await follower.aside(() => earlierLines((until) => stream(`${from}?lines=${lines}`, { signal: until }), view, lines, { signal }));
+      const found = await connection.aside(() => earlierLines((until) => stream(`${from}?lines=${lines}`, { signal: until }), view, lines, { signal }));
       if (!found) return;
       flushSync();
       const line = log.querySelector('.line');
@@ -194,7 +195,7 @@
       {#if row.kind === 'line'}
         <LogLine {row} {who} />
       {:else}
-        <div class="mark" data-row>{row.kind === 'marker' ? markerText(row) : skippedText(row)}{#if row.at}{' '}<time datetime={row.at}>{new Date(row.at).toLocaleString()}</time>{/if}</div>
+        <div class="mark" data-row>{row.kind === 'marker' ? markerText(row) : holeSays(row)}{#if row.at}{' '}<time datetime={row.at}>{new Date(row.at).toLocaleString()}</time>{/if}</div>
       {/if}
     {:else}
       {#if view.rows.length}<div class="mark">No line has this text.</div>

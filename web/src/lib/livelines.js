@@ -24,7 +24,7 @@ const STEPS = [2000, 5000];
 
 export const noLines = () => ({ rows: [], waiting: [], fresh: 0, freshFrom: 0, reading: false, paused: false, asked: 0, whole: false, full: false, key: 0 });
 
-const isLine = (row) => row.kind === 'line';
+export const isLine = (row) => row.kind === 'line';
 
 // A part in colour counts too, as on the server (weightOf).
 const textOf = (row) => (row.text?.length ?? 0) + 45 * (row.styles?.length ?? 0);

@@ -1,13 +1,13 @@
 // Earlier lines of a live log. Docker cannot give the lines before a date: the end
 // of the log is asked for again, longer, and left once it reached what is on screen.
 import { eventsIn } from './followlog.js';
-import { when } from './livelines.js';
+import { isLine, when } from './livelines.js';
 
 // earlierLines gives the rows for prepend (livelines.js), or null once signal ends.
 //   ask(signal)  gives the text of a view that begins with that many lines
 //   quiet        after how long without a word (ms) the answer is taken for whole
 export async function earlierLines(ask, view, lines, { signal, quiet = 2000 } = {}) {
-  const times = view.rows.filter((row) => row.kind === 'line').map((row) => when(row.at)).sort();
+  const times = view.rows.filter(isLine).map((row) => when(row.at)).sort();
   const [first, last] = [times[0], times.at(-1)];
   const found = [];
   let count = 0;

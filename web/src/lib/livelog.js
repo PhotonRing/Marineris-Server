@@ -3,7 +3,7 @@
 //
 // A view has:
 //   rows      what is on screen, the oldest first, each with a key of its own:
-//             { kind: 'line', container, service, at, output, text, cut }
+//             { kind: 'line', container, service, at, output, text, styles, cut }
 //             { kind: 'marker', what, container, service, at, exit_code, nothing_runs }
 //             { kind: 'skipped', lines }: lines is null when nobody knows
 //   begun     the server has said what there is, even if it is nothing
@@ -37,8 +37,9 @@ export function received(view, { event, data }) {
       return arrive(next, [{ ...data, kind: 'marker' }]);
     }
     case 'skipped':
-      // Before any line: those that a view begins with did not all fit.
-      return arrive({ ...view, full: view.full || !view.rows.length }, [{ ...data, kind: 'skipped' }]);
+      // Before all the rest: what a view begins with did not all fit. In a log that was
+      // empty, it is only that its container writes fast.
+      return arrive({ ...view, full: view.full || !view.begun }, [{ ...data, kind: 'skipped' }]);
     case 'end':
       // A turn that did not say that the container is stopped: it runs again.
       return { ...view, stopped: view.stoppedNow, stoppedNow: false };
@@ -63,7 +64,7 @@ export function markerText({ what, container, service, exit_code }) {
   if (what === 'absent') return `${service ? `The service ${service}` : 'This stack'} has no container: deploy the stack to create ${service ? 'it' : 'its containers'}. Its log then comes here.`;
   if (what === 'unreadable') return `The log of ${container} cannot be read: its logging driver (“none”, for example) keeps nothing that Docker can give back.`;
   if (what === 'stopped') return exit_code === undefined ? `${container} has not run yet.` : `${container} stopped, with exit code ${exit_code}.`;
-  if (what === 'left_out') return `${container} is not shown: this server follows as many logs as it can. Close a tab that shows logs, and its lines come here within a minute.`;
+  if (what === 'left_out') return `${container} is not shown: this server already reads as many logs as it can. Close a tab that shows logs, and its lines come here within a minute.`;
   if (what === 'replaced') return `${container} is a new container, in place of the one before. Docker no longer has the log of that one: its lines above are gone once you leave this view.`;
   return `${container} started.`;
 }

@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { call, shot, watch } from './helpers.js';
+import { call, log, shot, watch } from './helpers.js';
 
-const log = (page, name) => page.getByRole('region', { name: `Log of ${name}`, exact: true });
 const services = (page) => page.getByRole('navigation', { name: 'Services' });
 const pick = (page, name) => services(page).getByRole('button', { name: new RegExp(`^${name}`) }).click();
 const tab = (page, name) => page.getByRole('tab', { name, exact: true });

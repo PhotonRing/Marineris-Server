@@ -357,7 +357,8 @@ and it tries again by itself) or **Stopped** (no container runs; it goes on when
 - **A hidden tab** stops reading, and catches up when you come back to it.
 
 When lines are missing, the log says so where they would be: "1,200 lines skipped", or "Lines are
-missing here" when nobody knows how many. That happens:
+missing here" when nobody knows how many. For one container, it points to the download of the whole
+log, which has what Docker still keeps of them. That happens:
 
 - when the containers of a view write more than about 1,000 lines, or 640 KB, a second for more than
   a moment. The newest are shown, and the containers are never slowed down;
@@ -424,7 +425,7 @@ nothing for one minute: do not pause it. A very slow connection may have the sam
 | | At most | Past it |
 |---|---|---|
 | Logs open at once, for each Administrator | 10. A hidden tab does not count | The page asks you to close a tab |
-| Containers followed at once, for the whole server | 100. One that two people read counts twice, and a stopped one counts too | The log is not opened: close a tab that shows one, or open one service instead of the whole stack. A container that starts later is named in the log as not shown, and comes within a minute once there is room |
+| Containers whose logs are read at once, for the whole server | 100. One that two people read counts twice, and a stopped one counts too | The log is not opened: close a tab that shows one, or open one service instead of the whole stack. A container that starts later is named in the log as not shown, and comes within a minute once there is room |
 | Downloads of whole logs at once, for the whole server | 3. Each one also counts as an open log of one container | The page asks you to try again once one is over |
 
 After such a message, open the log again: it does not come back by itself.
@@ -433,7 +434,7 @@ After such a message, open the log again: it does not come back by itself.
 proxy (`marineris-socket-proxy`), whose memory is limited on purpose. A hundred containers that
 each write 400 lines a second take less than half of it. It gives way when about a hundred
 containers all write **as fast as they can**, such as apps stuck in a loop of errors, and someone
-follows them all at once; it once did with 70. Docker then starts it again by itself. Your apps are not touched, but for
+has the logs of all of them open at once; it once did with 70. Docker then starts it again by itself. Your apps are not touched, but for
 a moment Marineris cannot reach Docker: the logs say "Reconnecting" then go on, lines can be
 missing, and the downloads under way fail. If it happens, open the log of one service instead of
 the whole stack, and stop the containers that write without end.

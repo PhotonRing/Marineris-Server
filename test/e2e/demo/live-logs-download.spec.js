@@ -1,9 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
-import { shot, watch } from './helpers.js';
+import { button, log, shot, watch } from './helpers.js';
 
-const button = (page, name) => page.getByRole('button', { name });
-const region = (page) => page.getByRole('region', { name: /^Log of/ });
 const today = () => new Date().toISOString().slice(0, 10);
 const saved = async (page, name) => {
   const [file] = await Promise.all([page.waitForEvent('download'), button(page, name).press('Enter')]);
@@ -14,7 +12,7 @@ const TIME = String.raw`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z `;
 test('the whole log of a container is a file, without its colours', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/containers/jellyseerr/logs');
-  await expect(region(page).locator('.line')).not.toHaveCount(0);
+  await expect(log(page).locator('.line')).not.toHaveCount(0);
   await expect(page.getByText('May contain secrets: read it before sharing it.')).toBeVisible();
   await expect(button(page, 'Download the lines shown here')).toHaveCount(0);
   const { name, lines } = await saved(page, 'Download the whole log');
@@ -29,10 +27,10 @@ test('the whole log of a container is a file, without its colours', async ({ pag
 test('the lines shown of a stack are a file, whatever the filter', async ({ page }) => {
   const problems = watch(page);
   await page.goto('./#/stacks/media/logs');
-  await expect(region(page).locator('.line')).not.toHaveCount(0);
+  await expect(log(page).locator('.line')).not.toHaveCount(0);
   await expect(button(page, 'Download the whole log')).toHaveCount(0);
   await page.getByRole('searchbox', { name: 'Filter the lines' }).fill('no line has this');
-  await expect(region(page).locator('.line')).toHaveCount(0);
+  await expect(log(page).locator('.line')).toHaveCount(0);
   const { name, lines } = await saved(page, 'Download the lines shown here');
   expect(name).toBe(`media-all-services_${today()}.log`);
   expect(lines.length).toBeGreaterThan(100);

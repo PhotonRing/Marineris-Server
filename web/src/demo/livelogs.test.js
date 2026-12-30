@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import { eventsIn } from '../lib/followlog.js';
+import { logsOf } from './livelogs.js';
 
 const NOW = Date.parse('2026-12-29T15:00:00Z');
 const MINUTE = 60_000;
@@ -75,6 +76,20 @@ test('the services of a stack answer each other', async (t) => {
   const alone = linesOf(await turn('/api/stacks/media', { ms: 6000 })).at(-1);
   assert.match(alone.text, /ECONNREFUSED/);
   assert.equal(alone.output, 'stderr');
+});
+
+test('two lines never have the same time, whatever the pace drawn at random', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  // Jellyfin writes every five minutes and a hundredth of a millisecond: in the very
+  // millisecond where Jellyseerr does.
+  t.mock.method(Math, 'random', () => 0.5 + 0.01 / (4 * MINUTE));
+  const upFor = (hours) => (NOW - hours * 60 * MINUTE) / 1000;
+  const containers = [['jellyfin', 'jellyfin/jellyfin:10.11'], ['jellyseerr', 'fallenbagel/jellyseerr:2']]
+    .map(([name, image]) => ({ name, service: name, stack: 'media', image, state: 'running', created: upFor(1) }));
+  const logs = logsOf({ containers, restarted: {}, before: [], audit: [] }, () => false);
+  const times = containers.flatMap((c) => logs.wholeLog(c).trim().split('\n').map((line) => line.split(' ')[0]));
+  assert.ok(times.length > 5000);
+  assert.equal(new Set(times).size, times.length);
 });
 
 test('a service that writes too much at once has lines skipped, and counted', async (t) => {
