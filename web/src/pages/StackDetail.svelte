@@ -34,6 +34,7 @@
   import ListEditor from '../components/ListEditor.svelte';
   import EnvEditor from '../components/EnvEditor.svelte';
   import MountsEditor from '../components/MountsEditor.svelte';
+  import { mountError, mountRows, mountToSend } from '../lib/mounts.js';
   import PolicyFindings from '../components/PolicyFindings.svelte';
   import AcceptDialog from '../components/AcceptDialog.svelte';
   import UpdateProblem from '../components/UpdateProblem.svelte';
@@ -65,6 +66,7 @@
   let selected = $state(''); // service name; '' = the compose file, or the logs of all
   let tab = $state('overview');
   let form = $state(null);
+  let wrongMount = $state(null); // what the server refused of the mounts
   let saved = $state(''); // JSON of the form as loaded, to detect changes
   let busy = $state('');
   let networkNames = $state([]);
@@ -175,6 +177,7 @@
   });
 
   function resetForm() {
+    wrongMount = null;
     if (!svc) {
       form = null;
       return;
@@ -183,7 +186,7 @@
       image: svc.image,
       restart: svc.restart,
       environment: svc.environment.map((v) => ({ key: v.key, value: v.value, unset: !!v.unset })),
-      mounts: svc.mounts.map((m) => ({ ...m, external: false, newVolume: false })),
+      mounts: mountRows(svc.mounts),
       labels: svc.labels.map((v) => ({ key: v.key, value: v.value, unset: !!v.unset })),
       ports: [...svc.ports],
       networks: [...svc.networks],
@@ -428,16 +431,23 @@
     for (const k of ['image', 'restart', 'environment', 'ports', 'networks', 'labels']) {
       if (!long.has(k)) body[k] = $state.snapshot(form[k]);
     }
-    if (!long.has('volumes')) {
-      body.mounts = form.mounts.map((m) => ({ type: m.type, source: m.source.trim(), target: m.target.trim(), read_only: m.read_only, external: !!m.external }));
-    }
+    body.mounts = form.mounts.map(mountToSend);
+    wrongMount = null;
     // The user may pick another service while this one is saved: only reset
     // the form of the service that was saved, and only when it was saved
     // (a refused change stays in the form to be corrected).
     const service = selected;
     let stored = null;
     await run('save', async () => {
-      stored = await put(`${base}/services/${encodeURIComponent(service)}`, body);
+      try {
+        stored = await put(`${base}/services/${encodeURIComponent(service)}`, body);
+      } catch (err) {
+        const wrong = mountError(err);
+        if (!wrong || selected !== service) throw err;
+        if (tab !== 'mounts') openTab('mounts');
+        wrongMount = wrong; // shown next to its field
+        return;
+      }
       show(stored);
       if (stored.policy === 'waiting') toast(`${service} saved: the stack waits for the Owner`);
       else toast(stored.deployed ? `${service} saved and recreated` : `${service} saved — recreate it to apply`);
@@ -772,10 +782,7 @@
             <p class="muted small">Values are stored in compose.yaml. For secrets, tick “.env” and put the value in the stack's .env (encrypted at rest).</p>
             <EnvEditor bind:vars={form.environment} disabled={long.has('environment') || lockedOut} />
           {:else if tab === 'mounts'}
-            {#if long.has('volumes')}
-              <div class="alert warning">Some mounts use the long syntax, with options this editor does not know: edit them in compose.yaml.</div>
-            {/if}
-            <MountsEditor bind:mounts={form.mounts} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={long.has('volumes') || lockedOut} />
+            <MountsEditor bind:mounts={form.mounts} bind:error={wrongMount} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={lockedOut} />
           {:else if tab === 'network'}
             <div class="grid">
               <div class="field">

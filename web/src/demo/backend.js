@@ -1312,6 +1312,7 @@ const routes = [
     try {
       compose = editService(s.compose, p.service, edit);
     } catch (err) {
+      if (err.field) return fail(400, 'invalid', err.message, { field: err.field });
       return fail(400, 'bad_request', err.message);
     }
     const refused = stackFindings({ ...s, compose }).filter((f) => f.level !== 'unsafe');
