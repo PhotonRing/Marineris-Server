@@ -425,7 +425,7 @@ export const isReadable = (compose, env = '') => !load(compose, env).findings;
 // The volumes a stack declares.
 export function volumesOf({ name, compose, env = '' }) {
   const { doc } = load(compose, env);
-  return entries(doc?.volumes).map(([key, v]) => ({ key, name: nameIn(doc, name, 'volumes', key), stack: name, external: v?.external, options: v?.driver_opts }));
+  return entries(doc?.volumes).map(([key, v]) => ({ key, name: nameIn(doc, name, 'volumes', key), stack: name, external: v?.external, driver: text(v?.driver), options: Object.fromEntries(entries(v?.driver_opts).map(([k, x]) => [k, text(x)])) }));
 }
 
 // The volumes of a locked stack, as in internal/stacks/locked.go.

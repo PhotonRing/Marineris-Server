@@ -34,7 +34,7 @@ func (d engineDocker) Volumes(context.Context) ([]docker.Volume, error) {
 	defer d.e.mu.Unlock()
 	var out []docker.Volume
 	for name, labels := range d.e.named {
-		out = append(out, docker.Volume{Name: name, Driver: "local", Stack: labels[api.ProjectLabel]})
+		out = append(out, docker.Volume{Name: name, Driver: "local", Stack: labels[api.ProjectLabel], Options: d.e.options[name]})
 	}
 	return out, nil
 }

@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newVolumes, shareIn, stackVolumes } from './volumes.js';
+import { listed } from './volumechanges.js';
+import { shareIn, stackVolumes } from './volumes.js';
 
 // As TestTheAddressOfAShare in internal/stacks/share_address_test.go.
 test('a share gives its address, unless there is a doubt', () => {
-  const says = (type, o, device) => { const s = shareIn({ type, o, device }); return s && [s.kind, s.address].filter(Boolean).join(' '); };
-  assert.equal(shareIn(undefined), undefined);
+  const says = (type, o, device) => { const s = shareIn({ driver: 'local', options: { type, o, device } }); return s && [s.kind, s.address].filter(Boolean).join(' '); };
+  assert.equal(shareIn({ driver: 'local' }), undefined);
+  assert.equal(shareIn({ driver: 'other', options: { type: 'nfs', o: 'addr=nas', device: ':/films' } }), undefined);
   assert.equal(says('none', 'bind', '/srv'), undefined);
   assert.equal(says('nfs', 'addr=nas,nfsvers=4', ':/films'), 'NFS nas:/films');
   assert.equal(says('nfs', 'addr=fd00::10', ':/films'), 'NFS [fd00::10]:/films');
@@ -16,12 +18,11 @@ test('a share gives its address, unless there is a doubt', () => {
   assert.equal(says('cifs', '', '\\\\nas\\films'), 'SMB');
 });
 
-test('a deployment creates the volumes that are missing, which go with their stack', () => {
-  const stack = { name: 'films', env: 'NAS=nas', compose: 'services: {a: {image: x}}\nvolumes:\n  data: {}\n  old: {external: true}\n  nas:\n    driver_opts: {type: nfs, o: "addr=${NAS}", device: ":/films"}\n' };
-  const db = { stacks: [stack], volumes: [{ name: 'films_data', stack: 'films' }] };
-  const made = newVolumes(db, stack);
-  assert.deepEqual(made.map((v) => [v.name, v.stack, v.share]), [['films_nas', 'films', { kind: 'NFS', address: 'nas:/films' }]]);
-  db.volumes.push(...made);
-  assert.deepEqual(newVolumes(db, stack), []);
-  assert.deepEqual(stackVolumes(db, 'films').going.map((v) => v.name), ['films_data', 'films_nas']);
+test('the list gives the share of a volume, not its options; and those of a stack go with it', () => {
+  const nas = { name: 'films_nas', key: 'nas', driver: 'local', stack: 'films', options: { type: 'cifs', o: 'username=u,password=hunter22', device: '//nas/films' } };
+  const db = { stacks: [{ name: 'films', compose: 'services: {a: {image: x}}\n', env: '' }], volumes: [{ name: 'films_data', driver: 'local', stack: 'films' }, nas, { name: 'other', driver: 'local' }] };
+  assert.deepEqual(listed(stackVolumes(db, 'films').going), [
+    { name: 'films_data', driver: 'local', stack: 'films' },
+    { name: 'films_nas', driver: 'local', stack: 'films', share: { kind: 'SMB', address: '//nas/films' } },
+  ]);
 });

@@ -429,6 +429,9 @@ func (f *fakeStacks) Check(ctx context.Context, name string, c, e []byte) ([]sta
 func (f *fakeStacks) CheckName(ctx context.Context, name string) error {
 	return f.manager().CheckName(ctx, name)
 }
+func (f *fakeStacks) DeclaredVolumes(ctx context.Context, name string, c, e []byte) ([]stacks.DeclaredVolume, error) {
+	return f.manager().DeclaredVolumes(ctx, name, c, e)
+}
 func (f *fakeStacks) Survey(ctx context.Context, cs []docker.Container) *stacks.Survey {
 	return f.manager().Survey(ctx, cs)
 }

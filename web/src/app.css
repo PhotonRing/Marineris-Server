@@ -1331,6 +1331,16 @@ tr.muted td {
 .mount-ro {
   display: none;
 }
+.badge.volume-changes {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+ul.volume-changes {
+  margin: 0 0 1rem;
+  padding-left: 1.9rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .mount-share {
   grid-column: 1 / -1;
   overflow-wrap: anywhere;
