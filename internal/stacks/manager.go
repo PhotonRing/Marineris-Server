@@ -379,11 +379,15 @@ func (m *Manager) Deploy(ctx context.Context, name string, composeYAML, env []by
 	if err := m.keepImagesLeft(ctx, project); err != nil {
 		return err
 	}
-	return m.up(ctx, svc, project, api.CreateOptions{
+	return m.up(ctx, svc, project, deployOptions())
+}
+
+func deployOptions() api.CreateOptions {
+	return api.CreateOptions{
 		RemoveOrphans:        true,
 		Recreate:             api.RecreateDiverged,
 		RecreateDependencies: api.RecreateDiverged,
-	})
+	}
 }
 
 // Recreate recreates services of a deployed stack (every service when none
@@ -415,11 +419,15 @@ func (m *Manager) Recreate(ctx context.Context, name string, composeYAML, env []
 	if err := m.keepImagesLeft(ctx, project); err != nil {
 		return err
 	}
-	return m.up(ctx, svc, project, api.CreateOptions{
+	return m.up(ctx, svc, project, recreateOptions(services))
+}
+
+func recreateOptions(services []string) api.CreateOptions {
+	return api.CreateOptions{
 		Services:             services,
 		Recreate:             api.RecreateForce,
 		RecreateDependencies: api.RecreateDiverged,
-	})
+	}
 }
 
 // Down stops and removes a stack's containers and networks. Volumes are kept

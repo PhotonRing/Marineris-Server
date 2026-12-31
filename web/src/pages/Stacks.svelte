@@ -12,6 +12,7 @@
   import UpdateProblem from '../components/UpdateProblem.svelte';
   import { isPassing, updatingTitle } from '../lib/stackupdate.js';
   import { deletedToast } from '../lib/keptvolumes.js';
+  import { shareKept } from '../lib/volumechanges.js';
   import { link, navigate } from '../lib/router.js';
 
   const template = `services:
@@ -109,6 +110,11 @@
       editorOpen = false;
       open({ name });
     } catch (err) {
+      if (err.code === 'share_changed') {
+        toast(shareKept);
+        editorOpen = false;
+        return open({ name });
+      }
       toast(describe(err), 'error');
       await runCheck();
     } finally {
@@ -122,6 +128,7 @@
       toast(`${s.name}: ${what === 'down' ? 'stopped' : s.containers ? 'changes applied' : 'deployed'}`);
       await load();
     } catch (err) {
+      if (err.code === 'share_changed') return toast(shareKept);
       if (err.code !== 'waits_for_owner' || !isOwner) return toast(describe(err), 'error');
       try {
         askAccept(await stored(s.name), false);

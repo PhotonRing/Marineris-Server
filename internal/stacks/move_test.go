@@ -1,6 +1,7 @@
 package stacks
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +37,8 @@ type engineContainer struct {
 	name    string
 	labels  map[string]string
 	running bool
+	ended   string // "exited" once it stopped, with failed when Docker could not start it
+	failed  string
 	mounts  map[string]map[string]any // by target
 	asked   map[string]any            // Config.Volumes, with the image's
 }
@@ -97,7 +100,7 @@ func (e *testEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			delete(e.containers, id) // never its volumes: they were given by name
 			answer(http.StatusNoContent, nil)
 		case action == "json":
-			answer(http.StatusOK, map[string]any{"Id": id, "Name": "/" + c.name, "Image": "sha256:1", "State": map[string]any{"Status": c.state(), "Running": c.running},
+			answer(http.StatusOK, map[string]any{"Id": id, "Name": "/" + c.name, "Image": "sha256:1", "State": map[string]any{"Status": c.state(), "Running": c.running, "Error": c.failed},
 				"Config": map[string]any{"Labels": c.labels, "Volumes": c.asked}, "Mounts": c.summary(id)["Mounts"], "NetworkSettings": map[string]any{"Networks": map[string]any{}}})
 		case action == "rename":
 			c.name = r.URL.Query().Get("name")
@@ -117,6 +120,7 @@ func (e *testEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(e.volumes, id)
 		delete(e.named, id)
+		delete(e.options, id)
 		answer(http.StatusNoContent, nil)
 	case path == "volumes/create":
 		var asked struct {
@@ -139,7 +143,9 @@ func (e *testEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(http.StatusOK, map[string]any{"Volumes": out})
 	case kind == "volumes":
 		if labels, found := e.named[id]; found || e.volumes[id] {
-			answer(http.StatusOK, volumeAnswer(id, labels))
+			v := volumeAnswer(id, labels)
+			v["Options"] = e.options[id]
+			answer(http.StatusOK, v)
 		} else {
 			answer(http.StatusNotFound, missing)
 		}
@@ -204,7 +210,7 @@ func (c *engineContainer) state() string {
 	if c.running {
 		return "running"
 	}
-	return "created"
+	return cmp.Or(c.ended, "created")
 }
 
 func (c *engineContainer) summary(id string) map[string]any {

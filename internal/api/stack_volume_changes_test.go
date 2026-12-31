@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/photonring/marineris-server/internal/docker"
@@ -80,8 +81,8 @@ func (failingVolumes) Volumes(context.Context) ([]docker.Volume, error) {
 	return nil, errors.New("no answer")
 }
 
-// The difference is worked out at each reading: whatever is done to the stack, it is
-// shown as long as it is there.
+// The difference is worked out at each reading: it is shown as long as it is there.
+// None of these ever makes a share again.
 func TestAChangeToAVolumeStaysShown(t *testing.T) {
 	t.Parallel()
 	e, admin := updateEnvOf(t, twoVolumes+"  data:\n"+smbShare+"  films: {}\n", 1, staysUp, staysUp)
@@ -92,7 +93,6 @@ func TestAChangeToAVolumeStaysShown(t *testing.T) {
 		what string
 		do   func()
 	}{
-		{"deployed", func() { mustDo(t, admin, "POST", "/api/stacks/blog/deploy", nil) }},
 		{"updated", func() {
 			if got := updateApp(t, e, admin); got != updates.Updated {
 				t.Fatalf("update: %s", got)
@@ -112,6 +112,11 @@ func TestAChangeToAVolumeStaysShown(t *testing.T) {
 		step.do()
 		if got := volumeChanges(t, admin, name); got != bothChange {
 			t.Errorf("%s: %s", step.what, got)
+		}
+	}
+	for _, call := range e.stacks.calls {
+		if strings.HasPrefix(call, "shares:") {
+			t.Errorf("a share was made again: %v", e.stacks.calls)
 		}
 	}
 }

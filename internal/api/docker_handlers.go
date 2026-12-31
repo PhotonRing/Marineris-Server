@@ -512,6 +512,10 @@ func (s *Server) handleStackDeploy(w http.ResponseWriter, r *http.Request, rc *r
 	if err := s.requireStacks(); err != nil {
 		return err
 	}
+	confirmed, err := confirmedShares(r)
+	if err != nil {
+		return err
+	}
 	end, err := s.changingStack(r.Context(), r.PathValue("name"))
 	if err != nil {
 		return err
@@ -522,7 +526,7 @@ func (s *Server) handleStackDeploy(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return err
 	}
-	if err := s.deploy(r, rc, deployment{st: st}); err != nil {
+	if err := s.deploy(r, rc, deployment{st: st, confirmed: confirmed}); err != nil {
 		return err
 	}
 	return ok(w, map[string]bool{"ok": true})

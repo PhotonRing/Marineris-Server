@@ -9,6 +9,7 @@ export const app = $state({
   loading: true,
   toasts: [],
   stepUp: null, // pending step-up promise resolver
+  shareChanges: null, // pending question about changed Network shares (ShareChanges.svelte)
   slow: 0, // changes that have been going on for a while
   home: '', // "hub" or "dashboard" (Settings → Home page)
 });
