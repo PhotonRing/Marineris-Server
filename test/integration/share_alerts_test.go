@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -127,8 +128,10 @@ func restartDocker(t *testing.T) {
 		t.Fatalf("stopping Docker: %v %s", err, out)
 	}
 	waitFor(t, "Docker to start again", 2*time.Minute, func() error {
-		if now, err := os.ReadFile("/run/docker.pid"); err != nil || string(now) == string(pid) {
-			return fmt.Errorf("it has not stopped yet: %v", err)
+		if now, err := os.ReadFile("/run/docker.pid"); err != nil {
+			return err
+		} else if string(now) == string(pid) {
+			return errors.New("it has not stopped yet")
 		}
 		return exec.Command("docker", "version").Run()
 	})
