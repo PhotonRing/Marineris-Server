@@ -101,6 +101,11 @@ type StacksAPI interface {
 	WrittenInFile(ctx context.Context, name string, composeYAML []byte) []stacks.Setting
 	Deploy(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance) error
 	Recreate(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance, services []string) error
+	// ShareChanges tells what deploying, or recreating the service given, does to
+	// the Network shares; RecreateShares does it, once confirmed. Nothing else
+	// changes a share.
+	ShareChanges(ctx context.Context, name string, composeYAML, env []byte, service string) (stacks.ShareChanges, error)
+	RecreateShares(ctx context.Context, d stacks.Definition, service string, confirmed stacks.ShareChanges) (stacks.RecreatedShares, error)
 	// DownloadImages and ReplaceContainers are the two halves of an Update.
 	DownloadImages(ctx context.Context, d stacks.Definition, services []string) error
 	ReplaceContainers(ctx context.Context, d stacks.Definition, services []string) error

@@ -359,9 +359,12 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 	}
 	s.audit(r, rc, "stack.service.update", st.Name+"/"+svc, true, "")
 	// Saved all the same when it waits for the Owner: the answer says so.
-	deploy := req.Deploy && review.Err() == nil
+	deploy, sharesChanged := req.Deploy && review.Err() == nil, false
 	if deploy {
-		if err := s.deploy(r, rc, deployment{st: st, service: svc, pending: pending}); err != nil {
+		err := s.deploy(r, rc, deployment{st: st, service: svc, pending: pending})
+		if sharesChanged = isAboutShares(err); sharesChanged {
+			deploy = false
+		} else if err != nil {
 			return err
 		}
 	}
@@ -370,7 +373,10 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 	return ok(w, struct {
 		stackView
 		Deployed bool `json:"deployed"`
-	}{view, deploy})
+		// SharesChanged: saved, and not recreated because of a changed Network
+		// share. Recreating the service asks, or says why it cannot be.
+		SharesChanged bool `json:"shares_changed,omitempty"`
+	}{view, deploy, sharesChanged})
 }
 
 // pendingChanges is Stack.PendingChanges, without the containers at hand.
@@ -397,6 +403,8 @@ type deployment struct {
 	// was renamed: only a failure is added.
 	renamed  bool
 	attached []string
+	// confirmed are the changed Network shares to make again.
+	confirmed *stacks.ShareChanges
 }
 
 // deploy does a deployment, then recreates the services that share a namespace
@@ -407,6 +415,10 @@ func (s *Server) deploy(r *http.Request, rc *reqCtx, d deployment) error {
 	if err != nil {
 		return err
 	}
+	shares, err := s.sharesToRecreate(ctx, r, rc, d, def)
+	if err != nil {
+		return err
+	}
 	var followers *updates.Followers
 	if !d.renamed {
 		if followers, err = s.followersBefore(ctx, def); err != nil {
@@ -414,11 +426,17 @@ func (s *Server) deploy(r *http.Request, rc *reqCtx, d deployment) error {
 		}
 	}
 	action, target := "stack.deploy", st.Name
-	downloaded := s.downloading(ctx, st)
-	if d.service == "" {
-		err = s.Stacks.Deploy(ctx, st.Name, def.Compose, def.Env, def.Accepted)
-	} else {
+	if d.service != "" {
 		action, target = "stack.recreate", st.Name+"/"+d.service
+	}
+	downloaded := s.downloading(ctx, st)
+	var with []string // recreated because they use the same shares
+	switch {
+	case len(shares.Shares) > 0:
+		with, err = s.recreateShares(ctx, r, rc, def, d.service, shares)
+	case d.service == "":
+		err = s.Stacks.Deploy(ctx, st.Name, def.Compose, def.Env, def.Accepted)
+	default:
 		err = s.Stacks.Recreate(ctx, st.Name, def.Compose, def.Env, def.Accepted, []string{d.service})
 	}
 	var followed []string
@@ -428,16 +446,17 @@ func (s *Server) deploy(r *http.Request, rc *reqCtx, d deployment) error {
 	}
 	downloaded(ctx)
 	if err != nil || !d.renamed {
-		s.audit(r, rc, action, target, err == nil && left == nil, recreatedToo(followed, errors.Join(err, left)))
+		s.audit(r, rc, action, target, err == nil && left == nil, recreatedToo(slices.Concat(with, followed), errors.Join(err, left)))
 	}
 	if err != nil {
 		return dockerErr(err)
 	}
 	var services []string // every one
+	recreated := append([]string{d.service}, with...)
 	if d.service != "" && d.pending && slices.ContainsFunc(serviceNames(st.Compose), func(name string) bool {
-		return name != d.service && !slices.Contains(followed, name)
+		return !slices.Contains(recreated, name) && !slices.Contains(followed, name)
 	}) {
-		services = []string{d.service}
+		services = recreated
 	}
 	if err := s.markApplied(ctx, st, services, followed); err != nil {
 		return err
@@ -457,6 +476,13 @@ func (s *Server) handleServiceAction(action string) func(http.ResponseWriter, *h
 		if err := s.requireDocker(); err != nil {
 			return err
 		}
+		var confirmed *stacks.ShareChanges
+		if action == "recreate" {
+			var err error
+			if confirmed, err = confirmedShares(r); err != nil {
+				return err
+			}
+		}
 		ctx := context.WithoutCancel(r.Context())
 		end, err := s.changingStack(r.Context(), r.PathValue("name"))
 		if err != nil {
@@ -468,7 +494,7 @@ func (s *Server) handleServiceAction(action string) func(http.ResponseWriter, *h
 			return err
 		}
 		if action == "recreate" {
-			if err := s.deploy(r, rc, deployment{st: st, service: svc, pending: s.pendingChanges(ctx, st)}); err != nil {
+			if err := s.deploy(r, rc, deployment{st: st, service: svc, pending: s.pendingChanges(ctx, st), confirmed: confirmed}); err != nil {
 				return err
 			}
 			return ok(w, map[string]bool{"ok": true})

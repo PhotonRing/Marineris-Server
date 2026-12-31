@@ -358,6 +358,8 @@ type fakeStacks struct {
 	imagesLeft func(context.Context, string) (map[string]bool, error)
 	// engine runs the stacks made of its images.
 	engine *fakeEngine
+	// shares is set for the tests of changed Network shares (withShares).
+	shares *fakeShares
 }
 
 func (f *fakeStacks) record(call string) {
@@ -370,7 +372,11 @@ func (f *fakeStacks) record(call string) {
 }
 
 func (f *fakeStacks) manager() *stacks.Manager {
-	m := stacks.NewManager("/srv/marineris-test/stacks", "", []string{"/srv"}, []string{"marineris"}, f.server, "marineris-apps")
+	host := "tcp://127.0.0.1:1" // never the Docker of this computer
+	if f.shares != nil {
+		host = f.shares.host
+	}
+	m := stacks.NewManager("/srv/marineris-test/stacks", host, []string{"/srv"}, []string{"marineris"}, f.server, "marineris-apps")
 	m.SetLocked(f.locked)
 	m.SetStored(f.stored)
 	m.SetPortalHosts(f.portalHosts)
