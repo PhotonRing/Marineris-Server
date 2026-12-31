@@ -228,6 +228,48 @@ func TestAShareThatFailsHalfwayStaysPending(t *testing.T) {
 	}
 }
 
+// vpn follows app. One of the services that use the share fails: vpn follows the new
+// container of app all the same, and stays when app has none.
+func TestFollowersAreRecreatedWhenAnotherServiceFails(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		fails    string
+		replaced []string
+		audited  string
+	}{
+		"another service": {"web", []string{"app", "vpn"}, "blog/app false recreated too: web, vpn; no space left on device"},
+		"the one followed": {"app", []string{"app"}, "blog/app false recreated too: web; no space left on device"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newServiceEnv(t, "app ", "vpn , network_mode: 'service:app'", "web ")
+			s.withShares(t, []docker.Volume{{Name: "blog_films", Driver: "local", Stack: "blog", Options: map[string]string{"type": "nfs", "o": "addr=old", "device": ":/films"}}},
+				map[string][]string{"blog-app-1": {"blog_films"}, "blog-web-1": {"blog_films"}})
+			st, err := s.store.GetStack(t.Context(), "blog")
+			if err != nil {
+				t.Fatal(err)
+			}
+			compose := st.Compose + "volumes:\n  films: {driver_opts: {type: nfs, o: addr=new, device: ':/films'}}\n"
+			mustDo(t, s.admin, "PUT", "/api/stacks/blog", map[string]any{"compose": compose})
+			before := s.containers()
+			s.engine.replaceErr[ran(s.no(c.fails))] = errors.New("no space left on device")
+			if c.fails == "app" { // its container goes before the share does
+				s.stacks.onCall = func(string) { s.engine.removes("blog", "app") }
+			}
+			const path = "/api/stacks/blog/services/app/recreate"
+			asked := s.admin.do("POST", path, nil)
+			if r := s.admin.do("POST", path, map[string]any{"confirmed_shares": asked.Body["details"]}); r.Status != http.StatusBadGateway || !strings.Contains(string(r.Raw), "no space left") {
+				t.Fatalf("%d %s", r.Status, r.Raw)
+			}
+			wantList(t, "replaced", s.replaced(before), c.replaced...)
+			wantList(t, "audit log", s.audited("stack.recreate", "%[3]s %[4]v %[5]s"), c.audited)
+			if c.fails == "web" {
+				wantList(t, "cut off", s.engine.cutOff("blog"))
+			}
+		})
+	}
+}
+
 func TestAnAutomaticUpdateLeavesAChangedShare(t *testing.T) {
 	t.Parallel()
 	n := newNights(t, "app ")

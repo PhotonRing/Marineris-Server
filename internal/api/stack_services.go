@@ -455,15 +455,15 @@ func (s *Server) deploy(r *http.Request, rc *reqCtx, d deployment) error {
 	}
 	var followed []string
 	var left error // of the followers: what was asked is done
-	if err == nil {
-		followed, left = followers.Recreate(ctx)
+	if err == nil || len(shares.Shares) > 0 { // some may have new containers though one failed
+		followed, left = followers.Recreate(ctx, err != nil)
 	}
 	downloaded(ctx)
 	if err != nil || !d.renamed {
 		s.audit(r, rc, action, target, err == nil && left == nil, recreatedToo(slices.Concat(with, followed), errors.Join(err, left)))
 	}
 	if err != nil {
-		return dockerErr(err)
+		return dockerErr(errors.Join(err, left))
 	}
 	var services []string // every one
 	recreated := append([]string{d.service}, with...)
