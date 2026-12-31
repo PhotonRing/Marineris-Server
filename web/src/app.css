@@ -1331,6 +1331,18 @@ tr.muted td {
 .mount-ro {
   display: none;
 }
+.mount-parts {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.8rem;
+}
+.mount-folder {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
 @media (max-width: 860px) {
   .mount-row {
     grid-template-columns: repeat(2, minmax(0, 1fr)) 2.2rem;
