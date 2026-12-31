@@ -1,11 +1,14 @@
 <script>
   // Mounts of a service: a named volume (declared in the stack, an existing
   // Docker volume, or a new one), an anonymous volume, or a host folder. One with
-  // more than that is shown as it is: it can only be removed here.
+  // more than that is shown as it is: it can only be removed here. A volume can be a
+  // Network share (MountShare).
   import X from '@lucide/svelte/icons/x';
   import { MOUNT_TYPES, newMount } from '../lib/mounts.js';
+  import MountShare from './MountShare.svelte';
   // error: what the server refused (mountError).
-  let { mounts = $bindable([]), error = $bindable(null), declared = [], dockerVolumes = [], bindRoots = [], disabled = false } = $props();
+  // shares: the Network shares of the stack; service: the one with these mounts.
+  let { shares = $bindable([]), service = '', mounts = $bindable([]), error = $bindable(null), declared = [], dockerVolumes = [], bindRoots = [], disabled = false } = $props();
   const rootsId = `roots-${Math.random().toString(36).slice(2)}`;
 
   // The volume picker's value: declared:<name>, docker:<name>, new or anonymous.
@@ -34,7 +37,8 @@
     error = null;
   }
   const wrong = (i, field) => error?.row === i && error.field === field;
-  const about = (i, field) => ({ id: `mount-${i}-${field}`, 'aria-invalid': wrong(i, field), 'aria-describedby': wrong(i, field) ? `mount-${i}-error` : undefined });
+  // help: the id of the text that explains the field, if there is one.
+  const about = (i, field, help) => ({ id: `mount-${i}-${field}`, 'aria-invalid': wrong(i, field), 'aria-describedby': [wrong(i, field) && `mount-${i}-error`, help].filter(Boolean).join(' ') || undefined });
   $effect(() => {
     if (error) document.getElementById(`mount-${error.row}-${error.field || 'remove'}`)?.focus();
   });
@@ -88,6 +92,7 @@
       {#if !m.editable}
         <div class="mount-note small muted" id={`mount-${i}-note`}><code>{m.text}</code> Edit it in compose.yaml: this page does not know all of it.</div>
       {/if}
+      <MountShare bind:m={mounts[i]} row={i} bind:shares {service} about={(field, help) => about(i, field, help)} wrong={error?.row === i ? error.field : ''} {disabled} />
       {#if error?.row === i}<div class="mount-note field-error" id={`mount-${i}-error`} role="alert">{error.text}</div>{/if}
     </div>
   {/each}

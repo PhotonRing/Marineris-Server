@@ -3,6 +3,7 @@
 // spaces of indentation, lists of strings, maps of strings. The real server
 // uses a full YAML parser (internal/stacks/services.go). Mounts: mounts.js.
 import { editMounts, mountsOf } from './mounts.js';
+import { editShares } from './shares.js';
 
 const unquote = (s) => {
   s = s.trim();
@@ -96,7 +97,8 @@ function same(key, sent, has) {
 
 // Returns compose with one service's fields replaced (keys absent from edit, and
 // those that have the value given already, are kept as they are).
-export function editService(compose, name, edit) {
+export function editService(compose, name, { shares, ...edit }) {
+  if (shares?.length) compose = editShares(compose, shares); // first: the mounts declare the volumes that are missing
   let lines = compose.split('\n');
   let b = blocks(lines).find((x) => x.name === name);
   if (!b) throw new Error(`no service "${name}"`);

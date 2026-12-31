@@ -35,6 +35,7 @@
   import EnvEditor from '../components/EnvEditor.svelte';
   import MountsEditor from '../components/MountsEditor.svelte';
   import { mountError, mountRows, mountToSend } from '../lib/mounts.js';
+  import { shareError, shareRows, sharesToSend } from '../lib/shares.js';
   import PolicyFindings from '../components/PolicyFindings.svelte';
   import AcceptDialog from '../components/AcceptDialog.svelte';
   import UpdateProblem from '../components/UpdateProblem.svelte';
@@ -187,6 +188,7 @@
       restart: svc.restart,
       environment: svc.environment.map((v) => ({ key: v.key, value: v.value, unset: !!v.unset })),
       mounts: mountRows(svc.mounts),
+      shares: shareRows(summary.shares),
       labels: svc.labels.map((v) => ({ key: v.key, value: v.value, unset: !!v.unset })),
       ports: [...svc.ports],
       networks: [...svc.networks],
@@ -432,6 +434,8 @@
       if (!long.has(k)) body[k] = $state.snapshot(form[k]);
     }
     body.mounts = form.mounts.map(mountToSend);
+    const sentShares = sharesToSend(form.mounts, form.shares, JSON.parse(saved).shares);
+    body.shares = sentShares.map((s) => s.share);
     wrongMount = null;
     // The user may pick another service while this one is saved: only reset
     // the form of the service that was saved, and only when it was saved
@@ -442,7 +446,7 @@
       try {
         stored = await put(`${base}/services/${encodeURIComponent(service)}`, body);
       } catch (err) {
-        const wrong = mountError(err);
+        const wrong = mountError(err) ?? shareError(err, sentShares);
         if (!wrong || selected !== service) throw err;
         if (tab !== 'mounts') openTab('mounts');
         wrongMount = wrong; // shown next to its field
@@ -782,7 +786,7 @@
             <p class="muted small">Values are stored in compose.yaml. For secrets, tick “.env” and put the value in the stack's .env (encrypted at rest).</p>
             <EnvEditor bind:vars={form.environment} disabled={long.has('environment') || lockedOut} />
           {:else if tab === 'mounts'}
-            <MountsEditor bind:mounts={form.mounts} bind:error={wrongMount} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={lockedOut} />
+            <MountsEditor bind:shares={form.shares} service={selected} bind:mounts={form.mounts} bind:error={wrongMount} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={lockedOut} />
           {:else if tab === 'network'}
             <div class="grid">
               <div class="field">

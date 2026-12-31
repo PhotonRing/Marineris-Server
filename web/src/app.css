@@ -1331,6 +1331,28 @@ tr.muted td {
 .mount-ro {
   display: none;
 }
+.mount-share {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+.mount-kind {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 26rem;
+}
+.share-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0 1rem;
+  margin-block: 0.6rem;
+  padding: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.share-form > .check {
+  grid-column: 1 / -1;
+}
 @media (max-width: 860px) {
   .mount-row {
     grid-template-columns: repeat(2, minmax(0, 1fr)) 2.2rem;
