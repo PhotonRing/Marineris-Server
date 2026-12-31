@@ -51,4 +51,4 @@ sub-folder 5
 nfs-share 40
 smb-share 25
 share-deleted 15
-share-errors 60
+share-errors 30
