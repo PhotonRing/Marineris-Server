@@ -310,6 +310,7 @@ func checkServer(server string) *FieldError {
 		return refuseShare("server", "the name or address of the server is required")
 	case strings.Contains(server, ","):
 		return refuseShare("server", "the server cannot contain a comma")
+	case strings.Contains(server, "/"): // even in a variable: the folder starts there
 	case variable.MatchString(server) && partOfHost.MatchString(cutVariables(server)), hostName.MatchString(server):
 		return nil
 	}
