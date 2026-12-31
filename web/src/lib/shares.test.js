@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newShare, nfsVersions, otherUsers, shareAddress, shareError, shareRows, sharesToSend } from './shares.js';
+import { alsoReceive, newShare, nfsVersions, otherUsers, shareAddress, shareError, shareRows, sharesToSend } from './shares.js';
 
 const films = { name: 'films', kind: 'NFS', server: 'nas', folder: '/films', version: '4', read_only: false, options: '', editable: true, used_by: ['app', 'web'] };
 const photos = { ...films, name: 'photos', kind: 'SMB', editable: false, used_by: [] };
@@ -55,3 +55,9 @@ test('the files of a new SMB share are those of the user of the service', () => 
 });
 
 test('the other services of a share', () => assert.deepEqual(otherUsers(films, 'app'), ['web']));
+
+test('the services that also receive the password of a share', () => {
+  assert.equal(alsoReceive(['web']), 'web also receives this password, because it reads');
+  assert.equal(alsoReceive(['app', 'web']), 'app and web also receive this password, because they read');
+  assert.equal(alsoReceive(['web'], true), 'web would then also receive it, because it reads');
+});

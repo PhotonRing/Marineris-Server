@@ -2,7 +2,7 @@
 // (internal/stacks/share_fields.go and nfs.go), for declarations without anchors.
 // SMB: smb.js.
 import { readEnv } from './policy.js';
-import { bare, checkOptions, checkServer, refused, setCommon, setOption, takenBy } from './sharechecks.js';
+import { bare, checkOptions, checkServer, kindOf, refused, setCommon, setOption, takenBy } from './sharechecks.js';
 import { checkSMB, keepPassword, readSMB, variableOf, writeSMB } from './smb.js';
 import { parseYaml } from './yaml.js';
 
@@ -71,9 +71,8 @@ function readShare(lines, { name, start, end }) {
   const opts = isMap(decl) && isMap(decl.driver_opts) ? decl.driver_opts : {};
   const text = (k) => (['object', 'undefined'].includes(typeof opts[k]) ? '' : String(opts[k]));
   const options = { type: text('type'), o: text('o'), device: text('device') };
-  const flags = options.o.split(',');
-  const kind = { nfs: 'NFS', nfs4: 'NFS', cifs: 'SMB' }[options.type];
-  if (!kind || flags.includes('bind') || flags.includes('rbind')) return null;
+  const kind = kindOf(options);
+  if (!kind) return null;
   const plain = Object.keys(opts).every((k) => k in options) && (decl.driver ?? 'local') === 'local' && Object.keys(decl).every((k) => ['driver', 'driver_opts', 'name', 'labels'].includes(k) || k.startsWith('x-'));
   const read = plain ? (kind === 'NFS' ? readNFS : readSMB)(options) : null;
   return { name, kind, ...EMPTY, ...read, editable: !!read, start, end, raw: options };

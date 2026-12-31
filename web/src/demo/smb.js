@@ -1,7 +1,8 @@
 // The SMB shares of the static demo, and their password in .env, as the server has
 // them (internal/stacks/smb.go and env_file.go).
-import { isFlag, isPassword, isSMBOption } from './policy.js';
+import { isDotEnv, isFlag, isPassword, isSMBOption } from './policy.js';
 import { bare, checkOptions, checkServer, isIPv6, refused, setCommon, setOption, takenBy } from './sharechecks.js';
+import { parseYaml } from './yaml.js';
 
 const TAKEN = takenBy({ 'addr ip unc source': 'it is the server', 'username user': 'it is the user', 'uid gid': 'it has its own field', sep: 'options are separated by commas' });
 const nameOf = (option) => option.split('=')[0];
@@ -121,13 +122,31 @@ export function writeSMB(s, was, password) {
   return { type: 'cifs', o: setCommon(list, s, from).join(','), device };
 }
 
+// The services that receive every variable of .env, by "env_file" or "label_file":
+// their own, that of a pre_start hook, or that of a service they extend.
+export function envFileReaders(compose) {
+  let services;
+  try {
+    services = parseYaml(compose)?.services ?? {};
+  } catch {
+    return []; // not for the reader of the demo
+  }
+  const reads = (spec) => [spec?.env_file, spec?.label_file].flat().some((f) => isDotEnv(String(f?.path ?? f ?? '')));
+  const receives = (name, seen = []) => {
+    const service = services[name];
+    if (!service || seen.includes(name)) return false;
+    return [service, ...[service.pre_start ?? []].flat()].some(reads) || receives(service.extends?.service ?? service.extends, [...seen, name]);
+  };
+  return Object.keys(services).filter((name) => receives(name)).sort();
+}
+
 // Puts a password in .env: { env, inFile }, inFile being empty when what the file
-// says of it does not change.
+// says of it does not change. A variable that a service receives is left to it.
 export function keepPassword(compose, env, volume, password, written) {
   const mentions = (name) => (compose.match(new RegExp(`\\b${name}\\b`, 'g')) ?? []).length;
   const value = password.replaceAll(',', ',,');
   const own = variableOf(written);
-  if (own && mentions(own) === 1) return { env: setVariable(env, own, value), inFile: '' };
+  if (own && mentions(own) === 1 && !envFileReaders(compose).length) return { env: setVariable(env, own, value), inFile: '' };
   const base = `${volume.replace(/^(?=\d)/, 'share_').replace(/\W/g, '_').toUpperCase()}_PASSWORD`;
   const taken = (name) => mentions(name) > 0 || env.split('\n').some((l) => l.split('=')[0].replace(/^\s*export /, '').trim() === name);
   let name = base;

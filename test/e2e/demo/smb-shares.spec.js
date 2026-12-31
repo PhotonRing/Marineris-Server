@@ -1,6 +1,6 @@
 // SMB shares in the Mounts tab, and their password in .env.
 import { test, expect } from '@playwright/test';
-import { shot, watch } from './helpers.js';
+import { openMounts, openMountsOf, shot, watch } from './helpers.js';
 
 const compose = `services:
   jellyfin:
@@ -16,17 +16,6 @@ volumes:
 `;
 const env = 'TZ=Europe/Paris\n';
 
-async function openMounts(page, file = compose) {
-  await page.goto('./#/stacks/media');
-  await page.getByRole('button', { name: /compose\.yaml/ }).click();
-  await page.getByLabel('compose.yaml', { exact: true }).fill(file);
-  await page.getByLabel(/^\.env/).fill(env);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Stack media saved')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled(); // the services are those of the new file
-  await page.getByRole('navigation', { name: 'Services' }).getByRole('button', { name: /jellyfin/ }).click();
-  await page.getByRole('tab', { name: 'Mounts' }).click();
-}
 const save = (page) => page.getByRole('button', { name: 'Save', exact: true });
 async function wantFiles(page, file, variables) {
   await expect(page.getByText(/jellyfin saved/)).toBeVisible();
@@ -41,7 +30,7 @@ for (const width of [1280, 390]) {
       const problems = watch(page);
       await page.addInitScript((mode) => localStorage.setItem('marineris-theme', mode), theme);
       await page.setViewportSize({ width, height: 900 });
-      await openMounts(page);
+      await openMountsOf(page, compose, env);
       await expect(page.getByRole('group', { name: 'Mount 2', exact: true })).toContainText('SMB share //nas/photos.');
       await page.getByRole('button', { name: 'Edit share photos (mount 2)' }).click();
       const photos = page.getByRole('group', { name: 'SMB share photos' });
@@ -73,12 +62,30 @@ for (const width of [1280, 390]) {
       await shot(page, `smb-${theme}`);
       expect(problems).toEqual([]);
     });
+
+    test(`the services that also receive the password are named at ${width} px, ${theme}`, async ({ page }) => {
+      const problems = watch(page);
+      await page.addInitScript((mode) => localStorage.setItem('marineris-theme', mode), theme);
+      await page.setViewportSize({ width, height: 900 });
+      await openMountsOf(page, compose.replace('    volumes:\n', '    env_file: .env\n    volumes:\n').replace('volumes:\n  config: {}', '  tools:\n    image: alpine:3\n    env_file: [./.env]\nvolumes:\n  config: {}'), env);
+      await page.getByRole('button', { name: 'Edit share photos (mount 2)' }).click();
+      const photos = page.getByRole('group', { name: 'SMB share photos' });
+      await expect(photos.getByLabel('Password')).toHaveAccessibleDescription(/jellyfin and tools would then also receive it, because they read the whole \.env \(env_file\)/);
+      await photos.getByLabel('Password').fill('Zebra1');
+      await save(page).click();
+      await expect(photos.getByLabel('Password')).toHaveAccessibleDescription(/jellyfin and tools also receive this password, because they read the whole \.env \(env_file\)/);
+      await expect(photos.getByRole('link', { name: 'how to avoid it' })).toHaveAttribute('href', /storage\.md#where-the-password-can-be-read$/);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      await photos.getByLabel('Password').scrollIntoViewIfNeeded();
+      await shot(page, `smb-readers-${theme}`);
+      expect(problems).toEqual([]);
+    });
   }
 }
 
 test('a new SMB share, by keyboard: its password goes to .env', async ({ page }) => {
   const problems = watch(page);
-  await openMounts(page, compose.replace('    user: "1000:100"\n', ''));
+  await openMountsOf(page, compose.replace('    user: "1000:100"\n', ''), env);
   await page.getByRole('button', { name: '+ Add mount' }).press('Enter');
   await page.getByLabel('Mount 3 volume').selectOption('new');
   await page.getByLabel('Mount 3 kind of volume').selectOption('SMB');
@@ -108,17 +115,17 @@ test('a new SMB share, by keyboard: its password goes to .env', async ({ page })
 });
 
 test('a password written in the file moves to .env, then changes there alone', async ({ page }) => {
-  await openMounts(page);
+  await openMountsOf(page, compose, env);
   const photos = page.getByRole('group', { name: 'SMB share photos' });
   const moved = compose.replace('password=hunter22,uid=1000,gid=1000,vers=3.0', 'password=${PHOTOS_PASSWORD},uid=1000,gid=1000,vers=3.0,nosuid,nodev');
   await page.getByRole('button', { name: 'Edit share photos (mount 2)' }).click();
   await photos.getByLabel('Password').fill('Zebra1');
   await save(page).click();
   await wantFiles(page, moved, `${env}PHOTOS_PASSWORD="Zebra1"\n`);
-  await page.getByRole('navigation', { name: 'Services' }).getByRole('button', { name: /jellyfin/ }).click();
-  await page.getByRole('tab', { name: 'Mounts' }).click();
+  await openMounts(page);
   await page.getByRole('button', { name: 'Edit share photos (mount 2)' }).click();
   await expect(photos.getByLabel('Password')).toHaveValue('');
+  await expect(photos).not.toContainText('env_file');
   await expect(photos.getByLabel('Password')).toHaveAccessibleDescription(/^Kept in the stack's \.env.*Leave empty to keep/);
   await photos.getByLabel('Password').fill('Yak22');
   await save(page).click();

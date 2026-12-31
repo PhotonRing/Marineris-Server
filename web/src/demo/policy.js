@@ -26,7 +26,7 @@ const text = (v) => (v === null || v === undefined ? '' : String(v));
 // A map, or a list of key=value, as [key, value] pairs.
 const pairs = (v) => (isMap(v) ? entries(v).map(([k, x]) => [k, text(x)]) : list(v).map((s) => { const [k, ...x] = text(s).split('='); return [k, x.join('=')]; }).sort());
 
-// The passwords of the options of a volume, masked as in internal/stacks/shares.go.
+// The passwords of the options of a volume, masked as in internal/stacks/share_masking.go.
 const MASK = '********';
 const words = (s) => new Set(s.split(/\s+/));
 const PASSWORDS = words('password password2 passwd pass');
@@ -92,6 +92,9 @@ const clean = (path) => {
 };
 const within = (path, root) => path === root || path.startsWith(`${root}/`);
 const relativeInside = (p) => !!p && !/^[/~]|\$/.test(p) && !/^\.\.(\/|$)/.test(p.split('/').reduce((out, x) => (x === '..' && out.length && out.at(-1) !== '..' ? out.slice(0, -1) : x && x !== '.' ? [...out, x] : out), []).join('/'));
+
+// Whether a path of the file, relative to the folder of the stack, is its .env.
+export const isDotEnv = (p) => relativeInside(p) && clean(p) === '/.env';
 
 const FORBIDDEN = ['/', '/etc', '/root', '/home', '/boot', '/dev', '/proc', '/sys', '/run', '/var/run', '/var/lib/docker', '/var/lib/containerd', '/usr', '/bin', '/sbin', '/lib', '/lib64'];
 

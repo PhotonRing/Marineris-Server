@@ -47,5 +47,14 @@ export function shareError(err, sent) {
   return { row: about.row, field: field === 'name' ? 'source' : `share-${field}`, text: err.message.replace(/^shares: /, '') };
 }
 
+const words = new Intl.ListFormat('en');
+// The services that get the password of a share with the whole .env; inFile: it is in
+// compose.yaml, and only a new one goes to .env.
+export function alsoReceive(services, inFile) {
+  const several = services.length > 1;
+  const receive = inFile ? 'would then also receive it' : `also ${several ? 'receive' : 'receives'} this password`;
+  return `${words.format(services)} ${receive}, because ${several ? 'they read' : 'it reads'}`;
+}
+
 // The other services that mount a share.
 export const otherUsers = (share, service) => share.used_by.filter((s) => s !== service);

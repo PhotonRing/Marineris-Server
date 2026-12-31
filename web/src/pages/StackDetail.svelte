@@ -320,7 +320,7 @@
   // accepted it, while it was open here.
   async function failed(err) {
     // It can come after minutes, and says what to look at: it stays on the page.
-    if (err.code === 'docker' && err.message.includes("\nDocker's answer: ")) {
+    if (err.details?.reason === 'mount') {
       mountFailure = err.message;
       return loadSummary();
     }
@@ -832,7 +832,7 @@
             <p class="muted small">Values are stored in compose.yaml. For secrets, tick “.env” and put the value in the stack's .env (encrypted at rest).</p>
             <EnvEditor bind:vars={form.environment} disabled={long.has('environment') || lockedOut} />
           {:else if tab === 'mounts'}
-            <MountsEditor {volumeChanges} bind:shares={form.shares} service={selected} user={svc?.user} bind:mounts={form.mounts} bind:error={wrongMount} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={lockedOut} />
+            <MountsEditor {volumeChanges} bind:shares={form.shares} envFileReaders={summary.env_file_readers} service={selected} user={svc?.user} bind:mounts={form.mounts} bind:error={wrongMount} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={lockedOut} />
           {:else if tab === 'network'}
             <div class="grid">
               <div class="field">

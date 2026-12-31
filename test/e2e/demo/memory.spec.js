@@ -1,6 +1,6 @@
 // The Mounts tab: folders kept in memory.
 import { test, expect } from '@playwright/test';
-import { shot, watch } from './helpers.js';
+import { openMounts, openMountsOf, shot, watch } from './helpers.js';
 
 const compose = `services:
   jellyfin:
@@ -15,16 +15,6 @@ volumes:
   config: {}
 `;
 
-async function openMounts(page) {
-  await page.goto('./#/stacks/media');
-  await page.getByRole('button', { name: /compose\.yaml/ }).click();
-  await page.getByLabel('compose.yaml', { exact: true }).fill(compose);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Stack media saved')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
-  await page.getByRole('navigation', { name: 'Services' }).getByRole('button', { name: /jellyfin/ }).click();
-  await page.getByRole('tab', { name: 'Mounts' }).click();
-}
 const mount = (page, n) => page.getByRole('group', { name: `Mount ${n}`, exact: true });
 const save = (page) => page.getByRole('button', { name: 'Save', exact: true }).click();
 const stored = async (page, want) => {
@@ -41,7 +31,7 @@ for (const width of [1280, 390]) {
       const problems = watch(page);
       await page.addInitScript((mode) => localStorage.setItem('marineris-theme', mode), theme);
       await page.setViewportSize({ width, height: 900 });
-      await openMounts(page);
+      await openMountsOf(page, compose);
       // Without a size, a warning; with one, whatever its unit, none.
       await expect(mount(page, 2)).toContainText("half of the server's memory");
       await expect(page.getByLabel('Mount 2 size', { exact: true })).toHaveValue('');
@@ -85,7 +75,7 @@ for (const width of [1280, 390]) {
 
 test('a folder kept in memory is added by keyboard, and one changed where it is', async ({ page }) => {
   const problems = watch(page);
-  await openMounts(page);
+  await openMountsOf(page, compose);
   await page.getByLabel('Mount 2 size', { exact: true }).fill('2');
   await page.getByLabel('Mount 2 unit of the size').selectOption('GB');
   await expect(mount(page, 2)).not.toContainText("half of the server's memory");
@@ -110,12 +100,11 @@ test('a folder kept in memory is added by keyboard, and one changed where it is'
 });
 
 test('one without a size may stay so, and gets one when it changes', async ({ page }) => {
-  await openMounts(page);
+  await openMountsOf(page, compose);
   await page.getByLabel('Mount 1 read-only').check();
   await save(page);
   await stored(page, compose.replace('config:/config', 'config:/config:ro'));
-  await page.getByRole('navigation', { name: 'Services' }).getByRole('button', { name: /jellyfin/ }).click();
-  await page.getByRole('tab', { name: 'Mounts' }).click();
+  await openMounts(page);
   await page.getByLabel('Mount 2 path in the container').fill('/cache');
   await save(page);
   await expect(page.getByLabel('Mount 2 size', { exact: true })).toBeFocused();

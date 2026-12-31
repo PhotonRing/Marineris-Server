@@ -1,6 +1,6 @@
 // A changed Network share: applying it asks first, with the services that stop.
 import { test, expect } from '@playwright/test';
-import { call, shot, watch } from './helpers.js';
+import { call, openMounts, shot, watch } from './helpers.js';
 
 const file = (server) => `services:
   jellyfin:
@@ -41,10 +41,6 @@ async function changedShare(page) {
   await expect(waits(page)).toBeVisible();
 }
 
-async function openMounts(page, service) {
-  await page.getByRole('navigation', { name: 'Services' }).getByRole('button', { name: new RegExp(`^${service}`) }).click();
-  await page.getByRole('tab', { name: 'Mounts' }).click();
-}
 
 for (const width of [1280, 390]) {
   for (const theme of ['light', 'dark']) {

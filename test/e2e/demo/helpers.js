@@ -29,6 +29,24 @@ export async function update(page, name = 'Update') {
   await page.getByRole('dialog').getByRole('button', { name: /^(Update|Return)$/ }).click();
 }
 
+// On the page of a stack: the Mounts tab of a service. press: how, a click if not given.
+export async function openMounts(page, service = 'jellyfin', press = (button) => button.click()) {
+  await press(page.getByRole('navigation', { name: 'Services' }).getByRole('button', { name: new RegExp(`^${service}`) }));
+  await press(page.getByRole('tab', { name: 'Mounts' }));
+}
+
+// The same, once the stack "media" has this compose.yaml, and this .env if one is given.
+export async function openMountsOf(page, compose, env) {
+  await page.goto('./#/stacks/media');
+  await page.getByRole('button', { name: /compose\.yaml/ }).click();
+  await page.getByLabel('compose.yaml', { exact: true }).fill(compose);
+  if (env !== undefined) await page.getByLabel(/^\.env/).fill(env);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Stack media saved')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled(); // the services are those of the new file
+  await openMounts(page);
+}
+
 // What a stack's page says of its last update.
 export const progress = (page) => page.getByRole('group', { name: 'Last update' });
 
