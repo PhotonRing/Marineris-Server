@@ -37,12 +37,18 @@ func render(doc *yaml.Node, original []byte) ([]byte, error) {
 		return next, nil
 	}
 	out := []byte(keepLayout(string(original), string(base), string(next)))
-	// Lines put together must say the same: if they do not, the library's do.
-	var read, wanted yaml.Node
-	if yaml.Unmarshal(out, &read) != nil || yaml.Unmarshal(next, &wanted) != nil || !sameDocument(&read, &wanted) {
+	if !sayTheSame(out, next) { // lines were put together wrongly
 		return next, nil
 	}
 	return out, nil
+}
+
+// sayTheSame reports whether two files hold the same document, comments included;
+// where the comments are and how values are quoted do not count.
+func sayTheSame(a, b []byte) bool {
+	var x, y yaml.Node
+	return yaml.Unmarshal(a, &x) == nil && yaml.Unmarshal(b, &y) == nil &&
+		sameNodes(&x, &y) && slices.Equal(commentsOf(&x), commentsOf(&y))
 }
 
 func encodeYAML(n *yaml.Node) ([]byte, error) {
@@ -244,12 +250,6 @@ func opCodes(a, b []string) []difflib.OpCode {
 		out = append(out, difflib.OpCode{Tag: 'e', I1: len(a) - end, I2: len(a), J1: len(b) - end, J2: len(b)})
 	}
 	return out
-}
-
-// sameDocument reports whether two documents say the same, comments included;
-// where the comments are and how values are quoted do not count.
-func sameDocument(a, b *yaml.Node) bool {
-	return sameNodes(a, b) && slices.Equal(commentsOf(a), commentsOf(b))
 }
 
 func sameNodes(a, b *yaml.Node) bool {

@@ -297,9 +297,9 @@ func (m Mount) write(was *mountEntry) *yaml.Node {
 // changeLong writes in the long syntax what differs from the mount it had.
 func (m Mount) changeLong(node *yaml.Node, from Mount) {
 	set := func(key, value, old string) {
-		switch {
-		case value == old:
-		case value == "":
+		switch value {
+		case old:
+		case "":
 			mapDelete(node, key)
 		default:
 			text := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value}
