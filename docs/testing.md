@@ -69,8 +69,9 @@ names or ports. The CI runs them directly, on a fresh machine per job.
 
 - It gets a copy of the checkout, uncommitted changes included, so it serves every
   worktree. Logs and screenshots come back to the usual folders.
-- It may use half of the processors (`TEST_CPUS=8` for another number), and keeps its
-  images and caches between runs: about 10 GB.
+- It sees 4 processors, as on the CI's runners (`TEST_CPUS=8` for another number), so
+  that what is only slow there shows here too. It keeps its images and caches between
+  runs: about 10 GB.
 - `test/isolated/run.sh --stop` stops it, `--remove` deletes it with its volumes.
 - `DIRECT=1` before a script uses this computer's Docker instead. The demo
   (`deploy/demo/demo.sh`) always does.
@@ -254,6 +255,9 @@ To keep the answer on a pull request quick:
   in `scripts/ci-durations.txt`: update that file when a job lasts much longer than the
   others. A part `run.sh` cannot find fails the suite. A browser file runs whole in one
   job: split one that gets longer than the others.
+- The Go tests run in two jobs, `internal/api` apart; the browser tests in three, one for
+  the UI on a real binary and two for the demo. Go stops a package after 10 minutes: a
+  test that simulates days of measurements costs seconds there, so keep them short.
 - Multi-arch images are only built by the release. Both images cross-compile
   instead of compiling under arm64 emulation, which took over 30 minutes.
 - Merges to `main` start nothing but the housekeeping (and the release when
@@ -269,6 +273,10 @@ A high or critical CodeQL alert left open fails **CI result** (job
 Before pushing, `scripts/check.sh` catches most failures locally. When the change
 touches `web/`, `test/e2e/` or an answer of the API, run `scripts/check.sh --browser`:
 the browser tests at the same time as the rest, in little more than a minute.
+
+The CI's runners have 4 processors: a test that depends on speed or on chance often fails
+only there. `node scripts/repeat-changed-tests.mjs` repeats the tests a branch adds or
+changes (Go, demo, `web/`) on 4 processors, and the Go ones on a single one too.
 
 The tests of what Marineris deletes in Authelia's database use the tables of a
 real one, `internal/authelia/testdata/database-4.39.28.sql`: when Authelia is
