@@ -84,7 +84,6 @@ export function checkSMB(s, was) {
   const user = checkText(s.user);
   if (user) return refused('user', `the user ${user}`);
   if (!s.user && !guest && (!was || was.user)) return refused('user', 'the user is required');
-  // eslint-disable-next-line no-control-regex
   if (/[\x00-\x1f\x7f]/.test(s.password)) return refused('password', 'the password cannot contain a new line, nor another invisible character than a space');
   if (s.password.split(',').slice(1).some((x) => isFlag(x) || x.startsWith('addr='))) return refused('password', 'Docker takes a word that follows a comma of this password for an option, and the server would get another password: choose one without a comma');
   if (!s.password && !guest && !was) return refused('password', 'the password is required');
