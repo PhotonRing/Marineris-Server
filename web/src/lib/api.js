@@ -13,6 +13,7 @@ let unauthenticatedHandler = null;
 let signedOutHandler = null;
 let changedHandler = null;
 let slowHandler = null;
+let shareChangesHandler = null;
 
 export function setCsrf(token) {
   csrf = token || '';
@@ -30,6 +31,12 @@ export function onUnauthenticated(fn) {
 // load can lead to its portal.
 export function onSignedOut(fn) {
   signedOutHandler = fn;
+}
+
+// onShareChanges: asked before a deployment makes changed Network shares again: gets
+// { shares, services }, and whether it asked already about others; true confirms.
+export function onShareChanges(fn) {
+  shareChangesHandler = fn;
 }
 
 // onChanged: called after every successful change.
@@ -113,6 +120,9 @@ export async function api(method, path, body, { raw = false, retry = true, signI
     const err = new ApiError(status, data);
     if (err.code === 'reauth_required' && retry && stepUpHandler) {
       if (await stepUpHandler()) return api(method, path, body, { raw, retry: false, signIn });
+    }
+    if (err.code === 'share_changed' && shareChangesHandler && (await shareChangesHandler(err.details, !!body?.confirmed_shares))) {
+      return api(method, path, { ...body, confirmed_shares: err.details }, { raw, retry, signIn });
     }
     if (signIn || err.code !== SIGNED_OUT) signedOut(err);
     throw err;

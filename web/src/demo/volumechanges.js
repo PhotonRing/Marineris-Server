@@ -37,6 +37,48 @@ export function volumeChanges(volumes, stack, declared) {
   });
 }
 
+// The shares that a deployment, or the recreation of a service, makes again, and the
+// services of the file that use them: as internal/stacks/share_changes.go does. uses
+// lists the volumes of each service, by its name in the file.
+export function sharesToApply(changes, uses, service) {
+  const changed = changes.filter((c) => c.is).map((c) => c.name);
+  const users = (share) => Object.keys(uses).filter((s) => uses[s].includes(share));
+  if (!service) return { shares: changed, services: Object.keys(uses).filter((s) => uses[s].some((v) => changed.includes(v))) };
+  const services = new Set([service]);
+  const shares = new Set();
+  for (let size = -1; size !== shares.size;) {
+    size = shares.size;
+    for (const share of changed.filter((c) => users(c).some((s) => services.has(s)))) {
+      shares.add(share);
+      users(share).forEach((s) => services.add(s));
+    }
+  }
+  return { shares: changed.filter((c) => shares.has(c)), services: shares.size ? [...services] : [] };
+}
+
+// Why a share of a stack cannot be made again, '' when it can. others are the other
+// stacks: their name, the volumes they declare, and whether their file can be read.
+export function shareHeld(volumes, stack, declared, shares, others) {
+  for (const share of shares) {
+    const has = volumeOf(volumes, stack, declared.find((d) => d.key === share));
+    const user = others.find((o) => o.declared.some((d) => d.name === has.name));
+    const unread = others.find((o) => o.unread);
+    const why = user ? `the stack "${user.name}" uses it too` : unread ? `the file of the stack "${unread.name}" cannot be read, so it may use it` : '';
+    if (why) return `the change of the Network share "${share}" cannot be applied, and nothing was stopped: ${why}`;
+  }
+  return '';
+}
+
+// Makes shares again, as the file has them, under the names that Docker knows.
+export function recreateShares(volumes, stack, declared, shares, now) {
+  return shares.map((share) => {
+    const d = declared.find((x) => x.key === share);
+    const has = volumeOf(volumes, stack, d);
+    Object.assign(has, { driver: d.driver || 'local', options: d.options, created_at: now });
+    return has.name;
+  });
+}
+
 // The volumes that a deployment creates: the others stay as they are.
 export function missingVolumes(volumes, stack, declared, now) {
   return declared.filter((d) => !d.external && !volumeOf(volumes, stack, d))

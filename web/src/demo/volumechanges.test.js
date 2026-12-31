@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { volumesOf } from './policy.js';
-import { listed, missingVolumes, renameVolumes, volumeChanges } from './volumechanges.js';
+import { listed, missingVolumes, recreateShares, renameVolumes, shareHeld, sharesToApply, volumeChanges } from './volumechanges.js';
 
 const file = (volumes) => volumesOf({ name: 's', compose: `services:\n  a:\n    image: x\nvolumes:\n${volumes}`, env: 'NAS=nas' });
 const nfs = (o) => file(`  v:\n    driver_opts:\n      type: nfs\n      o: "${o}"\n      device: ":/films"\n`);
@@ -30,4 +30,21 @@ test('a deployment creates what is missing, and a rename changes no volume', () 
   assert.deepEqual(missingVolumes(volumes, 't', after, ''), []);
   assert.deepEqual(volumeChanges(volumes, 't', after), [{ name: 'v', is: '', wants: '' }]);
   assert.deepEqual(Object.keys(listed(volumes)[0]).sort(), ['created_at', 'driver', 'mountpoint', 'name', 'stack', 'system']);
+});
+
+test('the changed shares are made again, as on the server', () => {
+  const uses = { a: ['one'], b: ['one', 'two'], c: ['two', 'data'], d: ['three'] };
+  const changed = [{ name: 'data', is: '' }, { name: 'one', is: 'NFS' }, { name: 'three', is: 'SMB' }, { name: 'two', is: 'NFS' }];
+  assert.deepEqual(sharesToApply(changed, uses, ''), { shares: ['one', 'three', 'two'], services: ['a', 'b', 'c', 'd'] });
+  assert.deepEqual(sharesToApply(changed, uses, 'a'), { shares: ['one', 'two'], services: ['a', 'b', 'c'] });
+  assert.deepEqual(sharesToApply(changed, uses, 'd'), { shares: ['three'], services: ['d'] });
+  assert.deepEqual(sharesToApply(changed.slice(0, 1), uses, 'c'), { shares: [], services: [] });
+
+  const volumes = deployed(nfs('addr=old'));
+  const after = nfs('addr=new');
+  assert.equal(shareHeld(volumes, 's', after, ['v'], [{ name: 'o', declared: [], unread: false }]), '');
+  assert.match(shareHeld(volumes, 's', after, ['v'], [{ name: 'x', declared: [], unread: true }, { name: 'o', declared: [{ name: 's_v' }] }]), /the stack "o" uses it too/);
+  assert.match(shareHeld(volumes, 's', after, ['v'], [{ name: 'x', declared: [], unread: true }]), /the file of the stack "x" cannot be read/);
+  assert.deepEqual(recreateShares(volumes, 's', after, ['v'], 'now'), ['s_v']);
+  assert.deepEqual(volumeChanges(volumes, 's', after), []);
 });

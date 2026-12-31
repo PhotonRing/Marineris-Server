@@ -37,7 +37,7 @@
   import { memoryProblem } from '../lib/memory.js';
   import { mountError, mountRows, mountToSend } from '../lib/mounts.js';
   import { shareError, shareRows, sharesToSend } from '../lib/shares.js';
-  import { describeVolumeChange, volumeChangesMark } from '../lib/volumechanges.js';
+  import { describeVolumeChange, shareKept, volumeChangesMark } from '../lib/volumechanges.js';
   import PolicyFindings from '../components/PolicyFindings.svelte';
   import AcceptDialog from '../components/AcceptDialog.svelte';
   import UpdateProblem from '../components/UpdateProblem.svelte';
@@ -317,6 +317,10 @@
   async function failed(err) {
     if (['stack_changed', 'stack_locked', 'stack_unsafe'].includes(err.code)) await loadStack().catch(() => {});
     if (err.code === 'update_running') await loadSummary();
+    if (err.code === 'share_changed') {
+      toast(shareKept);
+      return loadSummary();
+    }
     if (err.code !== 'stack_changed') toast(describe(err), 'error');
     else toast(outdated ? changedUnderText : changed, 'error');
   }
@@ -462,12 +466,14 @@
       }
       show(stored);
       if (stored.policy === 'waiting') toast(`${service} saved: the stack waits for the Owner`);
+      else if (stored.shares_changed) toast(`${service} saved`);
       else toast(stored.deployed ? `${service} saved and recreated` : `${service} saved — recreate it to apply`);
     });
     if (stored && selected === service) resetForm();
-    if (stored?.policy === 'waiting' && deploy && isOwner) {
-      askAccept(() => run('recreate', () => post(`${base}/services/${encodeURIComponent(service)}/recreate`), `${service} recreated`));
-    }
+    const recreate = () => run('recreate', () => post(`${base}/services/${encodeURIComponent(service)}/recreate`), `${service} recreated`);
+    if (stored?.policy === 'waiting' && deploy && isOwner) askAccept(recreate);
+    // It asks first, or says why the share cannot be changed.
+    if (stored?.shares_changed) await recreate();
   }
 
   async function runCheck() {
@@ -496,7 +502,7 @@
       if (deploy && waiting && isOwner) askAccept(() => stackAction('deploy', `Stack ${name} deployed`));
     } catch (err) {
       await failed(err);
-      await runCheck();
+      if (err.code !== 'share_changed') await runCheck();
     } finally {
       busy = '';
     }
