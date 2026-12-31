@@ -10,8 +10,8 @@ const MINUTE = 60_000;
 
 // The backend of the demo. turn reads a view for some ms, the clock going on by step,
 // and gives its events.
-async function demo(t) {
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW });
+async function demo(t, now = NOW) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
   const vite = await createServer({
     root: new URL('../..', import.meta.url).pathname,
     server: { middlewareMode: true, watch: null, ws: false },
@@ -54,6 +54,18 @@ const marksOf = (events) => events.filter((e) => e.event === 'marker').map(({ da
 const skipped = (events) => events.filter((e) => e.event === 'skipped').map((e) => e.data.lines);
 const films = (lines) => lines.flatMap(({ text }) => /Film (\d+),/.exec(text)?.[1] ?? []).map(Number);
 const follow = (numbers) => numbers.every((n, i) => !i || n === numbers[i - 1] + 1);
+
+// 100 ms before each of them writes.
+for (const past of [14_900, 29_900]) {
+  test(`two containers that write in turn both show, ${past} ms past the minute`, async (t) => {
+    const { turn } = await demo(t, NOW + past);
+    const lines = linesOf(await turn('/api/stacks/devices/services/probe', { ms: 200 }));
+    assert.deepEqual([...new Set(lines.map((l) => l.container))].sort(), ['devices-probe-1', 'devices-probe-2']);
+    for (const { container, at } of lines) {
+      assert.equal((new Date(at).getTime() / 1000) % 30, container.endsWith('1') ? 15 : 0, `${container} at ${at}`);
+    }
+  });
+}
 
 test('no app begins its lines with its own name', async (t) => {
   const { turn } = await demo(t);

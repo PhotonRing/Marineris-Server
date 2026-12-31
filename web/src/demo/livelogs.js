@@ -183,7 +183,8 @@ export function logsOf(db, unreadable) {
   // Those of a page that was hidden for long: only the newest lines are made.
   function catchUp(log, now) {
     if (!Number.isFinite(log.next)) return;
-    const gap = gapOf(log, log.next);
+    // The first gap can be a part of one only: until a fixed time of the clock.
+    const gap = gapOf(log, log.next + gapOf(log, log.next));
     const steps = Math.floor((now - log.next) / gap - KEPT / (log.script.atOnce ?? 1));
     if (steps <= 0) return;
     log.next += steps * gap;
