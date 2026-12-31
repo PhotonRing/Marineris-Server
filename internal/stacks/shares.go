@@ -222,7 +222,34 @@ func MaskText(text string, volumes ...map[string]string) string {
 			text = strings.ReplaceAll(text, value, passwordMask)
 		}
 	}
-	return anyPassword.ReplaceAllString(text, "${1}="+passwordMask)
+	text = anyPassword.ReplaceAllString(text, "${1}="+passwordMask)
+	return afterMask.ReplaceAllStringFunc(text, maskRest)
+}
+
+// afterMask finds a password already masked with the rest of its line, when it may
+// go on there: Docker's mask stops at a comma, and anyPassword at a space.
+var afterMask = regexp.MustCompile(`(?i)\b(?:` + strings.Join(passwordNames, "|") + `)=` + regexp.QuoteMeta(passwordMask) + `[,: \t][^\n]*`)
+
+// maskRest masks what follows a masked password on its line, up to an option of SMB.
+// Without one, it goes on to the last ": ", which the reason of an error follows.
+func maskRest(line string) string {
+	at := strings.Index(line, passwordMask) + len(passwordMask)
+	masked, options := line[:at], strings.Split(line[at:], ",")
+	// The first one is empty, or the end of the part that was masked.
+	_, flags, end := restOfPassword(options, 1, nil)
+	reason := ""
+	if end == len(options) {
+		last := &options[end-1]
+		if i := strings.LastIndex(*last, ": "); i >= 0 {
+			*last, reason = (*last)[:i], (*last)[i:]
+		}
+		_, flags, end = restOfPassword(options, 1, nil) // the last one can be an option without a value
+	}
+	rest := afterMask.ReplaceAllStringFunc(strings.Join(options[end:], ","), maskRest)
+	if rest != "" {
+		flags = append(flags, rest)
+	}
+	return strings.Join(append([]string{masked}, flags...), ",") + reason
 }
 
 // spellings returns values as they are and as Go quotes them, without the empty
