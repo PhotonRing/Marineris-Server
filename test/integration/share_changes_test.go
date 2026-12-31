@@ -65,7 +65,7 @@ volumes:
 		return code, raw
 	}
 
-	// First with a port where nothing listens: the app cannot start.
+	// First with an address where nothing listens: the app cannot start.
 	a.must("POST", "/api/stacks", compose(share("127.0.0.1", "/films"), "{}"))
 	t.Cleanup(func() { a.must("DELETE", "/api/stacks/"+stack+"?volumes=true", nil) })
 	if code, _, raw := a.do("POST", "/api/stacks/"+stack+"/deploy", nil); code == 200 {

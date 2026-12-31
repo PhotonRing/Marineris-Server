@@ -190,6 +190,10 @@ One line per behaviour: a new test adds its own line, next to its subject.
   (NFS-Ganesha, `test/integration/nfs`): an app reads and writes with version 4 and with
   version 3, cannot write in a read-only share, and sees one folder of a share; a second
   service uses the same share.
+- A changed Network share applied once confirmed: a wrong address corrected, then the app
+  reads; another folder, by recreating one service, with the other one that uses it. The
+  volumes without a name, an ordinary volume and the files on the server stay, and a share
+  that another stack uses is refused.
 - Services that share the network or the processes of another, when that one alone is
   recreated, changed by "Apply changes", restarted, or stopped then started: they reach
   it again, keep their image and their volume without a name, and one that was stopped
