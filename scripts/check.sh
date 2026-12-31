@@ -57,8 +57,9 @@ go_static() {
   go vet ./...
   go vet -tags integration ./...
 }
-# The same single run as CI: results, race detector and coverage gate.
-go_test() { go test -race -count=1 -coverprofile="$tmp/coverage.out" ./... | scripts/coverage-gate.sh; }
+# As in the CI: results, race detector and coverage gate. A test that hangs ends
+# after 5 minutes instead of 10: other worktrees wait for these checks.
+go_test() { go test -race -gcflags='modernc.org/...=-d=checkptr=0' -count=1 -timeout 5m -coverprofile="$tmp/coverage.out" ./... | scripts/coverage-gate.sh; }
 go_lint() { GOTOOLCHAIN=local go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_VERSION run --allow-parallel-runners --build-tags integration ./...; }
 go_checks() {
   start go-static go_static

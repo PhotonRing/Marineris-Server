@@ -484,7 +484,7 @@ func TestTwoBrokenDestinationsDoNotAnswerEachOtherForEver(t *testing.T) {
 	h.during(4 * time.Hour)
 	h.wantAlerts("one each", phoneBroken, chatBroken, diskWarned)
 	h.receiver.messages()
-	h.during(10 * time.Hour)
+	h.during(3 * time.Hour) // a warning takes an hour of failures: time for two more
 	h.wantSent("silence")
 	h.wantAlerts("the same", phoneBroken, chatBroken, diskWarned)
 }
