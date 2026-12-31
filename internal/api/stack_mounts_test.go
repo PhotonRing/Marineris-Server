@@ -59,7 +59,7 @@ func TestSavingAMountLeavesTheRestOfTheFile(t *testing.T) {
 		}
 		seen = append(seen, m["type"].(string)+" "+m["target"].(string)+" "+editable)
 	}
-	if got := strings.Join(seen, ", "); got != "volume /config edited, bind /films kept, volume /plugins kept, tmpfs /transcode kept" {
+	if got := strings.Join(seen, ", "); got != "volume /config edited, bind /films kept, volume /plugins kept, tmpfs /transcode edited" {
 		t.Fatalf("mounts: %s", got)
 	}
 

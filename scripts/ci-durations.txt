@@ -12,6 +12,7 @@ stack-update-cleaning 24
 old-compose-file 41
 other-disks 6
 unnamed-volumes 5
+memory-folders 3
 routes-follow-rename 7
 crowdsec-command-line-bans 129
 crowdsec-api-bans 60

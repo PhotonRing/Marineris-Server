@@ -73,7 +73,6 @@ func TestEveryMountIsRead(t *testing.T) {
 		"{type: bind, source: ./d, target: /data, read_only: '${RO}'}": kept(bind("./d", "/data"), "{type: bind, source: ./d, target: /data, read_only: '${RO}'}"),
 		"{type: volume, source: data, target: /data, x-note: hi}":      kept(volume("data", "/data"), "{type: volume, source: data, target: /data, x-note: hi}"),
 		"{type: volume, target: /data, read_only: true}":               kept(readOnly(volume("", "/data")), "{type: volume, target: /data, read_only: true}"),
-		"{type: tmpfs, target: /tmp, tmpfs: {size: 64m}}":              kept(Mount{Type: "tmpfs", Target: "/tmp"}, "{type: tmpfs, target: /tmp, tmpfs: {size: 64m}}"),
 		"{type: image, source: alpine, target: /alpine}":               kept(Mount{Type: "other", Source: "alpine", Target: "/alpine"}, "{type: image, source: alpine, target: /alpine}"),
 		"{source: data, target: /data}":                                kept(Mount{Type: "other", Source: "data", Target: "/data"}, "{source: data, target: /data}"),
 	} {
@@ -248,7 +247,6 @@ func TestMountsRefused(t *testing.T) {
 	}{
 		"an unknown one changed":  {at(1, func(m *Mount) { m.Target = "/b" }), "mounts.1"},
 		"said to be editable":     {at(1, func(m *Mount) { m.Editable, m.Text, m.ReadOnly = true, "", true }), "mounts.1"},
-		"of the tmpfs key":        {at(2, func(m *Mount) { m.Target = "/b" }), "mounts.2"},
 		"one the file has not":    {at(0, func(m *Mount) { m.ID = "volumes/9" }), "mounts.0"},
 		"the same twice":          {at(1, func(m *Mount) { m.ID = "volumes/0" }), "mounts.1"},
 		"relative target":         {at(0, func(m *Mount) { m.Target = "data" }), "mounts.0.target"},
