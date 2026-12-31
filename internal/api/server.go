@@ -122,6 +122,8 @@ type StacksAPI interface {
 	BindRoots() []string
 	// Survey asks Docker once to check any number of stacks.
 	Survey(ctx context.Context, containers []docker.Container) *stacks.Survey
+	// DeclaredVolumes compares the volumes of a file with those Docker has.
+	DeclaredVolumes(ctx context.Context, name string, composeYAML, env []byte) ([]stacks.DeclaredVolume, error)
 	// CheckName tells the names that are Marineris's own.
 	CheckName(ctx context.Context, name string) error
 	// SetLocked gives the source of the stacks only the Owner changes;

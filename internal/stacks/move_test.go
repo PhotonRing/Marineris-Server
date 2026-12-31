@@ -25,6 +25,7 @@ type testEngine struct {
 	containers map[string]*engineContainer  // by ID
 	volumes    map[string]bool              // those without a name
 	named      map[string]map[string]string // labels of the others
+	options    map[string]map[string]string // and their driver options
 	// refuses fails a request with an error.
 	refuses func(method, path string) bool
 	// asked is when the last request came.
@@ -44,7 +45,7 @@ var engineImage = map[string]any{"Id": "sha256:1", "Os": "linux", "Architecture"
 
 func newTestEngine(t *testing.T) (*testEngine, *Manager) {
 	t.Helper()
-	e := &testEngine{containers: map[string]*engineContainer{}, volumes: map[string]bool{}, named: map[string]map[string]string{}}
+	e := &testEngine{containers: map[string]*engineContainer{}, volumes: map[string]bool{}, named: map[string]map[string]string{}, options: map[string]map[string]string{}}
 	srv := httptest.NewServer(e)
 	t.Cleanup(srv.Close)
 	return e, NewManager(filepath.Join(t.TempDir(), "stacks"), "tcp://"+strings.TrimPrefix(srv.URL, "http://"), nil, nil, installation(t, "marineris", "marineris-apps"), "marineris-apps")
@@ -119,12 +120,13 @@ func (e *testEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(http.StatusNoContent, nil)
 	case path == "volumes/create":
 		var asked struct {
-			Name   string
-			Labels map[string]string
+			Name       string
+			Labels     map[string]string
+			DriverOpts map[string]string
 		}
 		_ = json.NewDecoder(r.Body).Decode(&asked)
 		if _, found := e.named[asked.Name]; !found {
-			e.named[asked.Name] = asked.Labels
+			e.named[asked.Name], e.options[asked.Name] = asked.Labels, asked.DriverOpts
 		}
 		answer(http.StatusCreated, volumeAnswer(asked.Name, e.named[asked.Name]))
 	case path == "volumes":

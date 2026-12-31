@@ -14,6 +14,7 @@ import { overrides } from './override.js';
 import { parseYaml } from './yaml.js';
 import { parseServices, editService, topVolumes } from './compose.js';
 import { sharesOf } from './shares.js';
+import { listed, missingVolumes, renameVolumes, volumeChanges } from './volumechanges.js';
 import { checkStack, imagesOf, isReadable, lockedVolumes, volumesOf } from './policy.js';
 import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from './acceptance.js';
 import { askRegistry, checkState, imageToRun, isPinned, refusedSchedule, scheduleText } from './updatecheck.js';
@@ -679,7 +680,7 @@ function stackServices(s) {
   let state = containersState(services.flatMap((v) => v.containers));
   if ((state === 'running' || state === 'starting') && services.some((v) => !v.containers.length)) state = 'partial';
   const available = services.some((v) => v.update_check?.state === 'update_available');
-  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), shares: sharesOf(s.compose, defs), bind_roots: BIND_ROOTS, pending_changes: pendingChanges(s), update: s.update || null, automatic_failure: s.automatic_failure || null, ...alerts.mark(s.name), automatic_skipped: automaticSkipped(s, services), update_available: available, last_check: { ...db.lastCheck }, may_choose_automatic: !unsafe || !!db.session?.rights?.owner };
+  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), shares: sharesOf(s.compose, defs), volume_changes: volumeChanges(db.volumes, s.name, volumesOf(s)), bind_roots: BIND_ROOTS, pending_changes: pendingChanges(s), update: s.update || null, automatic_failure: s.automatic_failure || null, ...alerts.mark(s.name), automatic_skipped: automaticSkipped(s, services), update_available: available, last_check: { ...db.lastCheck }, may_choose_automatic: !unsafe || !!db.session?.rights?.owner };
 }
 
 // The name of Marineris's own Compose project: same rule and message as
@@ -817,6 +818,7 @@ const logs = logsOf(db, unreadable);
 // afterwards. replaced: their logs already say so.
 function converge(s, only, { applied = true, pull = false, replaced = false } = {}) {
   const defs = parseServices(s.compose);
+  db.volumes.push(...missingVolumes(db.volumes, s.name, volumesOf(s), iso()));
   db.containers = db.containers.filter((c) => c.stack !== s.name || defs.some((d) => d.name === c.service));
   for (const d of defs) {
     if (only && !only.includes(d.name)) continue;
@@ -1257,7 +1259,7 @@ const routes = [
       }
     }
     for (const [k, v] of [...db.serviceIcons]) if (k.startsWith(`${from}/`)) { db.serviceIcons.delete(k); db.serviceIcons.set(to + k.slice(from.length), v); }
-    for (const v of db.volumes) if (v.stack === from) v.stack = to;
+    renameVolumes(db.volumes, from, to);
     history.rename(from, to);
     alerting.move(from, to);
     alerts.move(from, to);
@@ -1407,7 +1409,7 @@ const routes = [
     return ok({ ok: true });
   }],
 
-  ['GET', '/api/volumes', () => ok(db.volumes)],
+  ['GET', '/api/volumes', () => ok(listed(db.volumes))],
   ['DELETE', '/api/volumes/{name}', (p) => {
     const v = db.volumes.find((x) => x.name === p.name);
     if (!v) return notFound();

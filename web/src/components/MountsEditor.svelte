@@ -10,9 +10,11 @@
   import { MOUNT_TYPES, newMount } from '../lib/mounts.js';
   import MountShare from './MountShare.svelte';
   import MountParts from './MountParts.svelte';
+  import { describeVolumeChange } from '../lib/volumechanges.js';
   // error: what the server refused (mountError).
   // shares: the Network shares of the stack; service: the one with these mounts.
-  let { shares = $bindable([]), service = '', mounts = $bindable([]), error = $bindable(null), declared = [], dockerVolumes = [], bindRoots = [], disabled = false } = $props();
+  // volumeChanges: the volumes that Docker has otherwise than the file says.
+  let { volumeChanges = [], shares = $bindable([]), service = '', mounts = $bindable([]), error = $bindable(null), declared = [], dockerVolumes = [], bindRoots = [], disabled = false } = $props();
   const rootsId = `roots-${Math.random().toString(36).slice(2)}`;
 
   // The volume picker's value: declared:<name>, docker:<name>, new or anonymous.
@@ -48,6 +50,7 @@
   $effect(() => {
     if (error) document.getElementById(`mount-${error.row}-${error.field || 'remove'}`)?.focus();
   });
+  const changeOf = (m) => (m.type === 'volume' && !m.newVolume && !m.external ? volumeChanges.find((c) => c.name === m.source) : undefined);
   let others = $derived(dockerVolumes.filter((v) => !declared.includes(v)));
 </script>
 
@@ -56,6 +59,7 @@
     <div class="mount-row mount-head muted small" aria-hidden="true"><span>Type</span><span>Source</span><span>Path in the container</span><span>Read-only</span><span></span></div>
   {/if}
   {#each mounts as m, i (i)}
+    {@const change = changeOf(m)}
     <div class="mount-row" role="group" aria-label={`Mount ${i + 1}`} aria-describedby={m.editable ? undefined : `mount-${i}-note`}>
       {#if m.editable}
         <select {...about(i, 'type')} value={m.type} onchange={(e) => setType(m, e.currentTarget.value)} aria-label={`Mount ${i + 1} type`} {disabled}>
@@ -102,6 +106,7 @@
         <div class="mount-note small muted" id={`mount-${i}-note`}><code>{m.text}</code> Edit it in compose.yaml: this page does not know all of it.</div>
       {/if}
       <MountShare bind:m={mounts[i]} row={i} bind:shares {service} about={(field, help) => about(i, field, help)} wrong={error?.row === i ? error.field : ''} {disabled} />
+      {#if change}<div class="mount-note alert warning">{describeVolumeChange(change)}</div>{/if}
       {#if m.type === 'tmpfs' && m.editable}
         <MemoryOptions bind:mount={mounts[i]} name={`Mount ${i + 1}`} attributes={about(i, 'mode', `mount-${i}-memory-mode`)} helpId={`mount-${i}-memory`} {disabled} />
       {/if}
