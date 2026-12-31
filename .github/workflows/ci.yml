@@ -212,7 +212,8 @@ jobs:
   codeql:
     name: CodeQL
     needs: changes
-    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true'
+    # e2e too: the code of the browser tests is analysed with the rest.
+    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true' || needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
