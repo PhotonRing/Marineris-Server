@@ -311,7 +311,7 @@ func (l optionList) set(option string, names ...string) optionList {
 
 // setText writes a value among driver options, quoted as it was.
 func setText(m *yaml.Node, key, value string) {
-	style := yaml.Style(yaml.DoubleQuotedStyle)
+	style := yaml.DoubleQuotedStyle
 	if was := mapGet(m, key); was != nil {
 		if was.Value == value {
 			return
