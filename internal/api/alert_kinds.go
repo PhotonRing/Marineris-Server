@@ -207,6 +207,8 @@ func sayServiceAlert(a store.Alert) string {
 		return service + " restarts in a loop. It last ended with " + code + "."
 	case a.Type == services.Unhealthy:
 		return service + " runs, but its health check fails."
+	case a.Figures.Share != "":
+		return fmt.Sprintf("%s could not start: the Network share %q could not be mounted.", service, a.Figures.Share)
 	case a.Figures.Unseen:
 		return service + " no longer runs. It ended with " + code + " while Marineris was not watching: nobody saw why."
 	}
@@ -244,8 +246,11 @@ func whyBroken(a store.Alert) string {
 	return sayFailure(a.Subject, alerts.Failure{Status: a.Figures.Status, Why: a.Figures.Reason})
 }
 
-// exitValue is how a container ended.
+// exitValue is how a container ended, or why it did not start.
 func exitValue(f store.AlertFigures) string {
+	if f.Share != "" {
+		return fmt.Sprintf("Network share %q not mounted", f.Share)
+	}
 	if f.Unseen {
 		return exitCode(f) + ", nobody saw why"
 	}

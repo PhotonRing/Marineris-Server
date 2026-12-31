@@ -337,7 +337,15 @@ What was last seen of each container that ran (running, stopped on request, ende
 in the main database, by the container's ID, and written as soon as an event changes it:
 Marineris may be the next to stop. A container that ran and no longer does, without an event
 that tells how it ended, is inspected after two minutes for its exit code. One that was never
-seen running is left alone.
+seen running is left alone, unless a Network share kept it from starting.
+
+No event tells of a start that fails: Docker only keeps its error with the container
+(`State.Error`). Each container that does not run is therefore inspected when it is first seen
+so, then every minute. When the error is that of a Network share (`stacks.ShareNotMounted`), the
+Alert "Service stopped" keeps the name of the volume, never the text. Docker answers no
+inspection of a container while it mounts its volumes: all are asked at the same time, for three
+seconds in all, so that one holds up no other, and nothing is told of that one for up to four
+minutes, until the reason is known.
 
 The Suggestions of the Status dashboard are worked out when the page asks
 (`internal/api/notices.go`), and are not kept.
