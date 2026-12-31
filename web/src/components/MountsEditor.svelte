@@ -68,7 +68,7 @@
           <option value="tmpfs">Memory</option>
         </select>
         {#if m.type === 'volume'}
-          <div class="row nowrap">
+          <div class="mount-volume">
             <select {...about(i, m.newVolume ? 'volume' : 'source')} value={pickValue(m)} onchange={(e) => pick(m, e.currentTarget.value)} aria-label={`Mount ${i + 1} volume`} {disabled}>
               {#if declared.length}
                 <optgroup label="This stack">

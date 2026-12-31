@@ -869,6 +869,9 @@ function converge(s, only, { applied = true, pull = false, replaced = false } = 
   if (applied || !s.deployed_at) s.deployed_at = iso();
 }
 
+// The order of the lists of the server.
+const byName = (a, b) => (a.name < b.name ? -1 : 1);
+
 function stopNow(c) {
   turned(c, 'stop');
   c.status = 'Exited (0) less than a second ago';
@@ -1265,7 +1268,7 @@ const routes = [
     return ok({ ok: true });
   }],
 
-  ['GET', '/api/stacks', () => ok(db.stacks.map(stackView).sort((a, b) => (a.name < b.name ? -1 : 1)))],
+  ['GET', '/api/stacks', () => ok(db.stacks.map(stackView).sort(byName))],
   ['POST', '/api/stacks/check', (p, b) => {
     return ok(stackReview(b, db.stacks.find((s) => s.name === b.name)?.acceptances));
   }],
@@ -1491,7 +1494,7 @@ const routes = [
     return ok({ ok: true });
   }],
 
-  ['GET', '/api/volumes', () => ok(listed(db.volumes))],
+  ['GET', '/api/volumes', () => ok(listed(db.volumes).sort(byName))],
   ['DELETE', '/api/volumes/{name}', (p) => {
     const v = db.volumes.find((x) => x.name === p.name);
     if (!v) return notFound();
@@ -1503,7 +1506,7 @@ const routes = [
     audit('volume.remove', v.name);
     return ok({ ok: true });
   }],
-  ['GET', '/api/networks', () => ok(db.networks)],
+  ['GET', '/api/networks', () => ok(db.networks.toSorted(byName))],
 
   ['GET', '/api/config/summary', () => ok(configSummary())],
   ['GET', '/api/config/authelia/settings', () => ok({ settings: db.authelia, limits: AUTHELIA_LIMITS })],
