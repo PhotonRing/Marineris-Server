@@ -1337,8 +1337,10 @@ tr.muted td {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.2rem 0.8rem;
+  margin-bottom: 0.5rem;
 }
 .mount-folder {
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: 0.5rem;
