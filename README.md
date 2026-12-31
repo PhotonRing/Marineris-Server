@@ -10,7 +10,7 @@
   with 2FA and passkeys, and a shield — all managed from one UI, secure by default.
 </p>
 
-> **Status: Phase 2 (pre-release).** Containers, stacks, routes, multi-domain
+> **Status: Phase 2 finished (pre-release).** Containers, stacks, routes, multi-domain
 > certificates with DNS profiles, first-run setup, authentication and, since
 > 0.2.0, **users and groups** (invites and reset links without e-mail) and,
 > since 0.2.2, **per-route access** by user and group, since 0.2.3, **Proxy &
@@ -18,8 +18,9 @@
 > since 0.2.6, **the CrowdSec page** (Bans, Detections, Trusted addresses),
 > since 0.2.7, **the Hub for people who are not signed in**, since 0.2.8,
 > **updates of your apps**, since 0.2.9, **measurements and the Status
-> dashboard**, since 0.2.10, **Alerts** by e-mail and webhook and, since 0.2.11,
-> **live logs** are implemented. Backups, web terminal, marketplace and disk
+> dashboard**, since 0.2.10, **Alerts** by e-mail and webhook, since
+> 0.2.11, **live logs** and, since 0.2.12, **the folders of your NAS** and other
+> mount options are implemented. Backups, web terminal, marketplace and disk
 > manager come next (see [Roadmap](#roadmap)).
 
 <p align="center">
@@ -60,8 +61,8 @@
   server](docs/install.md#6-access-to-docker).
   Each stack has its own page: the status and icon of every service; start,
   stop, restart, recreate or update one service or the whole stack; tabs to
-  read a service's logs and edit its image, environment, mounts, networks, ports and labels (with suggestions for the Marineris
-  labels), all written back to `compose.yaml` and checked against the policy;
+  read a service's logs and edit its image, environment, mounts, networks,
+  ports and labels (with suggestions for the Marineris labels), all written back to `compose.yaml` and checked against the policy;
   or edit the whole file. Stacks can be renamed, keeping their data. Icons are picked automatically from the image name
   ([dashboard-icons](https://github.com/homarr-labs/dashboard-icons)), or set
   with an `io.marineris.icon` label or from the UI; the stack takes the icon
@@ -212,7 +213,7 @@ Full guide: [docs/install.md](docs/install.md).
 | Phase | Scope |
 |---|---|
 | 1 ✅ | Repository, CI, compose stack, first-run setup, containers/stacks (stack page with per-service status, actions, editing of mounts, labels and more, icons), routes (public, 2FA or admins only), multi-domain certificates with DNS profiles, passkeys, branding from the UI, Proxy & SSO overview |
-| 2 | In this order: **users and groups** ✅ 0.2.0 (an Owner, administrators, invites and reset links that work without e-mail, users who only see the hub and their account); **per-route access** ✅ 0.2.2 by user and group (Restricted routes with an Allow-list of Users and Groups); **Proxy & SSO editing** ✅ 0.2.3 for the Owner and the administrators they delegate it to: Authelia settings from the UI (session lifetimes, login ban, password policy, optional e-mail notifier) and raw Caddy/Authelia edits kept across regenerations (validated overrides); **OIDC clients** ✅ 0.2.5 (apps sign their users in through Marineris, with presets, Restricted or open to any User); **CrowdSec UI** ✅ 0.2.6 (Bans, Detections, Trusted addresses, sharing); **Hub for Visitors** ✅ 0.2.7 (people who are not signed in see the public apps you choose, off by default); **stack updates** ✅ 0.2.8 (a daily check, an Update button for one service or the whole stack, the previous image back when the new one does not start properly, Automatic updates for the services you choose, news of Marineris's own versions); **measurements and the Status dashboard** ✅ 0.2.9 (90 days of graphs of the server and of every service, collected by Marineris itself, the services using the most, problems apart from advice); **Alerts** ✅ 0.2.10 about stopped services, full disks and late certificates, in the UI, by e-mail or by webhook (ntfy, Gotify, Discord), and a Heartbeat for the server itself; **live logs** ✅ 0.2.11 (one container, a service or a whole stack merged by time, with a filter, colours and a download); mount options beyond read-only (tmpfs, bind propagation, volume sub-paths, NFS/SMB volumes) |
+| 2 ✅ | In this order: **users and groups** ✅ 0.2.0 (an Owner, administrators, invites and reset links that work without e-mail, users who only see the hub and their account); **per-route access** ✅ 0.2.2 by user and group (Restricted routes with an Allow-list of Users and Groups); **Proxy & SSO editing** ✅ 0.2.3 for the Owner and the administrators they delegate it to: Authelia settings from the UI (session lifetimes, login ban, password policy, optional e-mail notifier) and raw Caddy/Authelia edits kept across regenerations (validated overrides); **OIDC clients** ✅ 0.2.5 (apps sign their users in through Marineris, with presets, Restricted or open to any User); **CrowdSec UI** ✅ 0.2.6 (Bans, Detections, Trusted addresses, sharing); **Hub for Visitors** ✅ 0.2.7 (people who are not signed in see the public apps you choose, off by default); **stack updates** ✅ 0.2.8 (a daily check, an Update button for one service or the whole stack, the previous image back when the new one does not start properly, Automatic updates for the services you choose, news of Marineris's own versions); **measurements and the Status dashboard** ✅ 0.2.9 (90 days of graphs of the server and of every service, collected by Marineris itself, the services using the most, problems apart from advice); **Alerts** ✅ 0.2.10 about stopped services, full disks and late certificates, in the UI, by e-mail or by webhook (ntfy, Gotify, Discord), and a Heartbeat for the server itself; **live logs** ✅ 0.2.11 (one container, a service or a whole stack merged by time, with a filter, colours and a download); **mount options** ✅ 0.2.12 (Network shares over NFS and SMB, folders in memory, disks mounted later, sub-folders of volumes) |
 | 3 | Backups (restic); **web terminal** inside containers (the stack page's Terminal tab: needs Docker `exec` through the socket proxy, with audit and step-up); stacks built from a Git repository or Dockerfile ("rebuild"); marketplace (Cosmos-compatible catalogs, compose templates, app icons); hub bookmarks to external sites |
 | 4 | Disk manager: SMART, mdadm RAID (incl. RAID10), privileged helper with a fixed command set |
 | After 1.0.0 | First: a **Test button for network shares** (NFS, SMB), which tries the share before the stack is saved, so that a typing mistake does not stop an app that works |

@@ -18,6 +18,64 @@ the list of commits and the image digests — then deletes merged branches.
 
 ## [Unreleased]
 
+## [0.2.12] - 2026-12-31
+
+Your apps can now use **the folders of your NAS**, through NFS or SMB, from a form: you mount
+nothing on the server. The Mounts tab also reads every mount of a file, and gains folders in
+memory, sub-folders of volumes and disks plugged in later. Read the guide:
+[Storage of your stacks](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/storage.md). This ends Phase 2.
+
+**Upgrading from 0.2.11: changing the image tags is enough.** `compose.yml` did not change.
+
+1. In `deploy/.env`, set `MARINERIS_IMAGE` and `MARINERIS_CADDY_IMAGE` to the `0.2.12`
+   tags.
+2. In `deploy`, run `sudo docker compose pull && sudo docker compose up -d` (details in the
+   [upgrade runbook](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/runbooks/upgrade.md)).
+
+If you come from a version older than 0.2.11, read its section first: Docker Engine 28 or
+newer is required.
+
+On start, Marineris and Caddy are created again: your sites are unreachable for a moment.
+Nobody is signed out, and your stacks are not touched.
+
+### Added
+
+- **Network shares**: "New volume…" offers an NFS or an SMB share. Several services of a stack
+  can use it, and "Edit" opens it again to correct its address or its account. A share you
+  wrote by hand opens in the same form when its options are known.
+- **The password of an SMB share** goes to the stack's `.env`, encrypted at rest. The form never
+  shows it again: it only replaces it. No finding, log, audit line, error or Alert shows it.
+  Docker keeps it readable on the server:
+  [use an account for this only](https://github.com/PhotonRing/Marineris-Server/blob/main/docs/storage.md#where-the-password-can-be-read).
+- **A changed share is applied when you deploy**, after a question that names the services that
+  stop for a moment. You can cancel and apply it later. It is refused when another stack uses
+  the share.
+- **A folder in memory**, with a size, for temporary files.
+- **Follow disks mounted later in this folder**: an app sees a disk plugged in after it started.
+- **Sub-folder**: give a service one folder of a volume or of a share.
+- **Errors in plain words** when a share cannot be mounted: the machine refuses, does not answer,
+  rejects the account or does not have the folder.
+- **The Alert about a stopped service names the share** that could not be mounted, when the NAS
+  was off as the server started, for example.
+- "Volumes & networks" shows the type and the address of a share.
+
+### Changed
+
+- **The Mounts tab reads every mount.** One it does not know all of is shown, left as it is, and
+  no longer locks the others. You can remove it there.
+- Saving a tab changes only what you changed in `compose.yaml`: the rest keeps its comments, its
+  empty lines and its layout.
+- When a volume of the file is not the one Docker has, the stack's page says so. An ordinary
+  volume is never deleted to apply a change.
+- Deleting a share, or a stack that has one, says that the files stay on the other machine.
+- A service that could not start for a share now opens an Alert, whatever its exit code. An old
+  container that never started for that reason opens one after the upgrade.
+
+### Fixed
+
+- Options of a mount in the short syntax, such as `z` or `nocopy`, are kept when you save the tab.
+- A container that Docker cannot describe for a while no longer delays the Alerts about the others.
+
 ## [0.2.11] - 2026-12-30
 
 The logs are now **live**: lines appear as your apps write them, for one container, for a
