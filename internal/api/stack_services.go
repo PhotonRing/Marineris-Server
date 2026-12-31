@@ -326,6 +326,10 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 		return errStackChanged
 	}
 	compose, err := stacks.EditService([]byte(st.Compose), svc, req.ServiceEdit)
+	var refused *stacks.FieldError
+	if errors.As(err, &refused) {
+		return &Error{Status: http.StatusBadRequest, Code: "invalid", Message: refused.Message, Details: map[string]string{"field": refused.Field}}
+	}
 	if err != nil {
 		return badRequest(err.Error())
 	}

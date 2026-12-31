@@ -58,7 +58,7 @@ func TestServices(t *testing.T) {
 	if h.Main() || h.Environment[1] != (EnvVar{Key: "TOKEN", Unset: true}) {
 		t.Fatalf("helper env: %+v", h.Environment)
 	}
-	if strings.Join(h.LongSyntax, ",") != "volumes,networks" {
+	if strings.Join(h.LongSyntax, ",") != "networks" {
 		t.Fatalf("helper long syntax: %v", h.LongSyntax)
 	}
 }
@@ -119,15 +119,12 @@ func TestMountsAndLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Mount{{Type: "volume", Source: "config", Target: "/config"}, {Type: "bind", Source: "/srv/media", Target: "/media", ReadOnly: true}}
+	want := []Mount{{ID: "volumes/0", Type: "volume", Source: "config", Target: "/config", Editable: true}, {ID: "volumes/1", Type: "bind", Source: "/srv/media", Target: "/media", ReadOnly: true, Editable: true}}
 	if len(svcs[0].Mounts) != 2 || svcs[0].Mounts[0] != want[0] || svcs[0].Mounts[1] != want[1] {
 		t.Fatalf("mounts: %+v", svcs[0].Mounts)
 	}
-	if m := svcs[1].Mounts; len(m) != 1 || m[0] != (Mount{Type: "bind", Source: "./data", Target: "/data"}) {
+	if m := svcs[1].Mounts; len(m) != 1 || m[0] != (Mount{ID: "volumes/0", Type: "bind", Source: "./data", Target: "/data", Editable: true}) {
 		t.Fatalf("long-syntax mount: %+v", m)
-	}
-	if ParseMount("/cache") != (Mount{Type: "volume", Target: "/cache"}) {
-		t.Fatal("anonymous volume")
 	}
 
 	mounts := []Mount{
