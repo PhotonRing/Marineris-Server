@@ -23,7 +23,7 @@ export async function open(page, answer, address = '/stacks/media') {
     const given = answer();
     if (typeof given === 'number') return r.fulfill({ status: given, body: '' });
     if (!given) return r.abort();
-    return r.fulfill({ json: { main: 'app', icon: '', state: 'running', services: [service('app'), service('database')], volumes: [], bind_roots: [], pending_changes: false, ...noUpdates, ...given } });
+    return r.fulfill({ json: { main: 'app', icon: '', state: 'running', services: [service('app'), service('database')], volumes: [], shares: [], env_file_readers: [], volume_changes: [], bind_roots: [], pending_changes: false, ...noUpdates, ...given } });
   });
   await page.route(/\/api\/(networks|volumes)$/, (r) => r.fulfill({ json: [] }));
   await page.goto(address);

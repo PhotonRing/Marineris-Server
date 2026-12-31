@@ -27,7 +27,7 @@ sudo ./install.sh
 of the Docker socket. Edit `.env`:
 
 - `MARINERIS_IMAGE` / `MARINERIS_CADDY_IMAGE`: pin a release, e.g.
-  `ghcr.io/photonring/marineris:0.2.11` (and verify it, see the release notes).
+  `ghcr.io/photonring/marineris:0.2.12` (and verify it, see the release notes).
 - `MARINERIS_ALLOWED_BIND_ROOTS`: host folders your stacks may mount
   (default `/srv,/mnt,/media`). Marineris's own data folder and the folder
   of this `compose.yml` stay refused there, and so does a folder that holds one
@@ -94,6 +94,7 @@ codes**.
 ## 5. Day-to-day
 
 - How the server and your apps are doing: [Monitoring](monitoring.md).
+- Where your apps keep their files, and how they use your NAS: [Storage of your stacks](storage.md).
 - New versions of your apps: [Updates of your apps](updates.md).
 - New versions of Marineris, which the Status dashboard announces:
   [upgrade runbook](runbooks/upgrade.md).

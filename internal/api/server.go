@@ -101,6 +101,11 @@ type StacksAPI interface {
 	WrittenInFile(ctx context.Context, name string, composeYAML []byte) []stacks.Setting
 	Deploy(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance) error
 	Recreate(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance, services []string) error
+	// ShareChanges tells what deploying, or recreating the service given, does to
+	// the Network shares; RecreateShares does it, once confirmed. Nothing else
+	// changes a share.
+	ShareChanges(ctx context.Context, name string, composeYAML, env []byte, service string) (stacks.ShareChanges, error)
+	RecreateShares(ctx context.Context, d stacks.Definition, service string, confirmed stacks.ShareChanges) (stacks.RecreatedShares, error)
 	// DownloadImages and ReplaceContainers are the two halves of an Update.
 	DownloadImages(ctx context.Context, d stacks.Definition, services []string) error
 	ReplaceContainers(ctx context.Context, d stacks.Definition, services []string) error
@@ -108,6 +113,8 @@ type StacksAPI interface {
 	ReplaceStoppedContainers(ctx context.Context, d stacks.Definition, services []string) error
 	// Down returns the volumes that stay although removeVolumes is set.
 	Down(ctx context.Context, name string, removeVolumes bool) ([]stacks.KeptVolume, error)
+	// VolumesToRemove are those Down would remove with the stack.
+	VolumesToRemove(ctx context.Context, name string) ([]docker.Volume, error)
 	// Stop takes a stack down until its next deployment; Down, for good.
 	Stop(ctx context.Context, name string) error
 	// PinVolumes names, in the file of a stack about to be renamed, the volumes
@@ -122,6 +129,8 @@ type StacksAPI interface {
 	BindRoots() []string
 	// Survey asks Docker once to check any number of stacks.
 	Survey(ctx context.Context, containers []docker.Container) *stacks.Survey
+	// DeclaredVolumes compares the volumes of a file with those Docker has.
+	DeclaredVolumes(ctx context.Context, name string, composeYAML, env []byte) ([]stacks.DeclaredVolume, error)
 	// CheckName tells the names that are Marineris's own.
 	CheckName(ctx context.Context, name string) error
 	// SetLocked gives the source of the stacks only the Owner changes;
@@ -343,6 +352,12 @@ func (s *Server) ResumeUpdates(ctx context.Context) error {
 
 // New creates the API server.
 func New(d Deps) *Server {
+	if d.Stacks != nil {
+		d.Stacks = maskedStacks{d.Stacks, d.Docker}
+	}
+	if d.Docker != nil {
+		d.Docker = maskedDocker{d.Docker}
+	}
 	s := &Server{Deps: d, mfa: map[string]*mfaPending{}, totpEnrol: map[int64]*totpPending{}, tickets: map[string]*portalTicket{},
 		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second, eventsPause: time.Second, liveTurn: time.Minute, liveStart: 30 * time.Second, downloadWait: 15 * time.Minute, sendingGrace: 5 * time.Second}
 	if s.CrowdSec == nil {

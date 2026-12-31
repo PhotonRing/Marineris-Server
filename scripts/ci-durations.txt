@@ -12,6 +12,7 @@ stack-update-cleaning 24
 old-compose-file 41
 other-disks 6
 unnamed-volumes 5
+memory-folders 3
 routes-follow-rename 7
 crowdsec-command-line-bans 129
 crowdsec-api-bans 60
@@ -45,3 +46,12 @@ live-logs 199
 live-logs-rights 8
 live-logs-limits 182
 live-logs-download 210
+later-disks 3
+sub-folder 5
+nfs-share 15
+share-changes 14
+smb-share 15
+smb-share-changes 9
+share-deleted 2
+share-errors 26
+share-alerts 1

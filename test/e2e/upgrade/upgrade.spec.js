@@ -19,6 +19,33 @@ const STACK = 'upgrade-app';
 const OLDER = 'busybox:1.36.1';
 const NAME = 'busybox:1.37.0';
 const compose = `services:\n  app:\n    image: ${NAME}\n    command: [sleep, infinity]\n    stop_grace_period: 1s\n`;
+// A stack with mounts in the long syntax and every way of writing one: the new
+// version reads them, and leaves the file and the containers alone.
+const MOUNTS = 'upgrade-mounts';
+const mountsCompose = `# Written by hand.
+services:
+  app:
+    image: ${OLDER}
+    command: [sleep, infinity]
+    stop_grace_period: 1s
+    volumes:
+      - type: volume   # the data
+        source: data
+        target: /data
+        volume: {nocopy: true}
+      - {type: bind, source: ./conf, target: /conf, read_only: true, bind: {create_host_path: true}}
+      - type: tmpfs
+        target: /scratch
+        tmpfs: {size: 67108864, mode: 0o1770}
+      - "options:/options:ro"
+      - /cache
+    tmpfs: /run:size=16m
+volumes:
+  data:
+  options:
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=1m,uid=1000"}
+`;
+const mountsContainers = () => docker('ps', '-a', '--no-trunc', '--format', '{{.ID}} {{.State}}', '--filter', `label=com.docker.compose.project=${MOUNTS}`);
 // It ended with an error before the upgrade: the new version has nothing to add.
 const ENDED = 'upgrade-ended';
 const runs = () => docker('inspect', '-f', '{{.Image}}', docker('ps', '-q', '--filter', `label=com.docker.compose.project=${STACK}`));
@@ -44,9 +71,13 @@ test.beforeAll(() => {
 });
 test.afterAll(() => {
   if (docker('ps', '-aq', '--filter', `name=^${ENDED}$`)) docker('rm', '-f', ENDED);
-  const left = docker('ps', '-aq', '--filter', `label=com.docker.compose.project=${STACK}`);
-  if (left) docker('rm', '-f', '-v', ...left.split('\n'));
-  if (docker('network', 'ls', '-q', '--filter', `name=^${STACK}_default$`)) docker('network', 'rm', `${STACK}_default`);
+  for (const stack of [STACK, MOUNTS]) {
+    const left = docker('ps', '-aq', '--filter', `label=com.docker.compose.project=${stack}`);
+    if (left) docker('rm', '-f', '-v', ...left.split('\n'));
+    if (docker('network', 'ls', '-q', '--filter', `name=^${stack}_default$`)) docker('network', 'rm', `${stack}_default`);
+    const volumes = docker('volume', 'ls', '-q', '--filter', `label=com.docker.compose.project=${stack}`);
+    if (volumes) docker('volume', 'rm', ...volumes.split('\n'));
+  }
   for (const name of [OLDER, NAME]) {
     if (own[name]) {
       docker('tag', own[name], name);
@@ -69,6 +100,10 @@ test('an upgrade keeps the routes, the settings and the open sessions', async ({
   await call('POST', '/api/stacks', { name: STACK, compose });
   await call('POST', `/api/stacks/${STACK}/deploy`);
   const older = runs();
+  await call('POST', '/api/stacks', { name: MOUNTS, compose: mountsCompose });
+  await call('POST', `/api/stacks/${MOUNTS}/deploy`);
+  const mounted = mountsContainers();
+  expect(mounted).toMatch(/^[0-9a-f]{64} running$/);
   // From 0.2.10 on, the older version already tells of the container that ended.
   const told = await call('GET', '/api/alerts').then(() => [`The container "${ENDED}" stopped by itself, with exit code 1.`], (e) => {
     if (!/HTTP 404/.test(e.message)) throw e;
@@ -91,6 +126,17 @@ test('an upgrade keeps the routes, the settings and the open sessions', async ({
     return { problem: summary.update_problem, update: summary.update, automatic: summary.services.map((s) => s.automatic) };
   };
   expect((await app()).automatic).toEqual([false]);
+  // The mounts are read, the file is the same to the byte, and so is the container.
+  const mountsAreKept = async () => {
+    expect((await call('GET', `/api/stacks/${MOUNTS}`)).compose).toBe(mountsCompose);
+    expect(mountsContainers()).toBe(mounted);
+  };
+  const { services: [reader], volume_changes: changes } = await call('GET', `/api/stacks/${MOUNTS}/services`);
+  expect(reader.mounts.map((m) => [m.type, m.target, m.editable])).toEqual([
+    ['volume', '/data', false], ['bind', '/conf', false], ['tmpfs', '/scratch', true], ['volume', '/options', true], ['volume', '/cache', true], ['tmpfs', '/run', true],
+  ]);
+  expect(changes ?? []).toEqual([]);
+  await mountsAreKept();
   // From 0.2.8 on, the old file lets images be tagged and deleted by their ID.
   if (!readFileSync(`${OLD_DEPLOY}/compose.yml`, 'utf8').includes('images/sha256:')) {
     expect((await app()).problem).toBe('old_compose');
@@ -121,6 +167,10 @@ test('an upgrade keeps the routes, the settings and the open sessions', async ({
   await expect.poll(async () => (await app()).problem).toBeUndefined();
   expect(await app()).toMatchObject({ update: null, automatic: [false] });
   expect(runs()).toBe(older);
+  await mountsAreKept();
+  // "Apply changes" finds nothing to replace either.
+  await call('POST', `/api/stacks/${MOUNTS}/deploy`);
+  await mountsAreKept();
   await call('POST', `/api/stacks/${STACK}/update`);
   await expect.poll(async () => (await app()).update.outcome, { timeout: 5 * 60_000 }).toBe('updated');
   expect(runs()).not.toBe(older);

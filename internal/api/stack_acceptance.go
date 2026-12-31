@@ -30,8 +30,7 @@ func (s *Server) acceptances(st *store.Stack) ([]stacks.Acceptance, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []stacks.Acceptance
-	return out, json.Unmarshal(b, &out)
+	return stacks.ReadAcceptances(b)
 }
 
 // sealAcceptances prepares acceptances for the store: like .env, whose values

@@ -33,6 +33,8 @@ type fakeReceiver struct {
 
 	mu  sync.Mutex
 	got []received
+	// all are those that messages took too.
+	all []received
 	// answer replaces the 204 it answers.
 	answer http.HandlerFunc
 	// names are the other names the server knows, with where they lead.
@@ -46,6 +48,7 @@ func newFakeReceiver(t *testing.T) *fakeReceiver {
 		body, _ := io.ReadAll(r.Body)
 		f.mu.Lock()
 		f.got = append(f.got, received{Method: r.Method, URI: r.RequestURI, Host: r.Host, Header: r.Header.Clone(), Body: string(body)})
+		f.all = append(f.all, f.got[len(f.got)-1])
 		answer := f.answer
 		f.mu.Unlock()
 		if answer != nil {

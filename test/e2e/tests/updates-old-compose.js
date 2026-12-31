@@ -16,7 +16,7 @@ export async function updatesNeedTheNewCompose(page) {
   await page.route('**/api/overview', (r) => r.fulfill({ json: overview }));
   await page.route('**/api/stacks', (r) => r.fulfill({ json: [{ ...stack, containers: 1, running: 1, state: 'running', main: 'jellyfin', icon: '', services: 1, pending_changes: false, update_problem: problem }] }));
   await page.route('**/api/stacks/media', (r) => r.fulfill({ json: { ...stack, compose: 'services:\n  jellyfin:\n    image: jellyfin/jellyfin:10.11\n', env: '', version: '1', images: [], findings: [] } }));
-  await page.route('**/api/stacks/media/services', (r) => r.fulfill({ json: { main: 'jellyfin', icon: '', state: 'running', services: [service], volumes: [], bind_roots: [], pending_changes: false, ...noUpdates, update_problem: problem } }));
+  await page.route('**/api/stacks/media/services', (r) => r.fulfill({ json: { main: 'jellyfin', icon: '', state: 'running', services: [service], volumes: [], shares: [], env_file_readers: [], volume_changes: [], bind_roots: [], pending_changes: false, ...noUpdates, update_problem: problem } }));
   await page.route(/\/api\/(networks|volumes)$/, (r) => r.fulfill({ json: [] }));
 
   const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);

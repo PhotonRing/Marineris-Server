@@ -22,6 +22,10 @@ type fakeCounters struct {
 	uses map[string]docker.Usage
 	// exits are the exit codes of the containers that ended, by ID.
 	exits map[string]int
+	// errors is why Docker could not start some of them, by ID; held are those it
+	// answers nothing about, as it does while it mounts their volumes.
+	errors map[string]string
+	held   map[string]bool
 	// now is the time of the round under way, which the answers have.
 	now time.Time
 	// onAsk, when set, is called each time a container is asked, by the round
@@ -45,6 +49,33 @@ func (f *fakeCounters) exited(id string, code int) {
 	f.exits[id] = code
 }
 
+// refused has Docker fail to start a container, which keeps the code it had; hold
+// begins or ends a time when it mounts its volumes.
+func (f *fakeCounters) refused(id string, code int, why string) {
+	f.exited(id, code)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.errors == nil {
+		f.errors = map[string]string{}
+	}
+	f.errors[id] = why
+}
+
+func (f *fakeCounters) hold(id string, on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.held == nil {
+		f.held = map[string]bool{}
+	}
+	f.held[id] = on
+}
+
+func (f *fakeCounters) holds(id string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.held[id]
+}
+
 // inspect returns a container of the test's own, or one that exited has.
 func (f *fakeCounters) inspect(all []docker.Container, id string) *docker.Detail {
 	f.mu.Lock()
@@ -52,7 +83,7 @@ func (f *fakeCounters) inspect(all []docker.Container, id string) *docker.Detail
 	code, ended := f.exits[id]
 	for _, c := range append(all, f.more...) {
 		if c.ID == id && (ended || slices.ContainsFunc(f.more, func(o docker.Container) bool { return o.ID == id })) {
-			return &docker.Detail{Container: c, ExitCode: code}
+			return &docker.Detail{Container: c, ExitCode: code, Error: f.errors[id]}
 		}
 	}
 	return nil

@@ -8,9 +8,12 @@
   import StateBadge from '../components/StateBadge.svelte';
   import PolicyFindings from '../components/PolicyFindings.svelte';
   import AcceptDialog from '../components/AcceptDialog.svelte';
+  import DeleteVolumes from '../components/DeleteVolumes.svelte';
+  import ShareWait from '../components/ShareWait.svelte';
   import UpdateProblem from '../components/UpdateProblem.svelte';
   import { isPassing, updatingTitle } from '../lib/stackupdate.js';
   import { deletedToast } from '../lib/keptvolumes.js';
+  import { shareKept } from '../lib/volumechanges.js';
   import { link, navigate } from '../lib/router.js';
 
   const template = `services:
@@ -33,6 +36,7 @@
   let envText = $state('');
   let check = $state(null);
   let busy = $state(false);
+  let deploying = $state(''); // the file of the stack a button of the list deploys
   let acceptOpen = $state(false);
   let acceptStack = $state(null); // as shown to the Owner
   let acceptOpens = false; // the stack's page is opened next
@@ -108,6 +112,11 @@
       editorOpen = false;
       open({ name });
     } catch (err) {
+      if (err.code === 'share_changed') {
+        toast(shareKept);
+        editorOpen = false;
+        return open({ name });
+      }
       toast(describe(err), 'error');
       await runCheck();
     } finally {
@@ -116,17 +125,23 @@
   }
 
   async function action(s, what) {
+    let over = false;
+    if (what === 'deploy') stored(s.name).then((st) => over || (deploying = st.compose)).catch(() => {}); // only for a notice
     try {
       await post(`/api/stacks/${encodeURIComponent(s.name)}/${what}`);
       toast(`${s.name}: ${what === 'down' ? 'stopped' : s.containers ? 'changes applied' : 'deployed'}`);
       await load();
     } catch (err) {
+      if (err.code === 'share_changed') return toast(shareKept);
       if (err.code !== 'waits_for_owner' || !isOwner) return toast(describe(err), 'error');
       try {
         askAccept(await stored(s.name), false);
       } catch (failure) {
         toast(describe(failure), 'error');
       }
+    } finally {
+      over = true;
+      if (what === 'deploy') deploying = '';
     }
   }
 
@@ -169,6 +184,7 @@
     <button class="primary" onclick={newStack} title="Import or write a docker-compose file">New stack</button>
   </div>
   {#if error}<div class="alert error">{error}</div>{/if}
+  <ShareWait busy={!!deploying} compose={deploying} />
   <UpdateProblem problem={list[0]?.update_problem} />
   <div class="card table-wrap">
     <table>
@@ -230,6 +246,7 @@
     <textarea id="se" class="code" bind:value={envText} spellcheck="false" placeholder="TZ=Europe/Paris"></textarea>
   </div>
   <PolicyFindings {check} />
+  <ShareWait {busy} {compose} />
   {#snippet actions()}
     <button onclick={runCheck}>Check policy</button>
     <button onclick={() => save(false)} disabled={busy || !name}>Save</button>
@@ -244,7 +261,7 @@
     <p>This removes <strong>{deleteName}</strong> from the list and deletes its files. No container or volume is touched.</p>
   {:else}
     <p>This stops and removes the containers of <strong>{deleteName}</strong> and deletes its files.</p>
-    <label class="check"><input type="checkbox" bind:checked={deleteVolumes} /> Also delete its volumes (data loss)</label>
+    <DeleteVolumes stack={deleteName} bind:checked={deleteVolumes} />
   {/if}
   <div class="field">
     <label for="dc">Type the stack name to confirm</label>

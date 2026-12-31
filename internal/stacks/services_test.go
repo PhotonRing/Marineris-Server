@@ -58,7 +58,7 @@ func TestServices(t *testing.T) {
 	if h.Main() || h.Environment[1] != (EnvVar{Key: "TOKEN", Unset: true}) {
 		t.Fatalf("helper env: %+v", h.Environment)
 	}
-	if strings.Join(h.LongSyntax, ",") != "volumes,networks" {
+	if strings.Join(h.LongSyntax, ",") != "networks" {
 		t.Fatalf("helper long syntax: %v", h.LongSyntax)
 	}
 }
@@ -68,7 +68,7 @@ func TestEditService(t *testing.T) {
 	env := []EnvVar{{Key: "TZ", Value: "Europe/Paris"}, {Key: "SECRET", Value: `a "quoted" value: yes`}, {Key: "FROM_HOST", Unset: true}}
 	ports := []string{"8096:8096", "8920:8920"}
 	vols := []string{}
-	out, err := EditService([]byte(mediaCompose), "jellyfin", ServiceEdit{Image: &img, Environment: &env, Ports: &ports, Volumes: &vols})
+	out, _, err := EditService([]byte(mediaCompose), nil, "jellyfin", ServiceEdit{Image: &img, Environment: &env, Ports: &ports, Volumes: &vols})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,16 +96,16 @@ func TestEditService(t *testing.T) {
 		"bad key":   {Environment: &[]EnvVar{{Key: "A B", Value: "x"}}},
 		"duplicate": {Environment: &[]EnvVar{{Key: "A"}, {Key: "A"}}},
 	} {
-		if _, err := EditService([]byte(mediaCompose), "jellyfin", e); err == nil {
+		if _, _, err := EditService([]byte(mediaCompose), nil, "jellyfin", e); err == nil {
 			t.Errorf("%s accepted", name)
 		}
 	}
-	if _, err := EditService([]byte(mediaCompose), "nope", ServiceEdit{Image: &img}); err == nil {
+	if _, _, err := EditService([]byte(mediaCompose), nil, "nope", ServiceEdit{Image: &img}); err == nil {
 		t.Error("unknown service accepted")
 	}
 	// YAML injection through a value stays a value.
 	inj := []string{"x\nprivileged: true"}
-	out, err = EditService([]byte(mediaCompose), "jellyfin", ServiceEdit{Volumes: &inj})
+	out, _, err = EditService([]byte(mediaCompose), nil, "jellyfin", ServiceEdit{Volumes: &inj})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,15 +119,12 @@ func TestMountsAndLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Mount{{Type: "volume", Source: "config", Target: "/config"}, {Type: "bind", Source: "/srv/media", Target: "/media", ReadOnly: true}}
+	want := []Mount{{ID: "volumes/0", Type: "volume", Source: "config", Target: "/config", Editable: true}, {ID: "volumes/1", Type: "bind", Source: "/srv/media", Target: "/media", ReadOnly: true, Editable: true}}
 	if len(svcs[0].Mounts) != 2 || svcs[0].Mounts[0] != want[0] || svcs[0].Mounts[1] != want[1] {
 		t.Fatalf("mounts: %+v", svcs[0].Mounts)
 	}
-	if m := svcs[1].Mounts; len(m) != 1 || m[0] != (Mount{Type: "bind", Source: "./data", Target: "/data"}) {
+	if m := svcs[1].Mounts; len(m) != 1 || m[0] != (Mount{ID: "volumes/0", Type: "bind", Source: "./data", Target: "/data", Editable: true}) {
 		t.Fatalf("long-syntax mount: %+v", m)
-	}
-	if ParseMount("/cache") != (Mount{Type: "volume", Target: "/cache"}) {
-		t.Fatal("anonymous volume")
 	}
 
 	mounts := []Mount{
@@ -138,7 +135,7 @@ func TestMountsAndLabels(t *testing.T) {
 		{Type: "volume", Target: "/tmp/scratch"},
 	}
 	labels := []EnvVar{{Key: MainLabel, Value: "true"}, {Key: IconLabel, Value: "jellyfin"}}
-	out, err := EditService([]byte(mediaCompose), "jellyfin", ServiceEdit{Mounts: &mounts, Labels: &labels})
+	out, _, err := EditService([]byte(mediaCompose), nil, "jellyfin", ServiceEdit{Mounts: &mounts, Labels: &labels})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,14 +161,14 @@ func TestMountsAndLabels(t *testing.T) {
 		"bad volume name": {Type: "volume", Source: "../etc", Target: "/x"},
 		"bind not a path": {Type: "bind", Source: "etc", Target: "/x"},
 		"colon injection": {Type: "bind", Source: "/srv/a:/etc", Target: "/x"},
-		"unknown type":    {Type: "tmpfs", Target: "/x"},
+		"unknown type":    {Type: "image", Source: "x", Target: "/x"},
 		"ro anonymous":    {Type: "volume", Target: "/x", ReadOnly: true},
 	} {
-		if _, err := EditService([]byte(mediaCompose), "jellyfin", ServiceEdit{Mounts: &[]Mount{m}}); err == nil {
+		if _, _, err := EditService([]byte(mediaCompose), nil, "jellyfin", ServiceEdit{Mounts: &[]Mount{m}}); err == nil {
 			t.Errorf("%s accepted", name)
 		}
 	}
-	if _, err := EditService([]byte(mediaCompose), "jellyfin", ServiceEdit{Labels: &[]EnvVar{{Key: "a: b"}}}); err == nil {
+	if _, _, err := EditService([]byte(mediaCompose), nil, "jellyfin", ServiceEdit{Labels: &[]EnvVar{{Key: "a: b"}}}); err == nil {
 		t.Error("bad label name accepted")
 	}
 }

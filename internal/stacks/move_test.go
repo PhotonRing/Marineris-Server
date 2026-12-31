@@ -1,6 +1,7 @@
 package stacks
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ type testEngine struct {
 	containers map[string]*engineContainer  // by ID
 	volumes    map[string]bool              // those without a name
 	named      map[string]map[string]string // labels of the others
+	options    map[string]map[string]string // and their driver options
 	// refuses fails a request with an error.
 	refuses func(method, path string) bool
 	// asked is when the last request came.
@@ -35,6 +37,8 @@ type engineContainer struct {
 	name    string
 	labels  map[string]string
 	running bool
+	ended   string // "exited" once it stopped, with failed when Docker could not start it
+	failed  string
 	mounts  map[string]map[string]any // by target
 	asked   map[string]any            // Config.Volumes, with the image's
 }
@@ -44,7 +48,7 @@ var engineImage = map[string]any{"Id": "sha256:1", "Os": "linux", "Architecture"
 
 func newTestEngine(t *testing.T) (*testEngine, *Manager) {
 	t.Helper()
-	e := &testEngine{containers: map[string]*engineContainer{}, volumes: map[string]bool{}, named: map[string]map[string]string{}}
+	e := &testEngine{containers: map[string]*engineContainer{}, volumes: map[string]bool{}, named: map[string]map[string]string{}, options: map[string]map[string]string{}}
 	srv := httptest.NewServer(e)
 	t.Cleanup(srv.Close)
 	return e, NewManager(filepath.Join(t.TempDir(), "stacks"), "tcp://"+strings.TrimPrefix(srv.URL, "http://"), nil, nil, installation(t, "marineris", "marineris-apps"), "marineris-apps")
@@ -96,7 +100,7 @@ func (e *testEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			delete(e.containers, id) // never its volumes: they were given by name
 			answer(http.StatusNoContent, nil)
 		case action == "json":
-			answer(http.StatusOK, map[string]any{"Id": id, "Name": "/" + c.name, "Image": "sha256:1", "State": map[string]any{"Status": c.state(), "Running": c.running},
+			answer(http.StatusOK, map[string]any{"Id": id, "Name": "/" + c.name, "Image": "sha256:1", "State": map[string]any{"Status": c.state(), "Running": c.running, "Error": c.failed},
 				"Config": map[string]any{"Labels": c.labels, "Volumes": c.asked}, "Mounts": c.summary(id)["Mounts"], "NetworkSettings": map[string]any{"Networks": map[string]any{}}})
 		case action == "rename":
 			c.name = r.URL.Query().Get("name")
@@ -116,15 +120,17 @@ func (e *testEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(e.volumes, id)
 		delete(e.named, id)
+		delete(e.options, id)
 		answer(http.StatusNoContent, nil)
 	case path == "volumes/create":
 		var asked struct {
-			Name   string
-			Labels map[string]string
+			Name       string
+			Labels     map[string]string
+			DriverOpts map[string]string
 		}
 		_ = json.NewDecoder(r.Body).Decode(&asked)
 		if _, found := e.named[asked.Name]; !found {
-			e.named[asked.Name] = asked.Labels
+			e.named[asked.Name], e.options[asked.Name] = asked.Labels, asked.DriverOpts
 		}
 		answer(http.StatusCreated, volumeAnswer(asked.Name, e.named[asked.Name]))
 	case path == "volumes":
@@ -137,7 +143,9 @@ func (e *testEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(http.StatusOK, map[string]any{"Volumes": out})
 	case kind == "volumes":
 		if labels, found := e.named[id]; found || e.volumes[id] {
-			answer(http.StatusOK, volumeAnswer(id, labels))
+			v := volumeAnswer(id, labels)
+			v["Options"] = e.options[id]
+			answer(http.StatusOK, v)
 		} else {
 			answer(http.StatusNotFound, missing)
 		}
@@ -202,7 +210,7 @@ func (c *engineContainer) state() string {
 	if c.running {
 		return "running"
 	}
-	return "created"
+	return cmp.Or(c.ended, "created")
 }
 
 func (c *engineContainer) summary(id string) map[string]any {

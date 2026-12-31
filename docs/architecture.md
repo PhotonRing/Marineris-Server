@@ -337,7 +337,15 @@ What was last seen of each container that ran (running, stopped on request, ende
 in the main database, by the container's ID, and written as soon as an event changes it:
 Marineris may be the next to stop. A container that ran and no longer does, without an event
 that tells how it ended, is inspected after two minutes for its exit code. One that was never
-seen running is left alone.
+seen running is left alone, unless a Network share kept it from starting.
+
+No event tells of a start that fails: Docker only keeps its error with the container
+(`State.Error`). Each container that does not run is therefore inspected when it is first seen
+so, then every minute. When the error is that of a Network share (`stacks.ShareNotMounted`), the
+Alert "Service stopped" keeps the name of the volume, never the text. Docker answers no
+inspection of a container while it mounts its volumes: all are asked at the same time, for three
+seconds in all, so that one holds up no other, and nothing is told of that one for up to four
+minutes, until the reason is known.
 
 The Suggestions of the Status dashboard are worked out when the page asks
 (`internal/api/notices.go`), and are not kept.
@@ -510,3 +518,31 @@ it was renamed, and those that any other container has, running or not; when the
 another stack cannot be read, all of them stay. The answer and the page say which ones,
 and why. For the same reason a new stack is refused a volume of another one that Compose
 would give it only because of its name: its file has to declare it `external` to share it.
+
+Docker never changes a volume that exists. At each reading of a stack's page, Marineris
+compares the driver and options of the volumes its file declares, variables resolved, with
+those Docker reports (`internal/stacks/volume_changes.go`), and the page says which ones
+differ; nothing is stored, and the answer holds no option.
+
+A **Network share** (`internal/stacks/shares.go`, `share_fields.go`, `nfs.go`, `smb.go`) is a
+volume of the Compose file with the driver `local` and the type `nfs` or `cifs`: Docker mounts it
+through the kernel of the server, and there is no other record of it. The form of the Mounts tab
+is read from the file and written back to it. The password of an SMB share goes to the stack's
+`.env`, and everything that quotes options or an error of Docker masks it with the functions of
+that part.
+
+Applying a changed share deletes the volume and makes it again
+(`internal/stacks/share_changes.go`). A deployment, or the recreation of a service, answers
+`409 share_changed` with the shares and the services that stop, and does it when the request
+comes again with the same list. The images are downloaded first; the containers of the services
+that use the share are then removed, their volumes without a name being held as for a rename,
+and the volume is deleted once Docker says again that it is a share. The rules that protect the
+volumes of others at a deletion refuse it with `409 share_in_use`. An Update, the return to a
+Previous image and a rename leave the share as it is.
+
+`GET /api/stacks/{name}/volumes` tells which volumes would go with a stack, by the function that
+deletes them, so that the page can say what is lost and which files stay on another machine.
+Docker's errors about mounts get a sentence before them (`mount_errors.go`, `share_errors.go`),
+from the text recorded from a real Docker and from what the volume is. Docker waits about three
+minutes for an NFS machine that does not answer: Marineris gives a start or a restart 14 minutes,
+and every request 15; Caddy does not cut it.

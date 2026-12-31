@@ -61,7 +61,7 @@ for (const width of [1280, 390]) {
     }
 
     // Its Alert closed at once, and the history says why.
-    await expect(page.getByRole('link', { name: '1 open Alert', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: '2 open Alerts, 1 critical', exact: true })).toBeVisible();
     await page.getByRole('navigation', { name: 'Alerts' }).getByRole('link', { name: 'History' }).click();
     await expect(page.locator('tbody tr').filter({ hasText: /Automatic update failed.*documents/s })).toContainText('Its type was turned off');
     await expect(page.locator('tbody tr').filter({ hasText: 'scanner of documents' })).toContainText('The service was left out');

@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -135,6 +136,8 @@ type fakeDocker struct {
 	// networks are those Docker lists; networksErr fails the list.
 	networks    []docker.Network
 	networksErr error
+	// volumes are those Docker lists.
+	volumes []docker.Volume
 	// engine has the images, and the containers made from them.
 	engine *fakeEngine
 	// events is what happens to the containers, as the test says.
@@ -289,6 +292,9 @@ func (f *fakeDocker) Inspect(ctx context.Context, ref string) (*docker.Detail, e
 	if f.inspectErr != nil {
 		return nil, f.inspectErr
 	}
+	if f.counters.holds(ref) {
+		return nil, fmt.Errorf("the daemon does not answer: %w", context.DeadlineExceeded)
+	}
 	if d := f.counters.inspect(f.engine.list(), ref); d != nil {
 		return d, nil
 	}
@@ -328,8 +334,12 @@ func (f *fakeDocker) Networks(context.Context) ([]docker.Network, error) {
 	}
 	return f.networks, nil
 }
-func (f *fakeDocker) Volumes(context.Context) ([]docker.Volume, error) { return []docker.Volume{}, nil }
-func (f *fakeDocker) RemoveVolume(context.Context, string) error       { return nil }
+func (f *fakeDocker) Volumes(context.Context) ([]docker.Volume, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]docker.Volume{}, f.volumes...), nil
+}
+func (f *fakeDocker) RemoveVolume(context.Context, string) error { return nil }
 
 // fakeStacks records what would reach Docker through Compose, and the folders
 // removed.
@@ -352,6 +362,8 @@ type fakeStacks struct {
 	imagesLeft func(context.Context, string) (map[string]bool, error)
 	// engine runs the stacks made of its images.
 	engine *fakeEngine
+	// shares is set for the tests of changed Network shares (withShares).
+	shares *fakeShares
 }
 
 func (f *fakeStacks) record(call string) {
@@ -364,7 +376,11 @@ func (f *fakeStacks) record(call string) {
 }
 
 func (f *fakeStacks) manager() *stacks.Manager {
-	m := stacks.NewManager("/srv/marineris-test/stacks", "", []string{"/srv"}, []string{"marineris"}, f.server, "marineris-apps")
+	host := "tcp://127.0.0.1:1" // never the Docker of this computer
+	if f.shares != nil {
+		host = f.shares.host
+	}
+	m := stacks.NewManager("/srv/marineris-test/stacks", host, []string{"/srv"}, []string{"marineris"}, f.server, "marineris-apps")
 	m.SetLocked(f.locked)
 	m.SetStored(f.stored)
 	m.SetPortalHosts(f.portalHosts)
@@ -422,6 +438,9 @@ func (f *fakeStacks) Check(ctx context.Context, name string, c, e []byte) ([]sta
 func (f *fakeStacks) CheckName(ctx context.Context, name string) error {
 	return f.manager().CheckName(ctx, name)
 }
+func (f *fakeStacks) DeclaredVolumes(ctx context.Context, name string, c, e []byte) ([]stacks.DeclaredVolume, error) {
+	return f.manager().DeclaredVolumes(ctx, name, c, e)
+}
 func (f *fakeStacks) Survey(ctx context.Context, cs []docker.Container) *stacks.Survey {
 	return f.manager().Survey(ctx, cs)
 }
@@ -459,6 +478,12 @@ func (f *fakeStacks) Down(_ context.Context, name string, volumes bool) ([]stack
 		return nil, nil
 	}
 	return f.kept, nil
+}
+
+// VolumesToRemove are those Docker files under the stack.
+func (f *fakeStacks) VolumesToRemove(ctx context.Context, name string) ([]docker.Volume, error) {
+	vols, err := f.server.Volumes(ctx)
+	return slices.DeleteFunc(vols, func(v docker.Volume) bool { return v.Stack != name || v.System }), err
 }
 func (f *fakeStacks) Stop(_ context.Context, name string) error {
 	f.record("stop stack:" + name)
@@ -516,6 +541,7 @@ type env struct {
 	autheliaKeys   *fakeAutheliaPasskeys
 	configs        *configmgr.Manager
 	log            *serverLog
+	answers        *answerLog
 	// procDir stands for /proc in the measurements; empty until a test fills it.
 	// Its file "host-net-dev" stands for the host's network counters, and its
 	// folder "host-disks" for the one of the other disks.
@@ -684,7 +710,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	})
 	srv.liveTurn = 50 * time.Millisecond                                            // a test that looks at a live log sets its own
 	srv.liveLogs.Limits.Views, srv.liveLogs.Limits.Wait = 1000, 50*time.Millisecond // those of live_logs_limits_test.go set the real ones
-	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, receiver: frc, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out, procDir: procDir, spaces: spaces}
+	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, receiver: frc, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out, answers: &answerLog{}, procDir: procDir, spaces: spaces}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)
 	e.edge = httptest.NewServer(srv.Handler(Edge))
@@ -703,14 +729,16 @@ type client struct {
 	cookie string
 	csrf   string
 	header map[string]string
+	// answers keeps what it is answered, for secrets_test.go.
+	answers *answerLog
 }
 
 func (e *env) localClient() *client {
-	return &client{t: e.t, base: e.local.URL, origin: e.local.URL, header: map[string]string{}}
+	return &client{t: e.t, base: e.local.URL, origin: e.local.URL, header: map[string]string{}, answers: e.answers}
 }
 
 func (e *env) edgeClient() *client {
-	return &client{t: e.t, base: e.edge.URL, origin: "https://" + uiHost, header: map[string]string{}}
+	return &client{t: e.t, base: e.edge.URL, origin: "https://" + uiHost, header: map[string]string{}, answers: e.answers}
 }
 
 type resp struct {
@@ -760,6 +788,7 @@ func (c *client) do(method, path string, body any) resp {
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(res.Body)
+	c.answers.keep(method+" "+path, res.StatusCode, raw)
 	for _, ck := range res.Cookies() {
 		if ck.Name == auth.SessionCookie {
 			if ck.MaxAge < 0 {

@@ -393,9 +393,9 @@ func isBound(options map[string]string) bool {
 func checkVolumeOptions(c *checker, setting string, options types.Options) {
 	found := verdict{level: Unsafe, why: "volume that can hold a disk or a folder of the host"}
 	bound := isBound(options)
-	harmless := bound || slices.Contains([]string{"nfs", "nfs4", "cifs", "tmpfs"}, options["type"])
+	harmless := bound || ShareOf(options) != "" || options["type"] == "tmpfs"
 	for key := range options {
-		harmless = harmless && slices.Contains([]string{"type", "o", "device"}, key)
+		harmless = harmless && slices.Contains(localOptions, key)
 	}
 	for flag := range strings.SplitSeq(options["o"], ",") {
 		switch trimmed := strings.TrimSpace(flag); trimmed {
@@ -417,9 +417,12 @@ func checkVolumeOptions(c *checker, setting string, options types.Options) {
 		found = refusal("volume that reaches the files of Marineris itself")
 	}
 	if !harmless {
-		c.add(setting, canonical(reflect.ValueOf(options)), found)
+		c.add(setting, canonicalOptions(MaskOptions(options)), found)
 	}
 }
+
+// canonicalOptions is what a finding quotes of the options of a volume.
+func canonicalOptions(options map[string]string) string { return canonical(reflect.ValueOf(options)) }
 
 // namesOwnPath tells whether the options of a volume (the layers of an
 // overlay...) name a folder or file of Marineris.

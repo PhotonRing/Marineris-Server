@@ -45,7 +45,8 @@ var ErrProtected = errors.New("docker: this is a Marineris system container; onl
 // Client is a Docker API client.
 type Client struct {
 	api *client.Client
-	// streams is api without its time limit, for the answers that never end.
+	// streams is api without its time limit, for the answers that never end and for
+	// the starts.
 	streams     *client.Client
 	appsNetwork string
 	ownNames    []string
@@ -276,6 +277,9 @@ type Detail struct {
 	ExposedPorts  []int             `json:"exposed_ports"`
 	StartedAt     string            `json:"started_at"`
 	ExitCode      int               `json:"exit_code"`
+	// Error is why its last start failed, "" when it did not, as Docker says it: it
+	// may hold an address, or a part of a password.
+	Error string `json:"-"`
 	// FinishedAt is when it last stopped, zero when it never has.
 	FinishedAt time.Time `json:"-"`
 	// RestartCount counts the restarts of its restart policy.
@@ -351,6 +355,7 @@ func (c *Client) Inspect(ctx context.Context, ref string) (*Detail, error) {
 		d.State = string(in.State.Status)
 		d.StartedAt = in.State.StartedAt
 		d.ExitCode = in.State.ExitCode
+		d.Error = in.State.Error
 		d.FinishedAt, _ = time.Parse(time.RFC3339Nano, in.State.FinishedAt) // "0001-01-01T00:00:00Z" is zero
 		if in.State.Health != nil {
 			d.Health = string(in.State.Health.Status)
@@ -386,11 +391,19 @@ func (c *Client) system(ctx context.Context, ref string) (bool, error) {
 	return c.inspectedOwn(ctx, res.Container)
 }
 
+// startLimit is how long Docker may take to start a container. It mounts the volumes
+// first: about three minutes for an NFS share whose machine does not answer, and the
+// containers that use the same one wait for each other. It stays under what the server
+// gives an answer (WriteTimeout), so that the error is told.
+const startLimit = 14 * time.Minute
+
 // Action performs start, stop or restart on a container.
 func (c *Client) Action(ctx context.Context, ref, action string) error {
 	if err := checkRef(ref); err != nil {
 		return err
 	}
+	starting, cancel := context.WithTimeout(ctx, startLimit)
+	defer cancel()
 	switch action {
 	case "start", "stop":
 		sys, err := c.system(ctx, ref)
@@ -401,7 +414,7 @@ func (c *Client) Action(ctx context.Context, ref, action string) error {
 			return ErrProtected
 		}
 		if action == "start" {
-			_, err = c.api.ContainerStart(ctx, ref, client.ContainerStartOptions{})
+			_, err = c.streams.ContainerStart(starting, ref, client.ContainerStartOptions{})
 		} else {
 			if _, err = c.api.ContainerStop(ctx, ref, client.ContainerStopOptions{}); err == nil {
 				// Docker answers before its list shows the container stopped, and an
@@ -412,7 +425,7 @@ func (c *Client) Action(ctx context.Context, ref, action string) error {
 		}
 		return err
 	case "restart":
-		_, err := c.api.ContainerRestart(ctx, ref, client.ContainerRestartOptions{})
+		_, err := c.streams.ContainerRestart(starting, ref, client.ContainerRestartOptions{})
 		return err
 	}
 	return fmt.Errorf("docker: unknown action %q", action)

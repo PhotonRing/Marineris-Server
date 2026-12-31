@@ -59,6 +59,7 @@ sees the same ones, and each one leads to the page where you can act. Alerts als
 | Alert | Opens | Level | What to do |
 |---|---|---|---|
 | **Service stopped** | Two minutes after a service ended by itself, with an exit code other than 0 | critical | Read [its logs](#reading-the-logs-of-your-apps), correct the cause, then start it |
+| **Service stopped**, which names a Network share | Two minutes after Docker could not mount a share the service uses: at a deployment, or when the server starts while the other machine is off | critical | [Below](#a-network-share-could-not-be-mounted) |
 | **Service restarting in a loop** | When a service ended three times within ten minutes without being asked to | critical | Read [its logs](#reading-the-logs-of-your-apps). Stop it while you look for the cause, if you need to |
 | **Service unhealthy** | When the health check of a service has failed for two minutes | warning | Read [its logs](#reading-the-logs-of-your-apps): it runs, but says itself that it does not work |
 | **Disk nearly full** | At once, from 90 % on | warning, critical from 95 % | Delete what you no longer need. **Volumes & networks** shows the volumes; `sudo docker system df` says what the images take |
@@ -116,6 +117,23 @@ ago, opens nothing.
 look like a stop that was asked for. Shutting the server down ends most containers this way. A
 service **without a restart policy** then stays down without an Alert: give
 `restart: unless-stopped` to those that have to come back.
+
+### A Network share could not be mounted
+
+Docker tries once to start a service whose Network share is on a machine that is off, and does
+not try again, whatever the restart policy says. Marineris starts nothing by itself either: turn
+the machine on, then choose **Start** on the page of the stack. If the share still fails, the page
+[says why](storage.md#messages-and-what-to-do). The Alert names the volume, never the address: the
+messages leave the server.
+
+- It opens whatever the service ended with before, also when a deployment could not start it for
+  the first time. It closes once the service has run for five minutes, or is removed. Choosing
+  **Stop** does not close it, since nothing runs: mute it, or
+  [leave the service out](#choosing-what-opens-an-alert).
+- When the server starts, Docker answers nobody until it has given up on every share: about three
+  minutes for an NFS machine that does not answer. "Component down" may say so meanwhile.
+- A service **without a restart policy** is not started with the server: nothing tries its share,
+  and no Alert names it.
 
 ### A component is down
 

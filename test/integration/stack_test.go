@@ -557,6 +557,21 @@ networks:
 	// --- Volumes without a name keep their data ----------------------------
 	part("unnamed-volumes", func(t *testing.T) { unnamedVolumesAreKept(t, a) })
 
+	// --- Folders kept in memory --------------------------------------------
+	part("memory-folders", func(t *testing.T) { foldersAreKeptInMemory(t, a) })
+
+	// --- Disks mounted later in a folder, and one folder of a volume ----------
+	part("later-disks", func(t *testing.T) { disksMountedLaterAreSeen(t, a) })
+	part("sub-folder", func(t *testing.T) { aFolderOfAVolumeIsMounted(t, a) })
+
+	// --- Network shares, on a server in a container ---------------------------
+	part("nfs-share", func(t *testing.T) { nfsSharesAreUsed(t, a) })
+	part("share-changes", func(t *testing.T) { changedSharesAreApplied(t, a) })
+	part("smb-share", func(t *testing.T) { smbSharesAreUsed(t, a) })
+	part("smb-share-changes", func(t *testing.T) { aPasswordChangedOnTheNASIsApplied(t, a) })
+	part("share-deleted", func(t *testing.T) { deletedSharesKeepTheirFiles(t, a) })
+	part("share-errors", func(t *testing.T) { sharesThatFailAreExplained(t, a) })
+
 	// --- Routes lead to the containers of a renamed stack ------------------
 	part("routes-follow-rename", func(t *testing.T) { routesFollowARename(t, a) })
 
@@ -626,9 +641,13 @@ networks:
 
 	// --- A large Hub, reloaded --------------------------------------------
 	crowdsecPart("large-hub", func(t *testing.T) { aLargeHubIsReloaded(t, a, secret) })
+
+	// --- Docker starts again while the server of a share is off -------------
+	// The last one: every container of the stack stops and starts.
+	part("share-alerts", func(t *testing.T) { aShareThatIsOffIsAnAlert(t, a) })
 }
 
-// made gives the stacks, routes and webhooks there are. The stack that
+// made gives the stacks, routes, webhooks and Network shares there are. The stack that
 // "stack-services" renames for good goes by its first name.
 func (a *api) made() map[string]bool {
 	a.t.Helper()
@@ -653,6 +672,9 @@ func (a *api) made() map[string]bool {
 			}
 			all[fmt.Sprintf("the %s %q", kind, name)] = true
 		}
+	}
+	for _, thing := range sharesLeft(a.t) {
+		all[thing] = true
 	}
 	return all
 }

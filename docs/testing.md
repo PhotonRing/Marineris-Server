@@ -8,13 +8,13 @@ below runs in GitHub Actions (see [When the CI runs](#when-the-ci-runs)).
 | Unit | Crypto, store, auth (RFC 6238 vectors), validators, config builders, policy, apply/rollback engine | `internal/**/*_test.go` | `make test` |
 | API security | Golden route table; every route × anonymous / missing CSRF / foreign origin / no Origin / cross-site / stale step-up; login, MFA, replay, throttling, fixation, enumeration; secrets never returned; failed apply reverts the DB; with the Hub open to Visitors, every endpoint and page tried against the paths Authelia lets through | `internal/api/*_test.go` | `make test` |
 | Updates of stacks | With a stand-in for Docker whose containers follow a script, the real registry client against a stand-in registry over HTTPS, and a clock the tests move: each way an Update succeeds, fails and returns, what is deleted and what is not, a restart of Marineris at each step, the daily check, Automatic updates and what skips a stack, the news of a version. The daily check and Automatic updates are only tested here: the real stack covers the Updates they start | `internal/api/stack_updates*_test.go`, `automatic_updates_test.go`, `update_checks_test.go`, `daily_check_test.go`, `new_version_test.go`, `internal/registry` | `make test` |
-| Fuzzing | Hostnames, paths, folders, upstream URLs, sealed values, password hashes, compose pre-scan, Caddy JSON injection, the values and texts of Overrides, the names of the Server e-mail, the titles shown to Users, the client IDs, Callback addresses and secret hashes of OIDC clients, the addresses and ranges of Bans, the names of images, the addresses and tokens of webhooks, the lines of logs | `Fuzz*` | `make fuzz` (CI: seed corpus with the unit tests, 4 min each weekly, in 4 parallel jobs). A test fails when a validator of `internal/validate` has no fuzz test |
+| Fuzzing | Hostnames, paths, folders, upstream URLs, sealed values, password hashes, compose pre-scan, Caddy JSON injection, the values and texts of Overrides, the names of the Server e-mail, the titles shown to Users, the client IDs, Callback addresses and secret hashes of OIDC clients, the addresses and ranges of Bans, the names of images, the addresses and tokens of webhooks, the lines of logs, what the form of a Network share writes and reads again | `Fuzz*` | `make fuzz` (CI: seed corpus with the unit tests, 4 min each weekly, in 4 parallel jobs). A test fails when a validator of `internal/validate` has no fuzz test |
 | Real binaries | Generated Caddy config through `caddy validate` (every module and field exists), then run in the real Caddy with a stand-in for CrowdSec: the page of a banned visitor on every site, those of an Override included, and every other error unchanged; generated Authelia config through `authelia validate-config` | `TestCaddyValidate`, `TestCaddyServesTheBannedPage`, `TestAutheliaValidateConfig` | CI job *real-tools* |
 | Browser e2e | Setup wizard, login, wrong credentials, every page without CSP violations, **passkey registration and login** with a virtual authenticator, cookie flags, the Visitors' Hub without Authelia in front (an Invite, Sign in, log out) | `test/e2e` | `make e2e` |
 | Browser e2e, whole stack | Against `deploy/demo/demo.sh up` (Caddy, Authelia, Valkey): [the list](#in-the-browser-on-the-whole-stack) | `test/e2e/stack` | `npx playwright test -c playwright.stack.config.js` in `test/e2e`, on a fresh demo (CI job *e2e-stack*) |
 | Integration | The real compose stack with a test ACME CA (Pebble + DNS): [the list](#in-the-integration-suite) | `test/integration` | `make integration` |
 | Presets with the real apps | Grafana, Paperless-ngx, Forgejo, Gitea and Vaultwarden, set up only with what the OIDC clients page shows, then signed in to with a browser: a User admitted, one off the Allow-list, one without an e-mail, one who already has an account in the app | `test/presets` | `test/presets/run.sh`, by hand before a release that changes a preset (not in the CI) |
-| Upgrade | The stack of a published version, with its own compose file, upgraded to this checkout: first the images alone, with the old compose file, then the new file. Routes, settings and an open session kept, the measurements started with the images alone, no Alert opened (a container that ended with an error before the upgrade is there), an app still served, the daily check on, nothing automatic, Updates refused while the compose file is older than 0.2.8, then made | `test/upgrade` | `test/upgrade/run.sh`, by hand before a release (not in the CI) |
+| Upgrade | The stack of a published version, with its own compose file, upgraded to this checkout: first the images alone, with the old compose file, then the new file. Routes, settings and an open session kept, the measurements started with the images alone, no Alert opened (a container that ended with an error before the upgrade is there), an app still served, the daily check on, nothing automatic, Updates refused while the compose file is older than 0.2.8, then made. A stack whose mounts are in the long syntax: its file is the same to the byte, and its container is not replaced, not even by "Apply changes" | `test/upgrade` | `test/upgrade/run.sh`, by hand before a release (not in the CI) |
 | Static analysis | golangci-lint (gosec, errorlint, staticcheck…), svelte-check, shellcheck, hadolint, actionlint-clean workflows | `.golangci.yml` | `make lint` |
 | Supply chain & secrets | gitleaks (full history), govulncheck, npm audit, Trivy (images and IaC), CodeQL (Go, JS) | `ci.yml` | CI |
 | Dynamic scan | OWASP ZAP baseline on both listeners, failing on missing security headers, cookie flags, information leaks | `ci.yml`, `.zap/rules.tsv` | CI |
@@ -32,7 +32,8 @@ restarted. A click that opens a page does not.
 `test/integration/run.sh <part>...` prepares the stack, then runs only these parts
 (`--list` prints them): those of `TestStack`, and the other tests of the folder. A new
 behaviour is a part of its own, or goes in the part of its subject. A part removes the
-stacks, routes and webhooks it made: the suite fails when one is left.
+stacks, routes and webhooks it made, and leaves no Network share mounted, no volume of one and no
+server: the suite fails when one is left.
 
 The CI runs every part on each push, on the oldest Docker Marineris supports (28, that of
 GitHub's runners); the Docker of its own below is a 29. The first lines of a run say
@@ -75,6 +76,17 @@ names or ports. The CI runs them directly, on a fresh machine per job.
 - `test/isolated/run.sh --stop` stops it, `--remove` deletes it with its volumes.
 - `DIRECT=1` before a script uses this computer's Docker instead. The demo
   (`deploy/demo/demo.sh`) always does.
+
+### Network shares
+
+The servers of the shares are containers, but the kernel of the computer that runs the
+tests mounts the shares: it needs the NFS and SMB clients (modules `nfs` and `cifs`).
+GitHub's `ubuntu-24.04` runners have both, in their kernel's own package
+(`linux-modules-*-azure`), and load them when a share is mounted. On a kernel without
+them, the part is skipped and says `NOT TESTED`: run it elsewhere before a release.
+A share is unmounted before its server is removed, or processes can stay blocked until the
+computer restarts: a test cleans up its stack after calling the helper that starts the
+server (`test/integration/share_servers_test.go`).
 
 ## What the real stack is tested for
 
@@ -123,6 +135,8 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - A file written in a volume without a name, still there after "Recreate", after
   "Apply changes", after a rename, and after "Stop" then "Deploy"; the same for a named volume,
   also when the stack is renamed while stopped.
+- A folder kept in memory, added from the Mounts tab, and one of the `tmpfs:` key given a size
+  there: each has the size and the permissions asked for, and is empty after a restart.
 - Routes that answer again after a rename of their stack, running or stopped, and
   after "Stop" then "Deploy", for containers the Routes page attached to the apps
   network.
@@ -173,6 +187,38 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - After two Updates of a service, the image it ran first is deleted; its Previous image
   and an unrelated image without a name are still there. After a return, the image it
   left is deleted.
+- NFS shares made by the request of the Mounts tab, from a server in a container
+  (NFS-Ganesha, `test/integration/nfs`): an app reads and writes with version 4 and with
+  version 3, cannot write in a read-only share, and sees one folder of a share; a second
+  service uses the same share.
+- A changed Network share applied once confirmed: a wrong address corrected, then the app
+  reads; another folder, by recreating one service, with the other one that uses it. The
+  volumes without a name, an ordinary volume and the files on the server stay, and a share
+  that another stack uses is refused. So is one beside a `docker compose run` of the app that
+  still runs; once it ended, its container and its volume stay.
+- SMB shares made the same way, from a server in a container (Samba, `test/integration/smb`):
+  an app that is not root reads and writes with the UID and GID asked for, and cannot write in
+  a read-only share. Passwords with spaces, quotes, `$`, `#`, `\` and commas reach the server
+  as typed; one that Docker would cut is refused. A wrong one is in no error, nor in the audit log.
+- The password of an SMB account changed on the server: the new one, typed in the form, is
+  applied once confirmed, after one with a mistake that the server refused. The volume without a
+  name stays, and neither the error, the audit log nor the volumes hold a password. The share is
+  then deleted with its stack, and the server still has the files.
+- Shares that differ from ordinary volumes in "Volumes & networks", with their address: one that
+  the file no longer declares is deleted alone, another with its stack, and the server still has
+  the files of both.
+- Network shares that cannot be mounted (connection refused, no answer, unknown name, unknown
+  folder, account refused), deployed, started, restarted and recreated: each error names the
+  share and the reason, with Docker's text below. An empty NFS share that refuses the files of
+  the image: the error points to `nocopy`, and the app starts with it. An NFS machine that does
+  not answer holds Docker for three minutes: it is not in the suite, its error was recorded on
+  2026-12-31 (Docker 29.10.2) and is repeated in `internal/stacks/share_errors_test.go`.
+  Tried once by hand the same day, deployed through Caddy and Authelia: the sentence came after
+  3 min 1 s, and the page of the stack could be read meanwhile.
+- A Network share whose server is off for a deployment, then while Docker starts again: an Alert
+  names the share each time, Marineris starts nothing, and the Alert closes once the service
+  runs. This part restarts Docker: it runs only in the tests' own Docker, and says `NOT TESTED`
+  in the CI. Run `test/integration/run.sh share-alerts` before a release.
 - Services that share the network or the processes of another, when that one alone is
   recreated, changed by "Apply changes", restarted, or stopped then started: they reach
   it again, keep their image and their volume without a name, and one that was stopped
@@ -184,6 +230,10 @@ One line per behaviour: a new test adds its own line, next to its subject.
   download; with this version's, it is accepted without a restart of Marineris.
 - Other disks added in a `compose.override.yml`, as `docs/monitoring.md` says: a second
   filesystem is followed, a folder that is not on one is reported.
+- A disk mounted in a folder of the server once an app runs: the app sees it where its
+  mount follows later disks, and only there. One folder of a volume mounted by itself.
+  What Docker refuses (a disk mounted privately, a sub-folder that is missing at a
+  deployment, a restart, a start) is told in plain words, with Docker's text below.
 - The socket proxy's deny list, and images tagged or deleted by their full ID only.
 - Runtime hardening of every container.
 

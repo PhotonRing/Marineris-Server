@@ -181,7 +181,10 @@ func dockerErr(err error) error {
 		return err
 	}
 	msg := err.Error()
+	var mount *stacks.MountError
 	switch {
+	case errors.As(err, &mount): // whatever the names of its folders
+		return &Error{Status: http.StatusBadGateway, Code: "docker", Message: msg, Details: map[string]string{"reason": "mount"}}
 	case strings.Contains(msg, "No such container") || strings.Contains(msg, "not found"):
 		return &Error{Status: http.StatusNotFound, Code: "not_found", Message: msg}
 	case strings.Contains(msg, "protected") || strings.Contains(msg, "system container"):
@@ -510,6 +513,10 @@ func (s *Server) handleStackDeploy(w http.ResponseWriter, r *http.Request, rc *r
 	if err := s.requireStacks(); err != nil {
 		return err
 	}
+	confirmed, err := confirmedShares(r)
+	if err != nil {
+		return err
+	}
 	end, err := s.changingStack(r.Context(), r.PathValue("name"))
 	if err != nil {
 		return err
@@ -520,7 +527,7 @@ func (s *Server) handleStackDeploy(w http.ResponseWriter, r *http.Request, rc *r
 	if err != nil {
 		return err
 	}
-	if err := s.deploy(r, rc, deployment{st: st}); err != nil {
+	if err := s.deploy(r, rc, deployment{st: st, confirmed: confirmed}); err != nil {
 		return err
 	}
 	return ok(w, map[string]bool{"ok": true})
@@ -626,7 +633,7 @@ func (s *Server) handleVolumeList(w http.ResponseWriter, r *http.Request, rc *re
 	if err != nil {
 		return dockerErr(err)
 	}
-	return ok(w, v)
+	return ok(w, volumeViews(v))
 }
 
 func (s *Server) handleVolumeDelete(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {

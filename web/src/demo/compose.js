@@ -1,7 +1,8 @@
 // Minimal compose.yaml reader and service editor for the static demo. It
 // understands the block style the sample stacks (and the UI) write: two
 // spaces of indentation, lists of strings, maps of strings. The real server
-// uses a full YAML parser (internal/stacks/services.go).
+// uses a full YAML parser (internal/stacks/services.go). Mounts: mounts.js.
+import { editMounts, mountsOf } from './mounts.js';
 
 const unquote = (s) => {
   s = s.trim();
@@ -32,14 +33,6 @@ function blocks(lines) {
   return out;
 }
 
-export function parseMount(s) {
-  const parts = s.split(':');
-  if (parts.length === 1) return { type: 'volume', source: '', target: parts[0], read_only: false };
-  const m = { type: 'volume', source: parts[0], target: parts[1], read_only: (parts[2] || '').split(',').includes('ro') };
-  if (/^[/.~$]/.test(m.source)) m.type = 'bind';
-  return m;
-}
-
 // Volumes declared at the top level.
 export function topVolumes(compose) {
   const lines = compose.split('\n');
@@ -52,24 +45,10 @@ export function topVolumes(compose) {
   return out;
 }
 
-function mountString(m) {
-  const target = (m.target || '').trim();
-  const source = (m.source || '').trim();
-  if (!target.startsWith('/') || /[:\s]/.test(target)) throw new Error(`mounts: the container path "${target}" must be absolute (/data), without ':' or spaces`);
-  if (source.includes(':')) throw new Error(`mounts: the source "${source}" cannot contain ':'`);
-  if (m.type === 'volume') {
-    if (!source) return target;
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(source)) throw new Error(`mounts: invalid volume name "${source}"`);
-  } else if (!/^(\/|\.\/|\.\.\/|\.$)/.test(source)) {
-    throw new Error(`mounts: the host path "${source}" must be absolute (/srv/…) or relative to the stack (./data)`);
-  }
-  return `${source}:${target}${m.read_only ? ':ro' : ''}`;
-}
-
 export function parseServices(compose) {
   const lines = compose.split('\n');
   return blocks(lines).map(({ name, start, end }) => {
-    const s = { name, image: '', restart: '', environment: [], volumes: [], ports: [], networks: [], labels: [], long_syntax: [], build: false };
+    const s = { name, image: '', restart: '', environment: [], ports: [], networks: [], labels: [], user: '', long_syntax: [], build: false };
     let key = '';
     for (let i = start + 1; i < end; i++) {
       const l = lines[i];
@@ -82,12 +61,13 @@ export function parseServices(compose) {
         key = k;
         if (k === 'image') s.image = unquote(v);
         else if (k === 'restart') s.restart = unquote(v);
+        else if (k === 'user') s.user = unquote(v);
         else if (k === 'build') s.build = true;
-        else if (['volumes', 'ports', 'networks'].includes(k) && v.startsWith('[')) {
+        else if (['ports', 'networks'].includes(k) && v.startsWith('[')) {
           s[k] = v.slice(1, -1).split(',').map(unquote).filter(Boolean);
         }
       } else if (ind >= 6 && key) {
-        if (['volumes', 'ports', 'networks'].includes(key)) {
+        if (['ports', 'networks'].includes(key)) {
           if (t.startsWith('- ')) s[key].push(unquote(t.slice(2)));
           else if (!s.long_syntax.includes(key)) s.long_syntax.push(key);
         } else if (key === 'environment' || key === 'labels') {
@@ -103,35 +83,44 @@ export function parseServices(compose) {
         }
       }
     }
-    s.mounts = s.volumes.map(parseMount);
+    s.mounts = mountsOf(lines, start, end);
     return s;
   });
 }
 
-// Returns compose with one service's fields replaced (keys absent from edit
-// are kept as they are).
+const vars = (list) => JSON.stringify(list.map((v) => [v.key, v.value, !!v.unset]));
+function same(key, sent, has) {
+  if (key === 'mounts') return false; // editMounts tells
+  if (['environment', 'labels'].includes(key)) return vars(sent) === vars(has);
+  return JSON.stringify(sent) === JSON.stringify(has);
+}
+
+// Returns compose with one service's fields replaced (keys absent from edit, and
+// those that have the value given already, are kept as they are).
 export function editService(compose, name, edit) {
-  const lines = compose.split('\n');
-  const b = blocks(lines).find((x) => x.name === name);
+  let lines = compose.split('\n');
+  let b = blocks(lines).find((x) => x.name === name);
   if (!b) throw new Error(`no service "${name}"`);
   const current = parseServices(compose).find((x) => x.name === name);
   const declare = [];
-  if (edit.mounts !== undefined) {
+  edit = Object.fromEntries(Object.entries(edit).filter(([k, v]) => v !== undefined && !same(k, v, current[k])));
+  if (edit.mounts) {
     const known = topVolumes(compose);
-    edit = { ...edit, volumes: edit.mounts.map(mountString) };
-    for (const m of edit.mounts) {
-      if (m.type === 'volume' && m.source && !known.includes(m.source) && !declare.some((d) => d.name === m.source)) declare.push({ name: m.source, external: !!m.external });
+    const edited = editMounts(lines, b.start, b.end, edit.mounts);
+    for (const m of edited.volumes) {
+      if (!known.includes(m.source) && !declare.some((d) => d.name === m.source)) declare.push({ name: m.source, external: !!m.external });
     }
-    delete edit.mounts;
+    lines = edited.lines;
+    b = blocks(lines).find((x) => x.name === name);
   }
-  const next = { ...current, ...Object.fromEntries(Object.entries(edit).filter(([, v]) => v !== undefined)) };
+  const next = { ...current, ...edit };
   const keep = [];
   let skipping = false;
   for (let i = b.start + 1; i < b.end; i++) {
     const l = lines[i];
     if (indentOf(l) === 4 && l.trim()) {
       const k = l.trim().split(':')[0];
-      skipping = ['image', 'restart', 'environment', 'volumes', 'ports', 'networks', 'labels'].includes(k) && edit[k] !== undefined;
+      skipping = ['image', 'restart', 'environment', 'ports', 'networks', 'labels'].includes(k) && edit[k] !== undefined;
     }
     if (!skipping) keep.push(l);
   }
@@ -151,7 +140,7 @@ export function editService(compose, name, edit) {
     out.push(`    ${k}:`);
     for (const v of next[k]) if (v.key) out.push(v.unset ? `      ${v.key}:` : `      ${v.key}: ${JSON.stringify(v.value)}`);
   }
-  for (const k of ['volumes', 'ports', 'networks']) {
+  for (const k of ['ports', 'networks']) {
     const items = (edit[k] !== undefined ? next[k] : []).map((x) => x.trim()).filter(Boolean);
     if (items.length) out.push(`    ${k}:`, ...items.map((x) => `      - ${quote(x)}`));
   }

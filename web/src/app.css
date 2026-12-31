@@ -1220,6 +1220,7 @@ dialog::backdrop {
   text-overflow: ellipsis;
 }
 .service-head {
+  align-items: flex-start;
   flex-wrap: nowrap;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -1314,18 +1315,113 @@ tr.muted td {
   align-items: center;
   width: 100%;
 }
-.mount-row .row.nowrap > select {
-  flex: 1;
+/* The name of a new volume, under the list: side by side, both were cut. */
+.mount-volume {
+  display: grid;
+  gap: 0.4rem;
   min-width: 0;
+}
+.mount-row:not(.mount-head) {
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--border);
 }
 .mount-head {
   font-weight: 600;
 }
+.mount-text {
+  overflow-wrap: anywhere;
+}
+.mount-note {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+.mount-ro {
+  display: none;
+}
+.badge.volume-changes {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+ul.volume-changes {
+  margin: 0 0 1rem;
+  padding-left: 1.9rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mount-share {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+.mount-kind {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 26rem;
+  white-space: nowrap;
+}
+.mount-kind > select {
+  font-weight: 400;
+}
+.share-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0 1rem;
+  margin-block: 0.6rem;
+  padding: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.share-form > .check {
+  grid-column: 1 / -1;
+}
+.mount-row .row.memory-size {
+  gap: 0.3rem;
+}
+.mount-row .row.memory-size > input {
+  padding-inline: 0.5rem;
+  flex: 1;
+  min-width: 0;
+}
+.mount-row .row.memory-size > select {
+  flex: none;
+  width: 4.4rem;
+  padding-inline: 0.4rem;
+}
+.memory-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.4rem;
+}
+.memory-mode > input {
+  width: 6rem;
+}
+.mount-parts {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.8rem;
+  margin-bottom: 0.5rem;
+}
+.mount-folder {
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
 @media (max-width: 860px) {
   .mount-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr)) 2.2rem;
+  }
+  .mount-row > button {
+    grid-area: 1 / 3;
   }
   .mount-head {
     display: none;
+  }
+  .mount-ro {
+    display: inline;
   }
 }

@@ -108,12 +108,9 @@ func (m *Manager) volumesToRemove(ctx context.Context, name string) (remove []st
 		return nil, nil, err
 	}
 	remove = append(remove, unnamed...)
-	var others []stackVolumes
 	for _, st := range list {
 		if st.Name == name {
 			remove = append(remove, m.formerVolumesOf(ctx, st, vols)...)
-		} else {
-			others = append(others, m.volumesOf(ctx, st))
 		}
 	}
 	slices.Sort(remove)
@@ -121,11 +118,30 @@ func (m *Manager) volumesToRemove(ctx context.Context, name string) (remove []st
 	if len(remove) == 0 {
 		return nil, nil, nil
 	}
-	held, err := m.volumesHeld(ctx, name, list)
-	if err != nil {
+	if kept, err = m.keptForOthers(ctx, name, list, remove); err != nil {
 		return nil, nil, err
 	}
 	remove = slices.DeleteFunc(remove, func(v string) bool {
+		return slices.ContainsFunc(kept, func(k KeptVolume) bool { return k.Name == v })
+	})
+	return remove, kept, nil
+}
+
+// keptForOthers returns those of the volumes of a stack that another one or a
+// container of others uses, or may use.
+func (m *Manager) keptForOthers(ctx context.Context, name string, list []StoredStack, volumes []string) ([]KeptVolume, error) {
+	var others []stackVolumes
+	for _, st := range list {
+		if st.Name != name {
+			others = append(others, m.volumesOf(ctx, st))
+		}
+	}
+	held, err := m.volumesHeld(ctx, name, list)
+	if err != nil {
+		return nil, err
+	}
+	var kept []KeptVolume
+	for _, v := range volumes {
 		k, stays := keptFor(v, others)
 		if h, found := held[v]; found && (!stays || k.Unread) {
 			k, stays = h, true
@@ -133,9 +149,8 @@ func (m *Manager) volumesToRemove(ctx context.Context, name string) (remove []st
 		if stays {
 			kept = append(kept, k)
 		}
-		return stays
-	})
-	return remove, kept, nil
+	}
+	return kept, nil
 }
 
 // keptFor tells which of the other stacks a volume stays for, if any.

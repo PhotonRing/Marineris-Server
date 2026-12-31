@@ -29,6 +29,9 @@ const wait = (ms, signal) =>
     signal?.addEventListener('abort', done, { once: true });
   });
 
+// Whether a container was stopped, or never started.
+const isDown = (c) => ['exited', 'created'].includes(c.state);
+
 const sent = (id, event, data) => `id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
 const COLORS = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'];
@@ -161,11 +164,13 @@ export function logsOf(db, unreadable) {
       log.next = loaded - LAST_TRY - TRY - (WAIT + TRY) * Math.floor(looping / (WAIT + TRY));
       return;
     }
+    if (c.state === 'created') return;
     const since = upSince(c);
     const from = Math.max(since, loaded - past);
     const started = from === since || idle ? plan(log, since, starts) : from;
     if (c.state === 'exited') {
-      log.soon.push([stoppedAt(c), (t) => mark(c, t, 'stopped', { exit_code: 0 })]);
+      const end = Math.max(started, stoppedAt(c));
+      log.soon.push([end, (t) => write(log, t, (log.script.stops ?? []).map((line) => said(line, log.app, t)))], [end, (t) => mark(c, t, 'stopped', { exit_code: 0 })]);
       return;
     }
     const first = Math.max(from, started);
@@ -183,7 +188,8 @@ export function logsOf(db, unreadable) {
   // Those of a page that was hidden for long: only the newest lines are made.
   function catchUp(log, now) {
     if (!Number.isFinite(log.next)) return;
-    const gap = gapOf(log, log.next);
+    // The first gap can be a part of one only: until a fixed time of the clock.
+    const gap = gapOf(log, log.next + gapOf(log, log.next));
     const steps = Math.floor((now - log.next) / gap - KEPT / (log.script.atOnce ?? 1));
     if (steps <= 0) return;
     log.next += steps * gap;
@@ -206,7 +212,7 @@ export function logsOf(db, unreadable) {
     for (;;) {
       let [first, when, c] = [null, Infinity, null];
       for (const [one, log] of logs) {
-        const t = Math.min(log.soon[0]?.[0] ?? Infinity, one.state === 'exited' ? Infinity : log.next);
+        const t = Math.min(log.soon[0]?.[0] ?? Infinity, isDown(one) ? Infinity : log.next);
         if (t < when) [first, when, c] = [log, t, one];
       }
       if (when > now) return;
@@ -221,13 +227,14 @@ export function logsOf(db, unreadable) {
   }
 
   // happens is called before a container stops, starts, restarts or is replaced:
-  // "stop", "start", "restart", "replace". broken: what replaces it does not work.
+  // "stop", "start", "restart", "replace", or "create" for one that replaces it and
+  // does not start. broken: what replaces it does not work.
   // A new container has a log of its own, and replaces none when there was no other.
   function happens(c, what, { broken = false } = {}) {
     const now = Date.now();
     const isNew = !logs.has(c) && !db.containers.includes(c);
     play(now);
-    const ran = !isNew && c.state !== 'exited';
+    const ran = !isNew && !isDown(c);
     const log = logs.get(c) ?? newLog(c);
     // What it was about to do is done at once, or never for one that has yet to start again.
     const waiting = c.state === 'restarting' && marks.get(c.name)?.at(-1)?.what === 'stopped';
@@ -241,7 +248,8 @@ export function logsOf(db, unreadable) {
     log.broken = broken;
     log.app.n = 0;
     log.next = Infinity;
-    if (what === 'stop') return;
+    if (what === 'create') Object.assign(log, { script: scriptOf(c.image), lines: [], left: false });
+    if (['stop', 'create'].includes(what)) return;
     log.soon.push([now + (ran ? RESTART : 0), (t) => {
       if (what === 'replace') Object.assign(log, { script: scriptOf(c.image), lines: [], left: false });
       mark(c, t, what === 'replace' && marks.has(c.name) ? 'replaced' : 'started');
@@ -262,7 +270,7 @@ export function logsOf(db, unreadable) {
     let id = position;
     // Those the view has, or had: what happened to them shows even once they are gone.
     const known = new Map();
-    const nothingRuns = () => !containers().some((c) => c.state !== 'exited');
+    const nothingRuns = () => !containers().some((c) => !isDown(c));
     const markerOf = (c, m) => ({ what: m.what, ...name(c), at: m.at, ...(m.what === 'stopped' && { exit_code: m.exit_code, ...(nothingRuns() && { nothing_runs: true }) }) });
     // rows are the lines written since, and what happened, by time.
     function rows(since, now = Date.now()) {

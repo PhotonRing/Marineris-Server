@@ -78,6 +78,9 @@ const SERVICES = {
   'documents/paperless': { cpu: 0.7, memory: 640 * MIB, out: 6 * KIB },
   'documents/database': { cpu: 0.3, memory: 190 * MIB, out: 12 * KIB },
   'documents/scanner': { cpu: 0.1, memory: 72 * MIB, out: 1 * KIB },
+  'music/navidrome': { cpu: 0.15, memory: 92 * MIB, out: 4 * KIB, limit: 512 * MIB },
+  'music/audiobookshelf': { cpu: 0.12, memory: 148 * MIB, out: 2 * KIB },
+  'cameras/frigate': { cpu: 2.1, memory: 700 * MIB, out: 90 * KIB, limit: GIB }, // does not run (data.js)
   'photos/worker': { cpu: 0.8, memory: 540 * MIB, out: 14 * KIB, more: (at) => [at.photos * (22 + 4 * noise(at, 200, 16)), at.photosMemory, at.photos * 900 * KIB, at.photos * 60 * KIB] },
   'home-assistant': { cpu: 1.1, memory: 420 * MIB, out: 0 }, // counted with the server's network
   whoami: { cpu: 0.02, memory: 8 * MIB, out: 40 },

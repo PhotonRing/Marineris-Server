@@ -45,9 +45,7 @@ func expectOnDashboard(t *testing.T, a *api, prefix string) {
 func crowdSecStopsAndComesBack(t *testing.T, a *api) {
 	t.Helper()
 	expectCrowdSec(t, a, "")
-	if got := dashboardOnCrowdSec(t, a); got != "" {
-		t.Errorf("while CrowdSec runs, the Status dashboard says %q", got)
-	}
+	expectOnDashboard(t, a, "") // the part before may have just started CrowdSec again
 	docker(t, "stop", "marineris-crowdsec")
 	expectCrowdSec(t, a, "crowdsec_not_answering")
 	expectOnDashboard(t, a, "critical: CrowdSec does not answer.")

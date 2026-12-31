@@ -34,8 +34,14 @@
   import ListEditor from '../components/ListEditor.svelte';
   import EnvEditor from '../components/EnvEditor.svelte';
   import MountsEditor from '../components/MountsEditor.svelte';
+  import { memoryProblem } from '../lib/memory.js';
+  import { mountError, mountRows, mountToSend } from '../lib/mounts.js';
+  import { shareError, shareRows, sharesToSend } from '../lib/shares.js';
+  import { describeVolumeChange, shareKept, volumeChangesMark } from '../lib/volumechanges.js';
   import PolicyFindings from '../components/PolicyFindings.svelte';
   import AcceptDialog from '../components/AcceptDialog.svelte';
+  import DeleteVolumes from '../components/DeleteVolumes.svelte';
+  import ShareWait from '../components/ShareWait.svelte';
   import UpdateProblem from '../components/UpdateProblem.svelte';
   import UpdateDialog from '../components/UpdateDialog.svelte';
   import LiveLog from '../components/LiveLog.svelte';
@@ -65,8 +71,10 @@
   let selected = $state(''); // service name; '' = the compose file, or the logs of all
   let tab = $state('overview');
   let form = $state(null);
+  let wrongMount = $state(null); // what the server refused of the mounts
   let saved = $state(''); // JSON of the form as loaded, to detect changes
   let busy = $state('');
+  let mountFailure = $state(''); // of the last action, until the next one
   let networkNames = $state([]);
   let dockerVolumes = $state([]);
 
@@ -104,6 +112,7 @@
   // The one chosen stays while a deployment replaces it.
   let logChoices = $derived([...new Set([...(svc?.containers ?? []).map((c) => c.name), logsFrom])].filter(Boolean));
   let dirty = $derived(!!form && JSON.stringify(form) !== saved);
+  let volumeChanges = $derived(stack?.reserved ? [] : (summary?.volume_changes ?? []));
   let long = $derived(new Set(svc?.long_syntax || []));
 
   // Marineris did not answer the last time, during an update: it goes on.
@@ -175,6 +184,7 @@
   });
 
   function resetForm() {
+    wrongMount = null;
     if (!svc) {
       form = null;
       return;
@@ -183,7 +193,8 @@
       image: svc.image,
       restart: svc.restart,
       environment: svc.environment.map((v) => ({ key: v.key, value: v.value, unset: !!v.unset })),
-      mounts: svc.mounts.map((m) => ({ ...m, external: false, newVolume: false })),
+      mounts: mountRows(svc.mounts),
+      shares: shareRows(summary.shares),
       labels: svc.labels.map((v) => ({ key: v.key, value: v.value, unset: !!v.unset })),
       ports: [...svc.ports],
       networks: [...svc.networks],
@@ -276,6 +287,7 @@
 
   async function run(key, fn, done) {
     busy = key;
+    mountFailure = '';
     try {
       await fn();
       if (done) toast(done);
@@ -307,8 +319,17 @@
   // Tells an error. Someone else may have changed the stack, or the Owner
   // accepted it, while it was open here.
   async function failed(err) {
+    // It can come after minutes, and says what to look at: it stays on the page.
+    if (err.details?.reason === 'mount') {
+      mountFailure = err.message;
+      return loadSummary();
+    }
     if (['stack_changed', 'stack_locked', 'stack_unsafe'].includes(err.code)) await loadStack().catch(() => {});
     if (err.code === 'update_running') await loadSummary();
+    if (err.code === 'share_changed') {
+      toast(shareKept);
+      return loadSummary();
+    }
     if (err.code !== 'stack_changed') toast(describe(err), 'error');
     else toast(outdated ? changedUnderText : changed, 'error');
   }
@@ -423,29 +444,51 @@
   let anyStopped = $derived(!!summary?.services.some((s) => s.containers.some((c) => !isUp(c))));
   const serviceAction = (action, done) => run(action, () => post(`${base}/services/${encodeURIComponent(selected)}/${action}`), done);
 
+  function showWrongMount(wrong) {
+    if (tab !== 'mounts') openTab('mounts');
+    wrongMount = wrong; // shown next to its field
+  }
+
   async function saveService(deploy) {
     const body = { deploy, version: stack.version };
     for (const k of ['image', 'restart', 'environment', 'ports', 'networks', 'labels']) {
       if (!long.has(k)) body[k] = $state.snapshot(form[k]);
     }
-    if (!long.has('volumes')) {
-      body.mounts = form.mounts.map((m) => ({ type: m.type, source: m.source.trim(), target: m.target.trim(), read_only: m.read_only, external: !!m.external }));
-    }
+    const wrong = memoryProblem(form.mounts);
+    if (wrong) return showWrongMount(wrong);
+    body.mounts = form.mounts.map(mountToSend);
+    const sentShares = sharesToSend(form.mounts, form.shares, JSON.parse(saved).shares);
+    body.shares = sentShares.map((s) => s.share);
+    wrongMount = null;
     // The user may pick another service while this one is saved: only reset
     // the form of the service that was saved, and only when it was saved
     // (a refused change stays in the form to be corrected).
     const service = selected;
     let stored = null;
     await run('save', async () => {
-      stored = await put(`${base}/services/${encodeURIComponent(service)}`, body);
+      try {
+        stored = await put(`${base}/services/${encodeURIComponent(service)}`, body);
+      } catch (err) {
+        if (deploy && err.code === 'docker') {
+          // It was saved before Docker failed: the form is that of the new file.
+          const now = await get(base).catch(() => null);
+          if (now && now.version !== stack.version) show((stored = now));
+          throw err;
+        }
+        const wrong = mountError(err) ?? shareError(err, sentShares);
+        if (!wrong || selected !== service) throw err;
+        return showWrongMount(wrong);
+      }
       show(stored);
       if (stored.policy === 'waiting') toast(`${service} saved: the stack waits for the Owner`);
+      else if (stored.shares_changed) toast(`${service} saved`);
       else toast(stored.deployed ? `${service} saved and recreated` : `${service} saved — recreate it to apply`);
     });
     if (stored && selected === service) resetForm();
-    if (stored?.policy === 'waiting' && deploy && isOwner) {
-      askAccept(() => run('recreate', () => post(`${base}/services/${encodeURIComponent(service)}/recreate`), `${service} recreated`));
-    }
+    const recreate = () => run('recreate', () => post(`${base}/services/${encodeURIComponent(service)}/recreate`), `${service} recreated`);
+    if (stored?.policy === 'waiting' && deploy && isOwner) askAccept(recreate);
+    // It asks first, or says why the share cannot be changed.
+    if (stored?.shares_changed) await recreate();
   }
 
   async function runCheck() {
@@ -458,6 +501,7 @@
 
   async function saveCompose(deploy) {
     busy = 'compose';
+    mountFailure = '';
     try {
       const saved = await put(base, { name, compose, env: envText, version: stack.version });
       outdated = false;
@@ -474,7 +518,7 @@
       if (deploy && waiting && isOwner) askAccept(() => stackAction('deploy', `Stack ${name} deployed`));
     } catch (err) {
       await failed(err);
-      await runCheck();
+      if (err.code !== 'share_changed') await runCheck();
     } finally {
       busy = '';
     }
@@ -521,7 +565,7 @@
 
   {#if stack && summary}
     <div class="card spread">
-      <div class="row">
+      <div class="row service-head">
         <AppIcon src={summary.icon} {name} size={52} />
         <div>
           <h2 class="no-margin">{name}</h2>
@@ -534,6 +578,7 @@
             {#if stack.policy === 'refused' && !stack.reserved}<span class="badge error" title="It cannot be deployed as it is: the reasons are below">refused</span>{/if}
             {#if stack.policy === 'accepted'}<span class="badge" title="The Owner accepted settings that can give its containers control of the server">unsafe, accepted</span>{/if}
             {#if summary.pending_changes}<span class="badge warn" title="compose.yaml was saved but not applied: press Apply changes">changes not applied</span>{#if deployed}<span class="muted">Apply them before an update</span>{/if}{/if}
+            {#if volumeChanges.length}<span class="badge warn volume-changes">{volumeChangesMark(volumeChanges)}</span>{/if}
             {#if summary.update_available}<span class="badge info" title="The registry has a newer image under the tag a service follows">Update available</span>{/if}
           </div>
           {#if deployed && !stack.reserved}
@@ -572,6 +617,16 @@
         {/if}
         <button class="danger" disabled={updating || lockedOut} onclick={() => ((deleteOpen = true), (deleteConfirm = ''), (deleteVolumes = false))} title={lockedOut ? 'Only the Owner can delete this stack' : stack.reserved ? 'Remove the entry and the files of this stack; containers and volumes are not touched' : 'Remove the containers and files of the stack (volumes only if you choose so)'}><Trash2 size={16} aria-hidden="true" />Delete</button>
       </div>
+    </div>
+
+    <ShareWait busy={['deploy', 'compose', 'save', 'recreate', 'start', 'restart'].includes(busy)} compose={stack.compose} shares={form?.shares} />
+    <div role="alert">
+      {#if mountFailure}
+        <div class="alert error spread">
+          <span class="mount-failure">{mountFailure}</span>
+          <button onclick={() => (mountFailure = '')}>Close</button>
+        </div>
+      {/if}
     </div>
 
     {#if !stack.reserved}<UpdateProblem problem={summary.update_problem} />{/if}
@@ -661,6 +716,11 @@
               </details>
               <button onclick={showStored} title="Replace the text below with the stored file">Discard my text</button>
             </div>
+          {/if}
+          {#if volumeChanges.length}
+            <ul class="alert warning volume-changes" aria-label="Changes to volumes">
+              {#each volumeChanges as c (c.name)}<li>Volume <code>{c.name}</code>: {describeVolumeChange(c)}</li>{/each}
+            </ul>
           {/if}
           <div class="field">
             <label for="sc">compose.yaml</label>
@@ -772,10 +832,7 @@
             <p class="muted small">Values are stored in compose.yaml. For secrets, tick “.env” and put the value in the stack's .env (encrypted at rest).</p>
             <EnvEditor bind:vars={form.environment} disabled={long.has('environment') || lockedOut} />
           {:else if tab === 'mounts'}
-            {#if long.has('volumes')}
-              <div class="alert warning">Some mounts use the long syntax, with options this editor does not know: edit them in compose.yaml.</div>
-            {/if}
-            <MountsEditor bind:mounts={form.mounts} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={long.has('volumes') || lockedOut} />
+            <MountsEditor {volumeChanges} bind:shares={form.shares} envFileReaders={summary.env_file_readers} service={selected} user={svc?.user} bind:mounts={form.mounts} bind:error={wrongMount} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={lockedOut} />
           {:else if tab === 'network'}
             <div class="grid">
               <div class="field">
@@ -855,7 +912,7 @@
     <p>This removes <strong>{name}</strong> from the list and deletes its files. No container or volume is touched.</p>
   {:else}
     <p>This stops and removes the containers of <strong>{name}</strong> and deletes its files.</p>
-    <label class="check"><input type="checkbox" bind:checked={deleteVolumes} /> Also delete its volumes (data loss)</label>
+    <DeleteVolumes stack={name} bind:checked={deleteVolumes} />
   {/if}
   <div class="field">
     <label for="dc">Type the stack name to confirm</label>
@@ -900,6 +957,11 @@
   }
   .outdated > details {
     min-width: 0;
+  }
+  .mount-failure {
+    flex: 1 1 18rem; /* on a phone, its button goes under it */
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .skipped {
     margin: 0.2rem 0 0;

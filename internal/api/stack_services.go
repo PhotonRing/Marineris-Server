@@ -84,8 +84,15 @@ type stackSummary struct {
 	Services []serviceView `json:"services"`
 	// For the mounts editor: volumes declared in the file, and where bind
 	// mounts may come from besides the stack's folder.
-	Volumes   []string `json:"volumes"`
-	BindRoots []string `json:"bind_roots"`
+	Volumes []string `json:"volumes"`
+	// Shares are those of the volumes that are Network shares.
+	Shares []stacks.ShareView `json:"shares"`
+	// EnvFileReaders are the services that receive the whole of .env, the passwords of
+	// the shares included.
+	EnvFileReaders []string `json:"env_file_readers"`
+	// VolumeChanges are the volumes that Docker has otherwise than the file says.
+	VolumeChanges []volumeChange `json:"volume_changes"`
+	BindRoots     []string       `json:"bind_roots"`
 	// PendingChanges: the file is not known to be the one the containers were made
 	// from (Stack.PendingChanges).
 	PendingChanges bool `json:"pending_changes"`
@@ -113,7 +120,7 @@ type stackSummary struct {
 // labelled io.marineris.main, else the first one published by a route, else
 // the first one of the file.
 func (s *Server) stackServices(ctx context.Context, st *store.Stack, containers []docker.Container) (stackSummary, error) {
-	sum := stackSummary{Services: []serviceView{}, Volumes: stacks.TopVolumes([]byte(st.Compose)), BindRoots: []string{},
+	sum := stackSummary{Services: []serviceView{}, Shares: []stacks.ShareView{}, Volumes: stacks.TopVolumes([]byte(st.Compose)), EnvFileReaders: stacks.EnvFileReaders([]byte(st.Compose)), BindRoots: []string{},
 		PendingChanges: st.PendingChanges(hasContainers(containers, st.Name))}
 	if s.Stacks != nil {
 		sum.BindRoots = s.Stacks.BindRoots()
@@ -217,6 +224,13 @@ func (s *Server) handleStackServices(w http.ResponseWriter, r *http.Request, rc 
 	if err != nil {
 		return err
 	}
+	env, err := s.stackEnv(st)
+	if err != nil {
+		return err
+	}
+	if sum.Shares, err = stacks.Shares([]byte(st.Compose), []byte(env)); err != nil {
+		return badRequest(err.Error())
+	}
 	// Before the states: those of a check that ends in between are then shown
 	// as still running, and asked for again.
 	if sum.LastCheck, err = s.lastCheck(ctx); err != nil {
@@ -234,6 +248,7 @@ func (s *Server) handleStackServices(w http.ResponseWriter, r *http.Request, rc 
 		}
 	}
 	s.addFollowers(ctx, st, sum.Services)
+	sum.VolumeChanges = s.volumeChanges(ctx, st)
 	for i := range sum.Services {
 		if state, known := checks[st.Name][sum.Services[i].Name]; known {
 			sum.Services[i].Check = &state
@@ -325,9 +340,20 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 	if req.Version != "" && req.Version != stackVersion(st.Compose, env) {
 		return errStackChanged
 	}
-	compose, err := stacks.EditService([]byte(st.Compose), svc, req.ServiceEdit)
+	compose, nextEnv, err := stacks.EditService([]byte(st.Compose), []byte(env), svc, req.ServiceEdit)
+	var refused *stacks.FieldError
+	if errors.As(err, &refused) {
+		return &Error{Status: http.StatusBadRequest, Code: "invalid", Message: refused.Message, Details: map[string]string{"field": refused.Field}}
+	}
 	if err != nil {
 		return badRequest(err.Error())
+	}
+	sealed := st.Env
+	if string(nextEnv) != env { // the password of a share
+		env = string(nextEnv)
+		if sealed, err = s.sealEnv(st.Name, env); err != nil {
+			return err
+		}
 	}
 	accepted, err := s.acceptances(st)
 	if err != nil {
@@ -341,15 +367,18 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 		return err
 	}
 	pending := s.pendingChanges(ctx, st) // besides this one
-	st, automaticOff, err := s.saveStack(ctx, st, string(compose), st.Env, review)
+	st, automaticOff, err := s.saveStack(ctx, st, string(compose), sealed, review)
 	if err != nil {
 		return err
 	}
 	s.audit(r, rc, "stack.service.update", st.Name+"/"+svc, true, "")
 	// Saved all the same when it waits for the Owner: the answer says so.
-	deploy := req.Deploy && review.Err() == nil
+	deploy, sharesChanged := req.Deploy && review.Err() == nil, false
 	if deploy {
-		if err := s.deploy(r, rc, deployment{st: st, service: svc, pending: pending}); err != nil {
+		err := s.deploy(r, rc, deployment{st: st, service: svc, pending: pending})
+		if sharesChanged = isAboutShares(err); sharesChanged {
+			deploy = false
+		} else if err != nil {
 			return err
 		}
 	}
@@ -358,7 +387,10 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 	return ok(w, struct {
 		stackView
 		Deployed bool `json:"deployed"`
-	}{view, deploy})
+		// SharesChanged: saved, and not recreated because of a changed Network
+		// share. Recreating the service asks, or says why it cannot be.
+		SharesChanged bool `json:"shares_changed,omitempty"`
+	}{view, deploy, sharesChanged})
 }
 
 // pendingChanges is Stack.PendingChanges, without the containers at hand.
@@ -385,6 +417,16 @@ type deployment struct {
 	// was renamed: only a failure is added.
 	renamed  bool
 	attached []string
+	// confirmed are the changed Network shares to make again.
+	confirmed *stacks.ShareChanges
+}
+
+// audited is what the audit log calls a deployment.
+func (d deployment) audited() (action, target string) {
+	if d.service != "" {
+		return "stack.recreate", d.st.Name + "/" + d.service
+	}
+	return "stack.deploy", d.st.Name
 }
 
 // deploy does a deployment, then recreates the services that share a namespace
@@ -395,37 +437,45 @@ func (s *Server) deploy(r *http.Request, rc *reqCtx, d deployment) error {
 	if err != nil {
 		return err
 	}
+	shares, err := s.sharesToRecreate(ctx, r, rc, d, def)
+	if err != nil {
+		return err
+	}
 	var followers *updates.Followers
 	if !d.renamed {
 		if followers, err = s.followersBefore(ctx, def); err != nil {
 			return err
 		}
 	}
-	action, target := "stack.deploy", st.Name
+	action, target := d.audited()
 	downloaded := s.downloading(ctx, st)
-	if d.service == "" {
+	var with []string // recreated because they use the same shares
+	switch {
+	case len(shares.Shares) > 0:
+		with, err = s.recreateShares(ctx, r, rc, def, d.service, shares)
+	case d.service == "":
 		err = s.Stacks.Deploy(ctx, st.Name, def.Compose, def.Env, def.Accepted)
-	} else {
-		action, target = "stack.recreate", st.Name+"/"+d.service
+	default:
 		err = s.Stacks.Recreate(ctx, st.Name, def.Compose, def.Env, def.Accepted, []string{d.service})
 	}
 	var followed []string
-	var left error // of the followers: what was asked is done
-	if err == nil {
-		followed, left = followers.Recreate(ctx)
+	var left error                            // of the followers: what was asked is done
+	if err == nil || len(shares.Shares) > 0 { // some may have new containers though one failed
+		followed, left = followers.Recreate(ctx, err != nil)
 	}
 	downloaded(ctx)
 	if err != nil || !d.renamed {
-		s.audit(r, rc, action, target, err == nil && left == nil, recreatedToo(followed, errors.Join(err, left)))
+		s.audit(r, rc, action, target, err == nil && left == nil, recreatedToo(slices.Concat(with, followed), errors.Join(err, left)))
 	}
 	if err != nil {
-		return dockerErr(err)
+		return dockerErr(errors.Join(err, left))
 	}
 	var services []string // every one
+	recreated := append([]string{d.service}, with...)
 	if d.service != "" && d.pending && slices.ContainsFunc(serviceNames(st.Compose), func(name string) bool {
-		return name != d.service && !slices.Contains(followed, name)
+		return !slices.Contains(recreated, name) && !slices.Contains(followed, name)
 	}) {
-		services = []string{d.service}
+		services = recreated
 	}
 	if err := s.markApplied(ctx, st, services, followed); err != nil {
 		return err
@@ -445,6 +495,13 @@ func (s *Server) handleServiceAction(action string) func(http.ResponseWriter, *h
 		if err := s.requireDocker(); err != nil {
 			return err
 		}
+		var confirmed *stacks.ShareChanges
+		if action == "recreate" {
+			var err error
+			if confirmed, err = confirmedShares(r); err != nil {
+				return err
+			}
+		}
 		ctx := context.WithoutCancel(r.Context())
 		end, err := s.changingStack(r.Context(), r.PathValue("name"))
 		if err != nil {
@@ -456,7 +513,7 @@ func (s *Server) handleServiceAction(action string) func(http.ResponseWriter, *h
 			return err
 		}
 		if action == "recreate" {
-			if err := s.deploy(r, rc, deployment{st: st, service: svc, pending: s.pendingChanges(ctx, st)}); err != nil {
+			if err := s.deploy(r, rc, deployment{st: st, service: svc, pending: s.pendingChanges(ctx, st), confirmed: confirmed}); err != nil {
 				return err
 			}
 			return ok(w, map[string]bool{"ok": true})

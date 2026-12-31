@@ -41,11 +41,12 @@ test('the demo opens with Alerts of both levels, one of them muted', async (t) =
   const alerts = await open();
   assert.deepEqual(alerts.map((a) => [a.level, a.message, a.link, !!a.muted_by]), [
     ['critical', 'The service "scanner" of "documents" restarts in a loop. It last ended with exit code 1.', '/stacks/documents', false],
+    ['critical', 'The service "frigate" of "cameras" could not start: the Network share "cameras_recordings" could not be mounted.', '/stacks/cameras', false],
     ['warning', 'The Authelia Override is suspended: Authelia runs without it.', '/proxy', false],
     ['warning', 'The last Automatic update of the stack documents failed.', '/stacks/documents', false],
     ['warning', 'The disk "Backup" is 91 % full.', '/dashboard', true],
   ]);
-  assert.deepEqual(await bell(), { count: 3, critical: 1 });
+  assert.deepEqual(await bell(), { count: 4, critical: 2 });
   const overview = await get('/api/overview');
   assert.deepEqual(overview.alerts, alerts);
   assert.equal(overview.suggestions.length, 2);
@@ -128,13 +129,14 @@ test('a stack has the mark of its Alerts, in the list and on its page', async (t
   const page = (name) => get(`/api/stacks/${name}/services`);
   const listed = async () => (await get('/api/stacks')).filter((s) => s.alerts).map((s) => [s.name, s.alerts]);
   const mark = { level: 'critical', count: 2 };
-  assert.deepEqual(await listed(), [['documents', mark]]);
+  const cameras = ['cameras', { level: 'critical', count: 1 }];
+  assert.deepEqual(await listed(), [cameras, ['documents', mark]]);
   assert.deepEqual((await page('documents')).alerts, mark);
   assert.equal((await page('media')).alerts, undefined);
   await post('/api/stacks/documents/services/scanner/stop');
-  assert.deepEqual(await listed(), [['documents', { level: 'warning', count: 1 }]]);
+  assert.deepEqual(await listed(), [cameras, ['documents', { level: 'warning', count: 1 }]]);
   await post('/api/stacks/documents/automatic-failure/close', { started_at: (await page('documents')).automatic_failure.started_at });
-  assert.deepEqual(await listed(), []);
+  assert.deepEqual(await listed(), [cameras]);
 });
 
 test('an Alert is muted, unmuted and closed by hand, and joins the history', async (t) => {
@@ -142,10 +144,10 @@ test('an Alert is muted, unmuted and closed by hand, and joins the history', asy
   const act = (a, action, body) => handle('POST', `/api/alerts/${encodeURIComponent(a.id)}/${action}`, body);
   const override = await find('Override');
   assert.equal((await act(override, 'mute')).status, 200);
-  assert.deepEqual([(await find('Override')).muted_by, (await bell()).count], ['admin', 2]);
+  assert.deepEqual([(await find('Override')).muted_by, (await bell()).count], ['admin', 3]);
   assert.deepEqual((await get('/api/audit'))[0].target, 'Override suspended: Authelia');
   await act(override, 'unmute');
-  assert.deepEqual([(await find('Override')).muted_by, (await bell()).count], [undefined, 3]);
+  assert.deepEqual([(await find('Override')).muted_by, (await bell()).count], [undefined, 4]);
   assert.equal((await act(override, 'close', {})).status, 409);
 
   const failure = await find('Automatic update');
@@ -204,7 +206,7 @@ test('the Alerts follow a renamed stack, and keep the name of a deleted one', as
 
 test('the Alert of a service leads to its logs, and follows a renamed stack', async (t) => {
   const { post, open } = await demo(t);
-  const logs = async () => (await open()).filter((a) => a.logs).map((a) => [a.message.split('"')[1], a.logs]);
+  const logs = async () => (await open()).filter((a) => a.logs && !a.link.endsWith('/cameras')).map((a) => [a.message.split('"')[1], a.logs]);
   assert.deepEqual(await logs(), [['scanner', '/stacks/documents/services/scanner/logs']]);
   await post('/api/stacks/documents/rename', { name: 'papers' });
   assert.deepEqual(await logs(), [['scanner', '/stacks/papers/services/scanner/logs']]);
@@ -218,4 +220,59 @@ test('two webhooks, of which one is not used, and a test that works', async (t) 
   assert.deepEqual([critical, warnings], [['email', 'webhook:1'], ['webhook:1']]);
   for (const w of await list()) assert.equal((await post(`/api/webhooks/${w.id}/test`)).ok, true);
   for (const w of await list()) assert.equal(w.last_success_at, new Date(NOW).toISOString());
+});
+
+// What Docker answers comes after a while (backend.js): the test does not wait for it.
+const refused = async (t, handle, ...args) => {
+  const { setTimeout: real } = globalThis;
+  t.mock.method(globalThis, 'setTimeout', (fn, ms, ...more) => real(fn, Math.min(ms, 5), ...more));
+  const { status, data } = await handle(...args);
+  globalThis.setTimeout.mock.restore();
+  assert.deepEqual([status, data.code, data.details], [502, 'docker', { reason: 'mount' }], args.join(' '));
+  assert.match(data.error, /^The Network share "\w+" \(192\.0\.2\.30:\/recordings\) cannot be mounted: the machine does not answer\./);
+  return data.error;
+};
+
+test('a service whose Network share does not answer stays down until the address is corrected', async (t) => {
+  const { handle, get, post, find, past } = await demo(t);
+  const alert = await find('frigate');
+  assert.equal(alert.logs, '/stacks/cameras/services/frigate/logs');
+  const service = async () => (await get('/api/stacks/cameras/services')).services[0];
+  assert.deepEqual([(await service()).state, (await service()).containers[0].state], ['stopped', 'exited']);
+  assert.ok(!('unmounted' in (await service()).containers[0]));
+  assert.ok((await get('/api/containers')).every((c) => !('unmounted' in c)));
+  assert.equal((await get('/api/volumes')).find((v) => v.name === 'cameras_recordings').share.address, '192.0.2.30:/recordings');
+
+  for (const [path, action] of [['/api/stacks/cameras/start', 'stack.start'], ['/api/stacks/cameras/services/frigate/start', 'container.start'], ['/api/containers/cameras-frigate-1/start', 'container.start'], ['/api/stacks/cameras/deploy', 'stack.deploy']]) {
+    const error = await refused(t, handle, 'POST', path, {});
+    const [last] = await get('/api/audit');
+    assert.deepEqual([last.action, last.success, last.details], [action, false, error]);
+  }
+  // Docker made its container again, and could not start it.
+  const detail = await get('/api/containers/cameras-frigate-1');
+  assert.deepEqual([detail.state, detail.exit_code, detail.mounts], ['created', 128, ['cameras_config:/config (volume)', 'cameras_recordings:/media/frigate (volume)']]);
+  assert.equal((await find('frigate')).id, alert.id);
+  await post('/api/stacks/cameras/services/frigate/stop');
+  assert.equal((await find('frigate')).id, alert.id);
+
+  const { compose, env } = await get('/api/stacks/cameras');
+  assert.equal((await handle('PUT', '/api/stacks/cameras', { compose: compose.replace('192.0.2.30', '192.168.1.20'), env })).status, 200);
+  await post('/api/stacks/cameras/deploy', { confirmed_shares: { shares: ['recordings'], services: ['frigate'] } });
+  assert.equal((await service()).state, 'running');
+  t.mock.timers.setTime(NOW + 6 * MINUTE);
+  assert.equal(await find('frigate'), undefined);
+  const [last] = await past();
+  assert.deepEqual([last.title, last.subject, last.why], ['Service stopped', 'frigate of cameras', 'ended']);
+});
+
+test('a share that stops the start of one service leaves the others running, and an Alert opens after two minutes', async (t) => {
+  const { handle, get, find } = await demo(t);
+  const compose = `services:\n  web:\n    image: nginx:1.29\n  films:\n    image: nginx:1.29\n    volumes:\n      - share:/films\nvolumes:\n  share:\n    driver_opts:\n      type: nfs\n      o: "addr=192.0.2.30,nosuid,nodev"\n      device: ":/recordings"\n`;
+  assert.ok((await handle('POST', '/api/stacks', { name: 'new', compose, env: '' })).status < 300);
+  await refused(t, handle, 'POST', '/api/stacks/new/deploy', {});
+  const states = (await get('/api/stacks/new/services')).services.map((s) => [s.name, s.containers[0]?.state]);
+  assert.deepEqual(states.toSorted(), [['films', 'created'], ['web', 'running']]);
+  assert.equal(await find('"films"'), undefined);
+  t.mock.timers.setTime(NOW + 3 * MINUTE);
+  assert.match((await find('"films"')).message, /could not start: the Network share "new_share" could not be mounted\.$/);
 });

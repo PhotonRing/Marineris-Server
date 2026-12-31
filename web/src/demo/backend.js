@@ -13,6 +13,11 @@ import { oidcClients } from './oidc.js';
 import { overrides } from './override.js';
 import { parseYaml } from './yaml.js';
 import { parseServices, editService, topVolumes } from './compose.js';
+import { editShares, sharesOf } from './shares.js';
+import { notMounted } from './shareerrors.js';
+import { envFileReaders } from './smb.js';
+import { listed, volumeOf, missingVolumes, recreateShares, renameVolumes, shareHeld, sharesToApply, volumeChanges } from './volumechanges.js';
+import { stackVolumes } from './volumes.js';
 import { checkStack, imagesOf, isReadable, lockedVolumes, volumesOf } from './policy.js';
 import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from './acceptance.js';
 import { askRegistry, checkState, imageToRun, isPinned, refusedSchedule, scheduleText } from './updatecheck.js';
@@ -334,16 +339,10 @@ const stackFindings = ({ name, compose, env }, self = name) => {
   const found = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers, volumes: db.volumes, ownPaths: ['/opt/marineris/src/deploy'], portalHosts: portalHosts(), locked: othersVolumes(self), owned: ownedByOthers(self) });
   return name === OWN_PROJECT ? [...found, { setting: 'name', value: name, message: ownProject, level: 'refused' }] : found;
 };
-// Removes the volumes of a deleted stack and returns those that stay, as
-// internal/stacks/shared_volumes.go does.
+// Removes the volumes of a deleted stack and returns those that stay.
 function removeVolumesOf(name) {
-  const kept = [];
-  for (const v of db.volumes.filter((x) => x.stack === name && !x.system)) {
-    const user = db.stacks.find((s) => volumesOf(s).some((x) => x.name === v.name));
-    const unread = !user && db.stacks.find((s) => !isReadable(s.compose, s.env));
-    if (user || unread) kept.push({ name: v.name, stack: (user || unread).name, ...(unread ? { unread: true } : {}) });
-  }
-  db.volumes = db.volumes.filter((v) => v.stack !== name || v.system || kept.some((k) => k.name === v.name));
+  const { going, kept } = stackVolumes(db, name);
+  db.volumes = db.volumes.filter((v) => !going.includes(v));
   return kept;
 }
 
@@ -666,7 +665,7 @@ function stackServices(s) {
   const unsafe = isUnsafe(s);
   const automatic = automaticOf(s, unsafe);
   const services = defs.map((d) => {
-    const containers = db.containers.filter((c) => c.stack === s.name && c.service === d.name);
+    const containers = db.containers.filter((c) => c.stack === s.name && c.service === d.name).map(({ unmounted, ...c }) => c);
     // Services own their icons; routes follow them (never the opposite).
     const icon = db.serviceIcons.get(`${s.name}/${d.name}`) || '';
     const route = db.routes.find((r) => r.kind === 'container' && containers.some((c) => c.name === r.target.container));
@@ -678,7 +677,7 @@ function stackServices(s) {
   let state = containersState(services.flatMap((v) => v.containers));
   if ((state === 'running' || state === 'starting') && services.some((v) => !v.containers.length)) state = 'partial';
   const available = services.some((v) => v.update_check?.state === 'update_available');
-  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pendingChanges(s), update: s.update || null, automatic_failure: s.automatic_failure || null, ...alerts.mark(s.name), automatic_skipped: automaticSkipped(s, services), update_available: available, last_check: { ...db.lastCheck }, may_choose_automatic: !unsafe || !!db.session?.rights?.owner };
+  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), shares: sharesOf(s.compose, defs, s.env), env_file_readers: envFileReaders(s.compose), volume_changes: volumeChanges(db.volumes, s.name, volumesOf(s)), bind_roots: BIND_ROOTS, pending_changes: pendingChanges(s), update: s.update || null, automatic_failure: s.automatic_failure || null, ...alerts.mark(s.name), automatic_skipped: automaticSkipped(s, services), update_available: available, last_check: { ...db.lastCheck }, may_choose_automatic: !unsafe || !!db.session?.rights?.owner };
 }
 
 // The name of Marineris's own Compose project: same rule and message as
@@ -811,11 +810,38 @@ const unreadable = (c) => {
 };
 const logs = logsOf(db, unreadable);
 
+// A Network share that Docker cannot mount: told after a while, as on the server.
+class NotMounted extends Error {}
+
+// Applies the changed Network shares of a stack before its deployment, or the
+// recreation of a service: { refused } without a confirmation or when something else
+// uses one, { services } those to recreate too (internal/api/stack_share_changes.go).
+function applyShares(s, service, confirmed) {
+  const defs = parseServices(s.compose);
+  const uses = Object.fromEntries(defs.map((d) => [d.name, d.mounts.filter((m) => m.type === 'volume').map((m) => m.source)]));
+  const declared = volumesOf(s);
+  const asked = sharesToApply(volumeChanges(db.volumes, s.name, declared), uses, service);
+  if (!asked.shares.length) return { services: [] };
+  const others = db.stacks.filter((o) => o !== s).map((o) => ({ name: o.name, declared: volumesOf(o), unread: !isReadable(o.compose, o.env) }));
+  const held = shareHeld(db.volumes, s.name, declared, asked.shares, others);
+  if (held) return { refused: fail(409, 'share_in_use', held) };
+  if (s.acceptances.length && !db.session?.rights?.owner) return { refused: fail(403, 'stack_locked', 'a Network share of this stack changed, and the Owner accepted unsafe settings of the stack: only the Owner can apply the change') };
+  const deployed = [...asked.services, ...followersOf(s, asked.services)].filter((name) => db.containers.some((c) => c.stack === s.name && c.service === name));
+  const question = { shares: asked.shares, services: [...new Set(deployed)].sort() };
+  if (JSON.stringify([confirmed?.shares, confirmed?.services]) !== JSON.stringify([question.shares, question.services])) {
+    return { refused: fail(409, 'share_changed', 'a Network share of this stack changed: applying it stops the services that use it for a moment, and has to be confirmed. Nothing was stopped', question) };
+  }
+  for (const volume of recreateShares(db.volumes, s.name, declared, asked.shares, iso())) audit('volume.recreate', volume);
+  return { services: question.services };
+}
+
 // Creates or refreshes the containers of a stack's services (deploy), from newly
 // downloaded images with pull. applied: no change of the file is left to apply
 // afterwards. replaced: their logs already say so.
 function converge(s, only, { applied = true, pull = false, replaced = false } = {}) {
   const defs = parseServices(s.compose);
+  db.volumes.push(...missingVolumes(db.volumes, s.name, volumesOf(s), iso()));
+  const down = replaced ? [] : notMounted(db.volumes, s, only);
   db.containers = db.containers.filter((c) => c.stack !== s.name || defs.some((d) => d.name === c.service));
   for (const d of defs) {
     if (only && !only.includes(d.name)) continue;
@@ -829,16 +855,57 @@ function converge(s, only, { applied = true, pull = false, replaced = false } = 
     }
     for (let i = 0; i < wanted; i++) {
       const c = own[i] ?? { id: (nextId++).toString(16).padStart(64, '0'), name: `${s.name}-${d.name}-${i + 1}`, image: d.image, created: 0, ports: [], stack: s.name, service: d.name, networks: [], system: false, routable: false, health: 'none' };
-      if (!replaced) logs.happens(c, 'replace');
+      const share = down.find((x) => x.service === d.name);
+      if (!replaced) logs.happens(c, share ? 'create' : 'replace');
       if (!own[i]) db.containers.push(c);
       Object.assign(c, {
-        image: d.image, runs, state: 'running', status: 'Up less than a second', created: Math.floor(Date.now() / 1000),
+        image: d.image, runs, ...(share ? { state: 'created', status: 'Created' } : { state: 'running', status: 'Up less than a second' }), created: Math.floor(Date.now() / 1000),
+        unmounted: share && { volume: share.volume, at: iso() },
         networks: d.networks.length ? d.networks.map((n) => (n === 'default' ? `${s.name}_default` : n === 'apps' ? 'marineris-apps' : n)) : [`${s.name}_default`],
       });
       c.routable = c.networks.includes('marineris-apps');
     }
   }
+  if (down.length) throw new NotMounted(down[0].error);
   if (applied || !s.deployed_at) s.deployed_at = iso();
+}
+
+// The order of the lists of the server.
+const byName = (a, b) => (a.name < b.name ? -1 : 1);
+
+function stopNow(c) {
+  turned(c, 'stop');
+  c.status = 'Exited (0) less than a second ago';
+}
+
+// Starts or restarts containers. One whose Network share cannot be mounted stays, or
+// is left, stopped.
+function startAgain(containers, action) {
+  let refused;
+  for (const c of containers) {
+    const s = c.service && db.stacks.find((x) => x.name === c.stack);
+    const [share] = s ? notMounted(db.volumes, s, [c.service]) : [];
+    if (share) {
+      if (isUp(c)) stopNow(c);
+      c.unmounted = { volume: share.volume, at: iso() };
+      refused ??= share.error;
+      continue;
+    }
+    turned(c, action);
+    Object.assign(c, { state: 'running', status: 'Up less than a second', unmounted: undefined });
+  }
+  if (refused) throw new NotMounted(refused);
+}
+
+// What a deployment or a start writes in the audit log, also when it fails.
+function audited(action, target, act) {
+  try {
+    act();
+  } catch (err) {
+    if (err instanceof NotMounted) audit(action, target, err.message, false);
+    throw err;
+  }
+  audit(action, target);
 }
 
 // Asks the registries about every deployed stack; one check at a time.
@@ -853,15 +920,26 @@ function checkForUpdates() {
   }, 1500);
 }
 
+// The mounts of a container, as internal/docker lists them. Those of the "tmpfs" key
+// are not among them.
+function mountsOf(c) {
+  const s = db.stacks.find((x) => x.name === c.stack);
+  const service = s && parseServices(s.compose).find((d) => d.name === c.service);
+  if (!service) return [];
+  const names = Object.fromEntries(volumesOf(s).map((v) => [v.key, volumeOf(db.volumes, s.name, v)?.name ?? v.name]));
+  const from = { volume: (m) => names[m.source] ?? m.source, bind: (m) => m.source.replace(/^\.(?=\/|$)/, `/opt/marineris/data/stacks/${s.name}`) };
+  return service.mounts.filter((m) => m.id.startsWith('volumes/')).map((m) => `${[from[m.type]?.(m) ?? m.source, m.target].filter(Boolean).join(':')} (${m.type})`);
+}
+
 function containerDetail(c) {
-  const volumes = db.volumes.filter((v) => v.stack && v.stack === c.stack && !v.system).map((v) => `${v.name}:/data (volume)`);
+  const { unmounted, ...shown } = c;
   return {
-    ...c, command: c.name === 'marineris' ? ['/usr/local/bin/marineris', 'serve'] : [],
+    ...shown, command: c.name === 'marineris' ? ['/usr/local/bin/marineris', 'serve'] : [],
     env: ['TZ=••••', 'PATH=••••'],
     labels: { 'com.docker.compose.project': c.stack || '', 'com.docker.compose.service': c.name, ...(c.system ? { 'io.marineris.system': 'true' } : {}) },
-    mounts: c.name === 'jellyfin' ? [...volumes, '/srv/media:/media (bind, read-only)'] : volumes,
+    mounts: mountsOf(c),
     restart_policy: 'unless-stopped', exposed_ports: c.ports,
-    started_at: new Date(c.created * 1000).toISOString(), exit_code: c.state === 'restarting' ? 1 : 0,
+    started_at: new Date(c.created * 1000).toISOString(), exit_code: { restarting: 1, created: 128 }[c.state] ?? 0,
   };
 }
 
@@ -1163,7 +1241,7 @@ const routes = [
     return ok({ ok: true, ...(client ? { unlinked_client: client.name } : {}) });
   }],
 
-  ['GET', '/api/containers', () => ok(db.containers.map((c) => ({ ...c, ...(logsHidden(c) && { logs_hidden: true }), ...(isUpdating(db.stacks.find((s) => s.name === c.stack)) && { update_running: true }), ...(servicePage(c) && { service_page: true }) })))],
+  ['GET', '/api/containers', () => ok(db.containers.map(({ unmounted, ...c }) => ({ ...c, ...(logsHidden(c) && { logs_hidden: true }), ...(isUpdating(db.stacks.find((s) => s.name === c.stack)) && { update_running: true }), ...(servicePage(c) && { service_page: true }) })))],
   ['GET', '/api/containers/{id}', (p) => { const c = db.containers.find((x) => x.name === p.id); return c ? ok(containerDetail(c)) : notFound(); }],
   ['GET', '/api/containers/{id}/measurements', (p, b, q) => {
     const c = db.containers.find((x) => x.name === p.id);
@@ -1175,9 +1253,10 @@ const routes = [
     if (!c) return notFound();
     if (!['start', 'stop', 'restart'].includes(p.action)) return notFound();
     if (c.system && p.action === 'stop') return fail(403, 'forbidden', `${c.name} is part of Marineris and cannot be stopped from the UI`);
-    turned(c, p.action);
-    c.status = p.action === 'stop' ? 'Exited (0) less than a second ago' : 'Up less than a second';
-    audit(`container.${p.action}`, c.name);
+    audited(`container.${p.action}`, c.name, () => {
+      if (p.action !== 'stop') return startAgain([c], p.action);
+      stopNow(c);
+    });
     return ok({ ok: true });
   }],
   ['DELETE', '/api/containers/{id}', (p) => {
@@ -1190,7 +1269,7 @@ const routes = [
     return ok({ ok: true });
   }],
 
-  ['GET', '/api/stacks', () => ok(db.stacks.map(stackView))],
+  ['GET', '/api/stacks', () => ok(db.stacks.map(stackView).sort(byName))],
   ['POST', '/api/stacks/check', (p, b) => {
     return ok(stackReview(b, db.stacks.find((s) => s.name === b.name)?.acceptances));
   }],
@@ -1256,7 +1335,7 @@ const routes = [
       }
     }
     for (const [k, v] of [...db.serviceIcons]) if (k.startsWith(`${from}/`)) { db.serviceIcons.delete(k); db.serviceIcons.set(to + k.slice(from.length), v); }
-    for (const v of db.volumes) if (v.stack === from) v.stack = to;
+    renameVolumes(db.volumes, from, to);
     history.rename(from, to);
     alerting.move(from, to);
     alerts.move(from, to);
@@ -1265,20 +1344,27 @@ const routes = [
     audit('stack.rename', from, `renamed to ${to}`);
     return ok({ name: to });
   }],
-  ['POST', '/api/stacks/{name}/{action}', (p) => {
+  ['POST', '/api/stacks/{name}/{action}', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s || !['deploy', 'down', 'restart', 'update', 'start'].includes(p.action)) return notFound();
     if (p.action === 'deploy' || p.action === 'update') {
       const blocked = stackBlocked(stackReview(s).findings);
       if (blocked) return blocked;
     }
+    if (p.action === 'deploy') {
+      const { refused } = applyShares(s, '', b?.confirmed_shares);
+      if (refused) return refused;
+    }
     if (p.action === 'update') return startUpdate(s, parseServices(s.compose).map((d) => d.name), s.name);
     const own = db.containers.filter((c) => c.stack === s.name);
-    if (p.action !== 'deploy') for (const c of own) turned(c, p.action === 'down' ? 'stop' : p.action);
-    if (p.action === 'down') db.containers = db.containers.filter((c) => c.stack !== s.name);
-    else if (p.action === 'restart' || p.action === 'start') for (const c of own) Object.assign(c, { state: 'running', status: 'Up less than a second' });
-    else converge(s, null);
-    audit(`stack.${p.action}`, s.name);
+    audited(`stack.${p.action}`, s.name, () => {
+      if (p.action === 'deploy') converge(s, null);
+      else if (p.action !== 'down') startAgain(own, p.action);
+      else {
+        for (const c of own) turned(c, 'stop');
+        db.containers = db.containers.filter((c) => c.stack !== s.name);
+      }
+    });
     return ok({ ok: true });
   }],
   ['GET', '/api/stack-icons', () => {
@@ -1293,6 +1379,7 @@ const routes = [
     return ok(out);
   }],
   ['GET', '/api/stacks/{name}/services', (p) => { const s = db.stacks.find((x) => x.name === p.name); return s ? ok(stackServices(s)) : notFound(); }],
+  ['GET', '/api/stacks/{name}/volumes', (p) => (db.stacks.some((x) => x.name === p.name) ? ok(listed(stackVolumes(db, p.name).going)) : notFound())],
   ['GET', '/api/stacks/{name}/services/{service}/measurements', (p, b, q) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s) return notFound();
@@ -1306,22 +1393,25 @@ const routes = [
     if (!s || !parseServices(s.compose).some((d) => d.name === p.service)) return notFound();
     const locked = lockedOut(s);
     if (locked) return locked;
-    const { deploy, version, ...edit } = b;
+    const { deploy, version, shares = [], ...edit } = b;
     if (version && version !== stackVersion(s)) return stackChanged();
-    let compose;
+    let compose, env;
     try {
-      compose = editService(s.compose, p.service, edit);
+      ({ compose, env } = editShares(s.compose, shares, s.env)); // first: the mounts declare the volumes that are missing
+      compose = editService(compose, p.service, edit);
     } catch (err) {
+      if (err.field) return fail(400, 'invalid', err.message, { field: err.field });
       return fail(400, 'bad_request', err.message);
     }
-    const refused = stackFindings({ ...s, compose }).filter((f) => f.level !== 'unsafe');
+    const refused = stackFindings({ ...s, compose, env }).filter((f) => f.level !== 'unsafe');
     if (refused.length) return stackBlocked(refused);
     const pending = pendingChanges(s); // besides this one
-    const off = saveStack(s, { compose });
+    const off = saveStack(s, { compose, env });
     audit('stack.service.update', `${s.name}/${p.service}`);
-    const deployed = !!deploy && !stackBlocked(stackReview(s).findings);
-    if (deployed) converge(s, [p.service], { applied: !pending || parseServices(s.compose).length === 1 });
-    return ok({ ...stackDetail(s), ...off, deployed });
+    const asks = !!deploy && !stackBlocked(stackReview(s).findings) && !!applyShares(s, p.service).refused;
+    const deployed = !!deploy && !asks && !stackBlocked(stackReview(s).findings);
+    if (deployed) audited('stack.recreate', `${s.name}/${p.service}`, () => converge(s, [p.service], { applied: !pending || parseServices(s.compose).length === 1 }));
+    return ok({ ...stackDetail(s), ...off, deployed, ...(asks ? { shares_changed: true } : {}) });
   }],
   ['POST', '/api/stacks/{name}/automatic-failure/close', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
@@ -1344,22 +1434,22 @@ const routes = [
     }
     return ok({ automatic: b.automatic });
   }],
-  ['POST', '/api/stacks/{name}/services/{service}/{action}', (p) => {
+  ['POST', '/api/stacks/{name}/services/{service}/{action}', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s || !parseServices(s.compose).some((d) => d.name === p.service)) return notFound();
     const own = db.containers.filter((c) => c.stack === s.name && c.service === p.service);
     const blocked = ['recreate', 'update', 'return'].includes(p.action) ? stackBlocked(stackReview(s).findings) : undefined;
     if (blocked) return blocked;
     if (p.action === 'update' || p.action === 'return') return startUpdate(s, [p.service], `${s.name}/${p.service}`, p.action === 'return');
-    if (p.action === 'recreate') converge(s, [p.service, ...followersOf(s, [p.service])], { applied: !pendingChanges(s) || parseServices(s.compose).length === 1 });
-    else if (!['start', 'stop', 'restart'].includes(p.action)) return notFound();
-    else if (!own.length) return fail(409, 'not_deployed', 'the service has no container: deploy the stack first');
-    for (const c of own) {
-      if (p.action !== 'recreate') turned(c, p.action);
-      if (p.action === 'stop') Object.assign(c, { state: 'exited', status: 'Exited (0) less than a second ago' });
-      if (p.action === 'start' || p.action === 'restart') Object.assign(c, { state: 'running', status: 'Up less than a second' });
-    }
-    audit(p.action === 'recreate' ? 'stack.recreate' : `container.${p.action}`, `${s.name}/${p.service}`);
+    const { refused, services: too = [] } = p.action === 'recreate' ? applyShares(s, p.service, b?.confirmed_shares) : {};
+    if (refused) return refused;
+    if (!['recreate', 'start', 'stop', 'restart'].includes(p.action)) return notFound();
+    if (p.action !== 'recreate' && !own.length) return fail(409, 'not_deployed', 'the service has no container: deploy the stack first');
+    audited(p.action === 'recreate' ? 'stack.recreate' : `container.${p.action}`, `${s.name}/${p.service}`, () => {
+      if (p.action === 'recreate') return converge(s, [p.service, ...too, ...followersOf(s, [p.service])], { applied: !pendingChanges(s) || parseServices(s.compose).length === 1 });
+      if (p.action !== 'stop') return startAgain(own, p.action);
+      own.forEach(stopNow);
+    });
     return ok({ ok: true });
   }],
   ['PUT', '/api/stacks/{name}/icons/{service}', (p, b) => {
@@ -1405,7 +1495,7 @@ const routes = [
     return ok({ ok: true });
   }],
 
-  ['GET', '/api/volumes', () => ok(db.volumes)],
+  ['GET', '/api/volumes', () => ok(listed(db.volumes).sort(byName))],
   ['DELETE', '/api/volumes/{name}', (p) => {
     const v = db.volumes.find((x) => x.name === p.name);
     if (!v) return notFound();
@@ -1414,10 +1504,10 @@ const routes = [
     if (locked && !db.session?.rights?.owner) return fail(403, 'stack_locked', `the volume ${v.name} belongs to the stack ${locked.stack}, whose unsafe settings the Owner accepted: only the Owner can delete it`);
     if (v.stack && db.containers.some((c) => c.stack === v.stack)) return fail(409, 'conflict', 'the volume is in use');
     db.volumes = db.volumes.filter((x) => x !== v);
-    audit('volume.delete', v.name);
+    audit('volume.remove', v.name);
     return ok({ ok: true });
   }],
-  ['GET', '/api/networks', () => ok(db.networks)],
+  ['GET', '/api/networks', () => ok(db.networks.toSorted(byName))],
 
   ['GET', '/api/config/summary', () => ok(configSummary())],
   ['GET', '/api/config/authelia/settings', () => ok({ settings: db.authelia, limits: AUTHELIA_LIMITS })],
@@ -1677,7 +1767,14 @@ export async function handle(method, url, body) {
     const open = path === '/api/meta' || path === '/api/visitors/hub' || path.startsWith('/api/branding/') && method === 'GET' || path === '/api/health' || path.startsWith('/api/auth/login') || path === '/api/auth/passkey/begin';
     if (!open && !db.session) return unauthenticated();
     for (const c of db.containers) if (c.state === 'restarting') c.status = logs.statusOf(c);
-    const answer = crossesUpdate(method, r.pattern, params) || r.fn(params, body || {}, new URLSearchParams(qs));
+    let answer;
+    try {
+      answer = crossesUpdate(method, r.pattern, params) || r.fn(params, body || {}, new URLSearchParams(qs));
+    } catch (err) {
+      if (!(err instanceof NotMounted)) throw err;
+      await later(4000);
+      answer = fail(502, 'docker', err.message, { reason: 'mount' });
+    }
     history.observe();
     alerts.observe();
     return answer;

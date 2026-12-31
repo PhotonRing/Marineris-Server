@@ -1,0 +1,3595 @@
+[
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - data:/data\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - data:/data:ro\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "/data",
+        "read_only": true,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - data:/data:rw\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - \"data:/data\" # quoted\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - 'data:/data'\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - /cache\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "",
+        "target": "/cache",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - .:/app\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": ".",
+        "target": "/app",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - ./data:/data\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "./data",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - /srv/media:/media:ro\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "/srv/media",
+        "target": "/media",
+        "read_only": true,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - /srv/${U:-me}:/data\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "/srv/${U:-me}",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - /mnt:/mnt:rslave\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "/mnt",
+        "target": "/mnt",
+        "read_only": false,
+        "later_disks": true,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - /mnt:/mnt:ro,rslave\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "/mnt",
+        "target": "/mnt",
+        "read_only": true,
+        "later_disks": true,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - /mnt:/mnt:rw,rslave\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "/mnt",
+        "target": "/mnt",
+        "read_only": false,
+        "later_disks": true,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - /mnt:/mnt:rslave,ro\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "/mnt",
+        "target": "/mnt",
+        "read_only": true,
+        "later_disks": true,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - data:/data:z\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "data:/data:z"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - /srv/a:/a:ro,z\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "/srv/a",
+        "target": "/a",
+        "read_only": true,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "/srv/a:/a:ro,z"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - data:/data:nocopy\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "data:/data:nocopy"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - /mnt:/mnt:slave\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "/mnt",
+        "target": "/mnt",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "/mnt:/mnt:slave"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - /mnt:/mnt:rshared\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "/mnt",
+        "target": "/mnt",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "/mnt:/mnt:rshared"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - /mnt:/mnt:rslave,z\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "/mnt",
+        "target": "/mnt",
+        "read_only": false,
+        "later_disks": true,
+        "sub_folder": "",
+        "editable": false,
+        "text": "/mnt:/mnt:rslave,z"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - data:/data:rslave\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": true,
+        "sub_folder": "",
+        "editable": false,
+        "text": "data:/data:rslave"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - data:/data:${MODE}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "data:/data:${MODE}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - ${DATA:-/srv}:/data\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "other",
+        "source": "${DATA:-/srv}",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "${DATA:-/srv}:/data"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - $DATA:/data\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "other",
+        "source": "$DATA",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "$DATA:/data"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - data-${ENV}:/data\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data-${ENV}",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "data-${ENV}:/data"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - data:${TARGET}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "${TARGET}",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "data:${TARGET}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - ~/films:/films\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "~/films",
+        "target": "/films",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "~/films:/films"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - a:/data\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "",
+        "target": "a:/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "a:/data"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - /a:/b:/c:/d\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "other",
+        "source": "/a",
+        "target": "/b",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "/a:/b:/c:/d"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - data:data\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "data:data"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - [a, b]\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "other",
+        "source": "",
+        "target": "",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "[a, b]"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: volume, source: data, target: /data}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: volume, target: /data}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: volume, target: /data, read_only: true}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "",
+        "target": "/data",
+        "read_only": true,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "{type: volume, target: /data, read_only: true}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: volume, source: data, target: /d, volume: {subpath: films/new}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "/d",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "films/new",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: volume, source: data, target: /d, volume: {subpath: ../a}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "/d",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "../a",
+        "editable": false,
+        "text": "{type: volume, source: data, target: /d, volume: {subpath: ../a}}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: volume, source: data, target: /d, volume: {subpath: a, nocopy: true}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "/d",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "{type: volume, source: data, target: /d, volume: {subpath: a, nocopy: true}}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: volume, source: data, target: /d, volume: {nocopy: true}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "/d",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "{type: volume, source: data, target: /d, volume: {nocopy: true}}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: volume, target: /d, volume: {subpath: a}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "",
+        "target": "/d",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "a",
+        "editable": false,
+        "text": "{type: volume, target: /d, volume: {subpath: a}}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: volume, source: data, target: /d, volume: {}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "/d",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "{type: volume, source: data, target: /d, volume: {}}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: bind, source: ./d, target: /data, read_only: true}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "./d",
+        "target": "/data",
+        "read_only": true,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: bind, source: ./d, target: /data, read_only: false}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "./d",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: bind, source: ./d, target: /data, read_only: '${RO}'}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "./d",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "{type: bind, source: ./d, target: /data, read_only: '${RO}'}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: bind, source: '${DATA:-/srv}', target: /data}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "${DATA:-/srv}",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: bind, source: /mnt, target: /mnt, bind: {propagation: rslave}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "/mnt",
+        "target": "/mnt",
+        "read_only": false,
+        "later_disks": true,
+        "sub_folder": "",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: bind, source: /mnt, target: /mnt, bind: {propagation: rshared}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "/mnt",
+        "target": "/mnt",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "{type: bind, source: /mnt, target: /mnt, bind: {propagation: rshared}}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: bind, source: /mnt, target: /mnt, bind: {create_host_path: true}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "bind",
+        "source": "/mnt",
+        "target": "/mnt",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "{type: bind, source: /mnt, target: /mnt, bind: {create_host_path: true}}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: volume, source: data, target: /data, x-note: hi}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "volume",
+        "source": "data",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "{type: volume, source: data, target: /data, x-note: hi}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: image, source: alpine, target: /a}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "other",
+        "source": "alpine",
+        "target": "/a",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "{type: image, source: alpine, target: /a}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {source: data, target: /data}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "other",
+        "source": "data",
+        "target": "/data",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "{source: data, target: /data}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "no_size": true,
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "no_size": true,
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: 64m}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: 64MB}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: 64 mib}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: 67108864}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: 1.5g, mode: 0700}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 1610612736,
+        "mode": "0700",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: 1g, mode: 01777}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 1073741824,
+        "mode": "1777",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: 1g, mode: 0o700}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 1073741824,
+        "mode": "0700",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: 1g, mode: 0}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 1073741824,
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: 0}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "no_size": true,
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {mode: 0700}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "mode": "0700",
+        "no_size": true,
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: 100k}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 102400,
+        "editable": false,
+        "text": "{type: tmpfs, target: /run, tmpfs: {size: 100k}}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: '${SIZE}'}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "{type: tmpfs, target: /run, tmpfs: {size: '${SIZE}'}}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: 1e9}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "{type: tmpfs, target: /run, tmpfs: {size: 1e9}}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: 64m, mode: 0900}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": false,
+        "text": "{type: tmpfs, target: /run, tmpfs: {size: 64m, mode: 0900}}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: 64m, mode: 010000}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": false,
+        "text": "{type: tmpfs, target: /run, tmpfs: {size: 64m, mode: 010000}}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: 64m, uid: 1}}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": false,
+        "text": "{type: tmpfs, target: /run, tmpfs: {size: 64m, uid: 1}}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: 64m}, read_only: true}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": true,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": false,
+        "text": "{type: tmpfs, target: /run, tmpfs: {size: 64m}, read_only: true}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: 64m}, read_only: false}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - {type: tmpfs, target: /run, tmpfs: {size: 64m}, source: x}\n",
+    "mounts": [
+      {
+        "id": "volumes/0",
+        "type": "tmpfs",
+        "source": "x",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": false,
+        "text": "{type: tmpfs, target: /run, tmpfs: {size: 64m}, source: x}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "no_size": true,
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:size=64m # sockets\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:size=64M\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:size=67108864\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:mode=1777,size=2g\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 2147483648,
+        "mode": "1777",
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:mode=700\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "mode": "0700",
+        "no_size": true,
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:size=0\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "no_size": true,
+        "editable": false,
+        "text": "/run:size=0"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:mode=0\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "no_size": true,
+        "editable": false,
+        "text": "/run:mode=0"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:mode=0o700,size=64m\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": false,
+        "text": "/run:mode=0o700,size=64m"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:size=50%\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "/run:size=50%"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:size=064m\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "/run:size=064m"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:size=64mb\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "/run:size=64mb"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:size=100k\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 102400,
+        "editable": false,
+        "text": "/run:size=100k"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:size=${SIZE}\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "/run:size=${SIZE}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:${OPTIONS}\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "editable": false,
+        "text": "/run:${OPTIONS}"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:size=64m,size=32m\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 33554432,
+        "editable": false,
+        "text": "/run:size=64m,size=32m"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:size=64m,noexec\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": false,
+        "text": "/run:size=64m,noexec"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:uid=1000\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "no_size": true,
+        "editable": false,
+        "text": "/run:uid=1000"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:size=64m,\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": false,
+        "text": "/run:size=64m,"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run:size=64m,ro\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run",
+        "read_only": true,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": false,
+        "text": "/run:size=64m,ro"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - run:size=64m\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "run",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": false,
+        "text": "run:size=64m"
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    tmpfs:\n      - /run/${USER:-me}:size=64m\n",
+    "mounts": [
+      {
+        "id": "tmpfs/0",
+        "type": "tmpfs",
+        "source": "",
+        "target": "/run/${USER:-me}",
+        "read_only": false,
+        "later_disks": false,
+        "sub_folder": "",
+        "size": 67108864,
+        "editable": true
+      }
+    ]
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=nas.example.com,nfsvers=4.1,soft\"\n      device: \":/volume1/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "nas.example.com",
+        "folder": "/volume1/films",
+        "version": "4.1",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "soft",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "nas.example.com:/volume1/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=nas.example.com,nfsvers=4.1,soft\"\n      device: \":/volume1/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "nas.example.com",
+        "folder": "/volume1/films",
+        "version": "4.1",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "soft",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "nas.example.com:/volume1/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=192.168.1.10,vers=3,nolock,ro\"\n      device: \"nas:/music\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "192.168.1.10",
+        "folder": "/music",
+        "version": "3",
+        "read_only": true,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "192.168.1.10:/music"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=192.168.1.10,vers=3,nolock,ro\"\n      device: \"nas:/music\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "192.168.1.10",
+        "folder": "/music",
+        "version": "3",
+        "read_only": true,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "192.168.1.10:/music"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"nosuid,nodev,addr=10.0.0.2\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "10.0.0.2",
+        "folder": "/f",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "10.0.0.2:/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"nosuid,nodev,addr=10.0.0.2\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "10.0.0.2",
+        "folder": "/f",
+        "version": "4",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "10.0.0.2:/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=fd00::2,nfsvers=4\"\n      device: \"[fd00::2]:/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "fd00::2",
+        "folder": "/f",
+        "version": "4",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "[fd00::2]:/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=fd00::2,nfsvers=4\"\n      device: \"[fd00::2]:/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "fd00::2",
+        "folder": "/f",
+        "version": "4",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "[fd00::2]:/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=${NAS:-nas},nfsvers=4\"\n      device: \":/${SHARE}/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "${NAS:-nas}",
+        "folder": "/${SHARE}/f",
+        "version": "4",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "nas.example.com:/films/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=${NAS:-nas},nfsvers=4\"\n      device: \":/${SHARE}/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "${NAS:-nas}",
+        "folder": "/${SHARE}/f",
+        "version": "4",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "nas.example.com:/films/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=10.0.0.2,lock,vers=3\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "10.0.0.2",
+        "folder": "/f",
+        "version": "3",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "lock",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "10.0.0.2:/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=10.0.0.2,lock,vers=3\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "10.0.0.2",
+        "folder": "/f",
+        "version": "3",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "lock",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "10.0.0.2:/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=n,nolock,vers=4\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "n",
+        "folder": "/f",
+        "version": "4",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "nolock",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "n:/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=n,nolock,vers=4\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "n",
+        "folder": "/f",
+        "version": "4",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "nolock",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "n:/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"nfsvers=4\"\n      device: \"10.0.0.2:/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"nfsvers=4\"\n      device: \"10.0.0.2:/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=n\"\n      device: \"/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=n\"\n      device: \"/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=n\"\n      device: \":f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=n\"\n      device: \":f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=n,vers=2\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=n,vers=2\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=n,vers=4,nfsvers=3\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=n,vers=4,nfsvers=3\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=n,vers=4,minorversion=1\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=n,vers=4,minorversion=1\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=n,ro,rw\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=n,ro,rw\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=n,addr=m\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=n,addr=m\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=n, soft\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=n, soft\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=n,dev\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=n,dev\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=n,${MORE}\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "n:/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=n,${MORE}\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "n:/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=n,timeo=${T:-5,ro}\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "n:/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=n,timeo=${T:-5,ro}\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "n:/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=${NAS:-a,ro}\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "nas.example.com:/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=${NAS:-a,ro}\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "nas.example.com:/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=n,password=hunter22\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=n,password=hunter22\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=n,rslave\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=n,rslave\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=n\"\n      device: \":/a,b\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=n\"\n      device: \":/a,b\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=n,vers=\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=n,vers=\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=n,bind\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n"
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=n,bind\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n"
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs\n      o: \"addr=${NAS:-a/b}\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "nas.example.com:/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: nfs4\n      o: \"addr=${NAS:-a/b}\"\n      device: \":/f\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "NFS",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "NFS",
+      "address": "nas.example.com:/f"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=media,password=${FILMS_PASSWORD},uid=1000,gid=100,ro,nosuid,nodev\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "nas",
+        "folder": "films",
+        "version": "",
+        "read_only": true,
+        "user": "media",
+        "uid": "1000",
+        "gid": "100",
+        "has_password": true,
+        "password_in_file": false,
+        "options": "",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u,password=hunter22\"\n      device: \"//nas/films/series\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "nas",
+        "folder": "films/series",
+        "version": "",
+        "read_only": false,
+        "user": "u",
+        "uid": "",
+        "gid": "",
+        "has_password": true,
+        "password_in_file": true,
+        "options": "",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films/series"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u,password=${GONE},uid=1,gid=1\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "nas",
+        "folder": "films",
+        "version": "",
+        "read_only": false,
+        "user": "u",
+        "uid": "1",
+        "gid": "1",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"guest\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "nas",
+        "folder": "films",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "guest",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"user=u,pass=a,,b,,,,c,vers=1.0\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "nas",
+        "folder": "films",
+        "version": "",
+        "read_only": false,
+        "user": "u",
+        "uid": "",
+        "gid": "",
+        "has_password": true,
+        "password_in_file": true,
+        "options": "vers=1.0",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u,uid=${PUID}\"\n      device: \"//${NAS}/media$$\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "${NAS}",
+        "folder": "media$$",
+        "version": "",
+        "read_only": false,
+        "user": "u",
+        "uid": "${PUID}",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas.example.com/media$"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"addr=nas,username=u,password=p\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "nas",
+        "folder": "films",
+        "version": "",
+        "read_only": false,
+        "user": "u",
+        "uid": "",
+        "gid": "",
+        "has_password": true,
+        "password_in_file": true,
+        "options": "",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"addr=n,username=u\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//n/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"addr=fd00::2,username=u\"\n      device: \"//[fd00::2]/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "fd00::2",
+        "folder": "films",
+        "version": "",
+        "read_only": false,
+        "user": "u",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//fd00::2/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u\"\n      device: \"nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u\"\n      device: \"//nas\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u\"\n      device: \"//nas:445/x\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u\"\n      device: \"//nas/100%\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/100%"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u,user=v\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u,password=a,tail\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u,uid=media\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u,suid\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u,password2=x\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u,credentials=/etc/x\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"unc=//other/films\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u,password=p,rw\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "nas",
+        "folder": "films",
+        "version": "",
+        "read_only": false,
+        "user": "u",
+        "uid": "",
+        "gid": "",
+        "has_password": true,
+        "password_in_file": true,
+        "options": "",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u,password=a,,b,nosuid,nodev,uid=1\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "nas",
+        "folder": "films",
+        "version": "",
+        "read_only": false,
+        "user": "u",
+        "uid": "1",
+        "gid": "",
+        "has_password": true,
+        "password_in_file": true,
+        "options": "",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u,password=a,ro,b\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u,password=a,,ro,uid=1\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "",
+        "folder": "",
+        "version": "",
+        "read_only": false,
+        "user": "",
+        "uid": "",
+        "gid": "",
+        "has_password": false,
+        "password_in_file": false,
+        "options": "",
+        "editable": false,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films"
+    }
+  },
+  {
+    "compose": "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: cifs\n      o: \"username=u,password=a,,ro\"\n      device: \"//nas/films\"\n",
+    "env": "FILMS_PASSWORD='it is $5'\nNAS=nas.example.com\nSHARE=films\n",
+    "shares": [
+      {
+        "name": "films",
+        "kind": "SMB",
+        "server": "nas",
+        "folder": "films",
+        "version": "",
+        "read_only": true,
+        "user": "u",
+        "uid": "",
+        "gid": "",
+        "has_password": true,
+        "password_in_file": true,
+        "options": "",
+        "editable": true,
+        "used_by": [
+          "a"
+        ]
+      }
+    ],
+    "volume": {
+      "kind": "SMB",
+      "address": "//nas/films"
+    }
+  }
+]

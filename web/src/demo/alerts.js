@@ -2,15 +2,17 @@
 // server, as internal/api/watch.go and internal/services judge the real one, and say
 // the same as internal/api/alerts.go and alert_history.go.
 import { containerLogsAddress } from '../lib/containeraddress.js';
+import { isUp } from '../lib/containerstate.js';
 import { logsAddress } from '../lib/stackaddress.js';
 import { DISKS, disksAt, momentAt } from './usage.js';
 
 const STEADY = 5 * 60000; // how long a service has to run before its Alert closes
+const REFUSED = 2 * 60000; // and to stay down before one opens
 const DISK_MARGIN = 2; // points under the threshold
 const PER_PAGE = 50;
 
 const COMPONENTS = { caddy: 'Caddy', authelia: 'Authelia' };
-const SERVICE_TITLES = { service_looping: 'Service restarting in a loop', service_unhealthy: 'Service unhealthy' };
+const SERVICE_TITLES = { service_stopped: 'Service stopped', service_looping: 'Service restarting in a loop', service_unhealthy: 'Service unhealthy' };
 
 // What an Alert is called, by kind: title, name of its subject, and page.
 const KINDS = {
@@ -31,6 +33,7 @@ const MESSAGES = {
   disk: (a) => `The disk "${a.subject}" is ${a.percent} % full.`,
   service: (a) => {
     const [stack, name] = a.subject.split('/');
+    if (a.share) return `The service "${name}" of "${stack}" could not start: the Network share "${a.share}" could not be mounted.`;
     return `The service "${name}" of "${stack}" restarts in a loop. It last ended with exit code ${a.exit_code}.`;
   },
   override: (a) => `The ${COMPONENTS[a.subject]} Override is suspended: ${COMPONENTS[a.subject]} runs without it.`,
@@ -54,7 +57,8 @@ export function alertsOf({ db, ok, fail, audit, newID, hasPage }) {
     for (const c of db.containers) {
       if (c.system || !c.service) continue;
       const subject = `${c.stack}/${c.service}`;
-      if (c.state === 'restarting') found.push({ kind: 'service', type: 'service_looping', subject, level: 'critical', stack: c.stack, exit_code: 1 });
+      if (c.state === 'restarting') found.push({ kind: 'service', type: 'service_looping', subject, level: 'critical', stack: c.stack, exit_code: 1, share: undefined });
+      else if (notStarted(c)) found.push({ kind: 'service', type: 'service_stopped', subject, level: 'critical', stack: c.stack, share: c.unmounted.volume, holds: Date.now() - Date.parse(c.unmounted.at) < REFUSED });
       else if (c.state === 'running' && settling(subject)) found.push({ kind: 'service', subject, holds: true });
     }
     for (const [component, o] of Object.entries(db.overrides)) if (o.suspended) found.push(warning('override', 'configuration', component));
@@ -62,6 +66,9 @@ export function alertsOf({ db, ok, fail, audit, newID, hasPage }) {
     for (const s of db.stacks) if (s.automatic_failure) found.push(warning('automatic_update', 'automatic_update_failed', s.name, { stack: s.name }));
     return found;
   }
+
+  // Whether a container is down for a Network share that Docker still has.
+  const notStarted = (c) => c.unmounted && !isUp(c) && db.volumes.some((v) => v.name === c.unmounted.volume);
 
   // Whether a service with an Alert runs again, but not for long enough to close it.
   function settling(subject) {

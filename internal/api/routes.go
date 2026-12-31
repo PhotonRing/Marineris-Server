@@ -301,6 +301,7 @@ func (s *Server) table() []Route {
 		{P, "/api/stacks/{name}/update", Authed, Administrator, false, s.handleImageUpdate},
 		{P, "/api/stacks/{name}/automatic-failure/close", Authed, Administrator, false, s.handleAutomaticFailureClose},
 		{G, "/api/stacks/{name}/services", Authed, Administrator, false, s.handleStackServices},
+		{G, "/api/stacks/{name}/volumes", Authed, Administrator, false, s.handleStackVolumes},
 		{G, "/api/stacks/{name}/logs/live", Authed, Administrator, false, s.handleStackLiveLog},
 		{G, "/api/stacks/{name}/services/{service}/logs/live", Authed, Administrator, false, s.handleServiceLiveLog},
 		{G, "/api/stacks/{name}/services/{service}/measurements", Authed, Administrator, false, s.handleServiceMeasurements},

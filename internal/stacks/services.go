@@ -1,10 +1,10 @@
 package stacks
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -27,23 +27,13 @@ type EnvVar struct {
 	Unset bool   `json:"unset,omitempty"`
 }
 
-// Mount is one entry of a service's volumes, as the stack page edits it.
-type Mount struct {
-	Type     string `json:"type"`   // "volume" or "bind"
-	Source   string `json:"source"` // volume name (empty: anonymous) or host path
-	Target   string `json:"target"` // path inside the container
-	ReadOnly bool   `json:"read_only"`
-	// External declares a volume that the stack does not own (an existing
-	// Docker volume) when it is not declared in the file yet.
-	External bool `json:"external,omitempty"`
-}
-
 // Service is the editable part of a service definition, read from the
 // compose document as written (before interpolation).
 type Service struct {
 	Name        string   `json:"name"`
 	Image       string   `json:"image"`
 	Restart     string   `json:"restart"`
+	User        string   `json:"user"`
 	Environment []EnvVar `json:"environment"`
 	Volumes     []string `json:"volumes"`
 	Mounts      []Mount  `json:"mounts"`
@@ -51,7 +41,8 @@ type Service struct {
 	Networks    []string `json:"networks"`
 	Labels      []EnvVar `json:"labels"`
 	// Fields written with the long (mapping) syntax cannot be edited as a
-	// list of strings: the UI sends the user to the compose editor.
+	// list of strings: the UI sends the user to the compose editor. Mounts tell
+	// it one by one.
 	LongSyntax []string `json:"long_syntax"`
 	// Build is true for services built from a Dockerfile.
 	Build bool `json:"build"`
@@ -81,7 +72,7 @@ func Services(composeYAML []byte) ([]Service, error) {
 	out := []Service{}
 	for i := 0; i+1 < len(services.Content); i += 2 {
 		name, def := services.Content[i].Value, services.Content[i+1]
-		s := Service{Name: name, Environment: []EnvVar{}, Volumes: []string{}, Mounts: []Mount{}, Ports: []string{}, Networks: []string{}, Labels: []EnvVar{}, LongSyntax: []string{}}
+		s := Service{Name: name, Environment: []EnvVar{}, Volumes: []string{}, Mounts: readMounts(def), Ports: []string{}, Networks: []string{}, Labels: []EnvVar{}, LongSyntax: []string{}}
 		if def.Kind != yaml.MappingNode {
 			out = append(out, s)
 			continue
@@ -93,6 +84,8 @@ func Services(composeYAML []byte) ([]Service, error) {
 				s.Image = val.Value
 			case "restart":
 				s.Restart = val.Value
+			case "user":
+				s.User = val.Value
 			case "build":
 				s.Build = true
 			case "environment", "labels":
@@ -107,14 +100,13 @@ func Services(composeYAML []byte) ([]Service, error) {
 				}
 			case "volumes", "ports":
 				items, long := scalars(val)
+				if key == "volumes" {
+					s.Volumes = items // Mounts has them all
+					continue
+				}
+				s.Ports = items
 				if long {
 					s.LongSyntax = append(s.LongSyntax, key)
-				}
-				if key == "volumes" {
-					s.Volumes = items
-					s.Mounts = readMounts(val)
-				} else {
-					s.Ports = items
 				}
 			case "networks":
 				switch val.Kind {
@@ -137,97 +129,6 @@ func Services(composeYAML []byte) ([]Service, error) {
 	return out, nil
 }
 
-// readMounts reads volumes entries in the short ("src:dst:ro") or long
-// (mapping) syntax.
-func readMounts(n *yaml.Node) []Mount {
-	out := []Mount{}
-	if n.Kind != yaml.SequenceNode {
-		return out
-	}
-	for _, item := range n.Content {
-		switch item.Kind {
-		case yaml.ScalarNode:
-			out = append(out, ParseMount(item.Value))
-		case yaml.MappingNode:
-			m := Mount{Type: "volume"}
-			for i := 0; i+1 < len(item.Content); i += 2 {
-				v := item.Content[i+1].Value
-				switch item.Content[i].Value {
-				case "type":
-					m.Type = v
-				case "source":
-					m.Source = v
-				case "target":
-					m.Target = v
-				case "read_only":
-					m.ReadOnly = v == "true"
-				}
-			}
-			out = append(out, m)
-		}
-	}
-	return out
-}
-
-// ParseMount reads a short-syntax volumes entry.
-func ParseMount(s string) Mount {
-	parts := strings.Split(s, ":")
-	m := Mount{Type: "volume"}
-	switch len(parts) {
-	case 1:
-		m.Target = parts[0] // anonymous volume
-		return m
-	case 2:
-		m.Source, m.Target = parts[0], parts[1]
-	default:
-		m.Source, m.Target = parts[0], parts[1]
-		for _, opt := range strings.Split(parts[2], ",") {
-			m.ReadOnly = m.ReadOnly || opt == "ro"
-		}
-	}
-	if strings.HasPrefix(m.Source, "/") || strings.HasPrefix(m.Source, ".") || strings.HasPrefix(m.Source, "~") || strings.HasPrefix(m.Source, "$") {
-		m.Type = "bind"
-	}
-	return m
-}
-
-var volumeNameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
-
-// shortSyntax writes a mount in the short syntax and checks it.
-func (m Mount) shortSyntax() (string, error) {
-	target := strings.TrimSpace(m.Target)
-	src := strings.TrimSpace(m.Source)
-	if !strings.HasPrefix(target, "/") || strings.ContainsAny(target, ": \t\n") {
-		return "", fmt.Errorf("mounts: the container path %q must be absolute (/data), without ':' or spaces", target)
-	}
-	if strings.ContainsAny(src, ":\n") {
-		return "", fmt.Errorf("mounts: the source %q cannot contain ':'", src)
-	}
-	switch m.Type {
-	case "volume":
-		if src == "" {
-			if m.ReadOnly {
-				return "", errors.New("mounts: an anonymous volume cannot be read-only")
-			}
-			return target, nil
-		}
-		if !volumeNameRE.MatchString(src) {
-			return "", fmt.Errorf("mounts: invalid volume name %q", src)
-		}
-	case "bind":
-		if !strings.HasPrefix(src, "/") && !strings.HasPrefix(src, "./") && !strings.HasPrefix(src, "../") && src != "." {
-			return "", fmt.Errorf("mounts: the host path %q must be absolute (/srv/…) or relative to the stack (./data)", src)
-		}
-	default:
-		return "", fmt.Errorf("mounts: unknown type %q (volume or bind)", m.Type)
-	}
-	out := src + ":" + target
-	if m.ReadOnly {
-		out += ":ro"
-	}
-	return out, nil
-}
-
 // TopVolumes returns the volumes declared at the top level of a compose
 // document.
 func TopVolumes(composeYAML []byte) []string {
@@ -236,7 +137,7 @@ func TopVolumes(composeYAML []byte) []string {
 	if err != nil {
 		return out
 	}
-	if vols := mapGet(doc.Content[0], "volumes"); vols != nil && vols.Kind == yaml.MappingNode {
+	if vols := resolve(mapGet(doc.Content[0], "volumes")); vols != nil && vols.Kind == yaml.MappingNode {
 		for i := 0; i+1 < len(vols.Content); i += 2 {
 			out = append(out, vols.Content[i].Value)
 		}
@@ -329,25 +230,78 @@ type ServiceEdit struct {
 	Environment *[]EnvVar `json:"environment,omitempty"`
 	Volumes     *[]string `json:"volumes,omitempty"`
 	Mounts      *[]Mount  `json:"mounts,omitempty"`
-	Labels      *[]EnvVar `json:"labels,omitempty"`
-	Ports       *[]string `json:"ports,omitempty"`
-	Networks    *[]string `json:"networks,omitempty"`
+	// Shares are those of the stack to create or change; the others stay.
+	Shares   *[]Share  `json:"shares,omitempty"`
+	Labels   *[]EnvVar `json:"labels,omitempty"`
+	Ports    *[]string `json:"ports,omitempty"`
+	Networks *[]string `json:"networks,omitempty"`
 }
 
-// EditService returns the compose document with one service changed. The
-// rest of the document (other services, comments, key order) is kept.
-func EditService(composeYAML []byte, service string, e ServiceEdit) ([]byte, error) {
+// changes leaves out the fields that have the value given already.
+func (e ServiceEdit) changes(s Service) ServiceEdit {
+	text := func(sent **string, has string) {
+		if *sent != nil && strings.TrimSpace(**sent) == strings.TrimSpace(has) {
+			*sent = nil
+		}
+	}
+	text(&e.Image, s.Image)
+	text(&e.Restart, s.Restart)
+	dropSame(&e.Environment, s.Environment)
+	dropSame(&e.Labels, s.Labels)
+	dropSame(&e.Volumes, s.Volumes)
+	dropSame(&e.Ports, s.Ports)
+	dropSame(&e.Networks, s.Networks)
+	if e.Mounts != nil && slices.EqualFunc(*e.Mounts, s.Mounts, func(a, b Mount) bool { return a.ID == b.ID && a.sameAs(b) }) {
+		e.Mounts = nil
+	}
+	return e
+}
+
+func dropSame[T comparable](sent **[]T, has []T) {
+	if *sent != nil && slices.Equal(**sent, has) {
+		*sent = nil
+	}
+}
+
+func serviceNamed(composeYAML []byte, name string) (Service, error) {
+	all, err := Services(composeYAML)
+	if err != nil {
+		return Service{}, err
+	}
+	i := slices.IndexFunc(all, func(s Service) bool { return s.Name == name })
+	if i < 0 {
+		return Service{}, fmt.Errorf("no service %q", name)
+	}
+	return all[i], nil
+}
+
+// EditService returns the compose document and .env with one service changed. The
+// rest of the document (other services, comments, key order, layout) is kept, and
+// so is a field given with the value it has. Only the password of a share changes
+// .env.
+func EditService(composeYAML, env []byte, service string, e ServiceEdit) (compose, nextEnv []byte, err error) {
 	doc, services, err := parse(composeYAML)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	def := mapGet(services, service)
 	if def == nil {
-		return nil, fmt.Errorf("no service %q", service)
+		return nil, nil, fmt.Errorf("no service %q", service)
 	}
-	if def.Kind != yaml.MappingNode {
-		*def = yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	current, err := serviceNamed(composeYAML, service)
+	if err != nil {
+		return nil, nil, err
 	}
+	if e = e.changes(current); e.Shares != nil && sameShares(*e.Shares, readShares(doc)) {
+		e.Shares = nil
+	}
+	if e == (ServiceEdit{}) {
+		return composeYAML, env, nil
+	}
+	if e.Mounts != nil && e.Volumes != nil {
+		return nil, nil, errors.New("give mounts or volumes, not both")
+	}
+	makeMapping(def)
 	str := func(key string, v *string) {
 		if v == nil {
 			return
@@ -408,56 +362,35 @@ func EditService(composeYAML []byte, service string, e ServiceEdit) ([]byte, err
 	str("image", e.Image)
 	str("restart", e.Restart)
 	if err := keyValues("environment", e.Environment); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := keyValues("labels", e.Labels); err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	if e.Shares != nil { // first: the mounts declare the volumes that are missing
+		if env, err = editShares(doc, env, *e.Shares); err != nil {
+			return nil, nil, err
+		}
 	}
 	if e.Mounts != nil {
-		if e.Volumes != nil {
-			return nil, errors.New("give mounts or volumes, not both")
+		if err := editMounts(doc, services, def, *e.Mounts); err != nil {
+			return nil, nil, err
 		}
-		vols := []string{}
-		declared := map[string]bool{}
-		for _, v := range TopVolumes(composeYAML) {
-			declared[v] = true
-		}
-		top := mapGet(doc.Content[0], "volumes")
-		for _, m := range *e.Mounts {
-			s, err := m.shortSyntax()
-			if err != nil {
-				return nil, err
-			}
-			vols = append(vols, s)
-			// A named volume must be declared at the top level.
-			if src := strings.TrimSpace(m.Source); m.Type == "volume" && src != "" && !declared[src] {
-				declared[src] = true
-				if top == nil || top.Kind != yaml.MappingNode {
-					top = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-					mapSet(doc.Content[0], "volumes", top)
-				}
-				decl := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Style: yaml.FlowStyle}
-				if m.External {
-					decl.Content = []*yaml.Node{{Kind: yaml.ScalarNode, Value: "external"}, {Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"}}
-				}
-				top.Content = append(top.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: src}, decl)
-			}
-		}
-		e.Volumes = &vols
 	}
 	list("volumes", e.Volumes)
 	list("ports", e.Ports)
 	list("networks", e.Networks)
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(doc); err != nil {
-		return nil, err
+	compose, err = render(doc, composeYAML)
+	return compose, env, err
+}
+
+// quotesOf is the kind of quotes a text is written with, for the one that takes its
+// place; none for no text.
+func quotesOf(n *yaml.Node) yaml.Style {
+	if n == nil || n.Kind != yaml.ScalarNode {
+		return 0
 	}
-	if err := enc.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return n.Style & (yaml.DoubleQuotedStyle | yaml.SingleQuotedStyle)
 }
 
 // quoteIfNeeded quotes list items YAML would not read back as the same
@@ -529,14 +462,5 @@ func PinVolumeNames(composeYAML []byte, project string, exists func(volume strin
 	if !changed {
 		return composeYAML, nil
 	}
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(doc); err != nil {
-		return nil, err
-	}
-	if err := enc.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return render(doc, composeYAML)
 }
