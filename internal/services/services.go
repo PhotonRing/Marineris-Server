@@ -501,7 +501,7 @@ func (t *Tracker) ask(ctx context.Context, at time.Time, containers []docker.Con
 			defer t.mu.Unlock()
 			l := t.life(c.ID)
 			switch {
-			case ctx.Err() != nil, errors.Is(err, context.DeadlineExceeded):
+			case err != nil && (ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded)):
 				if l.silent.IsZero() {
 					l.silent = at
 				}
