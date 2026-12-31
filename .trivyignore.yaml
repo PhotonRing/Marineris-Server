@@ -4,3 +4,11 @@ misconfigurations:
     paths:
       - test/isolated/Dockerfile
     statement: It runs dockerd, which needs root. Test infrastructure, never published.
+  - id: DS-0002
+    paths:
+      - test/integration/nfs/Dockerfile
+    statement: The NFS server takes the user of each request and listens on port 111, which needs root. Test infrastructure, never published.
+  - id: DS-0002
+    paths:
+      - test/integration/smb/Dockerfile
+    statement: Samba acts as the user of each session, and the tests add its users, which needs root. Test infrastructure, never published.

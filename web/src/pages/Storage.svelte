@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { get, del, describe } from '../lib/api.js';
   import { toast } from '../lib/state.svelte.js';
+  import { deletedVolume } from '../lib/volumedeletion.js';
   import Modal from '../components/Modal.svelte';
 
   let tab = $state('volumes');
@@ -10,6 +11,7 @@
   let error = $state('');
   let confirmOpen = $state(false);
   let target = $state('');
+  let targetShare = $state(null); // the Network share it is
   let typed = $state('');
 
   async function load() {
@@ -23,6 +25,7 @@
 
   function askDelete(v) {
     target = v.name;
+    targetShare = v.share;
     typed = '';
     confirmOpen = true;
   }
@@ -52,7 +55,8 @@
       <tbody>
         {#each volumes as v (v.name)}
           <tr>
-            <td class="mono small">{v.name} {#if v.system}<span class="badge">system</span>{/if}</td>
+            <td class="mono small"><span>{v.name}</span> {#if v.system}<span class="badge">system</span>{/if}
+              {#if v.share}<span class="badge">{v.share.kind}</span>{#if v.share.address}<div class="muted address">{v.share.address}</div>{/if}{/if}</td>
             <td>{v.stack || ''}</td>
             <td>{v.driver}</td>
             <td class="small muted">{v.created_at ? new Date(v.created_at).toLocaleString() : ''}</td>
@@ -83,7 +87,7 @@
 {/if}
 
 <Modal bind:open={confirmOpen} title="Delete volume">
-  <p>Deleting <strong class="mono">{target}</strong> permanently destroys its data.</p>
+  <p>Deleting <strong class="mono">{target}</strong> {deletedVolume(targetShare)}</p>
   <div class="field">
     <label for="vc">Type the volume name to confirm</label>
     <input id="vc" bind:value={typed} autocomplete="off" />
@@ -93,3 +97,9 @@
     <button class="danger" disabled={typed !== target} onclick={doDelete}>Delete</button>
   {/snippet}
 </Modal>
+
+<style>
+  .address {
+    overflow-wrap: anywhere;
+  }
+</style>

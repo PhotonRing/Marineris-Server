@@ -510,3 +510,8 @@ it was renamed, and those that any other container has, running or not; when the
 another stack cannot be read, all of them stay. The answer and the page say which ones,
 and why. For the same reason a new stack is refused a volume of another one that Compose
 would give it only because of its name: its file has to declare it `external` to share it.
+
+Docker never changes a volume that exists. At each reading of a stack's page, Marineris
+compares the driver and options of the volumes its file declares, variables resolved, with
+those Docker reports (`internal/stacks/volume_changes.go`), and the page says which ones
+differ; nothing is stored, and the answer holds no option.

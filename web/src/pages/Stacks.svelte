@@ -8,6 +8,7 @@
   import StateBadge from '../components/StateBadge.svelte';
   import PolicyFindings from '../components/PolicyFindings.svelte';
   import AcceptDialog from '../components/AcceptDialog.svelte';
+  import DeleteVolumes from '../components/DeleteVolumes.svelte';
   import UpdateProblem from '../components/UpdateProblem.svelte';
   import { isPassing, updatingTitle } from '../lib/stackupdate.js';
   import { deletedToast } from '../lib/keptvolumes.js';
@@ -244,7 +245,7 @@
     <p>This removes <strong>{deleteName}</strong> from the list and deletes its files. No container or volume is touched.</p>
   {:else}
     <p>This stops and removes the containers of <strong>{deleteName}</strong> and deletes its files.</p>
-    <label class="check"><input type="checkbox" bind:checked={deleteVolumes} /> Also delete its volumes (data loss)</label>
+    <DeleteVolumes stack={deleteName} bind:checked={deleteVolumes} />
   {/if}
   <div class="field">
     <label for="dc">Type the stack name to confirm</label>

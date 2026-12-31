@@ -108,6 +108,8 @@ type StacksAPI interface {
 	ReplaceStoppedContainers(ctx context.Context, d stacks.Definition, services []string) error
 	// Down returns the volumes that stay although removeVolumes is set.
 	Down(ctx context.Context, name string, removeVolumes bool) ([]stacks.KeptVolume, error)
+	// VolumesToRemove are those Down would remove with the stack.
+	VolumesToRemove(ctx context.Context, name string) ([]docker.Volume, error)
 	// Stop takes a stack down until its next deployment; Down, for good.
 	Stop(ctx context.Context, name string) error
 	// PinVolumes names, in the file of a stack about to be renamed, the volumes
@@ -122,6 +124,8 @@ type StacksAPI interface {
 	BindRoots() []string
 	// Survey asks Docker once to check any number of stacks.
 	Survey(ctx context.Context, containers []docker.Container) *stacks.Survey
+	// DeclaredVolumes compares the volumes of a file with those Docker has.
+	DeclaredVolumes(ctx context.Context, name string, composeYAML, env []byte) ([]stacks.DeclaredVolume, error)
 	// CheckName tells the names that are Marineris's own.
 	CheckName(ctx context.Context, name string) error
 	// SetLocked gives the source of the stacks only the Owner changes;

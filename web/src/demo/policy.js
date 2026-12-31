@@ -69,7 +69,7 @@ function maskList(value, smb) {
   return out.join(',');
 }
 
-function maskOptions(options) {
+export function maskOptions(options) {
   const smb = ['cifs', 'smb3'].includes(text(options.type).trim().toLowerCase());
   return Object.fromEntries(Object.entries(options).map(([k, v]) => [k, isPassword(k) ? MASK : k.trim().toLowerCase() === 'o' ? maskList(text(v), smb) : v]));
 }
@@ -425,7 +425,7 @@ export const isReadable = (compose, env = '') => !load(compose, env).findings;
 // The volumes a stack declares.
 export function volumesOf({ name, compose, env = '' }) {
   const { doc } = load(compose, env);
-  return entries(doc?.volumes).map(([key, v]) => ({ key, name: nameIn(doc, name, 'volumes', key), stack: name, external: v?.external }));
+  return entries(doc?.volumes).map(([key, v]) => ({ key, name: nameIn(doc, name, 'volumes', key), stack: name, external: v?.external, driver: text(v?.driver), options: Object.fromEntries(entries(v?.driver_opts).map(([k, x]) => [k, text(x)])) }));
 }
 
 // The volumes of a locked stack, as in internal/stacks/locked.go.
