@@ -123,7 +123,8 @@ service **without a restart policy** then stays down without an Alert: give
 Docker tries once to start a service whose Network share is on a machine that is off, and does
 not try again, whatever the restart policy says. Marineris starts nothing by itself either: turn
 the machine on, then choose **Start** on the page of the stack. If the share still fails, the page
-says why. The Alert names the volume, never the address: the messages leave the server.
+[says why](storage.md#messages-and-what-to-do). The Alert names the volume, never the address: the
+messages leave the server.
 
 - It opens whatever the service ended with before, also when a deployment could not start it for
   the first time. It closes once the service has run for five minutes, or is removed. Choosing

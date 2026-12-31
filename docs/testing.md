@@ -14,7 +14,7 @@ below runs in GitHub Actions (see [When the CI runs](#when-the-ci-runs)).
 | Browser e2e, whole stack | Against `deploy/demo/demo.sh up` (Caddy, Authelia, Valkey): [the list](#in-the-browser-on-the-whole-stack) | `test/e2e/stack` | `npx playwright test -c playwright.stack.config.js` in `test/e2e`, on a fresh demo (CI job *e2e-stack*) |
 | Integration | The real compose stack with a test ACME CA (Pebble + DNS): [the list](#in-the-integration-suite) | `test/integration` | `make integration` |
 | Presets with the real apps | Grafana, Paperless-ngx, Forgejo, Gitea and Vaultwarden, set up only with what the OIDC clients page shows, then signed in to with a browser: a User admitted, one off the Allow-list, one without an e-mail, one who already has an account in the app | `test/presets` | `test/presets/run.sh`, by hand before a release that changes a preset (not in the CI) |
-| Upgrade | The stack of a published version, with its own compose file, upgraded to this checkout: first the images alone, with the old compose file, then the new file. Routes, settings and an open session kept, the measurements started with the images alone, no Alert opened (a container that ended with an error before the upgrade is there), an app still served, the daily check on, nothing automatic, Updates refused while the compose file is older than 0.2.8, then made | `test/upgrade` | `test/upgrade/run.sh`, by hand before a release (not in the CI) |
+| Upgrade | The stack of a published version, with its own compose file, upgraded to this checkout: first the images alone, with the old compose file, then the new file. Routes, settings and an open session kept, the measurements started with the images alone, no Alert opened (a container that ended with an error before the upgrade is there), an app still served, the daily check on, nothing automatic, Updates refused while the compose file is older than 0.2.8, then made. A stack whose mounts are in the long syntax: its file is the same to the byte, and its container is not replaced, not even by "Apply changes" | `test/upgrade` | `test/upgrade/run.sh`, by hand before a release (not in the CI) |
 | Static analysis | golangci-lint (gosec, errorlint, staticcheck…), svelte-check, shellcheck, hadolint, actionlint-clean workflows | `.golangci.yml` | `make lint` |
 | Supply chain & secrets | gitleaks (full history), govulncheck, npm audit, Trivy (images and IaC), CodeQL (Go, JS) | `ci.yml` | CI |
 | Dynamic scan | OWASP ZAP baseline on both listeners, failing on missing security headers, cookie flags, information leaks | `ci.yml`, `.zap/rules.tsv` | CI |
@@ -32,7 +32,8 @@ restarted. A click that opens a page does not.
 `test/integration/run.sh <part>...` prepares the stack, then runs only these parts
 (`--list` prints them): those of `TestStack`, and the other tests of the folder. A new
 behaviour is a part of its own, or goes in the part of its subject. A part removes the
-stacks, routes and webhooks it made: the suite fails when one is left.
+stacks, routes and webhooks it made, and leaves no Network share mounted, no volume of one and no
+server: the suite fails when one is left.
 
 The CI runs every part on each push, on the oldest Docker Marineris supports (28, that of
 GitHub's runners); the Docker of its own below is a 29. The first lines of a run say
@@ -199,12 +200,21 @@ One line per behaviour: a new test adds its own line, next to its subject.
   an app that is not root reads and writes with the UID and GID asked for, and cannot write in
   a read-only share. Passwords with spaces, quotes, `$`, `#`, `\` and commas reach the server
   as typed; one that Docker would cut is refused. A wrong one is in no error, nor in the audit log.
+- The password of an SMB account changed on the server: the new one, typed in the form, is
+  applied once confirmed, after one with a mistake that the server refused. The volume without a
+  name stays, and neither the error, the audit log nor the volumes hold a password. The share is
+  then deleted with its stack, and the server still has the files.
+- Shares that differ from ordinary volumes in "Volumes & networks", with their address: one that
+  the file no longer declares is deleted alone, another with its stack, and the server still has
+  the files of both.
 - Network shares that cannot be mounted (connection refused, no answer, unknown name, unknown
   folder, account refused), deployed, started, restarted and recreated: each error names the
   share and the reason, with Docker's text below. An empty NFS share that refuses the files of
   the image: the error points to `nocopy`, and the app starts with it. An NFS machine that does
   not answer holds Docker for three minutes: it is not in the suite, its error was recorded on
   2026-12-31 (Docker 29.10.2) and is repeated in `internal/stacks/share_errors_test.go`.
+  Tried once by hand the same day, deployed through Caddy and Authelia: the sentence came after
+  3 min 1 s, and the page of the stack could be read meanwhile.
 - A Network share whose server is off for a deployment, then while Docker starts again: an Alert
   names the share each time, Marineris starts nothing, and the Alert closes once the service
   runs. This part restarts Docker: it runs only in the tests' own Docker, and says `NOT TESTED`
