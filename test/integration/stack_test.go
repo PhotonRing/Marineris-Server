@@ -557,6 +557,10 @@ networks:
 	// --- Volumes without a name keep their data ----------------------------
 	part("unnamed-volumes", func(t *testing.T) { unnamedVolumesAreKept(t, a) })
 
+	// --- Disks mounted later in a folder, and one folder of a volume ----------
+	part("later-disks", func(t *testing.T) { disksMountedLaterAreSeen(t, a) })
+	part("sub-folder", func(t *testing.T) { aFolderOfAVolumeIsMounted(t, a) })
+
 	// --- Routes lead to the containers of a renamed stack ------------------
 	part("routes-follow-rename", func(t *testing.T) { routesFollowARename(t, a) })
 

@@ -9,8 +9,9 @@ import (
 
 // Docker quotes the options of a volume that it cannot mount, the password of a
 // Network share among them. The server only knows Docker and the stacks through
-// what is here, so that the errors of what mounts or removes volumes are masked
-// before anything tells them: an answer, the audit log, an Update, the log.
+// what is here, so that the errors of what mounts or removes volumes are explained
+// when they are about a mount (stacks.ExplainMount), then masked, before anything
+// tells them: an answer, the audit log, an Update, the log.
 
 // maskedDocker is a DockerAPI whose errors hold no password.
 type maskedDocker struct{ DockerAPI }
@@ -21,7 +22,7 @@ type maskedStacks struct {
 	docker DockerAPI // nil without Docker
 }
 
-// maskVolumes masks the passwords of the volumes Docker has, which may be older
+// maskVolumes explains an error, then masks the passwords of the volumes Docker has, which may be older
 // than the files of their stacks, and of others.
 func maskVolumes(ctx context.Context, d DockerAPI, err error, others []map[string]string) error {
 	if err == nil {
@@ -37,7 +38,7 @@ func maskVolumes(ctx context.Context, d DockerAPI, err error, others []map[strin
 			known = append(known, v.Options)
 		}
 	}
-	return stacks.MaskError(err, known...)
+	return stacks.MaskError(stacks.ExplainMount(err), known...)
 }
 
 func (d maskedDocker) mask(ctx context.Context, err error) error {

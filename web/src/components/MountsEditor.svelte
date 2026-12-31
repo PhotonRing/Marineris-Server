@@ -4,6 +4,7 @@
   // more than that is shown as it is: it can only be removed here.
   import X from '@lucide/svelte/icons/x';
   import { MOUNT_TYPES, newMount } from '../lib/mounts.js';
+  import MountParts from './MountParts.svelte';
   // error: what the server refused (mountError).
   let { mounts = $bindable([]), error = $bindable(null), declared = [], dockerVolumes = [], bindRoots = [], disabled = false } = $props();
   const rootsId = `roots-${Math.random().toString(36).slice(2)}`;
@@ -20,12 +21,13 @@
     m.newVolume = value === 'new';
     m.external = value.startsWith('docker:');
     m.source = value.includes(':') ? value.slice(value.indexOf(':') + 1) : '';
-    if (value === 'anonymous') m.read_only = false;
+    if (value === 'anonymous') [m.read_only, m.sub_folder] = [false, ''];
   }
   function setType(m, type) {
     m.type = type;
     m.source = type === 'bind' ? './' : declared[0] || '';
     m.external = false;
+    [m.later_disks, m.sub_folder] = [false, ''];
     m.newVolume = type === 'volume' && !declared.length;
   }
   const add = () => (mounts = [...mounts, newMount(declared)]);
@@ -34,7 +36,8 @@
     error = null;
   }
   const wrong = (i, field) => error?.row === i && error.field === field;
-  const about = (i, field) => ({ id: `mount-${i}-${field}`, 'aria-invalid': wrong(i, field), 'aria-describedby': wrong(i, field) ? `mount-${i}-error` : undefined });
+  // help: the id of the text that explains the field, if there is one.
+  const about = (i, field, help) => ({ id: `mount-${i}-${field}`, 'aria-invalid': wrong(i, field), 'aria-describedby': [wrong(i, field) && `mount-${i}-error`, help].filter(Boolean).join(' ') || undefined });
   $effect(() => {
     if (error) document.getElementById(`mount-${error.row}-${error.field || 'remove'}`)?.focus();
   });
@@ -88,6 +91,7 @@
       {#if !m.editable}
         <div class="mount-note small muted" id={`mount-${i}-note`}><code>{m.text}</code> Edit it in compose.yaml: this page does not know all of it.</div>
       {/if}
+      {#if m.editable}<MountParts bind:m={mounts[i]} row={i} about={(field, help) => about(i, field, help)} {disabled} />{/if}
       {#if error?.row === i}<div class="mount-note field-error" id={`mount-${i}-error`} role="alert">{error.text}</div>{/if}
     </div>
   {/each}
