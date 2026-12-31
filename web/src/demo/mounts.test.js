@@ -50,7 +50,7 @@ test('every mount is read, and says whether it can be edited', () => {
 
 test('an entry is editable only when all of it is understood', () => {
   for (const entry of ['data:/data', 'data:/data:rw', '/cache', '.:/app', '/srv/${U:-me}:/data', '{type: bind, source: "${DATA:-/srv}", target: /data}']) assert.equal(first(entry).editable, true, entry);
-  for (const entry of ['data:/data:nocopy', '/mnt:/mnt:rslave', 'data:/data:${MODE}', '${DATA:-/srv}:/data', 'data-${ENV}:/data', '~/films:/films', 'a:/data', '/a:/b:/c:/d', '*alias', '{type: volume, target: /data, read_only: true}', '{type: image, source: alpine, target: /a}']) {
+  for (const entry of ['data:/data:nocopy', '/mnt:/mnt:slave', '/mnt:/mnt:rslave,z', 'data:/data:rslave', '{type: bind, source: /m, target: /m, bind: {propagation: rshared}}', '{type: volume, source: data, target: /d, volume: {subpath: a, nocopy: true}}', '{type: volume, target: /d, volume: {subpath: a}}', '{type: volume, source: data, target: /d, volume: {subpath: ../a}}', 'data:/data:${MODE}', '${DATA:-/srv}:/data', 'data-${ENV}:/data', '~/films:/films', 'a:/data', '/a:/b:/c:/d', '*alias', '{type: volume, target: /data, read_only: true}', '{type: image, source: alpine, target: /a}']) {
     assert.equal(first(entry).editable, false, entry);
     assert.ok(first(entry).text, entry);
   }

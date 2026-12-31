@@ -6,7 +6,7 @@ import { mountRows, mountToSend } from './mounts.js';
 const row = (more) => ({ type: 'tmpfs', target: '/tmp', editable: true, ...newMemory(), ...more });
 
 test('a new folder in memory has 64 MB', () => {
-  assert.deepEqual(mountToSend(row()), { type: 'tmpfs', source: '', target: '/tmp', read_only: false, external: false, size: 67108864, mode: '' });
+  assert.deepEqual(mountToSend(row()), { type: 'tmpfs', source: '', target: '/tmp', read_only: false, later_disks: false, sub_folder: '', external: false, size: 67108864, mode: '' });
 });
 
 test('a size is shown in the unit that makes it whole', () => {

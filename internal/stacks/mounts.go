@@ -34,6 +34,10 @@ type Mount struct {
 	Source   string `json:"source"` // volume name (empty: anonymous) or host path
 	Target   string `json:"target"` // path inside the container
 	ReadOnly bool   `json:"read_only"`
+	// LaterDisks: the container sees the disks mounted later in a host folder.
+	LaterDisks bool `json:"later_disks"`
+	// SubFolder is the only folder of a named volume that is mounted; empty: all of it.
+	SubFolder string `json:"sub_folder"`
 	// External declares a volume that the stack does not own (an existing
 	// Docker volume) when it is not declared in the file yet.
 	External bool `json:"external,omitempty"`
@@ -67,7 +71,7 @@ func (m Mount) said() Mount {
 }
 
 func (m Mount) trimmed() Mount {
-	m.Source, m.Target, m.Mode = strings.TrimSpace(m.Source), strings.TrimSpace(m.Target), strings.TrimSpace(m.Mode)
+	m.Source, m.Target, m.Mode, m.SubFolder = strings.TrimSpace(m.Source), strings.TrimSpace(m.Target), strings.TrimSpace(m.Mode), strings.TrimSpace(m.SubFolder)
 	return m
 }
 
@@ -138,12 +142,13 @@ func readVolume(n *yaml.Node) Mount {
 // readShort reads "source:target:options", as Compose does.
 func readShort(s string) Mount {
 	v, err := format.ParseVolume(s)
-	m := Mount{Type: v.Type, Source: v.Source, Target: v.Target, ReadOnly: v.ReadOnly}
+	m := Mount{Type: v.Type, Source: v.Source, Target: v.Target, ReadOnly: v.ReadOnly, LaterDisks: v.Bind != nil && v.Bind.Propagation == followsDisks}
 	// Compose looks at the value of a variable to tell a folder from a volume.
 	if err != nil || strings.HasPrefix(v.Source, "$") {
 		m.Type = MountOther
 	}
-	m.Editable = m.check() == nil && (s == m.short() || s == m.short()+":rw")
+	options, ok := strings.CutPrefix(s, m.paths())
+	m.Editable = m.check() == nil && ok && slices.Contains(shortOptions, options)
 	return m
 }
 
@@ -164,6 +169,7 @@ func readLong(n *yaml.Node) Mount {
 	default:
 		m.Type = MountOther
 	}
+	laterDisks, subFolder := m.readParts(n)
 	if m.Type == MountMemory {
 		understood := m.readMemory(valueOf(n, "tmpfs"))
 		m.Editable = understood && m.understoodMemory()
@@ -179,6 +185,10 @@ func readLong(n *yaml.Node) Mount {
 			m.Editable = m.Editable && v.Kind == yaml.ScalarNode && v.ShortTag() == "!!bool"
 		case "tmpfs": // readMemory told
 			m.Editable = m.Editable && m.Type == MountMemory
+		case "bind":
+			m.Editable = m.Editable && laterDisks
+		case "volume":
+			m.Editable = m.Editable && subFolder
 		default:
 			m.Editable = false
 		}
@@ -239,7 +249,10 @@ func (m Mount) check() *FieldError {
 	}
 	switch {
 	case m.Type == MountMemory:
-		return m.checkMemory(refuse)
+		if err := m.checkMemory(refuse); err != nil {
+			return err
+		}
+		return m.checkParts()
 	case m.Size != 0:
 		return refuse("size", "only a folder kept in memory has a size")
 	case m.Mode != "":
@@ -260,20 +273,31 @@ func (m Mount) check() *FieldError {
 	case !volumeNameRE.MatchString(m.Source):
 		return refuse("source", "invalid volume name %q", m.Source)
 	}
-	return nil
+	return m.checkParts()
 }
 
 // short writes a mount in the short syntax, which may not say all of it:
 // fitsShort tells.
 func (m Mount) short() string {
-	out := m.Target
-	if m.Source != "" {
-		out = m.Source + ":" + out
-	}
+	var options []string
 	if m.ReadOnly {
-		out += ":ro"
+		options = append(options, "ro")
 	}
-	return out
+	if m.LaterDisks {
+		options = append(options, followsDisks)
+	}
+	if len(options) == 0 {
+		return m.paths()
+	}
+	return m.paths() + ":" + strings.Join(options, ",")
+}
+
+// paths is the short syntax without its options.
+func (m Mount) paths() string {
+	if m.Source == "" {
+		return m.Target
+	}
+	return m.Source + ":" + m.Target
 }
 
 func (m Mount) fitsShort() bool {
@@ -337,6 +361,7 @@ func (m Mount) changeLong(node *yaml.Node, from Mount) {
 		mapDelete(node, "read_only")
 	}
 	m.changeMemory(node, from)
+	m.changeParts(node, from)
 }
 
 // editMounts gives a service the mounts of an edit. The entries it already has keep their order, and their node

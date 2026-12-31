@@ -186,6 +186,10 @@ One line per behaviour: a new test adds its own line, next to its subject.
   download; with this version's, it is accepted without a restart of Marineris.
 - Other disks added in a `compose.override.yml`, as `docs/monitoring.md` says: a second
   filesystem is followed, a folder that is not on one is reported.
+- A disk mounted in a folder of the server once an app runs: the app sees it where its
+  mount follows later disks, and only there. One folder of a volume mounted by itself.
+  What Docker refuses (a disk mounted privately, a sub-folder that is missing at a
+  deployment, a restart, a start) is told in plain words, with Docker's text below.
 - The socket proxy's deny list, and images tagged or deleted by their full ID only.
 - Runtime hardening of every container.
 

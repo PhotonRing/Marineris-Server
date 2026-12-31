@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { mountError, mountRows, mountToSend, newMount } from './mounts.js';
 
 test('a mount goes back with the place it came from, and without what the page adds', () => {
-  const [row] = mountRows([{ id: 'volumes/1', type: 'bind', source: '/srv/a', target: '/a', read_only: true, editable: false, text: '/srv/a:/a:ro,z' }]);
-  assert.deepEqual(mountToSend(row), { id: 'volumes/1', type: 'bind', source: '/srv/a', target: '/a', read_only: true, external: false });
+  const [row] = mountRows([{ id: 'volumes/1', type: 'bind', source: '/srv/a', target: '/a', read_only: true, later_disks: true, sub_folder: '', editable: false, text: '/srv/a:/a:ro,z' }]);
+  assert.deepEqual(mountToSend(row), { id: 'volumes/1', type: 'bind', source: '/srv/a', target: '/a', read_only: true, later_disks: true, sub_folder: '', external: false });
 });
 
 test('a new mount has no place yet', () => {
-  assert.deepEqual(mountToSend(newMount(['config', 'cache'])), { type: 'volume', source: 'config', target: '', read_only: false, external: false });
+  assert.deepEqual(mountToSend(newMount(['config', 'cache'])), { type: 'volume', source: 'config', target: '', read_only: false, later_disks: false, sub_folder: '', external: false });
   assert.equal(newMount(['config']).newVolume, false);
   assert.equal(newMount([]).newVolume, true);
 });

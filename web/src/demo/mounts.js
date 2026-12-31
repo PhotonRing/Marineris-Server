@@ -26,31 +26,51 @@ function check(m) {
   if (m.size) return refused('size', 'only a folder kept in memory has a size');
   if (m.mode) return refused('mode', 'only a folder kept in memory has permissions');
   if (/[:\r\n]/.test(bare(m.source))) return refused('source', `the source "${m.source}" cannot contain ':'`);
+  const part = checkParts(m);
+  if (part) return part;
   if (m.type === 'bind') return /^(\/|\.\/|\.\.\/|\$|\.$)/.test(m.source) ? null : refused('source', `the host path "${m.source}" must be absolute (/srv/…) or relative to the stack (./data)`);
   if (!m.source) return m.read_only ? refused('read_only', 'an anonymous volume cannot be read-only') : null;
   return /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(m.source) ? null : refused('source', `invalid volume name "${m.source}"`);
 }
 
-const short = (m) => `${m.source ? `${m.source}:` : ''}${m.target}${m.read_only ? ':ro' : ''}`;
-const sameMount = (a, b) => ['type', 'source', 'target', 'read_only'].every((k) => a[k] === b[k]) && (a.size || 0) === (b.size || 0) && sameMode(a.mode) === sameMode(b.mode);
+// As internal/stacks/mount_parts.go: the disks mounted later in a host folder, and
+// one folder of a volume.
+function checkParts(m) {
+  if (m.later_disks && m.type !== 'bind') return refused('later_disks', 'only a host folder can follow the disks mounted later in it');
+  if (!m.sub_folder) return null;
+  if (m.type !== 'volume' || !m.source) return refused('sub_folder', 'only a volume with a name can be mounted by one of its folders');
+  const outside = m.sub_folder.startsWith('/') || /(^|\/)\.\.(\/|$)|[\r\n]/.test(m.sub_folder.replace(/\$\{[^{}]*\}/g, ''));
+  return outside ? refused('sub_folder', "the sub-folder must be a path inside the volume (films/new), without a '/' first and without '..'") : null;
+}
+const SHORT_OPTIONS = ['', ':rw', ':ro', ':rslave', ':rw,rslave', ':rslave,rw', ':ro,rslave', ':rslave,ro'];
+
+// The only option of a key of the long syntax, when that is all it has.
+function only(v, key, option) {
+  const of = v[key];
+  return of && typeof of === 'object' && Object.keys(of).join() === option && typeof of[option] === 'string' ? of[option] : '';
+}
+
+const paths = (m) => `${m.source ? `${m.source}:` : ''}${m.target}`;
+const short = (m) => [paths(m), [m.read_only && 'ro', m.later_disks && 'rslave'].filter(Boolean).join(',')].filter(Boolean).join(':');
+const sameMount = (a, b) => ['type', 'source', 'target', 'read_only', 'later_disks', 'sub_folder'].every((k) => (a[k] || '') === (b[k] || '')) && (a.size || 0) === (b.size || 0) && sameMode(a.mode) === sameMode(b.mode);
 // One without a size can be edited: it gets one then.
 const checkRead = (m) => check(m.no_size ? { ...m, size: 2 ** 20 } : m);
 
 function readShort(s) {
   const parts = s.match(/(\$\{[^}]*\}|[^:])+/g) || [];
   const [source, target, options = ''] = parts.length > 1 ? parts : ['', parts[0] || ''];
-  const m = { type: /^[/.~]/.test(source) ? 'bind' : 'volume', source, target, read_only: options.split(',').includes('ro') };
+  const m = { type: /^[/.~]/.test(source) ? 'bind' : 'volume', source, target, read_only: options.split(',').includes('ro'), later_disks: options.split(',').includes('rslave'), sub_folder: '' };
   // Compose looks at the value of a variable to tell a folder from a volume, and
   // takes one letter for a Windows drive.
   if (/^\$|^.$/.test(source) && source !== '.') m.type = 'other';
-  return { ...m, editable: !check(m) && [short(m), `${short(m)}:rw`].includes(s) };
+  return { ...m, editable: !check(m) && s.startsWith(paths(m)) && SHORT_OPTIONS.includes(s.slice(paths(m).length)) };
 }
 
 function readLong(v) {
   const text = (k) => (typeof v[k] === 'string' ? v[k] : '');
-  const m = { type: ['volume', 'bind', 'tmpfs'].includes(v.type) ? v.type : 'other', source: text('source'), target: text('target'), read_only: v.read_only === true };
+  const m = { type: ['volume', 'bind', 'tmpfs'].includes(v.type) ? v.type : 'other', source: text('source'), target: text('target'), read_only: v.read_only === true, later_disks: only(v, 'bind', 'propagation') === 'rslave', sub_folder: only(v, 'volume', 'subpath') };
   const [memory, understood] = m.type === 'tmpfs' ? readLongMemory(v.tmpfs) : [{}, v.tmpfs === undefined];
-  const known = understood && Object.entries(v).every(([k, x]) => k === 'tmpfs' || (k === 'read_only' ? typeof x === 'boolean' : ['type', 'source', 'target'].includes(k) && typeof x === 'string'));
+  const known = understood && Object.entries(v).every(([k, x]) => (k === 'read_only' ? typeof x === 'boolean' : k === 'tmpfs' ? true : k === 'bind' ? m.later_disks : k === 'volume' ? !!m.sub_folder : ['type', 'source', 'target'].includes(k) && typeof x === 'string'));
   return { ...m, ...memory, editable: known && !checkRead({ ...m, ...memory }) };
 }
 
@@ -61,10 +81,10 @@ const oneLine = (v) => {
 };
 
 function readMount(key, value, raw) {
-  let m = { type: 'other', source: '', target: '', read_only: false, editable: false };
+  let m = { type: 'other', source: '', target: '', read_only: false, later_disks: false, sub_folder: '', editable: false };
   if (key === 'tmpfs' && typeof value === 'string') {
     const [memory, understood] = readTmpfs(value);
-    m = { ...memory, editable: understood && !checkRead(memory) };
+    m = { ...m, ...memory, editable: understood && !checkRead(memory) };
   } else if (key === 'volumes' && typeof value === 'string') m = readShort(value);
   else if (key === 'volumes' && value && typeof value === 'object' && !Array.isArray(value)) m = readLong(value);
   return m.editable ? m : { ...m, text: value === undefined ? raw : oneLine(value) };
@@ -116,9 +136,9 @@ function write(m, indent, was) {
   if (was?.mount.id.startsWith('tmpfs/')) return [...above, `${pad}- ${quoted(writeTmpfs(m, was.mount, was.value))}${comment}`];
   const long = !!was && !!was.own && /^\s*-\s*(\{|\w+:(\s|$))/.test(line);
   if (!long && sameMount(readShort(short(m)), m)) return [...above, `${pad}- ${quoted(short(m))}${comment}`];
-  const fields = [['type', m.type], ['source', m.source && quoted(m.source)], ['target', quoted(m.target)], ['read_only', m.read_only && 'true']].filter(([, v]) => v);
-  if (m.type === 'tmpfs') fields.push(['tmpfs', ''], ['  size', sizeText(m.size)], ...(m.mode ? [['  mode', `0${sameMode(m.mode).replace(/^0+/, '')}`]] : []));
-  return [...above, ...fields.map(([k, v], i) => `${pad}${i ? '  ' : '- '}${k}:${v && ` ${v}`}${i ? '' : comment}`)];
+  const fields = [['type', m.type], ['source', m.source && quoted(m.source)], ['target', quoted(m.target)], ['read_only', m.read_only && 'true'], ['bind', m.later_disks && `\n${pad}    propagation: rslave`], ['volume', m.sub_folder && `\n${pad}    subpath: ${quoted(m.sub_folder)}`]].filter(([, v]) => v);
+  if (m.type === 'tmpfs') fields.push(['tmpfs', `\n${pad}    size: ${sizeText(m.size)}${m.mode && `\n${pad}    mode: 0${sameMode(m.mode).replace(/^0+/, '')}`}`]);
+  return [...above, ...fields.map(([k, v], i) => `${pad}${i ? '  ' : '- '}${k}:${v.startsWith('\n') ? '' : ' '}${v}${i ? '' : comment}`).join('\n').split('\n')];
 }
 
 // Gives a service the mounts of an edit: the new lines of the file, and the
@@ -138,7 +158,7 @@ export function editMounts(lines, start, end, sent) {
       if (sameMount(m, was.mount)) return void result.set(m.id, null);
       if (!was.mount.editable) fail('', `"${was.mount.text}" can only be changed in compose.yaml`);
     }
-    m = { ...m, source: (m.source || '').trim(), target: (m.target || '').trim(), read_only: !!m.read_only, size: m.size || 0, mode: (m.mode || '').trim() };
+    m = { ...m, source: (m.source || '').trim(), target: (m.target || '').trim(), read_only: !!m.read_only, later_disks: !!m.later_disks, sub_folder: (m.sub_folder || '').trim(), size: m.size || 0, mode: (m.mode || '').trim() };
     const wrong = check(m);
     if (wrong) throw Object.assign(wrong, { field: `mounts.${i}.${wrong.field}` });
     if (m.type === 'volume' && m.source) volumes.push(m);

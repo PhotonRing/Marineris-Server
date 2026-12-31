@@ -223,6 +223,8 @@ func TestMemoryMountsRefused(t *testing.T) {
 		"options in the mode":          {memory(func(m *Mount) { m.Mode = "700,exec" }), "mounts.3.mode"},
 		"a source":                     {memory(func(m *Mount) { m.Source = "data" }), "mounts.3.source"},
 		"read-only":                    {memory(func(m *Mount) { m.ReadOnly = true }), "mounts.3.read_only"},
+		"a sub-folder":                 {memory(func(m *Mount) { m.SubFolder = "x" }), "mounts.3.sub_folder"},
+		"later disks":                  {memory(func(m *Mount) { m.LaterDisks = true }), "mounts.3.later_disks"},
 		"options in the path":          {memory(func(m *Mount) { m.Target = "/m:exec" }), "mounts.3.target"},
 		"without a size, changed":      {at(1, func(m *Mount) { m.Target = "/run2" }), "mounts.1.size"},
 		"with an option, changed":      {at(2, func(m *Mount) { m.Size = 32 * mb }), "mounts.2"},
