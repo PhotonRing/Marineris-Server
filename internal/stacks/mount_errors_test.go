@@ -13,10 +13,10 @@ func TestAMountThatFailsIsExplained(t *testing.T) {
 	const missing = "cannot access path /var/lib/docker/volumes/blog_data/_data/no/such: lstat /var/lib/docker/volumes/blog_data/_data/no: no such file or directory"
 	const private = "path /srv/my disks/films is mounted on /srv/my disks but it is not a shared or slave mount"
 	for text, want := range map[string][]string{
-		missing: {`"no/such"`, `"blog_data"`},
-		"Error response from daemon: " + missing:                                         {`"no/such"`, `"blog_data"`},
-		"Error response from daemon: Cannot restart container blog-app-1: " + missing:    {`"no/such"`, `"blog_data"`},
-		strings.ReplaceAll(missing, "/var/lib/docker/volumes", "/mnt/volumes/d/volumes"): {`"no/such"`, `"blog_data"`},
+		missing:                                  {`"no/such"`, `"blog_data"`},
+		"Error response from daemon: " + missing: {`"no/such"`, `"blog_data"`},
+		"Error response from daemon: Cannot restart container blog-app-1: " + missing:                                                                        {`"no/such"`, `"blog_data"`},
+		strings.ReplaceAll(missing, "/var/lib/docker/volumes", "/mnt/volumes/d/volumes"):                                                                     {`"no/such"`, `"blog_data"`},
 		"cannot access path /var/lib/docker/volumes/t03p_v/_data/miss: ing: lstat /var/lib/docker/volumes/t03p_v/_data/miss: ing: no such file or directory": {`"miss: ing"`, `"t03p_v"`},
 		private: {`"/srv/my disks/films"`, `"/srv/my disks"`},
 		"Error response from daemon: Cannot restart container blog-app-1: " + private: {`"/srv/my disks/films"`, `"/srv/my disks"`},
