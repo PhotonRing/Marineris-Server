@@ -487,21 +487,31 @@ func setMounts(services, def *yaml.Node, key string, items []*yaml.Node) {
 
 // declareVolume declares a named volume at the top level, if it is not.
 func declareVolume(doc *yaml.Node, m Mount) {
-	top := mapGet(doc.Content[0], "volumes")
-	if r := resolve(top); r == nil || r.Kind != yaml.MappingNode {
-		top = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		mapSet(doc.Content[0], "volumes", top)
-	} else if valueOf(r, m.Source) != nil {
+	if valueOf(mapGet(doc.Content[0], "volumes"), m.Source) != nil {
 		return
-	} else if top != r {
-		top = clone(r)
-		mapSet(doc.Content[0], "volumes", top)
 	}
 	decl := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Style: yaml.FlowStyle}
 	if m.External {
 		decl.Content = []*yaml.Node{{Kind: yaml.ScalarNode, Value: "external"}, {Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"}}
 	}
+	top := volumesToChange(doc)
 	top.Content = append(top.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: m.Source}, decl)
+}
+
+// volumesToChange gives the top level its own list of volumes, to add one to.
+func volumesToChange(doc *yaml.Node) *yaml.Node {
+	top := mapGet(doc.Content[0], "volumes")
+	switch r := resolve(top); {
+	case r == nil || r.Kind != yaml.MappingNode:
+		top = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		mapSet(doc.Content[0], "volumes", top)
+	case top != r:
+		top = clone(r)
+		mapSet(doc.Content[0], "volumes", top)
+	case len(top.Content) == 0:
+		top.Style = 0
+	}
+	return top
 }
 
 // --- Aliases and merged keys -------------------------------------------------

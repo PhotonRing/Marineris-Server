@@ -1,15 +1,18 @@
 <script>
   // Mounts of a service: a named volume (declared in the stack, an existing
   // Docker volume, or a new one), an anonymous volume, a host folder, or a folder kept in memory. One with
-  // more than that is shown as it is: it can only be removed here.
+  // more than that is shown as it is: it can only be removed here. A volume can be a
+  // Network share (MountShare).
   import X from '@lucide/svelte/icons/x';
   import MemoryOptions from './MemoryOptions.svelte';
   import MemorySize from './MemorySize.svelte';
   import { newMemory } from '../lib/memory.js';
   import { MOUNT_TYPES, newMount } from '../lib/mounts.js';
+  import MountShare from './MountShare.svelte';
   import MountParts from './MountParts.svelte';
   // error: what the server refused (mountError).
-  let { mounts = $bindable([]), error = $bindable(null), declared = [], dockerVolumes = [], bindRoots = [], disabled = false } = $props();
+  // shares: the Network shares of the stack; service: the one with these mounts.
+  let { shares = $bindable([]), service = '', mounts = $bindable([]), error = $bindable(null), declared = [], dockerVolumes = [], bindRoots = [], disabled = false } = $props();
   const rootsId = `roots-${Math.random().toString(36).slice(2)}`;
 
   // The volume picker's value: declared:<name>, docker:<name>, new or anonymous.
@@ -98,6 +101,7 @@
       {#if !m.editable}
         <div class="mount-note small muted" id={`mount-${i}-note`}><code>{m.text}</code> Edit it in compose.yaml: this page does not know all of it.</div>
       {/if}
+      <MountShare bind:m={mounts[i]} row={i} bind:shares {service} about={(field, help) => about(i, field, help)} wrong={error?.row === i ? error.field : ''} {disabled} />
       {#if m.type === 'tmpfs' && m.editable}
         <MemoryOptions bind:mount={mounts[i]} name={`Mount ${i + 1}`} attributes={about(i, 'mode', `mount-${i}-memory-mode`)} helpId={`mount-${i}-memory`} {disabled} />
       {/if}

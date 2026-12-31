@@ -76,6 +76,17 @@ names or ports. The CI runs them directly, on a fresh machine per job.
 - `DIRECT=1` before a script uses this computer's Docker instead. The demo
   (`deploy/demo/demo.sh`) always does.
 
+### Network shares
+
+The servers of the shares are containers, but the kernel of the computer that runs the
+tests mounts the shares: it needs the NFS and SMB clients (modules `nfs` and `cifs`).
+GitHub's `ubuntu-24.04` runners have both, in their kernel's own package
+(`linux-modules-*-azure`), and load them when a share is mounted. On a kernel without
+them, the part is skipped and says `NOT TESTED`: run it elsewhere before a release.
+A share is unmounted before its server is removed, or processes can stay blocked until the
+computer restarts: a test cleans up its stack after calling the helper that starts the
+server (`test/integration/share_servers_test.go`).
+
 ## What the real stack is tested for
 
 One line per behaviour: a new test adds its own line, next to its subject.
@@ -175,6 +186,10 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - After two Updates of a service, the image it ran first is deleted; its Previous image
   and an unrelated image without a name are still there. After a return, the image it
   left is deleted.
+- NFS shares made by the request of the Mounts tab, from a server in a container
+  (NFS-Ganesha, `test/integration/nfs`): an app reads and writes with version 4 and with
+  version 3, cannot write in a read-only share, and sees one folder of a share; a second
+  service uses the same share.
 - Services that share the network or the processes of another, when that one alone is
   recreated, changed by "Apply changes", restarted, or stopped then started: they reach
   it again, keep their image and their volume without a name, and one that was stopped

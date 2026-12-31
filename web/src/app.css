@@ -1331,6 +1331,32 @@ tr.muted td {
 .mount-ro {
   display: none;
 }
+.mount-share {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+.mount-kind {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 26rem;
+  white-space: nowrap;
+}
+.mount-kind > select {
+  font-weight: 400;
+}
+.share-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0 1rem;
+  margin-block: 0.6rem;
+  padding: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.share-form > .check {
+  grid-column: 1 / -1;
+}
 .mount-row .row.memory-size {
   gap: 0.3rem;
 }

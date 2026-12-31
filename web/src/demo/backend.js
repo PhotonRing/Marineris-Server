@@ -13,6 +13,7 @@ import { oidcClients } from './oidc.js';
 import { overrides } from './override.js';
 import { parseYaml } from './yaml.js';
 import { parseServices, editService, topVolumes } from './compose.js';
+import { sharesOf } from './shares.js';
 import { checkStack, imagesOf, isReadable, lockedVolumes, volumesOf } from './policy.js';
 import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from './acceptance.js';
 import { askRegistry, checkState, imageToRun, isPinned, refusedSchedule, scheduleText } from './updatecheck.js';
@@ -678,7 +679,7 @@ function stackServices(s) {
   let state = containersState(services.flatMap((v) => v.containers));
   if ((state === 'running' || state === 'starting') && services.some((v) => !v.containers.length)) state = 'partial';
   const available = services.some((v) => v.update_check?.state === 'update_available');
-  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), bind_roots: BIND_ROOTS, pending_changes: pendingChanges(s), update: s.update || null, automatic_failure: s.automatic_failure || null, ...alerts.mark(s.name), automatic_skipped: automaticSkipped(s, services), update_available: available, last_check: { ...db.lastCheck }, may_choose_automatic: !unsafe || !!db.session?.rights?.owner };
+  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), shares: sharesOf(s.compose, defs), bind_roots: BIND_ROOTS, pending_changes: pendingChanges(s), update: s.update || null, automatic_failure: s.automatic_failure || null, ...alerts.mark(s.name), automatic_skipped: automaticSkipped(s, services), update_available: available, last_check: { ...db.lastCheck }, may_choose_automatic: !unsafe || !!db.session?.rights?.owner };
 }
 
 // The name of Marineris's own Compose project: same rule and message as

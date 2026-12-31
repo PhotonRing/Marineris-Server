@@ -564,6 +564,9 @@ networks:
 	part("later-disks", func(t *testing.T) { disksMountedLaterAreSeen(t, a) })
 	part("sub-folder", func(t *testing.T) { aFolderOfAVolumeIsMounted(t, a) })
 
+	// --- Network shares, on a server in a container ---------------------------
+	part("nfs-share", func(t *testing.T) { nfsSharesAreUsed(t, a) })
+
 	// --- Routes lead to the containers of a renamed stack ------------------
 	part("routes-follow-rename", func(t *testing.T) { routesFollowARename(t, a) })
 

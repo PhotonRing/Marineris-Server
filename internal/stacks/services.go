@@ -227,9 +227,11 @@ type ServiceEdit struct {
 	Environment *[]EnvVar `json:"environment,omitempty"`
 	Volumes     *[]string `json:"volumes,omitempty"`
 	Mounts      *[]Mount  `json:"mounts,omitempty"`
-	Labels      *[]EnvVar `json:"labels,omitempty"`
-	Ports       *[]string `json:"ports,omitempty"`
-	Networks    *[]string `json:"networks,omitempty"`
+	// Shares are those of the stack to create or change; the others stay.
+	Shares   *[]Share  `json:"shares,omitempty"`
+	Labels   *[]EnvVar `json:"labels,omitempty"`
+	Ports    *[]string `json:"ports,omitempty"`
+	Networks *[]string `json:"networks,omitempty"`
 }
 
 // changes leaves out the fields that have the value given already.
@@ -286,7 +288,10 @@ func EditService(composeYAML []byte, service string, e ServiceEdit) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
-	if e = e.changes(current); e == (ServiceEdit{}) {
+	if e = e.changes(current); e.Shares != nil && sameShares(*e.Shares, readShares(doc)) {
+		e.Shares = nil
+	}
+	if e == (ServiceEdit{}) {
 		return composeYAML, nil
 	}
 	if e.Mounts != nil && e.Volumes != nil {
@@ -357,6 +362,11 @@ func EditService(composeYAML []byte, service string, e ServiceEdit) ([]byte, err
 	}
 	if err := keyValues("labels", e.Labels); err != nil {
 		return nil, err
+	}
+	if e.Shares != nil { // first: the mounts declare the volumes that are missing
+		if err := editShares(doc, *e.Shares); err != nil {
+			return nil, err
+		}
 	}
 	if e.Mounts != nil {
 		if err := editMounts(doc, services, def, *e.Mounts); err != nil {
