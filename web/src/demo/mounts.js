@@ -1,11 +1,12 @@
 // The mounts of a service in the static demo, read and written as the server does
 // (internal/stacks/mounts.go), for the block style that compose.js understands.
+import { checkMemory, readLongMemory, readTmpfs, sameMode, sizeText, writeTmpfs } from './memory.js';
 import { parseYaml } from './yaml.js';
 
 const indentOf = (line) => line.length - line.trimStart().length;
 const isItem = (line) => /^\s*-(\s|$)/.test(line);
 const says = (line) => !!line.trim() && !line.trim().startsWith('#');
-const quoted = (s) => (/^[\w./@${}:,-]+$/.test(s) && !/^\d+$/.test(s) ? s : JSON.stringify(s));
+const quoted = (s) => (/^[\w./@${}:,=-]+$/.test(s) && !/^\d+$/.test(s) ? s : JSON.stringify(s));
 
 const read = (text) => {
   try {
@@ -19,8 +20,11 @@ const refused = (field, message) => Object.assign(new Error(`mounts: ${message}`
 
 function check(m) {
   const bare = (s) => s.replace(/\$\{[^{}]*\}/g, '');
-  if (!['volume', 'bind'].includes(m.type)) return refused('type', `unknown type "${m.type}" (volume or bind)`);
+  if (!['volume', 'bind', 'tmpfs'].includes(m.type)) return refused('type', `unknown type "${m.type}" (volume, bind or tmpfs)`);
   if (!m.target.startsWith('/') || /[:\s]/.test(bare(m.target))) return refused('target', `the container path "${m.target}" must be absolute (/data), without ':' or spaces`);
+  if (m.type === 'tmpfs') return checkMemory(m, refused);
+  if (m.size) return refused('size', 'only a folder kept in memory has a size');
+  if (m.mode) return refused('mode', 'only a folder kept in memory has permissions');
   if (/[:\r\n]/.test(bare(m.source))) return refused('source', `the source "${m.source}" cannot contain ':'`);
   if (m.type === 'bind') return /^(\/|\.\/|\.\.\/|\$|\.$)/.test(m.source) ? null : refused('source', `the host path "${m.source}" must be absolute (/srv/…) or relative to the stack (./data)`);
   if (!m.source) return m.read_only ? refused('read_only', 'an anonymous volume cannot be read-only') : null;
@@ -28,7 +32,9 @@ function check(m) {
 }
 
 const short = (m) => `${m.source ? `${m.source}:` : ''}${m.target}${m.read_only ? ':ro' : ''}`;
-const sameMount = (a, b) => ['type', 'source', 'target', 'read_only'].every((k) => a[k] === b[k]);
+const sameMount = (a, b) => ['type', 'source', 'target', 'read_only'].every((k) => a[k] === b[k]) && (a.size || 0) === (b.size || 0) && sameMode(a.mode) === sameMode(b.mode);
+// One without a size can be edited: it gets one then.
+const checkRead = (m) => check(m.no_size ? { ...m, size: 2 ** 20 } : m);
 
 function readShort(s) {
   const parts = s.match(/(\$\{[^}]*\}|[^:])+/g) || [];
@@ -43,8 +49,9 @@ function readShort(s) {
 function readLong(v) {
   const text = (k) => (typeof v[k] === 'string' ? v[k] : '');
   const m = { type: ['volume', 'bind', 'tmpfs'].includes(v.type) ? v.type : 'other', source: text('source'), target: text('target'), read_only: v.read_only === true };
-  const known = Object.entries(v).every(([k, x]) => (k === 'read_only' ? typeof x === 'boolean' : ['type', 'source', 'target'].includes(k) && typeof x === 'string'));
-  return { ...m, editable: known && !check(m) };
+  const [memory, understood] = m.type === 'tmpfs' ? readLongMemory(v.tmpfs) : [{}, v.tmpfs === undefined];
+  const known = understood && Object.entries(v).every(([k, x]) => k === 'tmpfs' || (k === 'read_only' ? typeof x === 'boolean' : ['type', 'source', 'target'].includes(k) && typeof x === 'string'));
+  return { ...m, ...memory, editable: known && !checkRead({ ...m, ...memory }) };
 }
 
 const oneLine = (v) => {
@@ -56,8 +63,8 @@ const oneLine = (v) => {
 function readMount(key, value, raw) {
   let m = { type: 'other', source: '', target: '', read_only: false, editable: false };
   if (key === 'tmpfs' && typeof value === 'string') {
-    const [target, options = ''] = value.split(':');
-    m = { type: 'tmpfs', source: '', target, read_only: options.split(',').includes('ro'), editable: false };
+    const [memory, understood] = readTmpfs(value);
+    m = { ...memory, editable: understood && !checkRead(memory) };
   } else if (key === 'volumes' && typeof value === 'string') m = readShort(value);
   else if (key === 'volumes' && value && typeof value === 'object' && !Array.isArray(value)) m = readLong(value);
   return m.editable ? m : { ...m, text: value === undefined ? raw : oneLine(value) };
@@ -73,9 +80,10 @@ function listOf(lines, start, end, key) {
   while (to < end && (!says(lines[to]) || indentOf(lines[to]) > 4 || isItem(lines[to]))) to++;
   while (!says(lines[to - 1])) to--;
   const list = { key, at, to, indent: 6, entries: [] };
-  const add = (value, own) => list.entries.push({ own, mount: { id: `${key}/${list.entries.length}`, ...readMount(key, value, (own || []).join('\n').trim()) } });
+  const add = (value, own) => list.entries.push({ own, value, mount: { id: `${key}/${list.entries.length}`, ...readMount(key, value, (own || []).join('\n').trim()) } });
   if (to === at + 1) {
     const value = read(lines[at].trim())?.[key];
+    if (typeof value === 'string') list.single = lines[at].match(/\s+#.*$/)?.[0] ?? ''; // its comment
     for (const v of Array.isArray(value) ? value : [value]) if (v !== null && v !== undefined) add(v);
     return list;
   }
@@ -105,10 +113,12 @@ function write(m, indent, was) {
   const above = was?.own?.slice(0, was.own.findIndex(says)) ?? [];
   const line = was?.own?.find(says) ?? '';
   const comment = line.match(/\s+#.*$/)?.[0] ?? '';
+  if (was?.mount.id.startsWith('tmpfs/')) return [...above, `${pad}- ${quoted(writeTmpfs(m, was.mount, was.value))}${comment}`];
   const long = !!was && !!was.own && /^\s*-\s*(\{|\w+:(\s|$))/.test(line);
   if (!long && sameMount(readShort(short(m)), m)) return [...above, `${pad}- ${quoted(short(m))}${comment}`];
   const fields = [['type', m.type], ['source', m.source && quoted(m.source)], ['target', quoted(m.target)], ['read_only', m.read_only && 'true']].filter(([, v]) => v);
-  return [...above, ...fields.map(([k, v], i) => `${pad}${i ? '  ' : '- '}${k}: ${v}${i ? '' : comment}`)];
+  if (m.type === 'tmpfs') fields.push(['tmpfs', ''], ['  size', sizeText(m.size)], ...(m.mode ? [['  mode', `0${sameMode(m.mode).replace(/^0+/, '')}`]] : []));
+  return [...above, ...fields.map(([k, v], i) => `${pad}${i ? '  ' : '- '}${k}:${v && ` ${v}`}${i ? '' : comment}`)];
 }
 
 // Gives a service the mounts of an edit: the new lines of the file, and the
@@ -117,21 +127,22 @@ export function editMounts(lines, start, end, sent) {
   const lists = listsOf(lines, start, end);
   const entries = new Map(lists.flatMap((l) => l.entries.map((e) => [e.mount.id, e])));
   const result = new Map(); // by id: null when it was not changed
-  const [added, volumes] = [[], []];
+  const [added, volumes, given] = [[], [], new Set()];
   sent.forEach((m, i) => {
     const fail = (field, message) => { throw refused(`mounts.${i}${field}`, message); };
     const was = m.id ? entries.get(m.id) : null;
     if (m.id) {
       if (!was) fail('', 'the file has no such mount');
-      if (result.has(m.id)) fail('', 'the same mount is given twice');
+      if (given.has(m.id)) fail('', 'the same mount is given twice');
+      given.add(m.id);
       if (sameMount(m, was.mount)) return void result.set(m.id, null);
       if (!was.mount.editable) fail('', `"${was.mount.text}" can only be changed in compose.yaml`);
     }
-    m = { ...m, source: (m.source || '').trim(), target: (m.target || '').trim(), read_only: !!m.read_only };
+    m = { ...m, source: (m.source || '').trim(), target: (m.target || '').trim(), read_only: !!m.read_only, size: m.size || 0, mode: (m.mode || '').trim() };
     const wrong = check(m);
     if (wrong) throw Object.assign(wrong, { field: `mounts.${i}.${wrong.field}` });
     if (m.type === 'volume' && m.source) volumes.push(m);
-    if (was) result.set(m.id, m);
+    if (was && (m.type === 'tmpfs' || !m.id.startsWith('tmpfs/'))) result.set(m.id, m);
     else added.push(m);
   });
 
@@ -145,10 +156,11 @@ export function editMounts(lines, start, end, sent) {
     const kept = l.entries.filter((e) => result.has(e.mount.id)).flatMap((e) => {
       const m = result.get(e.mount.id);
       if (m) return write(m, l.indent, e);
-      return e.own ?? [`${' '.repeat(l.indent)}- ${e.mount.editable ? quoted(short(e.mount)) : e.mount.text}`];
+      return e.own ?? [`${' '.repeat(l.indent)}- ${typeof e.value === 'string' ? quoted(e.value) : e.mount.text}`];
     });
     const next = [...kept, ...extra.flatMap((m) => write(m, l.indent))];
-    out.splice(l.at, l.to - l.at, ...(next.length ? [`    ${l.key}:`, ...next] : []));
+    if (l.single !== undefined && next.length === 1) out.splice(l.at, 1, next[0].replace(/^\s*- /, `    ${l.key}: `) + l.single);
+    else out.splice(l.at, l.to - l.at, ...(next.length ? [`    ${l.key}:`, ...next] : []));
   }
   if (news.length) {
     let to = end + out.length - lines.length;

@@ -42,15 +42,15 @@ test('every mount is read, and says whether it can be edited', () => {
     'volumes/1 bind /srv/a:/a true /srv/a:/a:ro,z',
     'volumes/2 bind ./data:/data true editable',
     'volumes/3 volume config:/b false {type: volume, source: config, target: /b, volume: {nocopy: true}}',
-    'tmpfs/0 tmpfs :/run false /run:size=64m',
-    'tmpfs/1 tmpfs :/tmp false /tmp',
+    'tmpfs/0 tmpfs :/run false editable',
+    'tmpfs/1 tmpfs :/tmp false editable',
   ]);
-  assert.deepEqual(mountsOf(compose, 'other').map((m) => [m.id, m.target, m.editable]), [['volumes/0', '/config', true], ['volumes/1', '/e', true], ['tmpfs/0', '/run', false]]);
+  assert.deepEqual(mountsOf(compose, 'other').map((m) => [m.id, m.target, m.editable]), [['volumes/0', '/config', true], ['volumes/1', '/e', true], ['tmpfs/0', '/run', true]]);
 });
 
 test('an entry is editable only when all of it is understood', () => {
   for (const entry of ['data:/data', 'data:/data:rw', '/cache', '.:/app', '/srv/${U:-me}:/data', '{type: bind, source: "${DATA:-/srv}", target: /data}']) assert.equal(first(entry).editable, true, entry);
-  for (const entry of ['data:/data:nocopy', '/mnt:/mnt:rslave', 'data:/data:${MODE}', '${DATA:-/srv}:/data', 'data-${ENV}:/data', '~/films:/films', 'a:/data', '/a:/b:/c:/d', '*alias', '{type: volume, target: /data, read_only: true}', '{type: tmpfs, target: /tmp}', '{type: image, source: alpine, target: /a}']) {
+  for (const entry of ['data:/data:nocopy', '/mnt:/mnt:rslave', 'data:/data:${MODE}', '${DATA:-/srv}:/data', 'data-${ENV}:/data', '~/films:/films', 'a:/data', '/a:/b:/c:/d', '*alias', '{type: volume, target: /data, read_only: true}', '{type: image, source: alpine, target: /a}']) {
     assert.equal(first(entry).editable, false, entry);
     assert.ok(first(entry).text, entry);
   }
@@ -81,7 +81,6 @@ test('a refused mount names its field', () => {
     }
   };
   assert.equal(refused((m) => { m[1].target = '/b'; }), 'mounts.1');
-  assert.equal(refused((m) => { m[4].target = '/b'; }), 'mounts.4');
   assert.equal(refused((m) => { m[1].id = 'volumes/0'; }), 'mounts.1');
   assert.equal(refused((m) => { m[0].id = 'volumes/9'; }), 'mounts.0');
   assert.equal(refused((m) => { m[0].target = 'config'; }), 'mounts.0.target');

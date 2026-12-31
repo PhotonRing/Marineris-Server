@@ -557,6 +557,9 @@ networks:
 	// --- Volumes without a name keep their data ----------------------------
 	part("unnamed-volumes", func(t *testing.T) { unnamedVolumesAreKept(t, a) })
 
+	// --- Folders kept in memory --------------------------------------------
+	part("memory-folders", func(t *testing.T) { foldersAreKeptInMemory(t, a) })
+
 	// --- Routes lead to the containers of a renamed stack ------------------
 	part("routes-follow-rename", func(t *testing.T) { routesFollowARename(t, a) })
 
