@@ -1,6 +1,6 @@
 // Network shares in the Mounts tab: created, corrected, refused, read.
 import { test, expect } from '@playwright/test';
-import { confirmIdentity, handOver, shot, watch } from './helpers.js';
+import { confirmIdentity, handOver, openMounts, openMountsOf, shot, watch } from './helpers.js';
 
 const compose = `services:
   jellyfin:
@@ -29,17 +29,6 @@ async function save(page, file) {
   await page.getByRole('button', { name: /compose\.yaml/ }).click();
   await page.getByLabel('compose.yaml', { exact: true }).fill(file);
 }
-async function openMounts(page, file = compose) {
-  await save(page, file);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Stack media saved')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled(); // the services are those of the new file
-  await showMounts(page);
-}
-async function showMounts(page) {
-  await page.getByRole('navigation', { name: 'Services' }).getByRole('button', { name: /jellyfin/ }).click();
-  await page.getByRole('tab', { name: 'Mounts' }).click();
-}
 const mount = (page, n) => page.getByRole('group', { name: `Mount ${n}`, exact: true });
 async function wantFile(page, want) {
   await expect(page.getByText(/jellyfin saved/)).toBeVisible();
@@ -53,7 +42,7 @@ for (const width of [1280, 390]) {
       const problems = watch(page);
       await page.addInitScript((mode) => localStorage.setItem('marineris-theme', mode), theme);
       await page.setViewportSize({ width, height: 900 });
-      await openMounts(page);
+      await openMountsOf(page, compose);
       await expect(mount(page, 2)).toContainText('NFS share nas.example.com:/volume1/films, also used by tools.');
       await expect(mount(page, 3)).toContainText('SMB share. Edit it in compose.yaml');
       await expect(page.getByText('hunter22')).toHaveCount(0);
@@ -86,7 +75,7 @@ for (const width of [1280, 390]) {
 
 test('a new share, by keyboard, is saved with the mount', async ({ page }) => {
   const problems = watch(page);
-  await openMounts(page);
+  await openMountsOf(page, compose);
   await page.getByRole('button', { name: '+ Add mount' }).focus();
   await page.keyboard.press('Enter');
   await page.getByLabel('Mount 4 volume').selectOption('new');
@@ -118,14 +107,14 @@ test('a new share, by keyboard, is saved with the mount', async ({ page }) => {
 });
 
 test('one folder of a share is mounted, as of any volume', async ({ page }) => {
-  await openMounts(page);
+  await openMountsOf(page, compose);
   await page.getByLabel('Mount 2 sub-folder').fill('series');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await wantFile(page, compose.replace('- films:/films:ro\n      - photos', '- type: volume\n        source: films\n        target: /films\n        read_only: true\n        volume:\n          subpath: series\n      - photos'));
 });
 
 test('a share is corrected in the file, and one that was only opened is not written', async ({ page }) => {
-  await openMounts(page);
+  await openMountsOf(page, compose);
   await page.getByRole('button', { name: 'Edit share films (mount 2)' }).press('Enter');
   const films = page.getByRole('group', { name: 'NFS share films' });
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
@@ -146,7 +135,7 @@ test('the shares of a locked stack are read by all, and changed by the Owner', a
   await expect(page.getByText('media deployed')).toBeVisible();
   await handOver(page);
   await page.goto('./#/stacks/media');
-  await showMounts(page);
+  await openMounts(page);
   await page.getByRole('button', { name: 'View share films (mount 2)' }).click();
   const films = page.getByRole('group', { name: 'NFS share films' });
   await expect(films.getByLabel('Server')).toHaveValue('nas.example.com');

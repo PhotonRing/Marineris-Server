@@ -1,6 +1,6 @@
 // A change to a volume that Docker already has: said next to it, for as long as it is there.
 import { test, expect } from '@playwright/test';
-import { shot, watch } from './helpers.js';
+import { openMounts, shot, watch } from './helpers.js';
 
 const file = (data, films) => `services:
   jellyfin:
@@ -21,10 +21,6 @@ const kept = 'This change is not applied: Docker cannot change a volume without 
 const waits = 'This change is waiting to be applied';
 
 const openFile = (page) => page.getByRole('button', { name: /compose\.yaml/ }).click();
-async function openMounts(page) {
-  await page.getByRole('navigation', { name: 'Services' }).getByRole('button', { name: /jellyfin/ }).click();
-  await page.getByRole('tab', { name: 'Mounts' }).click();
-}
 async function saveFile(page, text, button = 'Save') {
   await openFile(page);
   await page.getByLabel('compose.yaml', { exact: true }).fill(text);

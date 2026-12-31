@@ -1,6 +1,6 @@
 // The Mounts tab: every mount of a service, those that can be edited and the others.
 import { test, expect } from '@playwright/test';
-import { handOver, confirmIdentity, shot, watch } from './helpers.js';
+import { confirmIdentity, handOver, openMounts, openMountsOf, shot, watch } from './helpers.js';
 
 const compose = `# Films
 services:
@@ -24,20 +24,6 @@ volumes:
   config: {}
 `;
 
-async function openMounts(page, file = compose) {
-  await page.goto('./#/stacks/media');
-  await page.getByRole('button', { name: /compose\.yaml/ }).click();
-  await page.getByLabel('compose.yaml', { exact: true }).fill(file);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Stack media saved')).toBeVisible();
-  // The services are then those of the new file.
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
-  await showMounts(page);
-}
-async function showMounts(page) {
-  await page.getByRole('navigation', { name: 'Services' }).getByRole('button', { name: /jellyfin/ }).click();
-  await page.getByRole('tab', { name: 'Mounts' }).click();
-}
 const mount = (page, n) => page.getByRole('group', { name: `Mount ${n}`, exact: true });
 
 for (const width of [1280, 390]) {
@@ -46,7 +32,7 @@ for (const width of [1280, 390]) {
       const problems = watch(page);
       await page.addInitScript((mode) => localStorage.setItem('marineris-theme', mode), theme);
       await page.setViewportSize({ width, height: 900 });
-      await openMounts(page);
+      await openMountsOf(page, compose);
       await expect(page.getByRole('group', { name: /^Mount \d$/ })).toHaveCount(5);
       await expect(page.getByLabel('Mount 1 path in the container')).toHaveValue('/config');
       await expect(page.getByLabel('Mount 3 host folder')).toHaveValue('/srv/films');
@@ -73,7 +59,7 @@ for (const width of [1280, 390]) {
 
 test('saving, by keyboard, changes only what was changed', async ({ page }) => {
   const problems = watch(page);
-  await openMounts(page);
+  await openMountsOf(page, compose);
   await page.getByLabel('Mount 1 read-only').focus();
   await page.keyboard.press('Space');
   // One that cannot be edited can be removed.
@@ -95,11 +81,11 @@ test('the mounts of a locked stack are read by all, and changed by the Owner', a
   await page.getByRole('button', { name: 'Accept and deploy' }).click();
   await confirmIdentity(page);
   await expect(page.getByText('media deployed')).toBeVisible();
-  await showMounts(page);
+  await openMounts(page);
   await expect(page.getByRole('button', { name: 'Remove mount 2' })).toBeEnabled();
   await handOver(page);
   await page.goto('./#/stacks/media');
-  await showMounts(page);
+  await openMounts(page);
   await expect(mount(page, 2)).toContainText('/srv/media:/media:ro,z');
   await expect(page.getByLabel('Mount 1 path in the container')).toBeDisabled();
   await expect(page.getByRole('button', { name: /^Remove mount/ })).toHaveCount(5);

@@ -1,7 +1,7 @@
 // The mounts and Network shares the demo opens with: "music", whose changed share is to
 // be applied, and "cameras", whose share does not answer. As a visitor meets them.
 import { test, expect } from '@playwright/test';
-import { call, confirmIdentity, shot, watch } from './helpers.js';
+import { call, confirmIdentity, openMounts, shot, watch } from './helpers.js';
 
 const fits = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 const mount = (page, n) => page.getByRole('group', { name: `Mount ${n}`, exact: true });
@@ -20,11 +20,6 @@ const write = async (page, field, text) => {
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type(text);
 };
-async function openMounts(page, stack, service) {
-  await page.goto(`./#/stacks/${stack}`);
-  await press(page.getByRole('navigation', { name: 'Services' }).getByRole('button', { name: new RegExp(`^${service}`) }));
-  await press(page.getByRole('tab', { name: 'Mounts' }));
-}
 
 for (const width of [1280, 390]) {
   for (const theme of ['light', 'dark']) {
@@ -44,7 +39,8 @@ for (const width of [1280, 390]) {
       };
 
       test(`every kind of mount, and a changed share that is applied, ${at}`, async ({ page }) => {
-        await openMounts(page, 'music', 'navidrome');
+        await page.goto('./#/stacks/music');
+        await openMounts(page, 'navidrome', press);
         await expect(mount(page, 2)).toContainText('SMB share //192.168.1.20/music.');
         await expect(mount(page, 3)).toContainText('NFS share 192.168.1.20:/volume1/books/audiobooks, also used by audiobookshelf.');
         await expect(mount(page, 3)).toContainText('This change is waiting to be applied: Docker keeps the Network share as it was');
@@ -119,7 +115,8 @@ for (const width of [1280, 390]) {
       });
 
       test(`a share is created, then deleted, and its password is not shown again, ${at}`, async ({ page }) => {
-        await openMounts(page, 'music', 'audiobookshelf');
+        await page.goto('./#/stacks/music');
+        await openMounts(page, 'audiobookshelf', press);
         await press(button(page, '+ Add mount'));
         await page.getByLabel('Mount 3 volume').selectOption('new');
         await page.getByLabel('Mount 3 kind of volume').selectOption('SMB');
