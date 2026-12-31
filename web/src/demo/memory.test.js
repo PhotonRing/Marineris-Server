@@ -80,5 +80,7 @@ test('a refused size or mode names its field', () => {
   for (const size of [0, -MB, MB - 1, 1.5 * MB]) assert.equal(refused({ size }), 'mounts.4.size');
   for (const mode of ['0800', 'rwx', '77', '17777', '000']) assert.equal(refused({ mode }), 'mounts.4.mode');
   assert.equal(refused({ read_only: true }), 'mounts.4.read_only');
+  assert.equal(refused({ sub_folder: 'x' }), 'mounts.4.sub_folder');
+  assert.equal(refused({ later_disks: true }), 'mounts.4.later_disks');
   assert.equal(refused({ type: 'volume' }), 'mounts.4.size');
 });

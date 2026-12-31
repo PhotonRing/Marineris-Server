@@ -22,7 +22,7 @@ function check(m) {
   const bare = (s) => s.replace(/\$\{[^{}]*\}/g, '');
   if (!['volume', 'bind', 'tmpfs'].includes(m.type)) return refused('type', `unknown type "${m.type}" (volume, bind or tmpfs)`);
   if (!m.target.startsWith('/') || /[:\s]/.test(bare(m.target))) return refused('target', `the container path "${m.target}" must be absolute (/data), without ':' or spaces`);
-  if (m.type === 'tmpfs') return checkMemory(m, refused);
+  if (m.type === 'tmpfs') return checkMemory(m, refused) ?? checkParts(m);
   if (m.size) return refused('size', 'only a folder kept in memory has a size');
   if (m.mode) return refused('mode', 'only a folder kept in memory has permissions');
   if (/[:\r\n]/.test(bare(m.source))) return refused('source', `the source "${m.source}" cannot contain ':'`);
