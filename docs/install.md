@@ -94,6 +94,7 @@ codes**.
 ## 5. Day-to-day
 
 - How the server and your apps are doing: [Monitoring](monitoring.md).
+- Where your apps keep their files, and how they use your NAS: [Storage of your stacks](storage.md).
 - New versions of your apps: [Updates of your apps](updates.md).
 - New versions of Marineris, which the Status dashboard announces:
   [upgrade runbook](runbooks/upgrade.md).

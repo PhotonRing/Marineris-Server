@@ -568,6 +568,7 @@ networks:
 	part("nfs-share", func(t *testing.T) { nfsSharesAreUsed(t, a) })
 	part("share-changes", func(t *testing.T) { changedSharesAreApplied(t, a) })
 	part("smb-share", func(t *testing.T) { smbSharesAreUsed(t, a) })
+	part("smb-share-changes", func(t *testing.T) { aPasswordChangedOnTheNASIsApplied(t, a) })
 	part("share-deleted", func(t *testing.T) { deletedSharesKeepTheirFiles(t, a) })
 	part("share-errors", func(t *testing.T) { sharesThatFailAreExplained(t, a) })
 
@@ -646,7 +647,7 @@ networks:
 	part("share-alerts", func(t *testing.T) { aShareThatIsOffIsAnAlert(t, a) })
 }
 
-// made gives the stacks, routes and webhooks there are. The stack that
+// made gives the stacks, routes, webhooks and Network shares there are. The stack that
 // "stack-services" renames for good goes by its first name.
 func (a *api) made() map[string]bool {
 	a.t.Helper()
@@ -671,6 +672,9 @@ func (a *api) made() map[string]bool {
 			}
 			all[fmt.Sprintf("the %s %q", kind, name)] = true
 		}
+	}
+	for _, thing := range sharesLeft(a.t) {
+		all[thing] = true
 	}
 	return all
 }
