@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newShare, nfsVersions, otherUsers, shareError, shareRows, sharesToSend } from './shares.js';
+import { newShare, nfsVersions, otherUsers, shareAddress, shareError, shareRows, sharesToSend } from './shares.js';
 
 const films = { name: 'films', kind: 'NFS', server: 'nas', folder: '/films', version: '4', read_only: false, options: '', editable: true, used_by: ['app', 'web'] };
 const photos = { ...films, name: 'photos', kind: 'SMB', editable: false, used_by: [] };
@@ -29,6 +29,29 @@ test('the versions offered hold that of the file', () => {
   assert.deepEqual(nfsVersions('3').map(([v]) => v), ['4', '3']);
   assert.deepEqual(nfsVersions('4.1').map(([v]) => v), ['4', '3', '4.1']);
   assert.deepEqual(nfsVersions('').map(([v]) => v), ['4', '3', '']);
+});
+
+test('a password is sent only when it is typed', () => {
+  const stored = [{ ...films, name: 'photos', kind: 'SMB', folder: 'photos', user: 'u', uid: '1', gid: '2', has_password: true, password_in_file: false }];
+  const rows = shareRows(stored);
+  assert.equal(rows[0].password, '');
+  assert.deepEqual(sharesToSend([], rows, stored), []);
+  assert.deepEqual(sharesToSend([], shareRows(rows), rows), []);
+  rows[0].uid = '7';
+  assert.equal('password' in sharesToSend([], rows, stored)[0].share, false);
+  Object.assign(rows[0], { uid: '1', password: ' x' });
+  const [{ share }] = sharesToSend([], rows, stored);
+  assert.equal(share.password, ' x');
+  assert.equal('has_password' in share, false);
+  assert.equal(shareAddress(rows[0]), '//nas/photos');
+  assert.equal(shareAddress(films), 'nas:/films');
+});
+
+test('the files of a new SMB share are those of the user of the service', () => {
+  const ids = (user) => { const { uid, gid } = newShare('SMB', user); return [uid, gid]; };
+  assert.deepEqual(ids('1000:100'), ['1000', '100']);
+  assert.deepEqual(ids('1000'), ['1000', '']);
+  for (const other of ['', undefined, 'media', '${PUID}:${PGID}', '1000:media']) assert.deepEqual(ids(other), ['', '']);
 });
 
 test('the other services of a share', () => assert.deepEqual(otherUsers(films, 'app'), ['web']));

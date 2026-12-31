@@ -3,7 +3,15 @@
 
 export const SHARE_KINDS = { NFS: 'NFS share', SMB: 'SMB share' };
 
-export const newShare = (kind) => ({ kind, server: '', folder: '', version: '4', read_only: false, options: '' });
+const SMB_FIELDS = { user: '', password: '', uid: '', gid: '' };
+
+// user: the "user" of the service, whose numbers the files of an SMB share get.
+export function newShare(kind, user = '') {
+  const [, uid = '', gid = ''] = /^(\d+)(?::(\d+))?$/.exec(user) ?? [];
+  return { kind, server: '', folder: '', version: kind === 'NFS' ? '4' : '', ...SMB_FIELDS, uid, gid, read_only: false, options: '' };
+}
+
+export const shareAddress = (s) => (s.kind === 'SMB' ? `//${s.server}/${s.folder}` : `${s.server}:${s.folder}`);
 
 // The versions to choose from: also the one of the file, when it says another.
 export function nfsVersions(current) {
@@ -12,9 +20,12 @@ export function nfsVersions(current) {
   return [...known, [current, current || '3, as the file gives none']];
 }
 
-export const shareRows = (shares) => shares.map((s) => ({ ...s, used_by: [...s.used_by] }));
+export const shareRows = (shares) => shares.map((s) => ({ ...SMB_FIELDS, ...s, used_by: [...s.used_by] }));
 
-const fields = ({ name, kind, server, folder, version, read_only, options }) => ({ name, kind, server, folder, version, read_only, options });
+// What the API receives. Without a password, the one there is stays.
+const fields = ({ name, kind, server, folder, version, user = '', password, uid = '', gid = '', read_only, options }) => ({
+  name, kind, server, folder, version, user, ...(password && { password }), uid, gid, read_only, options,
+});
 
 // The shares to save with a service: the new ones of its mounts (m.share), and those
 // of the stack that the form changed. row: the mount that shows it, or -1.

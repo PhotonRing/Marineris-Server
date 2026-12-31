@@ -190,6 +190,10 @@ One line per behaviour: a new test adds its own line, next to its subject.
   (NFS-Ganesha, `test/integration/nfs`): an app reads and writes with version 4 and with
   version 3, cannot write in a read-only share, and sees one folder of a share; a second
   service uses the same share.
+- SMB shares made the same way, from a server in a container (Samba, `test/integration/smb`):
+  an app that is not root reads and writes with the UID and GID asked for, and cannot write in
+  a read-only share. Passwords with spaces, quotes, `$`, `#`, `\` and commas reach the server
+  as typed; one that Docker would cut is refused. A wrong one is in no error, nor in the audit log.
 - Services that share the network or the processes of another, when that one alone is
   recreated, changed by "Apply changes", restarted, or stopped then started: they reach
   it again, keep their image and their volume without a name, and one that was stopped

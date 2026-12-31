@@ -13,7 +13,7 @@ import { oidcClients } from './oidc.js';
 import { overrides } from './override.js';
 import { parseYaml } from './yaml.js';
 import { parseServices, editService, topVolumes } from './compose.js';
-import { sharesOf } from './shares.js';
+import { editShares, sharesOf } from './shares.js';
 import { listed, missingVolumes, renameVolumes, volumeChanges } from './volumechanges.js';
 import { stackVolumes } from './volumes.js';
 import { checkStack, imagesOf, isReadable, lockedVolumes, volumesOf } from './policy.js';
@@ -675,7 +675,7 @@ function stackServices(s) {
   let state = containersState(services.flatMap((v) => v.containers));
   if ((state === 'running' || state === 'starting') && services.some((v) => !v.containers.length)) state = 'partial';
   const available = services.some((v) => v.update_check?.state === 'update_available');
-  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), shares: sharesOf(s.compose, defs), volume_changes: volumeChanges(db.volumes, s.name, volumesOf(s)), bind_roots: BIND_ROOTS, pending_changes: pendingChanges(s), update: s.update || null, automatic_failure: s.automatic_failure || null, ...alerts.mark(s.name), automatic_skipped: automaticSkipped(s, services), update_available: available, last_check: { ...db.lastCheck }, may_choose_automatic: !unsafe || !!db.session?.rights?.owner };
+  return { main, icon: services.find((v) => v.main)?.icon || '', state, services, volumes: topVolumes(s.compose), shares: sharesOf(s.compose, defs, s.env), volume_changes: volumeChanges(db.volumes, s.name, volumesOf(s)), bind_roots: BIND_ROOTS, pending_changes: pendingChanges(s), update: s.update || null, automatic_failure: s.automatic_failure || null, ...alerts.mark(s.name), automatic_skipped: automaticSkipped(s, services), update_available: available, last_check: { ...db.lastCheck }, may_choose_automatic: !unsafe || !!db.session?.rights?.owner };
 }
 
 // The name of Marineris's own Compose project: same rule and message as
@@ -1305,19 +1305,20 @@ const routes = [
     if (!s || !parseServices(s.compose).some((d) => d.name === p.service)) return notFound();
     const locked = lockedOut(s);
     if (locked) return locked;
-    const { deploy, version, ...edit } = b;
+    const { deploy, version, shares = [], ...edit } = b;
     if (version && version !== stackVersion(s)) return stackChanged();
-    let compose;
+    let compose, env;
     try {
-      compose = editService(s.compose, p.service, edit);
+      ({ compose, env } = editShares(s.compose, shares, s.env)); // first: the mounts declare the volumes that are missing
+      compose = editService(compose, p.service, edit);
     } catch (err) {
       if (err.field) return fail(400, 'invalid', err.message, { field: err.field });
       return fail(400, 'bad_request', err.message);
     }
-    const refused = stackFindings({ ...s, compose }).filter((f) => f.level !== 'unsafe');
+    const refused = stackFindings({ ...s, compose, env }).filter((f) => f.level !== 'unsafe');
     if (refused.length) return stackBlocked(refused);
     const pending = pendingChanges(s); // besides this one
-    const off = saveStack(s, { compose });
+    const off = saveStack(s, { compose, env });
     audit('stack.service.update', `${s.name}/${p.service}`);
     const deployed = !!deploy && !stackBlocked(stackReview(s).findings);
     if (deployed) converge(s, [p.service], { applied: !pending || parseServices(s.compose).length === 1 });

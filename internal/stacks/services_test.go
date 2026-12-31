@@ -68,7 +68,7 @@ func TestEditService(t *testing.T) {
 	env := []EnvVar{{Key: "TZ", Value: "Europe/Paris"}, {Key: "SECRET", Value: `a "quoted" value: yes`}, {Key: "FROM_HOST", Unset: true}}
 	ports := []string{"8096:8096", "8920:8920"}
 	vols := []string{}
-	out, err := EditService([]byte(mediaCompose), "jellyfin", ServiceEdit{Image: &img, Environment: &env, Ports: &ports, Volumes: &vols})
+	out, _, err := EditService([]byte(mediaCompose), nil, "jellyfin", ServiceEdit{Image: &img, Environment: &env, Ports: &ports, Volumes: &vols})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,16 +96,16 @@ func TestEditService(t *testing.T) {
 		"bad key":   {Environment: &[]EnvVar{{Key: "A B", Value: "x"}}},
 		"duplicate": {Environment: &[]EnvVar{{Key: "A"}, {Key: "A"}}},
 	} {
-		if _, err := EditService([]byte(mediaCompose), "jellyfin", e); err == nil {
+		if _, _, err := EditService([]byte(mediaCompose), nil, "jellyfin", e); err == nil {
 			t.Errorf("%s accepted", name)
 		}
 	}
-	if _, err := EditService([]byte(mediaCompose), "nope", ServiceEdit{Image: &img}); err == nil {
+	if _, _, err := EditService([]byte(mediaCompose), nil, "nope", ServiceEdit{Image: &img}); err == nil {
 		t.Error("unknown service accepted")
 	}
 	// YAML injection through a value stays a value.
 	inj := []string{"x\nprivileged: true"}
-	out, err = EditService([]byte(mediaCompose), "jellyfin", ServiceEdit{Volumes: &inj})
+	out, _, err = EditService([]byte(mediaCompose), nil, "jellyfin", ServiceEdit{Volumes: &inj})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestMountsAndLabels(t *testing.T) {
 		{Type: "volume", Target: "/tmp/scratch"},
 	}
 	labels := []EnvVar{{Key: MainLabel, Value: "true"}, {Key: IconLabel, Value: "jellyfin"}}
-	out, err := EditService([]byte(mediaCompose), "jellyfin", ServiceEdit{Mounts: &mounts, Labels: &labels})
+	out, _, err := EditService([]byte(mediaCompose), nil, "jellyfin", ServiceEdit{Mounts: &mounts, Labels: &labels})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,11 +164,11 @@ func TestMountsAndLabels(t *testing.T) {
 		"unknown type":    {Type: "image", Source: "x", Target: "/x"},
 		"ro anonymous":    {Type: "volume", Target: "/x", ReadOnly: true},
 	} {
-		if _, err := EditService([]byte(mediaCompose), "jellyfin", ServiceEdit{Mounts: &[]Mount{m}}); err == nil {
+		if _, _, err := EditService([]byte(mediaCompose), nil, "jellyfin", ServiceEdit{Mounts: &[]Mount{m}}); err == nil {
 			t.Errorf("%s accepted", name)
 		}
 	}
-	if _, err := EditService([]byte(mediaCompose), "jellyfin", ServiceEdit{Labels: &[]EnvVar{{Key: "a: b"}}}); err == nil {
+	if _, _, err := EditService([]byte(mediaCompose), nil, "jellyfin", ServiceEdit{Labels: &[]EnvVar{{Key: "a: b"}}}); err == nil {
 		t.Error("bad label name accepted")
 	}
 }

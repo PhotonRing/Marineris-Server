@@ -33,6 +33,7 @@ type Service struct {
 	Name        string   `json:"name"`
 	Image       string   `json:"image"`
 	Restart     string   `json:"restart"`
+	User        string   `json:"user"`
 	Environment []EnvVar `json:"environment"`
 	Volumes     []string `json:"volumes"`
 	Mounts      []Mount  `json:"mounts"`
@@ -83,6 +84,8 @@ func Services(composeYAML []byte) ([]Service, error) {
 				s.Image = val.Value
 			case "restart":
 				s.Restart = val.Value
+			case "user":
+				s.User = val.Value
 			case "build":
 				s.Build = true
 			case "environment", "labels":
@@ -272,30 +275,31 @@ func serviceNamed(composeYAML []byte, name string) (Service, error) {
 	return all[i], nil
 }
 
-// EditService returns the compose document with one service changed. The
+// EditService returns the compose document and .env with one service changed. The
 // rest of the document (other services, comments, key order, layout) is kept, and
-// so is a field given with the value it has.
-func EditService(composeYAML []byte, service string, e ServiceEdit) ([]byte, error) {
+// so is a field given with the value it has. Only the password of a share changes
+// .env.
+func EditService(composeYAML, env []byte, service string, e ServiceEdit) (compose, nextEnv []byte, err error) {
 	doc, services, err := parse(composeYAML)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	def := mapGet(services, service)
 	if def == nil {
-		return nil, fmt.Errorf("no service %q", service)
+		return nil, nil, fmt.Errorf("no service %q", service)
 	}
 	current, err := serviceNamed(composeYAML, service)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if e = e.changes(current); e.Shares != nil && sameShares(*e.Shares, readShares(doc)) {
 		e.Shares = nil
 	}
 	if e == (ServiceEdit{}) {
-		return composeYAML, nil
+		return composeYAML, env, nil
 	}
 	if e.Mounts != nil && e.Volumes != nil {
-		return nil, errors.New("give mounts or volumes, not both")
+		return nil, nil, errors.New("give mounts or volumes, not both")
 	}
 	makeMapping(def)
 	str := func(key string, v *string) {
@@ -358,25 +362,26 @@ func EditService(composeYAML []byte, service string, e ServiceEdit) ([]byte, err
 	str("image", e.Image)
 	str("restart", e.Restart)
 	if err := keyValues("environment", e.Environment); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := keyValues("labels", e.Labels); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if e.Shares != nil { // first: the mounts declare the volumes that are missing
-		if err := editShares(doc, *e.Shares); err != nil {
-			return nil, err
+		if env, err = editShares(doc, env, *e.Shares); err != nil {
+			return nil, nil, err
 		}
 	}
 	if e.Mounts != nil {
 		if err := editMounts(doc, services, def, *e.Mounts); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	list("volumes", e.Volumes)
 	list("ports", e.Ports)
 	list("networks", e.Networks)
-	return render(doc, composeYAML)
+	compose, err = render(doc, composeYAML)
+	return compose, env, err
 }
 
 // quoteIfNeeded quotes list items YAML would not read back as the same
