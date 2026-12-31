@@ -35,7 +35,7 @@ function checkNFS(s, was) {
   return options ? refused('options', options) : null;
 }
 
-function readNFS({ type, o, device }) {
+export function readNFS({ type, o, device }) {
   const s = { server: '', folder: `/${device.slice(device.indexOf(':/') + 2)}`, version: '', read_only: false, options: '' };
   let ok = device.includes(':/');
   const seen = [];

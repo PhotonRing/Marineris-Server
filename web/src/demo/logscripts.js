@@ -211,6 +211,29 @@ const socketProxy = {
   starts: [[0, logfmt('INFO', 'starting socket-proxy')], [50, logfmt('INFO', 'socket-proxy running and listening...')]],
 };
 
+// It reads the music of the NAS every hour.
+const navidromeSays = (level, msg, more = '') => (app, t) => `${logfmt(level, msg)(app, t)}${more}`;
+const navidrome = {
+  starts: [[0, navidromeSays('info', 'Starting Navidrome')], [600, navidromeSays('info', 'Found music library', ' path=/music')], [200, navidromeSays('info', 'Navidrome server is ready!', ' address="0.0.0.0:4533"')]],
+  stops: [navidromeSays('info', 'Shutting down HTTP server')],
+  gap: HOUR,
+  writes: (app, t) => [navidromeSays('info', 'Scanner: Starting scan')(app, t), navidromeSays('info', 'Scanner: Finished scanning all libraries', ` duration=${whole(2, 9)}.${whole(1, 9)}s`)(app, t)],
+};
+const audiobookshelfSays = (part, text) => (app, t) => `[${moment(t, '.')}] INFO: [${part}] ${text}`;
+const audiobookshelf = {
+  starts: [[0, audiobookshelfSays('Server', '=== Starting Server ===')], [900, audiobookshelfSays('Watcher', 'Watching the library "Audiobooks" at /audiobooks')], [300, audiobookshelfSays('Server', 'Listening on port :80')]],
+  stops: [audiobookshelfSays('Server', 'SIGTERM received, closing')],
+  gap: () => between(20, 90) * MINUTE,
+  writes: audiobookshelfSays('PlaybackSessionManager', 'Progress saved for 1 listener'),
+};
+const frigateSays = (part, text) => (app, t) => `[${day(new Date(t))} ${time(t)}] ${part.padEnd(30)} INFO    : ${text}`;
+const frigate = {
+  starts: [[0, frigateSays('frigate.app', 'Starting Frigate (0.16.3)')], [900, frigateSays('frigate.app', 'Recordings are kept in /media/frigate/recordings')], [700, frigateSays('frigate.video', 'garden: reading the images of the camera')]],
+  stops: [frigateSays('frigate.app', 'Stopping...')],
+  gap: () => between(5, 40) * MINUTE,
+  writes: frigateSays('frigate.record.maintainer', 'garden: a film was added to the recordings'),
+};
+
 // Any other image: a small web server.
 const other = {
   starts: [[0, (app, t) => `${moment(t, '.')} INFO  listening on port 8080`]],
@@ -224,6 +247,7 @@ const other = {
 const SCRIPTS = {
   'jellyfin/jellyfin': jellyfin, 'fallenbagel/jellyseerr': jellyseerr, 'louislam/uptime-kuma': uptimeKuma, 'ghcr.io/mars-example/lan-probe': probe,
   'mazzolino/restic': restic, 'ghcr.io/paperless-ngx/paperless-ngx': paperless, postgres, 'ghcr.io/mars-example/scanner': scanner,
+  'deluan/navidrome': navidrome, 'ghcr.io/advplyr/audiobookshelf': audiobookshelf, 'ghcr.io/blakeblackshear/frigate': frigate,
   'ghcr.io/home-assistant/home-assistant': homeAssistant, 'ghcr.io/mars-example/photos': photos,
   'traefik/whoami': { starts: [[0, (app, t) => `${day(new Date(t)).replaceAll('-', '/')} ${time(t)} Starting up on port 80`]] },
   'ghcr.io/photonring/marineris': marineris, 'ghcr.io/photonring/marineris-caddy': caddy, 'authelia/authelia': authelia,

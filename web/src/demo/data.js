@@ -44,6 +44,7 @@ const id = (n) => n.toString(16).padStart(8, '0').repeat(8);
 const LOOPS = 131; // the scanner of the documents
 const BACKUP_FULL = (now / 1000 - backupFullSince(90, now / 1000)) / 60;
 const PLEX_GONE = 3 * 1440;
+const SERVER_STARTED = 3 * 1440 + 4 * 60; // it was off for 110 minutes (measurements.js)
 const RENEWED = at(27, '19:12');
 const FAILED_MEDIA = at(21, '04:05');
 const FAILED_WIKI = at(62, '04:07');
@@ -54,6 +55,8 @@ const svg = (body) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="ht
 const MEDIA_ICON = svg('<rect width="64" height="64" rx="14" fill="#5b3fd1"/><path d="M25 19v26l21-13z" fill="#fff"/>');
 const REQUESTS_ICON = svg('<rect width="64" height="64" rx="14" fill="#c2410c"/><circle cx="28" cy="28" r="12" fill="none" stroke="#fff" stroke-width="5"/><path d="M37 37l12 12" stroke="#fff" stroke-width="6" stroke-linecap="round"/>');
 const MONITOR_ICON = svg('<rect width="64" height="64" rx="14" fill="#1f9d63"/><path d="M10 34h11l5-12 8 22 6-14 4 4h10" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>');
+const MUSIC_ICON = svg('<rect width="64" height="64" rx="14" fill="#0e7490"/><path d="M25 45V20l22-4v24" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"/><circle cx="20" cy="45" r="6" fill="#fff"/><circle cx="42" cy="40" r="6" fill="#fff"/>');
+const CAMERAS_ICON = svg('<rect width="64" height="64" rx="14" fill="#475569"/><rect x="12" y="21" width="28" height="22" rx="5" fill="#fff"/><path d="M42 30l10-6v16l-10-6z" fill="#fff"/>');
 const BLOG_ICON = svg('<rect width="64" height="64" rx="14" fill="#2563a8"/><path d="M18 20h28M18 32h28M18 44h16" stroke="#fff" stroke-width="5" stroke-linecap="round"/>');
 
 function container(n, name, image, extra = {}) {
@@ -74,6 +77,59 @@ function container(n, name, image, extra = {}) {
     ...extra,
   };
 }
+
+// The Network shares: a NAS that answers, and a recorder that does not (shareerrors.js).
+// The folder of the audiobooks was corrected in the file, and Docker has the former one.
+const shareOf = (type, o, device) => ({ type, o, device });
+const SONGS = (password) => shareOf('cifs', `username=music,password=${password},uid=1000,gid=1000,ro,nosuid,nodev`, '//192.168.1.20/music');
+const AUDIOBOOKS = (folder) => shareOf('nfs', 'addr=192.168.1.20,nfsvers=4,nosuid,nodev', `:${folder}`);
+const RECORDINGS = shareOf('nfs', 'addr=192.0.2.30,nfsvers=4,nosuid,nodev', ':/recordings');
+const INVENTED = 'not-a-real-password';
+const declared = (name, { type, o, device }) => `  ${name}:\n    driver: local\n    driver_opts:\n      type: ${type}\n      o: "${o}"\n      device: "${device}"\n`;
+const MUSIC = `# Music and audiobooks, which are on the NAS.
+services:
+  navidrome:
+    image: deluan/navidrome:0.58.5
+    restart: unless-stopped
+    user: "1000:1000"
+    mem_limit: 512m
+    environment:
+      ND_SCANNER_SCHEDULE: "@every 1h"
+    volumes:
+      - data:/data
+      - songs:/music
+      - audiobooks:/audiobooks:ro
+      # "z" is for SELinux
+      - /srv/playlists:/playlists:ro,z
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 64m
+          mode: 01777
+  audiobookshelf:
+    image: ghcr.io/advplyr/audiobookshelf:2.30.0
+    restart: unless-stopped
+    volumes:
+      - library:/config
+      - audiobooks:/audiobooks
+volumes:
+  data: {}
+  library: {}
+${declared('songs', SONGS('${SONGS_PASSWORD}'))}${declared('audiobooks', AUDIOBOOKS('/volume1/books/audiobooks'))}`;
+const CAMERAS = `# The cameras of the garden. The films go to the recorder, in the garage.
+services:
+  frigate:
+    image: ghcr.io/blakeblackshear/frigate:0.16.3
+    restart: unless-stopped
+    mem_limit: 1g
+    volumes:
+      - config:/config
+      - recordings:/media/frigate
+    tmpfs:
+      - /tmp/cache:size=256m
+volumes:
+  config: {}
+${declared('recordings', RECORDINGS)}`;
 
 const PINNED_IMAGE = `postgres@sha256:${'3b7a9c51'.repeat(8)}`;
 
@@ -99,6 +155,13 @@ export function seed() {
     container(11, 'documents-paperless-1', 'ghcr.io/paperless-ngx/paperless-ngx:2.20', { health: 'healthy', status: 'Up 4 hours (healthy)', created: RETURNED, ports: [8000], stack: 'documents', service: 'paperless', networks: ['documents_default'] }),
     container(12, 'documents-database-1', PINNED_IMAGE, { status: 'Up 3 days', ports: [5432], stack: 'documents', service: 'database', networks: ['documents_default'] }),
     container(13, 'documents-scanner-1', 'ghcr.io/mars-example/scanner:3', { state: 'restarting', status: 'Restarting (1) 25 seconds ago', created: RETURNED, stack: 'documents', service: 'scanner' }),
+    container(19, 'music-navidrome-1', 'deluan/navidrome:0.58.5', { ports: [4533], stack: 'music', service: 'navidrome', networks: ['music_default'] }),
+    container(20, 'music-audiobookshelf-1', 'ghcr.io/advplyr/audiobookshelf:2.30.0', { ports: [80], stack: 'music', service: 'audiobookshelf', networks: ['music_default'] }),
+    // The recorder was off when the server started: Docker tried once.
+    container(21, 'cameras-frigate-1', 'ghcr.io/blakeblackshear/frigate:0.16.3', {
+      state: 'exited', status: 'Exited (0) 3 days ago', created: unix(41000), stack: 'cameras', service: 'frigate', networks: ['cameras_default'],
+      unmounted: { volume: 'cameras_recordings', at: ago(SERVER_STARTED - 3) },
+    }),
     // Made outside Marineris: by hand on the server's network, and by a Compose
     // project with two containers for one service.
     container(14, 'home-assistant', 'ghcr.io/home-assistant/home-assistant:2026.12', { status: 'Up 3 days', network_mode: 'host' }),
@@ -196,12 +259,14 @@ export function seed() {
       ['media/jellyfin', MEDIA_ICON],
       ['media/jellyseerr', REQUESTS_ICON],
       ['monitoring/uptime-kuma', MONITOR_ICON],
+      ['music/navidrome', MUSIC_ICON],
+      ['cameras/frigate', CAMERAS_ICON],
     ]),
     icons: new Map([[5, BLOG_ICON]]), // routes' own icons
     containers,
     // Ran until then: a service removed from its stack, one that restarts in a loop,
-    // and a container that stopped.
-    before: [{ stack: 'media', name: 'plex', until: now - PLEX_GONE * 60000 }, { stack: 'documents', name: 'scanner', until: now - LOOPS * 60000 }, { stack: '', name: 'whoami', until: now - 5 * 3600000 }],
+    // a container that stopped, and a service that did not start with the server.
+    before: [{ stack: 'media', name: 'plex', until: now - PLEX_GONE * 60000 }, { stack: 'documents', name: 'scanner', until: now - LOOPS * 60000 }, { stack: '', name: 'whoami', until: now - 5 * 3600000 }, { stack: 'cameras', name: 'frigate', until: now - (SERVER_STARTED + 110) * 60000 }],
     // Those that started again since they were created.
     restarted: { marineris: now - 38 * 60000 },
     stacks: [
@@ -232,6 +297,14 @@ export function seed() {
         compose: `# Scanned papers, sorted and searchable.\nservices:\n  paperless:\n    image: ghcr.io/paperless-ngx/paperless-ngx:2.20\n    restart: unless-stopped\n    depends_on: [database]\n    volumes:\n      - papers:/usr/src/paperless/media\n  database:\n    image: ${PINNED_IMAGE}\n    restart: unless-stopped\n    # A log could quote what the papers say: none is kept.\n    logging:\n      driver: none\n    volumes:\n      - database:/var/lib/postgresql\n  scanner:\n    image: ghcr.io/mars-example/scanner:3\n    restart: unless-stopped\n    network_mode: service:paperless\nvolumes:\n  papers: {}\n  database: {}\n`,
       },
       {
+        // Every kind of mount, and a changed Network share to apply.
+        name: 'music', acceptances: [], created_at: ago(118500), updated_at: ago(26), deployed_at: ago(118000), env: `SONGS_PASSWORD="${INVENTED}"\n`, compose: MUSIC,
+      },
+      {
+        // Its Network share could not be mounted when the server started.
+        name: 'cameras', acceptances: [], created_at: ago(41100), updated_at: ago(41100), deployed_at: ago(41000), env: '', compose: CAMERAS,
+      },
+      {
         // Waits for the Owner: its USB stick comes from .env.
         name: 'home', acceptances: [], created_at: ago(90), updated_at: ago(90), deployed_at: null, env: 'ZIGBEE_STICK=/dev/ttyACM0\n',
         compose: '# Home automation, with a Zigbee USB stick.\nservices:\n  home-assistant:\n    image: ghcr.io/home-assistant/home-assistant:2026.12\n    restart: unless-stopped\n    devices:\n      - ${ZIGBEE_STICK}:/dev/ttyUSB0\n    cap_add: [NET_ADMIN]\n    volumes:\n      - config:/config\nvolumes:\n  config: {}\n',
@@ -254,6 +327,7 @@ export function seed() {
         'ghcr.io/mars-example/scanner:3': { reason: 'sign_in_required', at: ago(300) },
         'ghcr.io/mars-example/lan-probe:1': { digest: 'ghcr.io/mars-example/lan-probe:1 today', at: ago(300) },
         'mazzolino/restic:1.8': { digest: 'mazzolino/restic:1.8 today', failure: 'timeout', at: ago(3180) },
+        ...Object.fromEntries(['deluan/navidrome:0.58.5', 'ghcr.io/advplyr/audiobookshelf:2.30.0', 'ghcr.io/blakeblackshear/frigate:0.16.3'].map((image) => [image, { digest: `${image} today`, at: ago(300) }])),
         // Not checked yet: louislam/uptime-kuma:2.
       },
     ),
@@ -268,6 +342,10 @@ export function seed() {
       { name: 'monitoring_data', driver: 'local', mountpoint: '/var/lib/docker/volumes/monitoring_data/_data', created_at: ago(142000), stack: 'monitoring', system: false },
       { name: 'documents_papers', driver: 'local', mountpoint: '/var/lib/docker/volumes/documents_papers/_data', created_at: ago(134500), stack: 'documents', system: false },
       { name: 'documents_database', driver: 'local', mountpoint: '/var/lib/docker/volumes/documents_database/_data', created_at: ago(134500), stack: 'documents', system: false },
+      ...[
+        ['music_data', 118000], ['music_library', 118000], ['music_songs', 118000, SONGS(INVENTED)], ['music_audiobooks', 118000, AUDIOBOOKS('/volume1/audiobooks')],
+        ['cameras_config', 41000], ['cameras_recordings', 41000, RECORDINGS],
+      ].map(([name, minutes, options]) => ({ name, driver: 'local', ...(options && { options }), mountpoint: `/var/lib/docker/volumes/${name}/_data`, created_at: ago(minutes), stack: name.split('_')[0], system: false })),
       { name: 'old_backup', driver: 'local', mountpoint: '/var/lib/docker/volumes/old_backup/_data', created_at: ago(300000), system: false },
     ],
     networks: [
@@ -280,6 +358,8 @@ export function seed() {
       { id: id(132), name: 'backup_default', driver: 'bridge', scope: 'local', internal: false, stack: 'backup' },
       { id: id(133), name: 'documents_default', driver: 'bridge', scope: 'local', internal: false, stack: 'documents' },
       { id: id(134), name: 'devices_default', driver: 'bridge', scope: 'local', internal: false, stack: 'devices' },
+      { id: id(135), name: 'music_default', driver: 'bridge', scope: 'local', internal: false, stack: 'music' },
+      { id: id(136), name: 'cameras_default', driver: 'bridge', scope: 'local', internal: false, stack: 'cameras' },
       { id: id(131), name: 'monitoring_default', driver: 'bridge', scope: 'local', internal: false, stack: 'monitoring' },
     ],
     configs: { caddy: configs.caddy, authelia: configs.authelia },
@@ -299,6 +379,9 @@ export function seed() {
       ['stack.update.return', 'documents', 'paperless', 296, 'Marineris'],
       ['stack.update.end', 'documents', 'paperless; paperless: its healthcheck fails', 296.1, 'Marineris', false],
       ['stack.create', 'home', '', 90],
+      ['stack.service.update', 'music/audiobookshelf', '', 26],
+      ['stack.deploy', 'cameras', '', 41000],
+      ['stack.deploy', 'music', '', 118000],
       ['oidc_client.create', 'Grafana', 'client ID grafana; domain valles.example; Callback addresses: https://grafana.valles.example/login/generic_oauth; access: any User', 700],
       ['oidc_client.create', 'Immich', 'client ID immich; domain mars.example; Callback addresses: https://photos.mars.example/auth/login, https://photos.mars.example/user-settings, app.immich:///oauth-callback; access: Restricted to Group family, User admin', 60000],
       ['override.suspend', 'authelia', 'after: startup', 38, 'system'],
@@ -341,6 +424,7 @@ export function seed() {
       })),
     openAlerts: [
       { id: 'alert-11', kind: 'service', type: 'service_looping', subject: 'documents/scanner', stack: 'documents', level: 'critical', opened_at: ago(LOOPS - 1) },
+      { id: 'alert-13', kind: 'service', type: 'service_stopped', subject: 'cameras/frigate', stack: 'cameras', level: 'critical', share: 'cameras_recordings', opened_at: ago(SERVER_STARTED - 5) },
       { id: 'alert-10', kind: 'automatic_update', type: 'automatic_update_failed', subject: 'documents', stack: 'documents', level: 'warning', opened_at: FAILED_UPDATE.ended_at },
       { id: 'alert-9', kind: 'disk', type: 'disk_full', subject: 'Backup', level: 'warning', opened_at: ago(BACKUP_FULL), muted_by: 'admin', muted_at: ago(BACKUP_FULL - 310) },
       { id: 'alert-12', kind: 'override', type: 'configuration', subject: 'authelia', level: 'warning', opened_at: ago(38) },
@@ -366,6 +450,6 @@ export function seed() {
     renewedLate: { '*.mars.example': ago(RENEWED) },
     brand: { name: '', accent: '', images: { favicon: '', logo: '', background: '' } },
     passkeys: [{ id: 'ZGVtby1sYXB0b3A', name: 'Laptop', created_at: ago(215000), last_used_at: ago(5) }],
-    started: now - (3 * 86400 + 4 * 3600) * 1000,
+    started: now - SERVER_STARTED * 60000,
   };
 }

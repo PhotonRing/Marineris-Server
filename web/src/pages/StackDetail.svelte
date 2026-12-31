@@ -565,7 +565,7 @@
 
   {#if stack && summary}
     <div class="card spread">
-      <div class="row">
+      <div class="row service-head">
         <AppIcon src={summary.icon} {name} size={52} />
         <div>
           <h2 class="no-margin">{name}</h2>
@@ -959,7 +959,7 @@
     min-width: 0;
   }
   .mount-failure {
-    flex: 1 1 15rem;
+    flex: 1 1 18rem; /* on a phone, its button goes under it */
     min-width: 0;
     overflow-wrap: anywhere;
   }

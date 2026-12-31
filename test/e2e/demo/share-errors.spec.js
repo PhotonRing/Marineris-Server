@@ -71,7 +71,9 @@ test('the list of the stacks and the form of a new one say it too', async ({ pag
   await expect(form).toHaveCount(0);
   await page.goto('./#/audit');
   await page.goto('./#/stacks');
-  await page.getByRole('row', { name: /cinema/ }).getByRole('button', { name: 'Deploy', exact: true }).click();
+  // Docker made its container, and could not start it.
+  await expect(page.getByRole('row', { name: /cinema/ })).toContainText('0 / 1 running');
+  await page.getByRole('row', { name: /cinema/ }).getByRole('button', { name: 'Apply changes', exact: true }).click();
   await expect(wait(page)).toBeVisible();
   await expect(wait(page)).toHaveCount(0, { timeout: 10_000 });
 });

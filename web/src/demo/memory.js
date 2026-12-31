@@ -28,7 +28,7 @@ export function readLongMemory(options) {
       m.size = n ? Math.floor(n * UNITS[unit.toLowerCase()]) : 0;
       m.no_size = !!n && !m.size;
       understood &&= !!n;
-    } else if (k === 'mode' && /^0o?[0-7]{1,4}$/.test(v)) {
+    } else if (k === 'mode' && /^(0|0o?[0-7]{1,4})$/.test(v)) {
       const mode = parseInt(v.replace('o', ''), 8);
       m.mode = mode ? modeText(mode) : '';
     } else understood = false; // a mode like 448 also: this reader does not tell it from '448'
