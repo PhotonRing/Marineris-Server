@@ -50,7 +50,8 @@ func variableOf(password string) string {
 }
 
 // smbOptions splits the list of an SMB share, each password in one piece; false
-// when one does not end where it seems to. Empty options are left out: after a
+// when one does not end where it seems to: with a flag of Docker inside, or a single
+// comma. The flags that follow one are options as any other. Empty options are left out: after a
 // password, one would join it to an option added later.
 func smbOptions(list string) (optionList, bool) {
 	options := strings.Split(list, ",")
@@ -67,11 +68,12 @@ func smbOptions(list string) (optionList, bool) {
 			continue
 		}
 		parts, flags, end := restOfPassword(options, i+1, []string{value})
-		whole := strings.Join(options[i:end], ",")
-		if len(flags) > 0 || strings.Contains(strings.ReplaceAll(strings.Join(parts, ","), ",,", ""), ",") {
+		written := strings.Join(parts, ",")
+		whole := strings.Join(options[i:i+len(parts)], ",")
+		if whole != name+"="+written || strings.Contains(strings.ReplaceAll(written, ",,", ""), ",") {
 			return nil, false
 		}
-		out = append(out, whole)
+		out = append(append(out, whole), flags...)
 		i = end
 	}
 	return out, true

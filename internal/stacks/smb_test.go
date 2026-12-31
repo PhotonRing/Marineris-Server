@@ -252,6 +252,16 @@ func TestAnSMBShareOpensOnlyWhenAllOfItIsUnderstood(t *testing.T) {
 		{"username=u", nasFilms, true},
 		{"password=a,,b,,,,c,username=u", nasFilms, true},
 
+		// The flags that Docker takes out are no part of a password they follow.
+		{good + ",rw", nasFilms, true},
+		{good + ",nosuid,nodev", nasFilms, true},
+		{good + ",ro,uid=1,nosuid", nasFilms, true},
+		{"username=u,password=a,,b,,,ro,nodev", nasFilms, true},
+		{"username=u,password=a,ro,b", nasFilms, false},
+		{"username=u,password=a,,ro,uid=1", nasFilms, false},
+		{good + ",ro,ro", nasFilms, false},
+		{good + ",bind", nasFilms, false},
+
 		{good, "nas/films", false},
 		{good, "//nas", false},
 		{good, "//nas/", false},
@@ -312,6 +322,35 @@ func TestAChangeOfAnSMBShareWritesOnlyThat(t *testing.T) {
 		c.change(&s)
 		if out, env := editedWith(t, smbCompose(options, nasFilms), "SMB=x", s); out != smbCompose(c.want, c.device) || env != "SMB=x" {
 			t.Errorf("want %s:\n%s%s", c.want, out, env)
+		}
+	}
+}
+
+func TestAShareWhosePasswordComesLastOpensAgainOnceChanged(t *testing.T) {
+	t.Parallel()
+	for _, options := range []string{"username=u,password=${SMB}", "username=u,password=a,,b,,", "username=u,password=${SMB},rw", "addr=nas,username=u,password=p,nodev"} {
+		file, env := smbCompose(options, nasFilms), "SMB=x"
+		for _, change := range []func(*Share){
+			func(s *Share) { s.Folder = "series" },
+			func(s *Share) { s.ReadOnly = true },
+			func(s *Share) { s.Password = "new" },
+			func(s *Share) { s.UID, s.Options = "7", "seal" },
+			func(s *Share) { s.ReadOnly = false },
+		} {
+			s := readWith(t, file, env)
+			if !s.Editable || s.User != "u" || !s.HasPassword {
+				t.Fatalf("%s: does not open:\n%s", options, file)
+			}
+			change(&s)
+			file, env = editedWith(t, file, env, s)
+			s.Password, s.PasswordInFile = "", false
+			got := readWith(t, file, env)
+			if got.PasswordInFile = false; got != s {
+				t.Errorf("%s: saved %+v, opens as %+v", options, s, got)
+			}
+		}
+		if !strings.Contains(file, "series") || strings.Count(file, "nosuid") != 1 || strings.Count(file, "nodev") != 1 {
+			t.Errorf("%s:\n%s", options, file)
 		}
 	}
 }
