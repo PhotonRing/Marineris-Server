@@ -1,0 +1,159 @@
+// The mounts of a service in the static demo, read and written as the server does
+// (internal/stacks/mounts.go), for the block style that compose.js understands.
+import { parseYaml } from './yaml.js';
+
+const indentOf = (line) => line.length - line.trimStart().length;
+const isItem = (line) => /^\s*-(\s|$)/.test(line);
+const says = (line) => !!line.trim() && !line.trim().startsWith('#');
+const quoted = (s) => (/^[\w./@${}:,-]+$/.test(s) && !/^\d+$/.test(s) ? s : JSON.stringify(s));
+
+const read = (text) => {
+  try {
+    return parseYaml(text);
+  } catch {
+    return undefined; // not for the reader of the demo
+  }
+};
+
+const refused = (field, message) => Object.assign(new Error(`mounts: ${message}`), { field });
+
+function check(m) {
+  const bare = (s) => s.replace(/\$\{[^{}]*\}/g, '');
+  if (!['volume', 'bind'].includes(m.type)) return refused('type', `unknown type "${m.type}" (volume or bind)`);
+  if (!m.target.startsWith('/') || /[:\s]/.test(bare(m.target))) return refused('target', `the container path "${m.target}" must be absolute (/data), without ':' or spaces`);
+  if (/[:\r\n]/.test(bare(m.source))) return refused('source', `the source "${m.source}" cannot contain ':'`);
+  if (m.type === 'bind') return /^(\/|\.\/|\.\.\/|\$|\.$)/.test(m.source) ? null : refused('source', `the host path "${m.source}" must be absolute (/srv/…) or relative to the stack (./data)`);
+  if (!m.source) return m.read_only ? refused('read_only', 'an anonymous volume cannot be read-only') : null;
+  return /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(m.source) ? null : refused('source', `invalid volume name "${m.source}"`);
+}
+
+const short = (m) => `${m.source ? `${m.source}:` : ''}${m.target}${m.read_only ? ':ro' : ''}`;
+const sameMount = (a, b) => ['type', 'source', 'target', 'read_only'].every((k) => a[k] === b[k]);
+
+function readShort(s) {
+  const parts = s.match(/(\$\{[^}]*\}|[^:])+/g) || [];
+  const [source, target, options = ''] = parts.length > 1 ? parts : ['', parts[0] || ''];
+  const m = { type: /^[/.~]/.test(source) ? 'bind' : 'volume', source, target, read_only: options.split(',').includes('ro') };
+  // Compose looks at the value of a variable to tell a folder from a volume, and
+  // takes one letter for a Windows drive.
+  if (/^\$|^.$/.test(source) && source !== '.') m.type = 'other';
+  return { ...m, editable: !check(m) && [short(m), `${short(m)}:rw`].includes(s) };
+}
+
+function readLong(v) {
+  const text = (k) => (typeof v[k] === 'string' ? v[k] : '');
+  const m = { type: ['volume', 'bind', 'tmpfs'].includes(v.type) ? v.type : 'other', source: text('source'), target: text('target'), read_only: v.read_only === true };
+  const known = Object.entries(v).every(([k, x]) => (k === 'read_only' ? typeof x === 'boolean' : ['type', 'source', 'target'].includes(k) && typeof x === 'string'));
+  return { ...m, editable: known && !check(m) };
+}
+
+const oneLine = (v) => {
+  if (Array.isArray(v)) return `[${v.map(oneLine).join(', ')}]`;
+  if (v && typeof v === 'object') return `{${Object.entries(v).map(([k, x]) => `${k}: ${oneLine(x)}`).join(', ')}}`;
+  return String(v);
+};
+
+function readMount(key, value, raw) {
+  let m = { type: 'other', source: '', target: '', read_only: false, editable: false };
+  if (key === 'tmpfs' && typeof value === 'string') {
+    const [target, options = ''] = value.split(':');
+    m = { type: 'tmpfs', source: '', target, read_only: options.split(',').includes('ro'), editable: false };
+  } else if (key === 'volumes' && typeof value === 'string') m = readShort(value);
+  else if (key === 'volumes' && value && typeof value === 'object' && !Array.isArray(value)) m = readLong(value);
+  return m.editable ? m : { ...m, text: value === undefined ? raw : oneLine(value) };
+}
+
+// The lines [at, to) of a key of the service, and its entries with their own lines;
+// those written on the line of the key have none.
+function listOf(lines, start, end, key) {
+  let at = start + 1;
+  while (at < end && !(indentOf(lines[at]) === 4 && lines[at].trim().startsWith(`${key}:`))) at++;
+  if (at >= end) return null;
+  let to = at + 1;
+  while (to < end && (!says(lines[to]) || indentOf(lines[to]) > 4 || isItem(lines[to]))) to++;
+  while (!says(lines[to - 1])) to--;
+  const list = { key, at, to, indent: 6, entries: [] };
+  const add = (value, own) => list.entries.push({ own, mount: { id: `${key}/${list.entries.length}`, ...readMount(key, value, (own || []).join('\n').trim()) } });
+  if (to === at + 1) {
+    const value = read(lines[at].trim())?.[key];
+    for (const v of Array.isArray(value) ? value : [value]) if (v !== null && v !== undefined) add(v);
+    return list;
+  }
+  const first = lines.slice(at + 1, to).find(says);
+  list.indent = indentOf(first);
+  let from = at + 1;
+  while (from < to) {
+    let next = from;
+    while (!says(lines[next])) next++; // the comments above an entry are its own
+    next++;
+    while (next < to && !(indentOf(lines[next]) === list.indent && isItem(lines[next])) && says(lines[next])) next++;
+    const own = lines.slice(from, next);
+    add(read(own.join('\n'))?.[0], own);
+    from = next;
+  }
+  return list;
+}
+
+const listsOf = (lines, start, end) => ['volumes', 'tmpfs'].map((key) => listOf(lines, start, end, key)).filter(Boolean);
+
+export const mountsOf = (lines, start, end) => listsOf(lines, start, end).flatMap((l) => l.entries.map((e) => e.mount));
+
+// The lines of a mount: in the syntax it had, or the long one when the short one
+// does not say it all.
+function write(m, indent, was) {
+  const pad = ' '.repeat(indent);
+  const above = was?.own?.slice(0, was.own.findIndex(says)) ?? [];
+  const line = was?.own?.find(says) ?? '';
+  const comment = line.match(/\s+#.*$/)?.[0] ?? '';
+  const long = !!was && !!was.own && /^\s*-\s*(\{|\w+:(\s|$))/.test(line);
+  if (!long && sameMount(readShort(short(m)), m)) return [...above, `${pad}- ${quoted(short(m))}${comment}`];
+  const fields = [['type', m.type], ['source', m.source && quoted(m.source)], ['target', quoted(m.target)], ['read_only', m.read_only && 'true']].filter(([, v]) => v);
+  return [...above, ...fields.map(([k, v], i) => `${pad}${i ? '  ' : '- '}${k}: ${v}${i ? '' : comment}`)];
+}
+
+// Gives a service the mounts of an edit: the new lines of the file, and the
+// volumes that have to be declared.
+export function editMounts(lines, start, end, sent) {
+  const lists = listsOf(lines, start, end);
+  const entries = new Map(lists.flatMap((l) => l.entries.map((e) => [e.mount.id, e])));
+  const result = new Map(); // by id: null when it was not changed
+  const [added, volumes] = [[], []];
+  sent.forEach((m, i) => {
+    const fail = (field, message) => { throw refused(`mounts.${i}${field}`, message); };
+    const was = m.id ? entries.get(m.id) : null;
+    if (m.id) {
+      if (!was) fail('', 'the file has no such mount');
+      if (result.has(m.id)) fail('', 'the same mount is given twice');
+      if (sameMount(m, was.mount)) return void result.set(m.id, null);
+      if (!was.mount.editable) fail('', `"${was.mount.text}" can only be changed in compose.yaml`);
+    }
+    m = { ...m, source: (m.source || '').trim(), target: (m.target || '').trim(), read_only: !!m.read_only };
+    const wrong = check(m);
+    if (wrong) throw Object.assign(wrong, { field: `mounts.${i}.${wrong.field}` });
+    if (m.type === 'volume' && m.source) volumes.push(m);
+    if (was) result.set(m.id, m);
+    else added.push(m);
+  });
+
+  const out = [...lines];
+  let news = added;
+  // From the end, so that the places of the others stay right.
+  for (const l of lists.sort((a, b) => b.at - a.at)) {
+    const extra = l.key === 'volumes' ? added : [];
+    if (extra.length) news = [];
+    if (!extra.length && l.entries.every((e) => result.get(e.mount.id) === null)) continue;
+    const kept = l.entries.filter((e) => result.has(e.mount.id)).flatMap((e) => {
+      const m = result.get(e.mount.id);
+      if (m) return write(m, l.indent, e);
+      return e.own ?? [`${' '.repeat(l.indent)}- ${e.mount.editable ? quoted(short(e.mount)) : e.mount.text}`];
+    });
+    const next = [...kept, ...extra.flatMap((m) => write(m, l.indent))];
+    out.splice(l.at, l.to - l.at, ...(next.length ? [`    ${l.key}:`, ...next] : []));
+  }
+  if (news.length) {
+    let to = end + out.length - lines.length;
+    while (!out[to - 1].trim()) to--;
+    out.splice(to, 0, '    volumes:', ...news.flatMap((m) => write(m, 6)));
+  }
+  return { lines: out, volumes };
+}
