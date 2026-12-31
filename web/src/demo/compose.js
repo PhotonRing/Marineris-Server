@@ -3,7 +3,6 @@
 // spaces of indentation, lists of strings, maps of strings. The real server
 // uses a full YAML parser (internal/stacks/services.go). Mounts: mounts.js.
 import { editMounts, mountsOf } from './mounts.js';
-import { editShares } from './shares.js';
 
 const unquote = (s) => {
   s = s.trim();
@@ -49,7 +48,7 @@ export function topVolumes(compose) {
 export function parseServices(compose) {
   const lines = compose.split('\n');
   return blocks(lines).map(({ name, start, end }) => {
-    const s = { name, image: '', restart: '', environment: [], ports: [], networks: [], labels: [], long_syntax: [], build: false };
+    const s = { name, image: '', restart: '', environment: [], ports: [], networks: [], labels: [], user: '', long_syntax: [], build: false };
     let key = '';
     for (let i = start + 1; i < end; i++) {
       const l = lines[i];
@@ -62,6 +61,7 @@ export function parseServices(compose) {
         key = k;
         if (k === 'image') s.image = unquote(v);
         else if (k === 'restart') s.restart = unquote(v);
+        else if (k === 'user') s.user = unquote(v);
         else if (k === 'build') s.build = true;
         else if (['ports', 'networks'].includes(k) && v.startsWith('[')) {
           s[k] = v.slice(1, -1).split(',').map(unquote).filter(Boolean);
@@ -97,8 +97,7 @@ function same(key, sent, has) {
 
 // Returns compose with one service's fields replaced (keys absent from edit, and
 // those that have the value given already, are kept as they are).
-export function editService(compose, name, { shares, ...edit }) {
-  if (shares?.length) compose = editShares(compose, shares); // first: the mounts declare the volumes that are missing
+export function editService(compose, name, edit) {
   let lines = compose.split('\n');
   let b = blocks(lines).find((x) => x.name === name);
   if (!b) throw new Error(`no service "${name}"`);

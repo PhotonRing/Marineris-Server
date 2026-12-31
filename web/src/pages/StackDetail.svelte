@@ -792,7 +792,7 @@
             <p class="muted small">Values are stored in compose.yaml. For secrets, tick “.env” and put the value in the stack's .env (encrypted at rest).</p>
             <EnvEditor bind:vars={form.environment} disabled={long.has('environment') || lockedOut} />
           {:else if tab === 'mounts'}
-            <MountsEditor bind:shares={form.shares} service={selected} bind:mounts={form.mounts} bind:error={wrongMount} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={lockedOut} />
+            <MountsEditor bind:shares={form.shares} service={selected} user={svc?.user} bind:mounts={form.mounts} bind:error={wrongMount} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={lockedOut} />
           {:else if tab === 'network'}
             <div class="grid">
               <div class="field">

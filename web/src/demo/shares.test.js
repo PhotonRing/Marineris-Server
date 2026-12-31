@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { editService, parseServices } from './compose.js';
-import { sharesOf } from './shares.js';
+import { editShares, sharesOf } from './shares.js';
 
 const compose = `services:
   app:
@@ -29,10 +29,10 @@ volumes:
     driver_opts:
       type: cifs
       o: username=u,password=hunter22
-      device: //nas/photos
+      device: nas/photos
 `;
 const shares = (text) => sharesOf(text, parseServices(text));
-const edit = (text, ...sent) => editService(text, 'app', { shares: sent });
+const edit = (text, ...sent) => editShares(text, sent).compose;
 const share = (name) => shares(compose).find((s) => s.name === name);
 
 test('shares are read, with the services that use them', () => {
@@ -77,7 +77,7 @@ volumes:
       o: "addr=nas,nfsvers=3,ro,nosuid,nodev,soft,nolock"
       device: ":/films"
 `;
-  assert.equal(editService('services:\n  app:\n    image: x\n', 'app', { mounts, shares: [films] }), want);
+  assert.equal(editService(editShares('services:\n  app:\n    image: x\n', [films]).compose, 'app', { mounts }), want);
   assert.equal(shares(want)[0].editable, true);
   assert.equal(edit(compose, { ...films, name: 'more' }), `${compose}${want.slice(want.indexOf('  films:\n')).replace('films:', 'more:')}`);
 });

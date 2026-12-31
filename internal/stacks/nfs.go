@@ -117,24 +117,7 @@ func (s Share) writeNFS(opts *yaml.Node, was Share) {
 		}
 		list = list.set(option, name)
 	}
-	if s.Options != was.Options {
-		for option := range strings.SplitSeq(was.Options, ",") {
-			if i := slices.Index(list, option); i >= 0 {
-				list = slices.Delete(list, i, i+1)
-			}
-		}
-	}
-	if s.ReadOnly != was.ReadOnly {
-		option := ""
-		if s.ReadOnly {
-			option = "ro"
-		}
-		list = list.set(option, "ro", "rw")
-	}
-	list = list.set("nosuid", "nosuid").set("nodev", "nodev")
-	if s.Options != was.Options && s.Options != "" {
-		list = append(list, strings.Split(s.Options, ",")...)
-	}
+	list = list.setCommon(s, was)
 	if s.Version != was.Version {
 		switch {
 		case s.Version == "3" && list.index("nolock", "lock") < 0:

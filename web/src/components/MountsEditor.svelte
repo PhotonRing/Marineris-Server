@@ -11,8 +11,8 @@
   import MountShare from './MountShare.svelte';
   import MountParts from './MountParts.svelte';
   // error: what the server refused (mountError).
-  // shares: the Network shares of the stack; service: the one with these mounts.
-  let { shares = $bindable([]), service = '', mounts = $bindable([]), error = $bindable(null), declared = [], dockerVolumes = [], bindRoots = [], disabled = false } = $props();
+  // shares: the Network shares of the stack; service, user: the one with these mounts and the "user" it runs as.
+  let { shares = $bindable([]), service = '', user = '', mounts = $bindable([]), error = $bindable(null), declared = [], dockerVolumes = [], bindRoots = [], disabled = false } = $props();
   const rootsId = `roots-${Math.random().toString(36).slice(2)}`;
 
   // The volume picker's value: declared:<name>, docker:<name>, new or anonymous.
@@ -101,7 +101,7 @@
       {#if !m.editable}
         <div class="mount-note small muted" id={`mount-${i}-note`}><code>{m.text}</code> Edit it in compose.yaml: this page does not know all of it.</div>
       {/if}
-      <MountShare bind:m={mounts[i]} row={i} bind:shares {service} about={(field, help) => about(i, field, help)} wrong={error?.row === i ? error.field : ''} {disabled} />
+      <MountShare bind:m={mounts[i]} row={i} bind:shares {service} {user} about={(field, help) => about(i, field, help)} wrong={error?.row === i ? error.field : ''} {disabled} />
       {#if m.type === 'tmpfs' && m.editable}
         <MemoryOptions bind:mount={mounts[i]} name={`Mount ${i + 1}`} attributes={about(i, 'mode', `mount-${i}-memory-mode`)} helpId={`mount-${i}-memory`} {disabled} />
       {/if}

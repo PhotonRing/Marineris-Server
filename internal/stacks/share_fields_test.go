@@ -34,12 +34,12 @@ volumes:
     driver_opts:
       type: cifs
       o: username=u,password=hunter22
-      device: //nas/photos
+      device: nas/photos
 `
 
 func shareNamed(t *testing.T, file, name string) ShareView {
 	t.Helper()
-	all, err := Shares([]byte(file))
+	all, err := Shares([]byte(file), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,18 +52,18 @@ func shareNamed(t *testing.T, file, name string) ShareView {
 
 func TestSharesAreRead(t *testing.T) {
 	t.Parallel()
-	all, err := Shares([]byte(sharesCompose))
+	all, err := Shares([]byte(sharesCompose), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
-		"{{films NFS false nas.example.com /volume1/films 4.1 false soft,timeo=50 true} [app web]}",
-		"{{music NFS false 192.168.1.10 /music 3 true  true} [app]}",
-		"{{photos SMB false    false  false} []}",
+		"films NFS nas.example.com /volume1/films 4.1 false soft,timeo=50 true [app web]",
+		"music NFS 192.168.1.10 /music 3 true  true [app]",
+		"photos SMB    false  false []", // no such address of a share
 	}
 	var got []string
 	for _, s := range all {
-		got = append(got, fmt.Sprint(s))
+		got = append(got, fmt.Sprint(s.Name, " ", s.Kind, " ", s.Server, " ", s.Folder, " ", s.Version, " ", s.ReadOnly, " ", s.Options, " ", s.Editable, " ", s.UsedBy))
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -122,7 +122,7 @@ func TestAShareOpensOnlyWhenAllOfItIsUnderstood(t *testing.T) {
 
 func edited(t *testing.T, file string, sent ...Share) string {
 	t.Helper()
-	out, err := EditService([]byte(file), "app", ServiceEdit{Shares: &sent})
+	out, _, err := EditService([]byte(file), nil, "app", ServiceEdit{Shares: &sent})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestANewShare(t *testing.T) {
 	old := Share{Name: "old", Kind: NFS, New: true, Server: "10.0.0.2", Folder: "/a b", Version: "3"}
 	mounts := []Mount{{Type: MountVolume, Source: "films", Target: "/films"}}
 	const file = "services:\n  app:\n    image: x\n"
-	out, err := EditService([]byte(file), "app", ServiceEdit{Mounts: &mounts, Shares: &[]Share{films, old}})
+	out, _, err := EditService([]byte(file), nil, "app", ServiceEdit{Mounts: &mounts, Shares: &[]Share{films, old}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,8 @@ func TestARefusedShareNamesItsField(t *testing.T) {
 		"a share already":        {func(s *Share) { s.Name = "films" }, "name"},
 		"no name":                {func(s *Share) { s.Name = "" }, "name"},
 		"unknown":                {func(s *Share) { s.New = false }, "name"},
-		"not for the form":       {func(s *Share) { s.New, s.Name = false, "photos" }, "name"},
+		"not for the form":       {func(s *Share) { s.New, s.Name, s.Kind = false, "photos", SMB }, "name"},
+		"another kind":           {func(s *Share) { s.New, s.Name, s.Kind = false, "films", SMB }, "kind"},
 		"kind":                   {func(s *Share) { s.Kind = "CIFS" }, "kind"},
 		"no server":              {func(s *Share) { s.Server = " " }, "server"},
 		"server and folder":      {func(s *Share) { s.Server = "nas:/films" }, "server"},
@@ -240,16 +241,16 @@ func TestARefusedShareNamesItsField(t *testing.T) {
 	} {
 		s := good
 		c.change(&s)
-		_, err := EditService([]byte(sharesCompose), "app", ServiceEdit{Shares: &[]Share{good, s}})
+		_, _, err := EditService([]byte(sharesCompose), nil, "app", ServiceEdit{Shares: &[]Share{good, s}})
 		if s.Name == good.Name { // alone, or it is given twice
-			_, err = EditService([]byte(sharesCompose), "app", ServiceEdit{Shares: &[]Share{s}})
+			_, _, err = EditService([]byte(sharesCompose), nil, "app", ServiceEdit{Shares: &[]Share{s}})
 		}
 		var refused *FieldError
 		if !errors.As(err, &refused) || !strings.HasSuffix(refused.Field, "."+c.field) || strings.Contains(refused.Message, "hunter") {
 			t.Errorf("%s: %v (%+v), want the field %s", name, err, refused, c.field)
 		}
 	}
-	_, err := EditService([]byte(sharesCompose), "app", ServiceEdit{Shares: &[]Share{good, good}})
+	_, _, err := EditService([]byte(sharesCompose), nil, "app", ServiceEdit{Shares: &[]Share{good, good}})
 	var refused *FieldError
 	if !errors.As(err, &refused) || refused.Field != "shares.1.name" {
 		t.Errorf("given twice: %v", err)
