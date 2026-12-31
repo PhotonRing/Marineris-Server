@@ -1340,6 +1340,10 @@ tr.muted td {
   align-items: center;
   gap: 0.5rem;
   max-width: 26rem;
+  white-space: nowrap;
+}
+.mount-kind > select {
+  font-weight: 400;
 }
 .share-form {
   display: grid;
@@ -1352,6 +1356,20 @@ tr.muted td {
 }
 .share-form > .check {
   grid-column: 1 / -1;
+}
+.mount-parts {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.8rem;
+  margin-bottom: 0.5rem;
+}
+.mount-folder {
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 @media (max-width: 860px) {
   .mount-row {

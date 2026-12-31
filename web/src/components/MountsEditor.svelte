@@ -6,6 +6,7 @@
   import X from '@lucide/svelte/icons/x';
   import { MOUNT_TYPES, newMount } from '../lib/mounts.js';
   import MountShare from './MountShare.svelte';
+  import MountParts from './MountParts.svelte';
   // error: what the server refused (mountError).
   // shares: the Network shares of the stack; service: the one with these mounts.
   let { shares = $bindable([]), service = '', mounts = $bindable([]), error = $bindable(null), declared = [], dockerVolumes = [], bindRoots = [], disabled = false } = $props();
@@ -23,12 +24,13 @@
     m.newVolume = value === 'new';
     m.external = value.startsWith('docker:');
     m.source = value.includes(':') ? value.slice(value.indexOf(':') + 1) : '';
-    if (value === 'anonymous') m.read_only = false;
+    if (value === 'anonymous') [m.read_only, m.sub_folder] = [false, ''];
   }
   function setType(m, type) {
     m.type = type;
     m.source = type === 'bind' ? './' : declared[0] || '';
     m.external = false;
+    [m.later_disks, m.sub_folder] = [false, ''];
     m.newVolume = type === 'volume' && !declared.length;
   }
   const add = () => (mounts = [...mounts, newMount(declared)]);
@@ -93,6 +95,7 @@
         <div class="mount-note small muted" id={`mount-${i}-note`}><code>{m.text}</code> Edit it in compose.yaml: this page does not know all of it.</div>
       {/if}
       <MountShare bind:m={mounts[i]} row={i} bind:shares {service} about={(field, help) => about(i, field, help)} wrong={error?.row === i ? error.field : ''} {disabled} />
+      {#if m.editable}<MountParts bind:m={mounts[i]} row={i} about={(field, help) => about(i, field, help)} {disabled} />{/if}
       {#if error?.row === i}<div class="mount-note field-error" id={`mount-${i}-error`} role="alert">{error.text}</div>{/if}
     </div>
   {/each}

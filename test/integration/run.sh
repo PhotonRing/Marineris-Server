@@ -144,6 +144,9 @@ remove_deployed() {
     docker network ls -q --filter "label=com.docker.compose.project=$p" | xargs -r docker network rm >/dev/null 2>&1 || true
     docker volume ls -q --filter "label=com.docker.compose.project=$p" | xargs -r docker volume rm >/dev/null 2>&1 || true
   done
+  # After the stacks that mount its shares: a share without its server can block
+  # processes until the computer restarts.
+  docker rm -f -v it-nfs-server >/dev/null 2>&1 || true
   for n in $(docker network ls --format '{{.Name}}' | grep -xE 'it-(visitors|scanners|reloads)'); do
     docker network disconnect -f "$n" marineris-caddy >/dev/null 2>&1 || true
     docker network rm "$n" >/dev/null 2>&1 || true

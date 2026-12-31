@@ -181,7 +181,9 @@ func dockerErr(err error) error {
 		return err
 	}
 	msg := err.Error()
+	var mount *stacks.MountError
 	switch {
+	case errors.As(err, &mount): // whatever the names of its folders
 	case strings.Contains(msg, "No such container") || strings.Contains(msg, "not found"):
 		return &Error{Status: http.StatusNotFound, Code: "not_found", Message: msg}
 	case strings.Contains(msg, "protected") || strings.Contains(msg, "system container"):
