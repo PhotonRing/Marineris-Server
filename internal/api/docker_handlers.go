@@ -628,7 +628,7 @@ func (s *Server) handleVolumeList(w http.ResponseWriter, r *http.Request, rc *re
 	if err != nil {
 		return dockerErr(err)
 	}
-	return ok(w, v)
+	return ok(w, volumeViews(v))
 }
 
 func (s *Server) handleVolumeDelete(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {

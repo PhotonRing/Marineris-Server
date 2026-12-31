@@ -108,6 +108,8 @@ type StacksAPI interface {
 	ReplaceStoppedContainers(ctx context.Context, d stacks.Definition, services []string) error
 	// Down returns the volumes that stay although removeVolumes is set.
 	Down(ctx context.Context, name string, removeVolumes bool) ([]stacks.KeptVolume, error)
+	// VolumesToRemove are those Down would remove with the stack.
+	VolumesToRemove(ctx context.Context, name string) ([]docker.Volume, error)
 	// Stop takes a stack down until its next deployment; Down, for good.
 	Stop(ctx context.Context, name string) error
 	// PinVolumes names, in the file of a stack about to be renamed, the volumes

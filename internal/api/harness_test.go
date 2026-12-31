@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -465,6 +466,12 @@ func (f *fakeStacks) Down(_ context.Context, name string, volumes bool) ([]stack
 		return nil, nil
 	}
 	return f.kept, nil
+}
+
+// VolumesToRemove are those Docker files under the stack.
+func (f *fakeStacks) VolumesToRemove(ctx context.Context, name string) ([]docker.Volume, error) {
+	vols, err := f.server.Volumes(ctx)
+	return slices.DeleteFunc(vols, func(v docker.Volume) bool { return v.Stack != name || v.System }), err
 }
 func (f *fakeStacks) Stop(_ context.Context, name string) error {
 	f.record("stop stack:" + name)

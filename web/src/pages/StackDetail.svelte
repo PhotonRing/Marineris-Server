@@ -39,6 +39,7 @@
   import { shareError, shareRows, sharesToSend } from '../lib/shares.js';
   import PolicyFindings from '../components/PolicyFindings.svelte';
   import AcceptDialog from '../components/AcceptDialog.svelte';
+  import DeleteVolumes from '../components/DeleteVolumes.svelte';
   import UpdateProblem from '../components/UpdateProblem.svelte';
   import UpdateDialog from '../components/UpdateDialog.svelte';
   import LiveLog from '../components/LiveLog.svelte';
@@ -872,7 +873,7 @@
     <p>This removes <strong>{name}</strong> from the list and deletes its files. No container or volume is touched.</p>
   {:else}
     <p>This stops and removes the containers of <strong>{name}</strong> and deletes its files.</p>
-    <label class="check"><input type="checkbox" bind:checked={deleteVolumes} /> Also delete its volumes (data loss)</label>
+    <DeleteVolumes stack={name} bind:checked={deleteVolumes} />
   {/if}
   <div class="field">
     <label for="dc">Type the stack name to confirm</label>

@@ -77,6 +77,7 @@ GET    /api/stacks/{name}/logs/live               authed  admin  both
 GET    /api/stacks/{name}/services                authed  admin  both
 GET    /api/stacks/{name}/services/{service}/logs/live authed  admin  both
 GET    /api/stacks/{name}/services/{service}/measurements authed  admin  both
+GET    /api/stacks/{name}/volumes                 authed  admin  both
 GET    /api/system/stats                          authed  admin  both
 GET    /api/updates/check                         authed  admin  both
 GET    /api/users                                 authed  admin  both
