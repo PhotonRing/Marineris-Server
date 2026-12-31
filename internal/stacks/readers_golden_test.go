@@ -80,7 +80,7 @@ func TestGoldenReaders(t *testing.T) {
 		mounts("tmpfs", entry)
 	}
 	share := func(kind string, options [2]string) {
-		compose := "services:\n  a:\n    image: x\n    volumes:\n      - s:/s\nvolumes:\n  s:\n    driver_opts:\n      type: " + kind + "\n      o: \"" + options[0] + "\"\n      device: \"" + options[1] + "\"\n"
+		compose := "services:\n  a:\n    image: x\n    volumes:\n      - films:/s\nvolumes:\n  films:\n    driver_opts:\n      type: " + kind + "\n      o: \"" + options[0] + "\"\n      device: \"" + options[1] + "\"\n"
 		shares, err := Shares([]byte(compose), []byte(env))
 		if err != nil {
 			t.Fatal(err)

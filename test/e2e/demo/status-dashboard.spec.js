@@ -19,7 +19,7 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('./#/dashboard');
     await expect(page.getByRole('heading', { level: 1, name: 'Status dashboard' })).toBeVisible();
-    await expect(alerts(page).getByRole('listitem')).toContainText([/Critical.*"scanner" of "documents" restarts in a loop/s, /Warning.*The Authelia Override is suspended/s, /Warning.*documents/s, /Warning.*Muted by admin.*The disk "Backup" is 91 % full/s]);
+    await expect(alerts(page).getByRole('listitem')).toContainText([/Critical.*"scanner" of "documents" restarts in a loop/s, /Critical.*"frigate" of "cameras" could not start: the Network share "cameras_recordings"/s, /Warning.*The Authelia Override is suspended/s, /Warning.*documents/s, /Warning.*Muted by admin.*The disk "Backup" is 91 % full/s]);
     await expect(suggestions(page).getByRole('listitem')).toHaveCount(2);
 
     await changeSettings(page, { acme_staging: true });
@@ -45,9 +45,10 @@ for (const width of [1280, 390]) {
     await reopen(page);
     await expect(suggestions(page)).toHaveCount(0);
     await alerts(page).getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(alerts(page).getByRole('listitem')).toHaveCount(3);
+    await expect(alerts(page).getByRole('listitem')).toHaveCount(4);
     await call(page, 'DELETE', '/api/config/overrides/authelia');
     await call(page, 'POST', '/api/stacks/documents/services/scanner/stop');
+    await call(page, 'DELETE', '/api/stacks/cameras');
     await call(page, 'POST', '/api/auth/reauth');
     await call(page, 'PUT', '/api/alerts/settings', { disk_percent: 95 });
     await reopen(page);
@@ -120,17 +121,17 @@ test('an Alert that ends goes by itself, without opening the page again', async 
   page.on('request', (r) => { if (/\/assets\/backend-[^/]+\.js$/.test(r.url())) backend = r.url(); });
   await page.clock.install();
   await page.goto('./#/dashboard');
-  await expect(alerts(page).getByRole('listitem')).toHaveCount(4);
+  await expect(alerts(page).getByRole('listitem')).toHaveCount(5);
   // Someone else closes it.
   expect(await page.evaluate(async (file) => {
     const { handle } = await import(file);
     const { data } = await handle('GET', '/api/overview');
     return (await handle('POST', '/api/stacks/documents/automatic-failure/close', { started_at: data.alerts.find((a) => a.update).update.started_at })).status;
   }, backend)).toBe(200);
-  await expect(alerts(page).getByRole('listitem')).toHaveCount(4);
+  await expect(alerts(page).getByRole('listitem')).toHaveCount(5);
   await page.clock.runFor(60_000);
   await page.clock.runFor(1000); // the demo answers after a short while
-  await expect(alerts(page).getByRole('listitem')).toHaveCount(3);
+  await expect(alerts(page).getByRole('listitem')).toHaveCount(4);
 });
 
 test('the Alerts page has the same Alerts, and closes one', async ({ page }) => {
@@ -139,7 +140,7 @@ test('the Alerts page has the same Alerts, and closes one', async ({ page }) => 
   await page.getByRole('link', { name: 'Alerts', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Alerts' })).toBeVisible();
   const open = page.getByRole('region', { name: 'Open Alerts' });
-  await expect(open.getByRole('listitem')).toHaveCount(4);
+  await expect(open.getByRole('listitem')).toHaveCount(5);
   await expect(open.getByRole('link', { name: 'documents', exact: true })).toBeVisible();
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -147,12 +148,12 @@ test('the Alerts page has the same Alerts, and closes one', async ({ page }) => 
     await shot(page, 'alerts');
   }
   // The bell counts it, until it is closed.
-  await expect(page.getByRole('link', { name: '3 open Alerts, 1 critical', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: '4 open Alerts, 2 critical', exact: true })).toBeVisible();
   await open.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(open.getByRole('listitem')).toHaveCount(3);
-  await expect(page.getByRole('link', { name: '2 open Alerts, 1 critical', exact: true })).toBeVisible();
+  await expect(open.getByRole('listitem')).toHaveCount(4);
+  await expect(page.getByRole('link', { name: '3 open Alerts, 2 critical', exact: true })).toBeVisible();
   await page.goto('./#/dashboard');
-  await expect(alerts(page).getByRole('listitem')).toHaveCount(3);
+  await expect(alerts(page).getByRole('listitem')).toHaveCount(4);
   expect(problems).toEqual([]);
 });
 
@@ -178,23 +179,23 @@ for (const width of [1280, 390]) {
     await override.getByRole('button', { name: /^Mute: / }).focus();
     await page.keyboard.press('Enter');
     await expect(override).toContainText('Muted by admin');
-    await expect(bell('2 open Alerts, 1 critical')).toBeVisible();
+    await expect(bell('3 open Alerts, 2 critical')).toBeVisible();
     // The same button, still focused, undoes it.
     const unmute = override.getByRole('button', { name: /^Unmute: / });
     await expect(unmute).toBeFocused();
     await themes('alerts-muted');
     await page.goto('./#/dashboard');
-    await expect(alerts(page).getByRole('listitem')).toHaveCount(4);
+    await expect(alerts(page).getByRole('listitem')).toHaveCount(5);
     await expect(alerts(page).getByRole('listitem').filter({ hasText: 'Muted by admin' })).toHaveCount(2);
     await page.goto('./#/alerts');
     await unmute.focus();
     await page.keyboard.press('Enter');
     await expect(override).not.toContainText('Muted by');
-    await expect(bell('3 open Alerts, 1 critical')).toBeVisible();
+    await expect(bell('4 open Alerts, 2 critical')).toBeVisible();
 
     // A tab is a link, with its own address.
     await open.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(open.getByRole('listitem')).toHaveCount(3);
+    await expect(open.getByRole('listitem')).toHaveCount(4);
     const tabs = page.getByRole('navigation', { name: 'Alerts' });
     await tabs.getByRole('link', { name: 'History' }).focus();
     await page.keyboard.press('Enter');

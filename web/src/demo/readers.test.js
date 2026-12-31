@@ -19,8 +19,8 @@ test('the mounts and the shares of a file, as the server reads them', async (t) 
     await t.test(compose, () => {
       const services = parseServices(compose);
       if (mounts) return assert.deepEqual(services[0].mounts.map(plain), mounts);
-      assert.deepEqual(sharesOf(compose, services, env), shares);
-      assert.deepEqual(shareIn(volumesOf({ name: 's', compose, env })[0]), volume);
+      assert.deepEqual(sharesOf(compose, services, env), shares ?? []);
+      assert.deepEqual(shareIn(volumesOf({ name: 'x', compose, env })[0]), volume);
     });
   }
 });
