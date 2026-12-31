@@ -228,7 +228,7 @@ const refused = async (t, handle, ...args) => {
   t.mock.method(globalThis, 'setTimeout', (fn, ms, ...more) => real(fn, Math.min(ms, 5), ...more));
   const { status, data } = await handle(...args);
   globalThis.setTimeout.mock.restore();
-  assert.deepEqual([status, data.code], [502, 'docker'], args.join(' '));
+  assert.deepEqual([status, data.code, data.details], [502, 'docker', { reason: 'mount' }], args.join(' '));
   assert.match(data.error, /^The Network share "\w+" \(192\.0\.2\.30:\/recordings\) cannot be mounted: the machine does not answer\./);
   return data.error;
 };

@@ -1,15 +1,12 @@
 // The volumes of Docker in the static demo, compared with those the files declare:
 // same answer as internal/stacks/volume_changes.go. A password is only compared in
 // its place.
+import { kindOf } from './sharechecks.js';
 import { shareIn } from './volumes.js';
 
 const localDriver = (driver) => !driver || driver === 'local';
 
-function shareKind({ driver, options }) {
-  const flags = String(options.o ?? '').split(',');
-  if (!localDriver(driver) || flags.includes('bind') || flags.includes('rbind')) return '';
-  return { nfs: 'NFS', nfs4: 'NFS', cifs: 'SMB' }[options.type] ?? '';
-}
+const shareKind = ({ driver, options }) => (localDriver(driver) ? kindOf(options) : '');
 
 // What a mount option sets: "ro" and "rw" set the same.
 const settingOf = (option) => {

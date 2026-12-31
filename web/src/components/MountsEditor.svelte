@@ -1,8 +1,6 @@
 <script>
-  // Mounts of a service: a named volume (declared in the stack, an existing
-  // Docker volume, or a new one), an anonymous volume, a host folder, or a folder kept in memory. One with
-  // more than that is shown as it is: it can only be removed here. A volume can be a
-  // Network share (MountShare).
+  // The mounts of a service. One with an option that this form does not know is shown
+  // as it is, and can only be removed.
   import X from '@lucide/svelte/icons/x';
   import MemoryOptions from './MemoryOptions.svelte';
   import MemorySize from './MemorySize.svelte';
@@ -11,10 +9,9 @@
   import MountShare from './MountShare.svelte';
   import MountParts from './MountParts.svelte';
   import { describeVolumeChange } from '../lib/volumechanges.js';
-  // error: what the server refused (mountError).
-  // shares: the Network shares of the stack; service, user: the one with these mounts and the "user" it runs as.
-  // volumeChanges: the volumes that Docker has otherwise than the file says.
-  let { volumeChanges = [], shares = $bindable([]), service = '', user = '', mounts = $bindable([]), error = $bindable(null), declared = [], dockerVolumes = [], bindRoots = [], disabled = false } = $props();
+  // error: from mountError. service, user: the one with these mounts, and the "user" it
+  // runs as. volumeChanges, shares, envFileReaders: from the summary of the stack.
+  let { volumeChanges = [], envFileReaders = [], shares = $bindable([]), service = '', user = '', mounts = $bindable([]), error = $bindable(null), declared = [], dockerVolumes = [], bindRoots = [], disabled = false } = $props();
   const rootsId = `roots-${Math.random().toString(36).slice(2)}`;
 
   // The volume picker's value: declared:<name>, docker:<name>, new or anonymous.
@@ -105,7 +102,7 @@
       {#if !m.editable}
         <div class="mount-note small muted" id={`mount-${i}-note`}><code>{m.text}</code> Edit it in compose.yaml: this page does not know all of it.</div>
       {/if}
-      <MountShare bind:m={mounts[i]} row={i} bind:shares {service} {user} about={(field, help) => about(i, field, help)} wrong={error?.row === i ? error.field : ''} {disabled} />
+      <MountShare bind:m={mounts[i]} row={i} bind:shares {envFileReaders} {service} {user} about={(field, help) => about(i, field, help)} wrong={error?.row === i ? error.field : ''} {disabled} />
       {#if change}<div class="mount-note alert warning">{describeVolumeChange(change)}</div>{/if}
       {#if m.type === 'tmpfs' && m.editable}
         <MemoryOptions bind:mount={mounts[i]} name={`Mount ${i + 1}`} attributes={about(i, 'mode', `mount-${i}-memory-mode`)} helpId={`mount-${i}-memory`} {disabled} />

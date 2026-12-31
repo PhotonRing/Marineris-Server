@@ -3,6 +3,13 @@
 export const refused = (field, message) => Object.assign(new Error(`shares: ${message}`), { field });
 export const bare = (s) => s.replace(/\$\{[^{}]*\}/g, '');
 
+// The kind of share that the options of a volume of the driver "local" make, '' when
+// they make none.
+export function kindOf({ type, o = '' }) {
+  const flags = String(o).split(',');
+  return (!flags.includes('bind') && !flags.includes('rbind') && { nfs: 'NFS', nfs4: 'NFS', cifs: 'SMB' }[type]) || '';
+}
+
 const OTHER_MOUNTS = 'bind rbind move remount unbindable runbindable private rprivate shared rshared slave rslave'.split(' ');
 // The options that have a field, or that Marineris sets, with what to say of them.
 export const takenBy = (said) => Object.fromEntries(Object.entries({ 'suid nosuid dev nodev': 'Marineris always adds nosuid and nodev', 'ro rw': 'use Read-only', ...said }).flatMap(([names, why]) => names.split(' ').map((k) => [k, why])));
@@ -10,11 +17,13 @@ export const takenBy = (said) => Object.fromEntries(Object.entries({ 'suid nosui
 export function checkServer(server) {
   if (!server) return 'the name or address of the server is required';
   if (server.includes(',')) return 'the server cannot contain a comma';
-  if (/^[a-z0-9]([\w.-]*[a-z0-9])?$/i.test(server) || (server !== bare(server) && /^[\w.:-]*$/.test(bare(server))) || isIPv6(server)) return '';
+  if (isServer(server) || (server !== bare(server) && /^[\w.:-]*$/.test(bare(server)))) return '';
   return `"${server}" is not the name or address of a server (nas.example.com, 192.168.1.10): the folder has its own field`;
 }
 
 export const isIPv6 = (server) => /^[\da-f:.]+$/i.test(server) && server.split(':').length > 2;
+// A name or an address, without a variable.
+export const isServer = (server) => /^[a-z0-9]([\w.-]*[a-z0-9])?$/i.test(server) || isIPv6(server);
 
 export function checkOptions(options, taken) {
   for (const option of options.split(',').filter(Boolean)) {

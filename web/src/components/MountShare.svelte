@@ -5,7 +5,8 @@
   import ShareForm from './ShareForm.svelte';
   // wrong: the field of this mount that the server refused, if any.
   // service, user: the one with this mount, and the "user" it runs as.
-  let { m = $bindable(), row, shares = $bindable([]), service = '', user = '', about, wrong = '', disabled = false } = $props();
+  // envFileReaders: the services that receive the whole .env.
+  let { m = $bindable(), row, shares = $bindable([]), envFileReaders = [], service = '', user = '', about, wrong = '', disabled = false } = $props();
   let at = $derived(m.type === 'volume' && !m.newVolume && m.source ? shares.findIndex((s) => s.name === m.source) : -1);
   let share = $derived(shares[at]);
   let others = $derived(share ? otherUsers(share, service) : []);
@@ -26,7 +27,7 @@
         <option value="SMB">SMB share (Windows, NAS), on another machine</option>
       </select>
     </label>
-    {#if m.share}{#key m.share.kind}<ShareForm bind:share={m.share} name={m.source} id={formId} {about} {disabled} />{/key}{/if}
+    {#if m.share}{#key m.share.kind}<ShareForm bind:share={m.share} name={m.source} id={formId} {envFileReaders} {about} {disabled} />{/key}{/if}
   </div>
 {:else if share}
   <div class="mount-share">
@@ -36,6 +37,6 @@
         <button type="button" class="small" aria-expanded={open} aria-controls={open ? formId : undefined} aria-label={`${disabled ? 'View' : 'Edit'} share ${share.name} (mount ${row + 1})`} onclick={() => (opened = open ? '' : share.name)}>{open ? 'Close' : disabled ? 'View' : 'Edit'}</button>
       {/if}
     </div>
-    {#if open}<ShareForm bind:share={shares[at]} name={share.name} id={formId} {about} {disabled} />{/if}
+    {#if open}<ShareForm bind:share={shares[at]} name={share.name} id={formId} {envFileReaders} {about} {disabled} />{/if}
   </div>
 {/if}

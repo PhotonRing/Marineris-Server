@@ -2,10 +2,11 @@
   // The fields of a Network share (lib/shares.js), new or declared in the stack.
   // about: the attributes of a field, by its name and the id of its help
   // (MountsEditor), which also shows what the server refused.
+  // envFileReaders: the services that receive the whole .env.
   import { untrack } from 'svelte';
   import SMBFields from './SMBFields.svelte';
   import { SHARE_KINDS, nfsVersions } from '../lib/shares.js';
-  let { share = $bindable(), name, id, about, disabled = false } = $props();
+  let { share = $bindable(), name, id, envFileReaders = [], about, disabled = false } = $props();
   let versions = untrack(() => nfsVersions(share.version)); // the one of the file stays in the list
 </script>
 
@@ -16,7 +17,7 @@
     <div class="help" id={`${id}-server-help`}>Its name or address, without the folder.</div>
   </div>
   {#if share.kind === 'SMB'}
-    <SMBFields bind:share {id} {about} {disabled} />
+    <SMBFields bind:share {id} {envFileReaders} {about} {disabled} />
   {:else}
     <div class="field">
       <label for={about('share-folder').id}>Exported folder</label>
