@@ -29,6 +29,8 @@ const mount = (page, n) => page.getByRole('group', { name: `Mount ${n}`, exact: 
 const save = (page) => page.getByRole('button', { name: 'Save', exact: true }).click();
 const stored = async (page, want) => {
   await expect(page.getByText(/jellyfin saved/)).toBeVisible();
+  // The form is filled again from the file once the page has reloaded it.
+  await expect(page.getByText('Unsaved changes')).toBeHidden();
   await page.getByRole('button', { name: /compose\.yaml/ }).click();
   await expect(page.getByLabel('compose.yaml', { exact: true })).toHaveValue(want);
 };
