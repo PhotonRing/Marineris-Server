@@ -76,10 +76,7 @@ func (s *Server) sharesToRecreate(ctx context.Context, r *http.Request, rc *reqC
 		}
 		return changes, nil
 	}
-	action, target := "stack.deploy", def.Name
-	if d.service != "" {
-		action, target = "stack.recreate", def.Name+"/"+d.service
-	}
+	action, target := d.audited()
 	s.audit(r, rc, action, target, false, err.Error())
 	return none, err
 }

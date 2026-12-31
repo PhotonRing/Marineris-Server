@@ -2,8 +2,8 @@ package stacks
 
 import (
 	"fmt"
+	"maps"
 	"math"
-	"net/netip"
 	"regexp"
 	"slices"
 	"strconv"
@@ -30,9 +30,7 @@ var smbTaken = func() map[string]string {
 	for _, name := range []string{"addr", "ip", "unc", "source"} {
 		taken[name] = "it is the server"
 	}
-	for _, name := range []string{"suid", "nosuid", "dev", "nodev"} {
-		taken[name] = "Marineris always adds nosuid and nodev"
-	}
+	maps.Copy(taken, alwaysAdded)
 	return taken
 }()
 
@@ -50,29 +48,25 @@ func variableOf(password string) string {
 }
 
 // smbOptions splits the list of an SMB share, each password in one piece; false
-// when one does not end where it seems to. Empty options are left out: after a
+// when one does not end where it seems to: with a flag of Docker inside, or a single
+// comma. The flags that follow one are options as any other. Empty options are left out: after a
 // password, one would join it to an option added later.
 func smbOptions(list string) (optionList, bool) {
-	options := strings.Split(list, ",")
 	var out optionList
-	for i := 0; i < len(options); {
-		if options[i] == "" {
-			i++
+	for _, o := range listOptions(list, true) {
+		if o.text == "" {
 			continue
 		}
-		name, value, hasValue := strings.Cut(options[i], "=")
-		if !hasValue || !isPasswordName(name) {
-			out = append(out, options[i])
-			i++
+		if o.name == "" {
+			out = append(out, o.text)
 			continue
 		}
-		parts, flags, end := restOfPassword(options, i+1, []string{value})
-		whole := strings.Join(options[i:end], ",")
-		if len(flags) > 0 || strings.Contains(strings.ReplaceAll(strings.Join(parts, ","), ",,", ""), ",") {
+		written := strings.Join(o.parts, ",")
+		whole := append(optionList{o.name + "=" + written}, o.flags...)
+		if whole.String() != o.text || strings.Contains(strings.ReplaceAll(written, ",,", ""), ",") {
 			return nil, false
 		}
-		out = append(out, whole)
-		i = end
+		out = append(out, whole...)
 	}
 	return out, true
 }
@@ -84,7 +78,7 @@ func readSMB(options map[string]string) (s Share, password string, ok bool) {
 	host, folder, found := strings.Cut(strings.TrimPrefix(options["device"], "//"), "/")
 	ok = ok && found && strings.HasPrefix(options["device"], "//")
 	s.Server, s.Folder = host, folder
-	if ip, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil && ip.Is6() {
+	if isIPv6(strings.Trim(host, "[]")) {
 		ok = ok && strings.HasPrefix(host, "[") && list.index("addr", "ip") >= 0
 		s.Server = strings.Trim(host, "[]")
 	}
@@ -219,9 +213,7 @@ func (s Share) writeSMB(opts *yaml.Node, was Share, password string) {
 		}
 		list = list.set(name+"="+value, name)
 	}
-	ip, err := netip.ParseAddr(s.Server)
-	isIPv6 := err == nil && ip.Is6()
-	if s.Server != was.Server && (isIPv6 || list.index("addr", "ip") >= 0) {
+	if s.Server != was.Server && (isIPv6(s.Server) || list.index("addr", "ip") >= 0) {
 		set(s.Server, "addr", "ip")
 	}
 	if s.User != was.User {
@@ -245,7 +237,7 @@ func (s Share) writeSMB(opts *yaml.Node, was Share, password string) {
 	setText(opts, "o", list.String())
 	if s.Server != was.Server || s.Folder != was.Folder {
 		host := s.Server
-		if isIPv6 {
+		if isIPv6(s.Server) {
 			host = "[" + host + "]"
 		}
 		setText(opts, "device", "//"+host+"/"+s.Folder)
@@ -255,15 +247,18 @@ func (s Share) writeSMB(opts *yaml.Node, was Share, password string) {
 // --- The password in .env ----------------------------------------------------
 
 // keepPassword puts a password in .env and returns what the file says of it, ""
-// when that does not change: it is already the variable of this share alone.
-// written is what the file has now.
+// when that does not change: it is already the variable of this share alone. One
+// that a service gets with the whole of .env is not: it may use it. written is what
+// the file has now.
 func keepPassword(doc *yaml.Node, env []byte, volume, password, written string) (inFile string, next []byte, err *FieldError) {
 	variables, unread := parseEnv(env)
 	if unread != nil {
 		return "", nil, refuseShare("password", "the password goes to .env, which cannot be read: %v", unread)
 	}
 	value := smbPassword(password)
-	if name := variableOf(written); name != "" && mentions(doc, name) == 1 {
+	var file map[string]any
+	_ = doc.Decode(&file)
+	if name := variableOf(written); name != "" && mentions(doc, name) == 1 && len(envFileReaders(file)) == 0 {
 		return "", setVariable(env, name, value), nil
 	}
 	base := strings.ToUpper(notInVariable.ReplaceAllString(volume, "_")) + "_PASSWORD"

@@ -1,7 +1,6 @@
 package stacks
 
 import (
-	"net/netip"
 	"regexp"
 	"strings"
 
@@ -20,8 +19,8 @@ type ShareAddress struct {
 // ShareIn returns the share a volume of Docker is, whoever made it; nil for
 // another volume.
 func ShareIn(v docker.Volume) *ShareAddress {
-	kind := ShareOf(v.Options)
-	if v.Driver != "local" || kind == "" {
+	kind := shareOfDriver(v.Driver, v.Options)
+	if kind == "" {
 		return nil
 	}
 	s := &ShareAddress{Kind: kind}
@@ -45,7 +44,7 @@ func nfsAddress(options map[string]string) string {
 	if !ok || !isServer(s.Server) {
 		return ""
 	}
-	if ip, err := netip.ParseAddr(s.Server); err == nil && ip.Is6() {
+	if isIPv6(s.Server) {
 		s.Server = "[" + s.Server + "]"
 	}
 	return s.Server + ":" + s.Folder

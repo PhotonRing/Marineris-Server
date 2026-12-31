@@ -56,8 +56,9 @@ func (m *Manager) Followers(ctx context.Context, def stacks.Definition) (*Follow
 // Recreate gives new containers to the followers of the services replaced since,
 // and returns those that have one: with the image they ran, unless the file names
 // another by now, and not started if they were stopped. One that fails does not
-// stop the others; the error names it.
-func (f *Followers) Recreate(ctx context.Context) (recreated []string, err error) {
+// stop the others; the error names it. partly: the deployment failed on the way; a
+// service that it left without a container has none to follow, and its followers stay.
+func (f *Followers) Recreate(ctx context.Context, partly bool) (recreated []string, err error) {
 	if f == nil || len(f.op.Services) == 0 {
 		return nil, nil
 	}
@@ -67,6 +68,9 @@ func (f *Followers) Recreate(ctx context.Context) (recreated []string, err error
 	}
 	var replaced []string
 	for _, i := range f.op.images {
+		if partly && len(containersOf(now, f.op.Stack, i.Service)) == 0 {
+			continue
+		}
 		if slices.ContainsFunc(containersOf(f.containers, f.op.Stack, i.Service), func(c docker.Container) bool {
 			return !slices.ContainsFunc(now, func(o docker.Container) bool { return o.ID == c.ID })
 		}) {

@@ -10,7 +10,7 @@ export const takenBy = (said) => Object.fromEntries(Object.entries({ 'suid nosui
 export function checkServer(server) {
   if (!server) return 'the name or address of the server is required';
   if (server.includes(',')) return 'the server cannot contain a comma';
-  if (/^[a-z0-9]([\w.-]*[a-z0-9])?$/i.test(server) || (server !== bare(server) && /^[\w.:-]*$/.test(bare(server))) || isIPv6(server)) return '';
+  if (/^[a-z0-9]([\w.-]*[a-z0-9])?$/i.test(server) || (server !== bare(server) && !server.includes('/') && /^[\w.:-]*$/.test(bare(server))) || isIPv6(server)) return '';
   return `"${server}" is not the name or address of a server (nas.example.com, 192.168.1.10): the folder has its own field`;
 }
 

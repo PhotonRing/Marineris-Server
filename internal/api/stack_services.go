@@ -87,6 +87,9 @@ type stackSummary struct {
 	Volumes []string `json:"volumes"`
 	// Shares are those of the volumes that are Network shares.
 	Shares []stacks.ShareView `json:"shares"`
+	// EnvFileReaders are the services that receive the whole of .env, the passwords of
+	// the shares included.
+	EnvFileReaders []string `json:"env_file_readers"`
 	// VolumeChanges are the volumes that Docker has otherwise than the file says.
 	VolumeChanges []volumeChange `json:"volume_changes"`
 	BindRoots     []string       `json:"bind_roots"`
@@ -117,7 +120,7 @@ type stackSummary struct {
 // labelled io.marineris.main, else the first one published by a route, else
 // the first one of the file.
 func (s *Server) stackServices(ctx context.Context, st *store.Stack, containers []docker.Container) (stackSummary, error) {
-	sum := stackSummary{Services: []serviceView{}, Shares: []stacks.ShareView{}, Volumes: stacks.TopVolumes([]byte(st.Compose)), BindRoots: []string{},
+	sum := stackSummary{Services: []serviceView{}, Shares: []stacks.ShareView{}, Volumes: stacks.TopVolumes([]byte(st.Compose)), EnvFileReaders: stacks.EnvFileReaders([]byte(st.Compose)), BindRoots: []string{},
 		PendingChanges: st.PendingChanges(hasContainers(containers, st.Name))}
 	if s.Stacks != nil {
 		sum.BindRoots = s.Stacks.BindRoots()
@@ -418,6 +421,14 @@ type deployment struct {
 	confirmed *stacks.ShareChanges
 }
 
+// audited is what the audit log calls a deployment.
+func (d deployment) audited() (action, target string) {
+	if d.service != "" {
+		return "stack.recreate", d.st.Name + "/" + d.service
+	}
+	return "stack.deploy", d.st.Name
+}
+
 // deploy does a deployment, then recreates the services that share a namespace
 // of one it replaced (updates.Followers).
 func (s *Server) deploy(r *http.Request, rc *reqCtx, d deployment) error {
@@ -436,10 +447,7 @@ func (s *Server) deploy(r *http.Request, rc *reqCtx, d deployment) error {
 			return err
 		}
 	}
-	action, target := "stack.deploy", st.Name
-	if d.service != "" {
-		action, target = "stack.recreate", st.Name+"/"+d.service
-	}
+	action, target := d.audited()
 	downloaded := s.downloading(ctx, st)
 	var with []string // recreated because they use the same shares
 	switch {
@@ -451,16 +459,16 @@ func (s *Server) deploy(r *http.Request, rc *reqCtx, d deployment) error {
 		err = s.Stacks.Recreate(ctx, st.Name, def.Compose, def.Env, def.Accepted, []string{d.service})
 	}
 	var followed []string
-	var left error // of the followers: what was asked is done
-	if err == nil {
-		followed, left = followers.Recreate(ctx)
+	var left error                            // of the followers: what was asked is done
+	if err == nil || len(shares.Shares) > 0 { // some may have new containers though one failed
+		followed, left = followers.Recreate(ctx, err != nil)
 	}
 	downloaded(ctx)
 	if err != nil || !d.renamed {
 		s.audit(r, rc, action, target, err == nil && left == nil, recreatedToo(slices.Concat(with, followed), errors.Join(err, left)))
 	}
 	if err != nil {
-		return dockerErr(err)
+		return dockerErr(errors.Join(err, left))
 	}
 	var services []string // every one
 	recreated := append([]string{d.service}, with...)

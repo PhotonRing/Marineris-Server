@@ -68,7 +68,7 @@ type shareWork struct {
 	ShareChanges
 	volumes []string // their names in Docker
 	// users are the services that have a container with one of the shares, and
-	// containers all those of these services.
+	// containers all those of these services that a deployment replaces.
 	users      []string
 	containers []container.Summary
 }
@@ -105,8 +105,10 @@ func (m *Manager) shareWork(ctx context.Context, name string, composeYAML, env [
 		return work, err
 	}
 	own := slices.DeleteFunc(res.Items, func(c container.Summary) bool { return c.Labels[api.ProjectLabel] != name || docker.IsHolder(c) })
+	// Those of "docker compose run" are nobody's to replace.
+	replaced := slices.DeleteFunc(slices.Clone(own), func(c container.Summary) bool { return !isReplaced(c) })
 	if service != "" {
-		changed = sharesWith(project, own, changed, service)
+		changed = sharesWith(project, replaced, changed, service)
 	}
 	if len(changed) == 0 {
 		return work, nil
@@ -122,7 +124,7 @@ func (m *Manager) shareWork(ctx context.Context, name string, composeYAML, env [
 		return shareWork{}, err
 	}
 	present := map[string]bool{}
-	for _, c := range own {
+	for _, c := range replaced {
 		of := c.Labels[api.ServiceLabel]
 		present[of] = true
 		if !slices.Contains(work.users, of) && slices.ContainsFunc(work.volumes, func(v string) bool { return mounts(c, v) }) {
@@ -130,7 +132,7 @@ func (m *Manager) shareWork(ctx context.Context, name string, composeYAML, env [
 		}
 	}
 	slices.Sort(work.users)
-	for _, c := range own {
+	for _, c := range replaced {
 		if slices.Contains(work.users, c.Labels[api.ServiceLabel]) {
 			work.containers = append(work.containers, c)
 		}
@@ -139,7 +141,14 @@ func (m *Manager) shareWork(ctx context.Context, name string, composeYAML, env [
 	if service != "" && !slices.Contains(stops, service) {
 		stops = append(stops, service)
 	}
-	for _, s := range WithFollowers(m.Images(ctx, name, composeYAML, env), stops) {
+	concerned := WithFollowers(m.Images(ctx, name, composeYAML, env), stops)
+	for _, c := range own {
+		if of := c.Labels[api.ServiceLabel]; !isReplaced(c) && isUp(c) && slices.Contains(concerned, of) {
+			return shareWork{}, &ShareHeldError{Share: changed[0].Key,
+				Why: fmt.Sprintf("the container %q runs a command of the service %q: wait until it ends, or stop it", nameOf(c), of)}
+		}
+	}
+	for _, s := range concerned {
 		if present[s] {
 			work.Services = append(work.Services, s)
 		}
@@ -163,6 +172,20 @@ func changedShares(project *types.Project, declared []DeclaredVolume) []Declared
 		}
 	}
 	return out
+}
+
+// isReplaced tells the containers that a deployment replaces (containersOf) from
+// those of one-off commands and hooks.
+func isReplaced(c container.Summary) bool {
+	return c.Labels[api.ConfigHashLabel] != "" && c.Labels[api.OneoffLabel] == "False"
+}
+
+func isUp(c container.Summary) bool {
+	return c.State != container.StateCreated && c.State != container.StateExited && c.State != container.StateDead
+}
+
+func nameOf(c container.Summary) string {
+	return strings.TrimPrefix(strings.Join(c.Names, ", "), "/")
 }
 
 func mounts(c container.Summary, volume string) bool {
@@ -229,8 +252,8 @@ func (m *Manager) shareHeld(ctx context.Context, project *types.Project, own []c
 			if !mounts(c, v.Name) {
 				continue
 			}
-			who := strings.TrimPrefix(strings.Join(c.Names, ", "), "/")
-			if c.Labels[api.ConfigHashLabel] == "" || c.Labels[api.OneoffLabel] != "False" {
+			who := nameOf(c)
+			if !isReplaced(c) {
 				return &ShareHeldError{Share: v.Key, Why: fmt.Sprintf("the container %q uses it, which no deployment replaces", who)}
 			}
 			if _, found := project.Services[c.Labels[api.ServiceLabel]]; !found && service != "" {

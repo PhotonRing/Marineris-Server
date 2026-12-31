@@ -25,8 +25,16 @@ function optionsOf(o) {
         option += `,,${options[i + 1]}`;
         i += 2;
       }
-      const next = options[i];
-      if (next && !isFlag(next) && !isSMBOption(next) && !(next.includes('=') && isPassword(nameOf(next)))) return null;
+      // The flags of Docker that follow are options, unless the password goes on after them.
+      let j = i;
+      const skipFlags = () => { while (j < options.length && isFlag(options[j])) j++; };
+      skipFlags();
+      const next = options[j];
+      if (next === '') {
+        j++;
+        skipFlags();
+        if (j < options.length) return null;
+      } else if (next && !isSMBOption(next) && !(next.includes('=') && isPassword(nameOf(next)))) return null;
     }
     out.push(option);
   }

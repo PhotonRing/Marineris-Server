@@ -4,6 +4,9 @@ package integration
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -91,6 +94,24 @@ volumes:
 	if id(app) != apps || id(other) != others {
 		t.Fatal("asking replaced a container")
 	}
+	// A command of the app started by hand, from a file without the share: nothing is
+	// applied while it runs, and it stays, with its volume, once it ended.
+	const oneOff = "it-changed-command"
+	file := filepath.Join(t.TempDir(), "compose.yaml")
+	if err := os.WriteFile(file, []byte("services: {app: {image: 'caddy:2.11-alpine', volumes: ['/cache']}}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	docker(t, "compose", "-p", stack, "-f", file, "run", "-d", "--no-deps", "--name", oneOff, "app", "sleep", "600")
+	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", "-v", oneOff).Run() })
+	docker(t, "exec", oneOff, "sh", "-c", "echo command > /cache/file")
+	command, commandCache := id(oneOff), cache(oneOff)
+	if code, _, raw := a.do("POST", "/api/stacks/"+stack+"/services/app/recreate", nil); code != 409 || !strings.Contains(string(raw), "share_in_use") || !strings.Contains(string(raw), oneOff) {
+		t.Errorf("beside a command that runs: HTTP %d: %s", code, raw)
+	}
+	if id(app) != apps || id(oneOff) != command {
+		t.Error("the refusal replaced a container")
+	}
+	docker(t, "stop", "-t", "1", oneOff)
 	if code, raw := asked("/services/app/recreate", true, "app", "other"); code != 200 {
 		t.Fatalf("recreating the app: HTTP %d: %s", code, raw)
 	}
@@ -105,6 +126,14 @@ volumes:
 	if cache(app)+cache(other) != caches {
 		t.Error("the volumes without a name are not those of before")
 	}
+	if id(oneOff) != command || cache(oneOff) != commandCache {
+		t.Error("the container of the command is not the one of before")
+	}
+	docker(t, "start", oneOff)
+	if got := strings.TrimSpace(docker(t, "exec", oneOff, "cat", "/cache/file")); got != "command" {
+		t.Errorf("the volume of the command has %q", got)
+	}
+	docker(t, "rm", "-f", "-v", oneOff)
 	if left := docker(t, "ps", "-a", "--format", "{{.Names}}", "--filter", "label=com.docker.compose.project="+stack); len(strings.Fields(left)) != 3 {
 		t.Errorf("containers: %s", left)
 	}

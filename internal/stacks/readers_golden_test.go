@@ -46,6 +46,7 @@ var (
 		{"nfsvers=4", "10.0.0.2:/f"}, {"addr=n", "/f"}, {"addr=n", ":f"}, {"addr=n,vers=2", ":/f"}, {"addr=n,vers=4,nfsvers=3", ":/f"}, {"addr=n,vers=4,minorversion=1", ":/f"},
 		{"addr=n,ro,rw", ":/f"}, {"addr=n,addr=m", ":/f"}, {"addr=n, soft", ":/f"}, {"addr=n,dev", ":/f"}, {"addr=n,${MORE}", ":/f"}, {"addr=n,timeo=${T:-5,ro}", ":/f"},
 		{"addr=${NAS:-a,ro}", ":/f"}, {"addr=n,password=hunter22", ":/f"}, {"addr=n,rslave", ":/f"}, {"addr=n", ":/a,b"}, {"addr=n,vers=", ":/f"}, {"addr=n,bind", ":/f"},
+		{"addr=${NAS:-a/b}", ":/f"},
 	}
 	readSMBOptions = [][2]string{
 		{"username=media,password=${FILMS_PASSWORD},uid=1000,gid=100,ro,nosuid,nodev", "//nas/films"}, {"username=u,password=hunter22", "//nas/films/series"},
@@ -54,6 +55,8 @@ var (
 		{"addr=fd00::2,username=u", "//[fd00::2]/films"}, {"username=u", "nas/films"}, {"username=u", "//nas"}, {"username=u", "//nas:445/x"}, {"username=u", "//nas/100%"},
 		{"username=u,user=v", "//nas/films"}, {"username=u,password=a,tail", "//nas/films"}, {"username=u,uid=media", "//nas/films"}, {"username=u,suid", "//nas/films"},
 		{"username=u,password2=x", "//nas/films"}, {"username=u,credentials=/etc/x", "//nas/films"}, {"username=", "//nas/films"}, {"unc=//other/films", "//nas/films"},
+		{"username=u,password=p,rw", "//nas/films"}, {"username=u,password=a,,b,nosuid,nodev,uid=1", "//nas/films"}, {"username=u,password=a,ro,b", "//nas/films"},
+		{"username=u,password=a,,ro,uid=1", "//nas/films"}, {"username=u,password=a,,ro", "//nas/films"},
 	}
 )
 
