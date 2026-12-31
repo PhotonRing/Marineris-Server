@@ -4,7 +4,9 @@ package integration
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +35,37 @@ func needsShareClient(t *testing.T, kind string) {
 		t.Skipf("NOT TESTED: the kernel of this computer has no %s client (module %s): %s", kind, kind, out)
 	}
 	t.Logf("the kernel has a %s client: %s", kind, out)
+}
+
+// sharesLeft names what the parts about Network shares could leave: a share that is
+// mounted, its volume, its server.
+func sharesLeft(t *testing.T) []string {
+	t.Helper()
+	var left []string
+	mounts, err := os.ReadFile("/proc/mounts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(mounts)) {
+		if f := strings.Fields(line); len(f) > 2 && slices.Contains([]string{"nfs", "nfs4", "cifs"}, f[2]) {
+			left = append(left, fmt.Sprintf("the mounted share %q", f[1]))
+		}
+	}
+	if volumes := strings.Fields(docker(t, "volume", "ls", "-q")); len(volumes) > 0 {
+		// One that went meanwhile is an error, and no part left it.
+		out, _ := exec.Command("docker", append([]string{"volume", "inspect", "-f", "{{.Name}} {{.Options.type}}"}, volumes...)...).Output()
+		for line := range strings.Lines(string(out)) {
+			if name, kind, _ := strings.Cut(strings.TrimSpace(line), " "); slices.Contains([]string{"nfs", "nfs4", "cifs"}, kind) {
+				left = append(left, fmt.Sprintf("the volume of a share %q", name))
+			}
+		}
+	}
+	for _, name := range strings.Fields(docker(t, "ps", "-a", "--format", "{{.Names}}")) {
+		if name == "it-nfs-server" || name == "it-smb-server" {
+			left = append(left, fmt.Sprintf("the server %q", name))
+		}
+	}
+	return left
 }
 
 // shareServer is a container that serves folders to the whole computer.
