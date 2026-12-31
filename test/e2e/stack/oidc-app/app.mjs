@@ -140,7 +140,7 @@ http.createServer(async (req, res) => {
     }
   } catch (err) {
     // On one line: the error may hold what the request or the portal sent.
-    console.error(err.stack.replace(/\r|\n/g, ' '));
+    console.error(JSON.stringify(err.stack));
     res.writeHead(500, { 'Content-Type': 'text/plain' }).end(`error: ${err.message}`);
   }
 }).listen(3000, () => console.log('listening'));
