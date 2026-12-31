@@ -14,6 +14,7 @@ import { overrides } from './override.js';
 import { parseYaml } from './yaml.js';
 import { parseServices, editService, topVolumes } from './compose.js';
 import { editShares, sharesOf } from './shares.js';
+import { shareError } from './shareerrors.js';
 import { listed, missingVolumes, renameVolumes, volumeChanges } from './volumechanges.js';
 import { stackVolumes } from './volumes.js';
 import { checkStack, imagesOf, isReadable, lockedVolumes, volumesOf } from './policy.js';
@@ -808,12 +809,17 @@ const unreadable = (c) => {
 };
 const logs = logsOf(db, unreadable);
 
+// A Network share that Docker cannot mount: told after a while, as on the server.
+class NotMounted extends Error {}
+
 // Creates or refreshes the containers of a stack's services (deploy), from newly
 // downloaded images with pull. applied: no change of the file is left to apply
 // afterwards. replaced: their logs already say so.
 function converge(s, only, { applied = true, pull = false, replaced = false } = {}) {
   const defs = parseServices(s.compose);
   db.volumes.push(...missingVolumes(db.volumes, s.name, volumesOf(s), iso()));
+  const refused = shareError(db.volumes, s, only);
+  if (refused && !replaced) throw new NotMounted(refused);
   db.containers = db.containers.filter((c) => c.stack !== s.name || defs.some((d) => d.name === c.service));
   for (const d of defs) {
     if (only && !only.includes(d.name)) continue;
@@ -1678,7 +1684,14 @@ export async function handle(method, url, body) {
     const open = path === '/api/meta' || path === '/api/visitors/hub' || path.startsWith('/api/branding/') && method === 'GET' || path === '/api/health' || path.startsWith('/api/auth/login') || path === '/api/auth/passkey/begin';
     if (!open && !db.session) return unauthenticated();
     for (const c of db.containers) if (c.state === 'restarting') c.status = logs.statusOf(c);
-    const answer = crossesUpdate(method, r.pattern, params) || r.fn(params, body || {}, new URLSearchParams(qs));
+    let answer;
+    try {
+      answer = crossesUpdate(method, r.pattern, params) || r.fn(params, body || {}, new URLSearchParams(qs));
+    } catch (err) {
+      if (!(err instanceof NotMounted)) throw err;
+      await later(4000);
+      answer = fail(502, 'docker', err.message);
+    }
     history.observe();
     alerts.observe();
     return answer;

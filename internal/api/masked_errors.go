@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/photonring/marineris-server/internal/docker"
 	"github.com/photonring/marineris-server/internal/stacks"
 )
 
@@ -29,16 +30,17 @@ func maskVolumes(ctx context.Context, d DockerAPI, err error, others []map[strin
 		return nil
 	}
 	known := others
+	var volumes []docker.Volume
 	if d != nil {
 		// What failed may have used all the time there was.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		volumes, _ := d.Volumes(ctx) // without an answer, what is known otherwise
+		volumes, _ = d.Volumes(ctx) // without an answer, what is known otherwise
 		for _, v := range volumes {
 			known = append(known, v.Options)
 		}
 	}
-	return stacks.MaskError(stacks.ExplainMount(err), known...)
+	return stacks.MaskError(stacks.ExplainMount(err, volumes...), known...)
 }
 
 func (d maskedDocker) mask(ctx context.Context, err error) error {

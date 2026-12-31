@@ -10,5 +10,5 @@ RUN apt-get update \
 COPY ganesha.conf /etc/ganesha/ganesha.conf
 COPY start.sh /usr/local/bin/start.sh
 EXPOSE 111 2049
-VOLUME /films
+VOLUME /films /squashed
 CMD ["sh", "/usr/local/bin/start.sh"]

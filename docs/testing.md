@@ -194,6 +194,12 @@ One line per behaviour: a new test adds its own line, next to its subject.
   an app that is not root reads and writes with the UID and GID asked for, and cannot write in
   a read-only share. Passwords with spaces, quotes, `$`, `#`, `\` and commas reach the server
   as typed; one that Docker would cut is refused. A wrong one is in no error, nor in the audit log.
+- Network shares that cannot be mounted (connection refused, no answer, unknown name, unknown
+  folder, account refused), deployed, started, restarted and recreated: each error names the
+  share and the reason, with Docker's text below. An empty NFS share that refuses the files of
+  the image: the error points to `nocopy`, and the app starts with it. An NFS machine that does
+  not answer holds Docker for three minutes: it is not in the suite, its error was recorded on
+  2026-12-31 (Docker 29.10.2) and is repeated in `internal/stacks/share_errors_test.go`.
 - Services that share the network or the processes of another, when that one alone is
   recreated, changed by "Apply changes", restarted, or stopped then started: they reach
   it again, keep their image and their volume without a name, and one that was stopped

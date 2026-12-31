@@ -380,7 +380,7 @@ func newHTTPServer(addr string, h http.Handler) *http.Server {
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
-		WriteTimeout:      15 * time.Minute, // stack deployments pull images
+		WriteTimeout:      15 * time.Minute, // stack deployments pull images, and wait for Network shares
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    64 << 10,
 	}
