@@ -343,6 +343,12 @@ func (s *Server) ResumeUpdates(ctx context.Context) error {
 
 // New creates the API server.
 func New(d Deps) *Server {
+	if d.Stacks != nil {
+		d.Stacks = maskedStacks{d.Stacks, d.Docker}
+	}
+	if d.Docker != nil {
+		d.Docker = maskedDocker{d.Docker}
+	}
 	s := &Server{Deps: d, mfa: map[string]*mfaPending{}, totpEnrol: map[int64]*totpPending{}, tickets: map[string]*portalTicket{},
 		linkTOTP: map[int64]*totpPending{}, linkPasskey: map[int64]*linkPasskeyPending{}, linkWait: 45 * time.Second, eventsPause: time.Second, liveTurn: time.Minute, liveStart: 30 * time.Second, downloadWait: 15 * time.Minute, sendingGrace: 5 * time.Second}
 	if s.CrowdSec == nil {

@@ -2783,6 +2783,116 @@
   ]
  },
  {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: cifs, device: //nas/films, o: 'username=u,password=hunter2,uid=1000,move'}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: //nas/films, o: \"username=u,password=********,uid=1000,move\", type: cifs}",
+    "message": "volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: cifs, device: //nas/films, o: 'move, PASS =hunter2 ,username=u'}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: //nas/films, o: \"move, PASS =********,username=u\", type: cifs}",
+    "message": "volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: cifs, device: //nas/films, o: 'pass=a=b,password2=hunter2,vers=3.0,remount'}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: //nas/films, o: \"pass=********,password2=********,vers=3.0,remount\", type: cifs}",
+    "message": "volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: cifs, device: //nas/films, o: 'password=hun,,ter2,uid=1000,move'}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: //nas/films, o: \"password=********,uid=1000,move\", type: cifs}",
+    "message": "volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: cifs, device: //nas/films, o: 'password=hun,ter2,t=r,noperm,move'}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: //nas/films, o: \"password=********,noperm,move\", type: cifs}",
+    "message": "volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: cifs, device: //nas/films, o: 'password=x,,rshared,hunter2'}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: //nas/films, o: \"password=********,rshared\", type: cifs}",
+    "message": "what the container mounts there appears on the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: cifs, device: /etc, o: 'password=x,,bind'}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: /etc, o: \"password=********,,bind\", type: cifs}",
+    "message": "bind mount of /etc is never allowed",
+    "level": "refused"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: cifs, device: //nas/films, password: hunter2}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: //nas/films, password: \"********\", type: cifs}",
+    "message": "volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: ext4, device: '/dev/sda1,password=x', o: 'password=hunter2,,errors=continue'}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: \"/dev/sda1,password=x\", o: \"password=********,,errors=continue\", type: ext4}",
+    "message": "volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
+  "compose": "services: {a: {image: x}}\nvolumes: {v: {driver_opts: {type: overlay, device: overlay, o: 'lowerdir=/srv/a\\,password=x:/srv/b'}}}",
+  "findings": [
+   {
+    "setting": "volumes.v.driver_opts",
+    "value": "{device: overlay, o: \"lowerdir=/srv/a\\\\,password=x:/srv/b\", type: overlay}",
+    "message": "volume that can hold a disk or a folder of the host",
+    "level": "unsafe"
+   }
+  ]
+ },
+ {
   "compose": "services: {a: {image: x}}\nvolumes: {v: {external: true, name: marineris_caddy-admin}}",
   "findings": [
    {

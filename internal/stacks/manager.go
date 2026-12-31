@@ -267,7 +267,8 @@ func (m *Manager) parse(ctx context.Context, name string, composeYAML, env []byt
 	project, lerr := loadFromDetails(ctx, cd, name)
 	if lerr != nil {
 		// An invalid document is a finding for the user, not a server error.
-		return nil, []Violation{{Message: lerr.Error(), Level: Refused, Partial: true}}, nil //nolint:nilerr // reported as a violation
+		why := MaskText(lerr.Error(), DeclaredOptions(composeYAML, env)...)
+		return nil, []Violation{{Message: why, Level: Refused, Partial: true}}, nil //nolint:nilerr // reported as a violation
 	}
 	for svcName, s := range project.Services {
 		s.CustomLabels = map[string]string{

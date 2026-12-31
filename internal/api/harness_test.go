@@ -135,6 +135,8 @@ type fakeDocker struct {
 	// networks are those Docker lists; networksErr fails the list.
 	networks    []docker.Network
 	networksErr error
+	// volumes are those Docker lists.
+	volumes []docker.Volume
 	// engine has the images, and the containers made from them.
 	engine *fakeEngine
 	// events is what happens to the containers, as the test says.
@@ -328,8 +330,12 @@ func (f *fakeDocker) Networks(context.Context) ([]docker.Network, error) {
 	}
 	return f.networks, nil
 }
-func (f *fakeDocker) Volumes(context.Context) ([]docker.Volume, error) { return []docker.Volume{}, nil }
-func (f *fakeDocker) RemoveVolume(context.Context, string) error       { return nil }
+func (f *fakeDocker) Volumes(context.Context) ([]docker.Volume, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]docker.Volume{}, f.volumes...), nil
+}
+func (f *fakeDocker) RemoveVolume(context.Context, string) error { return nil }
 
 // fakeStacks records what would reach Docker through Compose, and the folders
 // removed.
@@ -516,6 +522,7 @@ type env struct {
 	autheliaKeys   *fakeAutheliaPasskeys
 	configs        *configmgr.Manager
 	log            *serverLog
+	answers        *answerLog
 	// procDir stands for /proc in the measurements; empty until a test fills it.
 	// Its file "host-net-dev" stands for the host's network counters, and its
 	// folder "host-disks" for the one of the other disks.
@@ -684,7 +691,7 @@ func newEnvWith(t *testing.T, seed func(dbPath string)) *env {
 	})
 	srv.liveTurn = 50 * time.Millisecond                                            // a test that looks at a live log sets its own
 	srv.liveLogs.Limits.Views, srv.liveLogs.Limits.Wait = 1000, 50*time.Millisecond // those of live_logs_limits_test.go set the real ones
-	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, receiver: frc, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out, procDir: procDir, spaces: spaces}
+	e := &env{t: t, srv: srv, store: st, caddy: fc, docker: fd, engine: fd.engine, registry: freg, github: fgh, receiver: frc, stacks: fs, crowdsec: fcs, crowdsecClient: csc, setup: sv, autheliaKeys: fap, configs: cm, log: out, answers: &answerLog{}, procDir: procDir, spaces: spaces}
 	// Runs before the TempDir cleanup (cleanups run last-in, first-out).
 	t.Cleanup(srv.Wait)
 	e.edge = httptest.NewServer(srv.Handler(Edge))
@@ -703,14 +710,16 @@ type client struct {
 	cookie string
 	csrf   string
 	header map[string]string
+	// answers keeps what it is answered, for secrets_test.go.
+	answers *answerLog
 }
 
 func (e *env) localClient() *client {
-	return &client{t: e.t, base: e.local.URL, origin: e.local.URL, header: map[string]string{}}
+	return &client{t: e.t, base: e.local.URL, origin: e.local.URL, header: map[string]string{}, answers: e.answers}
 }
 
 func (e *env) edgeClient() *client {
-	return &client{t: e.t, base: e.edge.URL, origin: "https://" + uiHost, header: map[string]string{}}
+	return &client{t: e.t, base: e.edge.URL, origin: "https://" + uiHost, header: map[string]string{}, answers: e.answers}
 }
 
 type resp struct {
@@ -760,6 +769,7 @@ func (c *client) do(method, path string, body any) resp {
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(res.Body)
+	c.answers.keep(method+" "+path, res.StatusCode, raw)
 	for _, ck := range res.Cookies() {
 		if ck.Name == auth.SessionCookie {
 			if ck.MaxAge < 0 {

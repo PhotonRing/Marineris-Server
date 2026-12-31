@@ -3,6 +3,7 @@ package stacks
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
@@ -25,6 +26,21 @@ type Acceptance struct {
 	Setting
 	By string    `json:"by"`
 	At time.Time `json:"at"`
+}
+
+// ReadAcceptances decodes stored acceptances. Those about the options of a volume
+// are read in the masked form findings have, in which both are compared.
+func ReadAcceptances(b []byte) ([]Acceptance, error) {
+	var out []Acceptance
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	for i, a := range out {
+		if a.Service == "" && strings.HasPrefix(a.Setting.Setting, "volumes.") && strings.HasSuffix(a.Setting.Setting, ".driver_opts") {
+			out[i].Value = maskedValue(a.Value)
+		}
+	}
+	return out, nil
 }
 
 // State says what the policy makes of a stack.

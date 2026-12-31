@@ -26,6 +26,54 @@ const text = (v) => (v === null || v === undefined ? '' : String(v));
 // A map, or a list of key=value, as [key, value] pairs.
 const pairs = (v) => (isMap(v) ? entries(v).map(([k, x]) => [k, text(x)]) : list(v).map((s) => { const [k, ...x] = text(s).split('='); return [k, x.join('=')]; }).sort());
 
+// The passwords of the options of a volume, masked as in internal/stacks/shares.go.
+const MASK = '********';
+const words = (s) => new Set(s.split(/\s+/));
+const PASSWORDS = words('password password2 passwd pass');
+const MOUNT_FLAGS = words('defaults ro rw suid nosuid dev nodev exec noexec sync async dirsync remount mand nomand atime noatime diratime nodiratime bind rbind unbindable runbindable private rprivate shared rshared slave rslave relatime norelatime strictatime nostrictatime move');
+const SMB_SWITCHES = words('user_xattr forceuid forcegid multichannel blocksend autotune lease hard soft perm delete mapposix mapchars dfs posixpaths linux posix unix case ignorecase brl handlecache forcemandatorylock forcemand setuidfromacl idsfromsid setuids dynperm intr strictsync serverino rwpidforward cifsacl acl locallease sign ignore_signature signloosely seal ac fsc mfsymlinks multiuser sloppy sharesock persistenthandles resilienthandles tcpnodelay sparse domainauto rdma modesid modefromsid rootfs compress witness nativesocket unicode nbsessinit guest _netdev auto lazytime');
+const SMB_VALUES = words('user username domain dom workgroup ip addr unc source prefixpath servern netbiosname srcaddr iocharset uid gid cruid backupuid backupgid file_mode dir_mode dirmode port ver vers sec cache snapshot actimeo acregmax acdirmax closetimeo rsize wsize bsize esize rasize min_enc_offload retrans echo_interval handletimeout max_credits max_channels max_cached_dirs reparse symlink symlinkroot upcall_target cred credentials context fscontext defcontext rootcontext');
+const isPassword = (name) => PASSWORDS.has(name.trim().toLowerCase());
+const isFlag = (o) => MOUNT_FLAGS.has(o.trim());
+
+function isSMBOption(option) {
+  const name = option.trim().toLowerCase().split('=')[0];
+  return SMB_SWITCHES.has(name) || SMB_SWITCHES.has(name.replace(/^no/, '')) || (option.includes('=') && SMB_VALUES.has(name));
+}
+
+function maskList(value, smb) {
+  const options = value.split(',');
+  const out = [];
+  for (let i = 0; i < options.length;) {
+    const option = options[i++];
+    const at = option.indexOf('=');
+    if (at < 0 || !isPassword(option.slice(0, at)) || (!smb && i > 1 && options[i - 2].endsWith('\\'))) {
+      out.push(option);
+      continue;
+    }
+    out.push(option.slice(0, at + 1) + MASK);
+    // The rest of an SMB password with commas; the flags of Docker still show.
+    while (smb && i < options.length) {
+      const o = options[i];
+      if (isFlag(o)) out.push(o);
+      else if (o === '') {
+        let next = i + 1;
+        while (next < options.length && isFlag(options[next])) next++;
+        if (next === options.length) break;
+        out.push(...options.slice(i + 1, next));
+        i = next;
+      } else if (isSMBOption(o) || (o.includes('=') && isPassword(o.split('=')[0]))) break;
+      i++;
+    }
+  }
+  return out.join(',');
+}
+
+function maskOptions(options) {
+  const smb = ['cifs', 'smb3'].includes(text(options.type).trim().toLowerCase());
+  return Object.fromEntries(Object.entries(options).map(([k, v]) => [k, isPassword(k) ? MASK : k.trim().toLowerCase() === 'o' ? maskList(text(v), smb) : v]));
+}
+
 // Like canonical in internal/stacks/settings.go.
 function canonical(v, inside = false) {
   if (Array.isArray(v)) return `[${v.map((x) => canonical(x, true)).sort().join(', ')}]`;
@@ -112,7 +160,7 @@ function volumeOptions(v, add, ctx) {
   else if (found && [...text(v.o).split(/[,=:]/), text(v.device)].some((p) => p.startsWith('/') && !within(clean(p), STACKS) && reachesOwnPath(clean(p), ctx))) {
     found = ['refused', 'volume that reaches the files of Marineris itself'];
   }
-  if (found) add(found[0], canonical(v), found[1]);
+  if (found) add(found[0], canonical(maskOptions(v)), found[1]);
 }
 
 // A volume that exists is what Docker says it is, whatever the file says.
