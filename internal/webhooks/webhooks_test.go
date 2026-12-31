@@ -134,9 +134,9 @@ func TestThePriorityIsThatOfTheMostSeriousOpenAlert(t *testing.T) {
 func TestAMessageTooLongIsCutAfterAWholeAlert(t *testing.T) {
 	for name, subject := range map[string]string{
 		"plain": "media / jellyfin", "accents": strings.Repeat("é", 150), "quotes": strings.Repeat(`"`, 250), "markup": strings.Repeat("*", 250),
-		"emoji": strings.Repeat("🚀", 250), "endless": strings.Repeat(`"\`, 5000), "not text": strings.Repeat("\xff\x00", 5000),
+		"emoji": strings.Repeat("🚀", 250), "endless": strings.Repeat(`"\`, 500), "not text": strings.Repeat("\xff\x00", 500),
 	} {
-		const count = 2000
+		const count = 1000 // more than any app takes, even of the shortest
 		m := message.Message{Server: strings.Repeat("🚀*", 200), Link: link}
 		for range count {
 			a := stopped

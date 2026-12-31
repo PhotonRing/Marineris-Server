@@ -12,6 +12,7 @@ make test                          # unit and security tests (race detector)
 make lint                          # golangci-lint (incl. gosec)
 scripts/check.sh                   # the checks to run before a push, side by side
 scripts/check.sh --browser         # the same, with the browser tests of the UI and of the demo (Playwright)
+node scripts/repeat-changed-tests.mjs  # the tests you changed, many times, on 4 processors
 make integration                   # full stack with a test ACME CA
 test/integration/run.sh --keep <part>  # some parts, on a stack that stays (--down removes it)
 ```
