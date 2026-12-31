@@ -92,7 +92,7 @@ func (m *Mount) readMemory(options *yaml.Node) bool {
 	understood := true
 	for i := 0; i+1 < len(options.Content); i += 2 {
 		v := resolve(options.Content[i+1])
-		ok := v.Kind == yaml.ScalarNode
+		var ok bool // not for another option
 		switch options.Content[i].Value {
 		case "size":
 			var size int64
@@ -102,8 +102,6 @@ func (m *Mount) readMemory(options *yaml.Node) bool {
 			var mode int64
 			mode, ok = longMode(v)
 			m.Mode = modeText(mode) // and 0 as no mode
-		default:
-			ok = false
 		}
 		understood = understood && ok
 	}
