@@ -1,11 +1,12 @@
 <script>
   import { onMount, untrack } from 'svelte';
   import { app, loadMeta, loadHomeMeta, loadSession, loadTheme, loadVisitorsHub, logout, applyBrand, applyTheme, refreshSession } from './lib/state.svelte.js';
-  import { onChanged, onSignedOut, onSlow, onStepUp, onUnauthenticated } from './lib/api.js';
+  import { onChanged, onShareChanges, onSignedOut, onSlow, onStepUp, onUnauthenticated } from './lib/api.js';
   import { path, link, navigate } from './lib/router.js';
   import { readStackAddress, stackAddress } from './lib/stackaddress.js';
   import AlertBell from './components/AlertBell.svelte';
   import SuspendedBanner from './components/SuspendedBanner.svelte';
+  import ShareChanges from './components/ShareChanges.svelte';
   import StepUp from './components/StepUp.svelte';
   import Brand from './components/Brand.svelte';
   import BrandLogo from './components/BrandLogo.svelte';
@@ -124,6 +125,7 @@
 
   onMount(async () => {
     onStepUp(() => new Promise((resolve) => (app.stepUp = resolve)));
+    onShareChanges((changes, again) => new Promise((resolve) => (app.shareChanges = { ...changes, again, resolve })));
     onUnauthenticated(() => (app.session = null));
     onSignedOut(toPortal);
     onChanged(refreshSession);
@@ -252,6 +254,7 @@
 {/if}
 
 <StepUp />
+<ShareChanges />
 
 <div class="toasts" aria-live="polite">
   {#if app.slow}

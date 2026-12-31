@@ -51,9 +51,10 @@ for (const width of [1280, 390]) {
       await expect(page.getByText('volumes data, films: changes not applied')).toBeVisible();
       await expect(changes(page)).toHaveText([`Volume data: ${kept} To use the Network share, declare it under another volume name.`, new RegExp(`^Volume films: ${waits}`)]);
       await shot(page, `volume-changes-file-${theme}`);
-      // Applying the file changes neither.
+      // Neither is changed without a question (share-changes.spec.js).
       await page.getByRole('button', { name: 'Apply changes' }).click();
-      await expect(page.getByText('media: changes applied')).toBeVisible();
+      await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.getByText('Nothing was stopped')).toBeVisible();
       await openMounts(page);
       await expect(mount(page, 1)).toContainText(kept);
       await expect(mount(page, 2)).toContainText(waits);

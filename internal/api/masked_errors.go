@@ -100,3 +100,21 @@ func (s maskedStacks) Stop(ctx context.Context, name string) error {
 func (s maskedStacks) Move(ctx context.Context, from, to string) error {
 	return s.mask(ctx, s.StacksAPI.Move(ctx, from, to), nil, nil)
 }
+
+func (s maskedStacks) ShareChanges(ctx context.Context, name string, composeYAML, env []byte, service string) (stacks.ShareChanges, error) {
+	c, err := s.StacksAPI.ShareChanges(ctx, name, composeYAML, env, service)
+	return c, s.mask(ctx, err, composeYAML, env)
+}
+
+func (s maskedStacks) RecreateShares(ctx context.Context, d stacks.Definition, service string, confirmed stacks.ShareChanges) (stacks.RecreatedShares, error) {
+	// Afterwards, Docker no longer has the options of the shares it deletes.
+	before := stacks.DeclaredOptions(d.Compose, d.Env)
+	if s.docker != nil {
+		volumes, _ := s.docker.Volumes(ctx)
+		for _, v := range volumes {
+			before = append(before, v.Options)
+		}
+	}
+	done, err := s.StacksAPI.RecreateShares(ctx, d, service, confirmed)
+	return done, maskVolumes(ctx, s.docker, err, before)
+}

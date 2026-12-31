@@ -10,8 +10,8 @@ import (
 )
 
 // Docker's errors about the Network shares, recorded from Docker 29.10.2 with real
-// servers (NFS-Ganesha, Samba; Linux 7.3) on 2026-12-31. The end of the text is the
-// error of Linux, and means something else for NFS, for SMB and for a disk: what it
+// servers (NFS-Ganesha, Samba; Linux 7.3) on 2026-12-31. The end of the text
+// (of its line, when several things failed) is the error of Linux, and means something else for NFS, for SMB and for a disk: what it
 // is about is decided by the volume that Docker has, never by the text.
 
 var (
@@ -21,8 +21,8 @@ var (
 	noSuchName = regexp.MustCompile(`^error resolving passed in network volume address: lookup (\S+).*: no such host$`)
 	// notPrepared: the share is mounted, and Docker could not copy the files of the
 	// image to it, which it does when a volume is empty.
-	notPrepared = regexp.MustCompile(`failed to chmod on /.*?/volumes/([a-zA-Z0-9][a-zA-Z0-9_.-]*)/_data: chmod /.*: (?:operation not permitted|read-only file system)$`)
-	notRead     = regexp.MustCompile(`(?:^|: )open /.*?/volumes/([a-zA-Z0-9][a-zA-Z0-9_.-]*)/_data: permission denied$`)
+	notPrepared = regexp.MustCompile(`(?m)failed to chmod on /.*?/volumes/([a-zA-Z0-9][a-zA-Z0-9_.-]*)/_data: chmod /.*: (?:operation not permitted|read-only file system)$`)
+	notRead     = regexp.MustCompile(`(?m)(?:^|: )open /.*?/volumes/([a-zA-Z0-9][a-zA-Z0-9_.-]*)/_data: permission denied$`)
 )
 
 const (

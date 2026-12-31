@@ -99,3 +99,20 @@ func TestAShareThatDockerCannotMountIsExplained(t *testing.T) {
 		})
 	}
 }
+
+// A changed share that Docker cannot mount either, once it was made again.
+func TestAChangedShareThatFailsIsExplained(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"/api/stacks/blog/deploy", "/api/stacks/blog/services/app/recreate"} {
+		e, admin, f := sharesEnv(t)
+		f.err = errors.New("Error response from daemon: " + strings.ReplaceAll(shareRefused("blog_photos", "no route to host"), "blog_photos", "blog_films"))
+		f.made = []docker.Volume{{Name: "blog_films", Driver: "local", Stack: "blog",
+			Options: map[string]string{"type": "cifs", "o": "username=u,password=part2secret", "device": "//new/films"}}}
+		r := admin.do("POST", path, asksShares(t, admin.do("POST", path, nil)))
+		message, _ := r.Body["error"].(string)
+		if r.Status != http.StatusBadGateway || r.code() != "docker" || !strings.HasPrefix(message, `The Network share "blog_films" (//new/films) cannot be mounted: the machine does not answer.`) || !strings.Contains(message, "\nDocker's answer: ") {
+			t.Errorf("%s: %d %s", path, r.Status, r.Raw)
+		}
+		e.wantNowhere(admin, "part1secret", "part2secret")
+	}
+}

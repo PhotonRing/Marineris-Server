@@ -75,6 +75,18 @@ volumes:
 	a.must("PUT", "/api/stacks/"+stack, compose("first-use", "/etc/caddy:nocopy", squashed))
 	a.must("POST", "/api/stacks/"+stack+"/deploy", nil)
 
+	// The share that works is changed for one that fails, and made again.
+	a.must("PUT", "/api/stacks/"+stack, compose("first-use", "/etc/caddy:nocopy", nfsShare(smb.address, "/squashed", v4)))
+	for _, path := range []string{"/api/stacks/" + stack + "/deploy", service + "recreate"} {
+		code, body, raw := a.do("POST", path, nil)
+		if body["code"] == "share_changed" {
+			code, body, raw = a.do("POST", path, map[string]any{"confirmed_shares": body["details"]})
+		}
+		if message, _ := body["error"].(string); code != 502 || !strings.HasPrefix(message, `The Network share "`+stack+`_first-use" (`+smb.address+`:/squashed) cannot be mounted: the machine answers, but refuses the connection.`) {
+			t.Errorf("a changed share that fails: %s: HTTP %d: %s", path, code, raw)
+		}
+	}
+
 	_, _, audit := a.do("GET", "/api/audit", nil)
 	for _, part := range []string{"Zebra1", "Yak22", "Tail2"} {
 		if strings.Contains(string(audit), part) {

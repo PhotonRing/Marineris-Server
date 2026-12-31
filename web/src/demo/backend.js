@@ -15,7 +15,7 @@ import { parseYaml } from './yaml.js';
 import { parseServices, editService, topVolumes } from './compose.js';
 import { editShares, sharesOf } from './shares.js';
 import { shareError } from './shareerrors.js';
-import { listed, missingVolumes, renameVolumes, volumeChanges } from './volumechanges.js';
+import { listed, missingVolumes, recreateShares, renameVolumes, shareHeld, sharesToApply, volumeChanges } from './volumechanges.js';
 import { stackVolumes } from './volumes.js';
 import { checkStack, imagesOf, isReadable, lockedVolumes, volumesOf } from './policy.js';
 import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from './acceptance.js';
@@ -812,6 +812,28 @@ const logs = logsOf(db, unreadable);
 // A Network share that Docker cannot mount: told after a while, as on the server.
 class NotMounted extends Error {}
 
+// Applies the changed Network shares of a stack before its deployment, or the
+// recreation of a service: { refused } without a confirmation or when something else
+// uses one, { services } those to recreate too (internal/api/stack_share_changes.go).
+function applyShares(s, service, confirmed) {
+  const defs = parseServices(s.compose);
+  const uses = Object.fromEntries(defs.map((d) => [d.name, d.mounts.filter((m) => m.type === 'volume').map((m) => m.source)]));
+  const declared = volumesOf(s);
+  const asked = sharesToApply(volumeChanges(db.volumes, s.name, declared), uses, service);
+  if (!asked.shares.length) return { services: [] };
+  const others = db.stacks.filter((o) => o !== s).map((o) => ({ name: o.name, declared: volumesOf(o), unread: !isReadable(o.compose, o.env) }));
+  const held = shareHeld(db.volumes, s.name, declared, asked.shares, others);
+  if (held) return { refused: fail(409, 'share_in_use', held) };
+  if (s.acceptances.length && !db.session?.rights?.owner) return { refused: fail(403, 'stack_locked', 'a Network share of this stack changed, and the Owner accepted unsafe settings of the stack: only the Owner can apply the change') };
+  const deployed = [...asked.services, ...followersOf(s, asked.services)].filter((name) => db.containers.some((c) => c.stack === s.name && c.service === name));
+  const question = { shares: asked.shares, services: [...new Set(deployed)].sort() };
+  if (JSON.stringify([confirmed?.shares, confirmed?.services]) !== JSON.stringify([question.shares, question.services])) {
+    return { refused: fail(409, 'share_changed', 'a Network share of this stack changed: applying it stops the services that use it for a moment, and has to be confirmed. Nothing was stopped', question) };
+  }
+  for (const volume of recreateShares(db.volumes, s.name, declared, asked.shares, iso())) audit('volume.recreate', volume);
+  return { services: question.services };
+}
+
 // Creates or refreshes the containers of a stack's services (deploy), from newly
 // downloaded images with pull. applied: no change of the file is left to apply
 // afterwards. replaced: their logs already say so.
@@ -1269,12 +1291,16 @@ const routes = [
     audit('stack.rename', from, `renamed to ${to}`);
     return ok({ name: to });
   }],
-  ['POST', '/api/stacks/{name}/{action}', (p) => {
+  ['POST', '/api/stacks/{name}/{action}', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s || !['deploy', 'down', 'restart', 'update', 'start'].includes(p.action)) return notFound();
     if (p.action === 'deploy' || p.action === 'update') {
       const blocked = stackBlocked(stackReview(s).findings);
       if (blocked) return blocked;
+    }
+    if (p.action === 'deploy') {
+      const { refused } = applyShares(s, '', b?.confirmed_shares);
+      if (refused) return refused;
     }
     if (p.action === 'update') return startUpdate(s, parseServices(s.compose).map((d) => d.name), s.name);
     const own = db.containers.filter((c) => c.stack === s.name);
@@ -1326,9 +1352,10 @@ const routes = [
     const pending = pendingChanges(s); // besides this one
     const off = saveStack(s, { compose, env });
     audit('stack.service.update', `${s.name}/${p.service}`);
-    const deployed = !!deploy && !stackBlocked(stackReview(s).findings);
+    const asks = !!deploy && !stackBlocked(stackReview(s).findings) && !!applyShares(s, p.service).refused;
+    const deployed = !!deploy && !asks && !stackBlocked(stackReview(s).findings);
     if (deployed) converge(s, [p.service], { applied: !pending || parseServices(s.compose).length === 1 });
-    return ok({ ...stackDetail(s), ...off, deployed });
+    return ok({ ...stackDetail(s), ...off, deployed, ...(asks ? { shares_changed: true } : {}) });
   }],
   ['POST', '/api/stacks/{name}/automatic-failure/close', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
@@ -1351,14 +1378,16 @@ const routes = [
     }
     return ok({ automatic: b.automatic });
   }],
-  ['POST', '/api/stacks/{name}/services/{service}/{action}', (p) => {
+  ['POST', '/api/stacks/{name}/services/{service}/{action}', (p, b) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s || !parseServices(s.compose).some((d) => d.name === p.service)) return notFound();
     const own = db.containers.filter((c) => c.stack === s.name && c.service === p.service);
     const blocked = ['recreate', 'update', 'return'].includes(p.action) ? stackBlocked(stackReview(s).findings) : undefined;
     if (blocked) return blocked;
     if (p.action === 'update' || p.action === 'return') return startUpdate(s, [p.service], `${s.name}/${p.service}`, p.action === 'return');
-    if (p.action === 'recreate') converge(s, [p.service, ...followersOf(s, [p.service])], { applied: !pendingChanges(s) || parseServices(s.compose).length === 1 });
+    const { refused, services: too = [] } = p.action === 'recreate' ? applyShares(s, p.service, b?.confirmed_shares) : {};
+    if (refused) return refused;
+    if (p.action === 'recreate') converge(s, [p.service, ...too, ...followersOf(s, [p.service])], { applied: !pendingChanges(s) || parseServices(s.compose).length === 1 });
     else if (!['start', 'stop', 'restart'].includes(p.action)) return notFound();
     else if (!own.length) return fail(409, 'not_deployed', 'the service has no container: deploy the stack first');
     for (const c of own) {

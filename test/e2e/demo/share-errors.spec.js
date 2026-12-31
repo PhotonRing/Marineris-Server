@@ -1,7 +1,7 @@
 // A stack whose Network share is on a machine that does not answer (192.0.2.0/24 in the
 // demo): said while it is deployed, then why it failed, for as long as needed.
 import { test, expect } from '@playwright/test';
-import { shot, watch } from './helpers.js';
+import { call, shot, watch } from './helpers.js';
 
 const file = (address) => `services:
   jellyfin:
@@ -74,4 +74,37 @@ test('the list of the stacks and the form of a new one say it too', async ({ pag
   await page.getByRole('row', { name: /cinema/ }).getByRole('button', { name: 'Deploy', exact: true }).click();
   await expect(wait(page)).toBeVisible();
   await expect(wait(page)).toHaveCount(0, { timeout: 10_000 });
+});
+
+test('a changed share: the notice comes after the question, and the error is said', async ({ page }) => {
+  await page.goto('./#/stacks/media');
+  await deploy(page, 'nas');
+  await expect(page.getByText('Stack media deployed')).toBeVisible();
+  await deploy(page, '192.0.2.10');
+  const question = page.getByRole('dialog').filter({ hasText: 'Docker has to make' });
+  await expect(question).toBeVisible();
+  await page.waitForTimeout(1500); // longer than the notice waits
+  await expect(page.getByText(/this can take about three minutes/)).toHaveCount(0);
+  await question.getByRole('button', { name: 'Stop and apply' }).click();
+  await expect(wait(page)).toBeVisible();
+  await expect(failure(page)).toContainText('the machine does not answer', { timeout: 10_000 });
+});
+
+test('a service saved, then not recreated because of its share, can be corrected at once', async ({ page }) => {
+  await page.goto('./#/stacks');
+  await expect(page.getByRole('link', { name: 'media' }).first()).toBeVisible();
+  await call(page, 'PUT', '/api/stacks/media', { name: 'media', compose: file('192.0.2.10'), env: '' });
+  await page.goto('./#/stacks/media');
+  await page.getByRole('navigation', { name: 'Services' }).getByRole('button', { name: /^jellyfin/ }).click();
+  await page.getByRole('tab', { name: 'Mounts' }).click();
+  const readOnly = page.getByLabel('Mount 1 read-only');
+  await readOnly.check();
+  await page.getByRole('button', { name: 'Save & recreate' }).click();
+  await expect(wait(page)).toBeVisible();
+  await expect(failure(page)).toBeVisible({ timeout: 10_000 });
+  await expect(readOnly).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Save & recreate' })).toBeDisabled(); // nothing left to save
+  await readOnly.uncheck();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText(/jellyfin saved/)).toBeVisible();
 });

@@ -81,6 +81,18 @@ func TestAShareThatFailsIsExplained(t *testing.T) {
 	}
 }
 
+// A deployment that makes a share again can fail twice: the errors follow each other.
+func TestAShareIsExplainedAmongOtherErrors(t *testing.T) {
+	for _, text := range []string{nfsRefused("blog_films", "connection refused"), chmodRefused("blog_films", "operation not permitted")} {
+		other := errors.New("the container web could not be stopped")
+		for _, err := range []error{errors.Join(other, errors.New(text)), errors.Join(errors.New(text), other)} {
+			if got := ExplainMount(err, shareVolumes...).Error(); !strings.HasPrefix(got, `The Network share "blog_films"`) || !strings.HasSuffix(got, "\nDocker's answer: "+err.Error()) {
+				t.Errorf("%q is explained by %q", err, got)
+			}
+		}
+	}
+}
+
 // The same words mean something else for another volume, or nothing certain.
 func TestAnErrorThatIsNotOfAShareStaysAsItIs(t *testing.T) {
 	for _, text := range []string{
