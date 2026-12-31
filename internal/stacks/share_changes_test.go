@@ -292,6 +292,47 @@ func TestAShareOfOthersIsNotApplied(t *testing.T) {
 	}
 }
 
+// A container of "docker compose run" is nobody's to replace: a running one makes
+// the change wait, and one that ended stays, with its volumes. Any deployment of
+// the whole stack clears away those that ended, as "up --remove-orphans" does.
+func TestAOneOffContainerIsNeverRemoved(t *testing.T) {
+	unnamed := strings.Repeat("ab", 32)
+	for _, service := range []string{"app", "vpn"} { // vpn follows app
+		for _, running := range []bool{true, false} {
+			for _, asked := range []string{"", "web"} {
+				t.Run(fmt.Sprintf("of %s, running %v, service %s", service, running, asked), func(t *testing.T) {
+					s, _ := deployedShares(t)
+					oneOff := &engineContainer{name: "s-run-1", running: running,
+						labels: map[string]string{api.ProjectLabel: "s", api.ServiceLabel: service, api.OneoffLabel: "True", api.ConfigHashLabel: "h"},
+						mounts: map[string]map[string]any{"/d": {"Type": "volume", "Name": unnamed}}}
+					if !running {
+						oneOff.ended = "exited"
+					}
+					s.e.containers["one-off"] = oneOff
+					s.save("s", sharesFile("new"))
+					ids := s.containers("s")
+					confirmed := ShareChanges{Shares: []string{"films"}, Services: []string{"app", "vpn", "web"}}
+					_, err := s.changes("s", asked)
+					var held *ShareHeldError
+					if errors.As(err, &held) != running || running && !strings.Contains(held.Error(), `the container "s-run-1" runs a command of the service "`+service+`"`) {
+						t.Errorf("asked: %v", err)
+					}
+					_, err = s.apply("s", asked, confirmed)
+					if errors.As(err, &held) != running || !running && err != nil {
+						t.Errorf("applied: %v", err)
+					}
+					if maps.Equal(ids, s.containers("s")) != running || (s.optionsOf("s_films") == "addr=old") != running {
+						t.Error("the change was applied, or was not")
+					}
+					if (running || asked != "") && (s.e.containers["one-off"] != oneOff || oneOff.running != running) {
+						t.Error("the one-off container was touched")
+					}
+				})
+			}
+		}
+	}
+}
+
 // Deploying the whole stack takes away the container of a service that is gone.
 func TestAServiceGoneFromTheFileLetsTheShareGo(t *testing.T) {
 	s, _ := deployedShares(t)
