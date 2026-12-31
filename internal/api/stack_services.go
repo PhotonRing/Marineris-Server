@@ -87,6 +87,9 @@ type stackSummary struct {
 	Volumes []string `json:"volumes"`
 	// Shares are those of the volumes that are Network shares.
 	Shares []stacks.ShareView `json:"shares"`
+	// EnvFileReaders are the services that receive the whole of .env, the passwords of
+	// the shares included.
+	EnvFileReaders []string `json:"env_file_readers"`
 	// VolumeChanges are the volumes that Docker has otherwise than the file says.
 	VolumeChanges []volumeChange `json:"volume_changes"`
 	BindRoots     []string       `json:"bind_roots"`
@@ -117,7 +120,7 @@ type stackSummary struct {
 // labelled io.marineris.main, else the first one published by a route, else
 // the first one of the file.
 func (s *Server) stackServices(ctx context.Context, st *store.Stack, containers []docker.Container) (stackSummary, error) {
-	sum := stackSummary{Services: []serviceView{}, Shares: []stacks.ShareView{}, Volumes: stacks.TopVolumes([]byte(st.Compose)), BindRoots: []string{},
+	sum := stackSummary{Services: []serviceView{}, Shares: []stacks.ShareView{}, Volumes: stacks.TopVolumes([]byte(st.Compose)), EnvFileReaders: stacks.EnvFileReaders([]byte(st.Compose)), BindRoots: []string{},
 		PendingChanges: st.PendingChanges(hasContainers(containers, st.Name))}
 	if s.Stacks != nil {
 		sum.BindRoots = s.Stacks.BindRoots()

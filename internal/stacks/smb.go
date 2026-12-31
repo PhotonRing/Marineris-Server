@@ -255,15 +255,18 @@ func (s Share) writeSMB(opts *yaml.Node, was Share, password string) {
 // --- The password in .env ----------------------------------------------------
 
 // keepPassword puts a password in .env and returns what the file says of it, ""
-// when that does not change: it is already the variable of this share alone.
-// written is what the file has now.
+// when that does not change: it is already the variable of this share alone. One
+// that a service gets with the whole of .env is not: it may use it. written is what
+// the file has now.
 func keepPassword(doc *yaml.Node, env []byte, volume, password, written string) (inFile string, next []byte, err *FieldError) {
 	variables, unread := parseEnv(env)
 	if unread != nil {
 		return "", nil, refuseShare("password", "the password goes to .env, which cannot be read: %v", unread)
 	}
 	value := smbPassword(password)
-	if name := variableOf(written); name != "" && mentions(doc, name) == 1 {
+	var file map[string]any
+	_ = doc.Decode(&file)
+	if name := variableOf(written); name != "" && mentions(doc, name) == 1 && len(envFileReaders(file)) == 0 {
 		return "", setVariable(env, name, value), nil
 	}
 	base := strings.ToUpper(notInVariable.ReplaceAllString(volume, "_")) + "_PASSWORD"

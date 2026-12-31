@@ -181,6 +181,42 @@ func TestAPasswordIsReplacedInDotEnvAlone(t *testing.T) {
 	}
 }
 
+// A service that receives the whole of .env may use any variable of it.
+func TestAVariableThatAServiceReceivesIsLeftToIt(t *testing.T) {
+	t.Parallel()
+	for reader, want := range map[string][]string{
+		"  web: {image: x, env_file: .env}\n":                                                                  {"web"},
+		"  web: {image: x, env_file: [a.env, ./x/../.env]}\n":                                                  {"web"},
+		"  web: {image: x, env_file: [{path: ./.env, required: false}]}\n":                                     {"web"},
+		"  web: {image: x, label_file: .env}\n":                                                                {"web"},
+		"  web: {image: x, pre_start: [{command: [a], env_file: .env}]}\n":                                     {"web"},
+		"  web: {image: x, extends: base}\n  base: {image: x, extends: {service: z}}\n  z: {env_file: .env}\n": {"base", "web", "z"},
+		"  web: &w {image: x, env_file: .env}\n  b: {<<: *w}\n":                                                {"b", "web"},
+		"  web: {image: x, env_file: x/.env}\n":                                                                {},
+		"  web: {image: x, extends: web}\n":                                                                    {},
+		"  web: {image: x, environment: [A]}\n":                                                                {},
+		"  web:\n":                                                                                             {},
+	} {
+		file := strings.Replace(smbCompose("username=u,password=${SMB}", nasFilms), "volumes:\n  films:", reader+"volumes:\n  films:", 1)
+		if got := EnvFileReaders([]byte(file)); !slices.Equal(got, want) || got == nil {
+			t.Errorf("%s: read by %q, want %q", reader, got, want)
+		}
+		s := readWith(t, file, "SMB=old")
+		s.Password = "new"
+		out, env := editedWith(t, file, "SMB=old\n", s)
+		if len(want) == 0 {
+			if out != file || env != "SMB=\"new\"\n" {
+				t.Errorf("%s:\n%s%s", reader, out, env)
+			}
+		} else if !strings.Contains(out, "password=${FILMS_PASSWORD}") || env != "SMB=old\nFILMS_PASSWORD=\"new\"\n" {
+			t.Errorf("%s:\n%s%s", reader, out, env)
+		}
+	}
+	if got := EnvFileReaders([]byte("services: [")); got == nil || len(got) != 0 {
+		t.Errorf("a file that cannot be read: %q", got)
+	}
+}
+
 func TestAPasswordWrittenInTheFileMovesWhenItIsReplaced(t *testing.T) {
 	t.Parallel()
 	for _, written := range []string{"Zebra1", "Zebra1,,Tail2,,", "${SMB:-Zebra1}", "x${SMB}"} {
