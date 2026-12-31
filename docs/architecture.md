@@ -523,3 +523,26 @@ Docker never changes a volume that exists. At each reading of a stack's page, Ma
 compares the driver and options of the volumes its file declares, variables resolved, with
 those Docker reports (`internal/stacks/volume_changes.go`), and the page says which ones
 differ; nothing is stored, and the answer holds no option.
+
+A **Network share** (`internal/stacks/shares.go`, `share_fields.go`, `nfs.go`, `smb.go`) is a
+volume of the Compose file with the driver `local` and the type `nfs` or `cifs`: Docker mounts it
+through the kernel of the server, and there is no other record of it. The form of the Mounts tab
+is read from the file and written back to it. The password of an SMB share goes to the stack's
+`.env`, and everything that quotes options or an error of Docker masks it with the functions of
+that part.
+
+Applying a changed share deletes the volume and makes it again
+(`internal/stacks/share_changes.go`). A deployment, or the recreation of a service, answers
+`409 share_changed` with the shares and the services that stop, and does it when the request
+comes again with the same list. The images are downloaded first; the containers of the services
+that use the share are then removed, their volumes without a name being held as for a rename,
+and the volume is deleted once Docker says again that it is a share. The rules that protect the
+volumes of others at a deletion refuse it with `409 share_in_use`. An Update, the return to a
+Previous image and a rename leave the share as it is.
+
+`GET /api/stacks/{name}/volumes` tells which volumes would go with a stack, by the function that
+deletes them, so that the page can say what is lost and which files stay on another machine.
+Docker's errors about mounts get a sentence before them (`mount_errors.go`, `share_errors.go`),
+from the text recorded from a real Docker and from what the volume is. Docker waits about three
+minutes for an NFS machine that does not answer: Marineris gives a start or a restart 14 minutes,
+and every request 15; Caddy does not cut it.
