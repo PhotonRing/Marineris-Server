@@ -42,6 +42,13 @@ type Mount struct {
 	// Docker volume) when it is not declared in the file yet.
 	External bool `json:"external,omitempty"`
 
+	// Of a folder kept in memory (memory.go): its size in bytes, and its permissions
+	// in octal ("1777"), if given. NoSize: the file gives no size, so Linux allows
+	// half of the server's memory; it is told, never read from an edit.
+	Size   int64  `json:"size,omitempty"`
+	Mode   string `json:"mode,omitempty"`
+	NoSize bool   `json:"no_size,omitempty"`
+
 	// Editable: the fields above say all that the entry does. One that is not can
 	// only be kept or removed; Text is then the entry, on one line.
 	Editable bool   `json:"editable"`
@@ -58,12 +65,13 @@ func (e *FieldError) Error() string { return e.Message }
 func (m Mount) sameAs(o Mount) bool { return m.said() == o.said() }
 
 func (m Mount) said() Mount {
-	m.ID, m.External, m.Editable, m.Text = "", false, false, ""
+	m.ID, m.External, m.Editable, m.Text, m.NoSize = "", false, false, "", false
+	m.Mode = sameMode(m.Mode)
 	return m
 }
 
 func (m Mount) trimmed() Mount {
-	m.Source, m.Target, m.SubFolder = strings.TrimSpace(m.Source), strings.TrimSpace(m.Target), strings.TrimSpace(m.SubFolder)
+	m.Source, m.Target, m.Mode, m.SubFolder = strings.TrimSpace(m.Source), strings.TrimSpace(m.Target), strings.TrimSpace(m.Mode), strings.TrimSpace(m.SubFolder)
 	return m
 }
 
@@ -77,6 +85,8 @@ type mountEntry struct {
 	Mount
 	node *yaml.Node // an alias when the file has one there
 }
+
+func (e *mountEntry) inTmpfs() bool { return strings.HasPrefix(e.ID, "tmpfs/") }
 
 // mountEntries reads the mounts under one key of a service, aliases and merged
 // keys included.
@@ -160,7 +170,12 @@ func readLong(n *yaml.Node) Mount {
 		m.Type = MountOther
 	}
 	laterDisks, subFolder := m.readParts(n)
-	m.Editable = m == m.trimmed() && m.check() == nil
+	if m.Type == MountMemory {
+		understood := m.readMemory(valueOf(n, "tmpfs"))
+		m.Editable = understood && m.understoodMemory()
+	} else {
+		m.Editable = m == m.trimmed() && m.check() == nil
+	}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		v := resolve(n.Content[i+1])
 		switch n.Content[i].Value {
@@ -168,6 +183,8 @@ func readLong(n *yaml.Node) Mount {
 			m.Editable = m.Editable && v.Kind == yaml.ScalarNode
 		case "read_only":
 			m.Editable = m.Editable && v.Kind == yaml.ScalarNode && v.ShortTag() == "!!bool"
+		case "tmpfs": // readMemory told
+			m.Editable = m.Editable && m.Type == MountMemory
 		case "bind":
 			m.Editable = m.Editable && laterDisks
 		case "volume":
@@ -177,15 +194,6 @@ func readLong(n *yaml.Node) Mount {
 		}
 	}
 	return m
-}
-
-// readTmpfs reads an entry of the tmpfs key: "target:options".
-func readTmpfs(n *yaml.Node) Mount {
-	if n.Kind != yaml.ScalarNode {
-		return Mount{Type: MountOther}
-	}
-	target, options, _ := strings.Cut(n.Value, ":")
-	return Mount{Type: MountMemory, Target: target, ReadOnly: slices.Contains(strings.Split(options, ","), "ro")}
 }
 
 // oneLine writes an entry as the file does, on one line and without comments.
@@ -233,11 +241,22 @@ func (m Mount) check() *FieldError {
 	refuse := func(field, msg string, args ...any) *FieldError {
 		return &FieldError{Field: field, Message: "mounts: " + fmt.Sprintf(msg, args...)}
 	}
-	if m.Type != MountVolume && m.Type != MountBind {
-		return refuse("type", "unknown type %q (volume or bind)", m.Type)
+	if m.Type != MountVolume && m.Type != MountBind && m.Type != MountMemory {
+		return refuse("type", "unknown type %q (volume, bind or tmpfs)", m.Type)
 	}
 	if !strings.HasPrefix(m.Target, "/") || strings.ContainsAny(cutVariables(m.Target), ": \t\r\n") {
 		return refuse("target", "the container path %q must be absolute (/data), without ':' or spaces", m.Target)
+	}
+	switch {
+	case m.Type == MountMemory:
+		if err := m.checkMemory(refuse); err != nil {
+			return err
+		}
+		return m.checkParts()
+	case m.Size != 0:
+		return refuse("size", "only a folder kept in memory has a size")
+	case m.Mode != "":
+		return refuse("mode", "only a folder kept in memory has permissions")
 	}
 	if strings.ContainsAny(m.Source, "\r\n") || strings.Contains(cutVariables(m.Source), ":") {
 		return refuse("source", "the source %q cannot contain ':'", m.Source)
@@ -289,6 +308,9 @@ func (m Mount) fitsShort() bool {
 // write gives the node of a mount that is new (was is nil) or that changed: in the
 // syntax it had, or the long one when the short one is not enough.
 func (m Mount) write(was *mountEntry) *yaml.Node {
+	if was != nil && m.Type == MountMemory && was.inTmpfs() {
+		return m.writeTmpfs(was)
+	}
 	node := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	var from Mount
 	if was != nil {
@@ -338,6 +360,7 @@ func (m Mount) changeLong(node *yaml.Node, from Mount) {
 	} else if !m.ReadOnly && from.ReadOnly {
 		mapDelete(node, "read_only")
 	}
+	m.changeMemory(node, from)
 	m.changeParts(node, from)
 }
 
@@ -351,6 +374,7 @@ func editMounts(doc, services, def *yaml.Node, sent []Mount) error {
 		}
 	}
 	result := map[string]*yaml.Node{} // by ID, of those that stay
+	given := map[string]bool{}
 	var added []*yaml.Node
 	var volumes []Mount // to declare
 	for i, m := range sent {
@@ -360,9 +384,10 @@ func editMounts(doc, services, def *yaml.Node, sent []Mount) error {
 			if was = entries[m.ID]; was == nil {
 				return &FieldError{Field: at, Message: "mounts: the file has no such mount"}
 			}
-			if result[m.ID] != nil {
+			if given[m.ID] {
 				return &FieldError{Field: at, Message: "mounts: the same mount is given twice"}
 			}
+			given[m.ID] = true
 			if m.sameAs(was.Mount) {
 				result[m.ID] = was.node
 				continue
@@ -379,8 +404,8 @@ func editMounts(doc, services, def *yaml.Node, sent []Mount) error {
 		if m.Type == MountVolume && m.Source != "" {
 			volumes = append(volumes, m)
 		}
-		if was == nil {
-			added = append(added, m.write(nil))
+		if was == nil || was.inTmpfs() && m.Type != MountMemory { // no longer for that key
+			added = append(added, m.write(was))
 		} else {
 			result[m.ID] = m.write(was)
 		}
@@ -436,6 +461,8 @@ func setMounts(services, def *yaml.Node, key string, items []*yaml.Node) {
 	}
 	list.Content = items
 	switch {
+	case len(items) == 1 && was != nil && was.Kind == yaml.ScalarNode && was.ShortTag() != "!!null": // it was a single text
+		mapSet(def, key, items[0])
 	case len(items) > 0:
 		mapSet(def, key, list)
 	case valueOf(mapGet(def, "<<"), key) != nil: // it would come back

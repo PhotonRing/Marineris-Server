@@ -19,7 +19,7 @@ services:
         source: config
         target: /plugins
         volume: { nocopy: true }
-    tmpfs: /transcode:size=1g
+    tmpfs: /transcode:size=1g,noexec
 volumes:
   config: {}
 `;
@@ -50,7 +50,7 @@ for (const width of [1280, 390]) {
       await expect(page.getByRole('group', { name: /^Mount \d$/ })).toHaveCount(5);
       await expect(page.getByLabel('Mount 1 path in the container')).toHaveValue('/config');
       await expect(page.getByLabel('Mount 3 host folder')).toHaveValue('/srv/films');
-      for (const [n, type, target, text] of [[2, 'Host folder', '/media', '/srv/media:/media:ro,z'], [4, 'Volume', '/plugins', /nocopy: true/], [5, 'Memory', '/transcode', '/transcode:size=1g']]) {
+      for (const [n, type, target, text] of [[2, 'Host folder', '/media', '/srv/media:/media:ro,z'], [4, 'Volume', '/plugins', /nocopy: true/], [5, 'Memory', '/transcode', '/transcode:size=1g,noexec']]) {
         await expect(mount(page, n)).toContainText(type);
         await expect(mount(page, n)).toContainText(target);
         await expect(mount(page, n)).toHaveAccessibleDescription(text instanceof RegExp ? text : new RegExp(`${text}.*[Ee]dit it in compose\\.yaml`));

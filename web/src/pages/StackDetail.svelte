@@ -34,6 +34,7 @@
   import ListEditor from '../components/ListEditor.svelte';
   import EnvEditor from '../components/EnvEditor.svelte';
   import MountsEditor from '../components/MountsEditor.svelte';
+  import { memoryProblem } from '../lib/memory.js';
   import { mountError, mountRows, mountToSend } from '../lib/mounts.js';
   import { shareError, shareRows, sharesToSend } from '../lib/shares.js';
   import PolicyFindings from '../components/PolicyFindings.svelte';
@@ -428,11 +429,18 @@
   let anyStopped = $derived(!!summary?.services.some((s) => s.containers.some((c) => !isUp(c))));
   const serviceAction = (action, done) => run(action, () => post(`${base}/services/${encodeURIComponent(selected)}/${action}`), done);
 
+  function showWrongMount(wrong) {
+    if (tab !== 'mounts') openTab('mounts');
+    wrongMount = wrong; // shown next to its field
+  }
+
   async function saveService(deploy) {
     const body = { deploy, version: stack.version };
     for (const k of ['image', 'restart', 'environment', 'ports', 'networks', 'labels']) {
       if (!long.has(k)) body[k] = $state.snapshot(form[k]);
     }
+    const wrong = memoryProblem(form.mounts);
+    if (wrong) return showWrongMount(wrong);
     body.mounts = form.mounts.map(mountToSend);
     const sentShares = sharesToSend(form.mounts, form.shares, JSON.parse(saved).shares);
     body.shares = sentShares.map((s) => s.share);
@@ -448,9 +456,7 @@
       } catch (err) {
         const wrong = mountError(err) ?? shareError(err, sentShares);
         if (!wrong || selected !== service) throw err;
-        if (tab !== 'mounts') openTab('mounts');
-        wrongMount = wrong; // shown next to its field
-        return;
+        return showWrongMount(wrong);
       }
       show(stored);
       if (stored.policy === 'waiting') toast(`${service} saved: the stack waits for the Owner`);

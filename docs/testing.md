@@ -134,6 +134,8 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - A file written in a volume without a name, still there after "Recreate", after
   "Apply changes", after a rename, and after "Stop" then "Deploy"; the same for a named volume,
   also when the stack is renamed while stopped.
+- A folder kept in memory, added from the Mounts tab, and one of the `tmpfs:` key given a size
+  there: each has the size and the permissions asked for, and is empty after a restart.
 - Routes that answer again after a rename of their stack, running or stopped, and
   after "Stop" then "Deploy", for containers the Routes page attached to the apps
   network.

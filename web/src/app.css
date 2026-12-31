@@ -1357,6 +1357,29 @@ tr.muted td {
 .share-form > .check {
   grid-column: 1 / -1;
 }
+.mount-row .row.memory-size {
+  gap: 0.3rem;
+}
+.mount-row .row.memory-size > input {
+  padding-inline: 0.5rem;
+  flex: 1;
+  min-width: 0;
+}
+.mount-row .row.memory-size > select {
+  flex: none;
+  width: 4.4rem;
+  padding-inline: 0.4rem;
+}
+.memory-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.4rem;
+}
+.memory-mode > input {
+  width: 6rem;
+}
 .mount-parts {
   grid-column: 1 / -1;
   display: flex;

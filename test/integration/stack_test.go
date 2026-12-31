@@ -557,6 +557,9 @@ networks:
 	// --- Volumes without a name keep their data ----------------------------
 	part("unnamed-volumes", func(t *testing.T) { unnamedVolumesAreKept(t, a) })
 
+	// --- Folders kept in memory --------------------------------------------
+	part("memory-folders", func(t *testing.T) { foldersAreKeptInMemory(t, a) })
+
 	// --- Disks mounted later in a folder, and one folder of a volume ----------
 	part("later-disks", func(t *testing.T) { disksMountedLaterAreSeen(t, a) })
 	part("sub-folder", func(t *testing.T) { aFolderOfAVolumeIsMounted(t, a) })

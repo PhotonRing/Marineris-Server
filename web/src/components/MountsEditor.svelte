@@ -1,9 +1,12 @@
 <script>
   // Mounts of a service: a named volume (declared in the stack, an existing
-  // Docker volume, or a new one), an anonymous volume, or a host folder. One with
+  // Docker volume, or a new one), an anonymous volume, a host folder, or a folder kept in memory. One with
   // more than that is shown as it is: it can only be removed here. A volume can be a
   // Network share (MountShare).
   import X from '@lucide/svelte/icons/x';
+  import MemoryOptions from './MemoryOptions.svelte';
+  import MemorySize from './MemorySize.svelte';
+  import { newMemory } from '../lib/memory.js';
   import { MOUNT_TYPES, newMount } from '../lib/mounts.js';
   import MountShare from './MountShare.svelte';
   import MountParts from './MountParts.svelte';
@@ -32,6 +35,7 @@
     m.external = false;
     [m.later_disks, m.sub_folder] = [false, ''];
     m.newVolume = type === 'volume' && !declared.length;
+    if (type === 'tmpfs') Object.assign(m, newMemory());
   }
   const add = () => (mounts = [...mounts, newMount(declared)]);
   function remove(i) {
@@ -57,6 +61,7 @@
         <select {...about(i, 'type')} value={m.type} onchange={(e) => setType(m, e.currentTarget.value)} aria-label={`Mount ${i + 1} type`} {disabled}>
           <option value="volume">Volume</option>
           <option value="bind">Host folder</option>
+          <option value="tmpfs">Memory</option>
         </select>
         {#if m.type === 'volume'}
           <div class="row nowrap">
@@ -79,11 +84,13 @@
               <input class="mono" {...about(i, 'source')} bind:value={m.source} placeholder="volume name" aria-label={`Mount ${i + 1} new volume name`} {disabled} />
             {/if}
           </div>
+        {:else if m.type === 'tmpfs'}
+          <MemorySize bind:mount={mounts[i]} name={`Mount ${i + 1}`} attributes={about(i, 'size', `mount-${i}-memory mount-${i}-no-size`)} {disabled} />
         {:else}
           <input class="mono" {...about(i, 'source')} bind:value={m.source} placeholder="./data or /srv/…" list={rootsId} aria-label={`Mount ${i + 1} host folder`} {disabled} />
         {/if}
         <input class="mono" {...about(i, 'target')} bind:value={m.target} placeholder="/data" aria-label={`Mount ${i + 1} path in the container`} {disabled} />
-        <label class="check" title="The container cannot write to it"><input type="checkbox" {...about(i, 'read_only')} bind:checked={m.read_only} disabled={disabled || (m.type === 'volume' && !m.source && !m.newVolume)} aria-label={`Mount ${i + 1} read-only`} /><span class="mount-ro" aria-hidden="true">Read-only</span></label>
+        {#if m.type === 'tmpfs'}<span class="mount-none"></span>{:else}<label class="check" title="The container cannot write to it"><input type="checkbox" {...about(i, 'read_only')} bind:checked={m.read_only} disabled={disabled || (m.type === 'volume' && !m.source && !m.newVolume)} aria-label={`Mount ${i + 1} read-only`} /><span class="mount-ro" aria-hidden="true">Read-only</span></label>{/if}
       {:else}
         <span>{MOUNT_TYPES[m.type] ?? m.type}</span>
         <span class="mono mount-text">{m.source}</span>
@@ -95,6 +102,12 @@
         <div class="mount-note small muted" id={`mount-${i}-note`}><code>{m.text}</code> Edit it in compose.yaml: this page does not know all of it.</div>
       {/if}
       <MountShare bind:m={mounts[i]} row={i} bind:shares {service} about={(field, help) => about(i, field, help)} wrong={error?.row === i ? error.field : ''} {disabled} />
+      {#if m.type === 'tmpfs' && m.editable}
+        <MemoryOptions bind:mount={mounts[i]} name={`Mount ${i + 1}`} attributes={about(i, 'mode', `mount-${i}-memory-mode`)} helpId={`mount-${i}-memory`} {disabled} />
+      {/if}
+      {#if m.no_size && !m.amount}
+        <div class="mount-note alert warning" id={`mount-${i}-no-size`}>No size limit: Linux allows at least half of the server's memory.</div>
+      {/if}
       {#if m.editable}<MountParts bind:m={mounts[i]} row={i} about={(field, help) => about(i, field, help)} {disabled} />{/if}
       {#if error?.row === i}<div class="mount-note field-error" id={`mount-${i}-error`} role="alert">{error.text}</div>{/if}
     </div>

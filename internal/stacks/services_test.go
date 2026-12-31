@@ -161,7 +161,7 @@ func TestMountsAndLabels(t *testing.T) {
 		"bad volume name": {Type: "volume", Source: "../etc", Target: "/x"},
 		"bind not a path": {Type: "bind", Source: "etc", Target: "/x"},
 		"colon injection": {Type: "bind", Source: "/srv/a:/etc", Target: "/x"},
-		"unknown type":    {Type: "tmpfs", Target: "/x"},
+		"unknown type":    {Type: "image", Source: "x", Target: "/x"},
 		"ro anonymous":    {Type: "volume", Target: "/x", ReadOnly: true},
 	} {
 		if _, err := EditService([]byte(mediaCompose), "jellyfin", ServiceEdit{Mounts: &[]Mount{m}}); err == nil {
