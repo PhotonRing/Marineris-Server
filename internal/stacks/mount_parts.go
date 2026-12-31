@@ -75,9 +75,7 @@ func setOnly(node *yaml.Node, key, option, value string) {
 	of := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	if was := resolve(mapGet(node, key)); was != nil && was.Kind == yaml.MappingNode {
 		of.Style = was.Style
-		if v := mapGet(was, option); v != nil && v.Kind == yaml.ScalarNode {
-			text.Style = v.Style & (yaml.DoubleQuotedStyle | yaml.SingleQuotedStyle)
-		}
+		text.Style = quotesOf(mapGet(was, option))
 	}
 	mapSet(of, option, text)
 	mapSet(node, key, of)

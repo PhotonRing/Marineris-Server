@@ -421,6 +421,14 @@ type deployment struct {
 	confirmed *stacks.ShareChanges
 }
 
+// audited is what the audit log calls a deployment.
+func (d deployment) audited() (action, target string) {
+	if d.service != "" {
+		return "stack.recreate", d.st.Name + "/" + d.service
+	}
+	return "stack.deploy", d.st.Name
+}
+
 // deploy does a deployment, then recreates the services that share a namespace
 // of one it replaced (updates.Followers).
 func (s *Server) deploy(r *http.Request, rc *reqCtx, d deployment) error {
@@ -439,10 +447,7 @@ func (s *Server) deploy(r *http.Request, rc *reqCtx, d deployment) error {
 			return err
 		}
 	}
-	action, target := "stack.deploy", st.Name
-	if d.service != "" {
-		action, target = "stack.recreate", st.Name+"/"+d.service
-	}
+	action, target := d.audited()
 	downloaded := s.downloading(ctx, st)
 	var with []string // recreated because they use the same shares
 	switch {
@@ -454,7 +459,7 @@ func (s *Server) deploy(r *http.Request, rc *reqCtx, d deployment) error {
 		err = s.Stacks.Recreate(ctx, st.Name, def.Compose, def.Env, def.Accepted, []string{d.service})
 	}
 	var followed []string
-	var left error // of the followers: what was asked is done
+	var left error                            // of the followers: what was asked is done
 	if err == nil || len(shares.Shares) > 0 { // some may have new containers though one failed
 		followed, left = followers.Recreate(ctx, err != nil)
 	}

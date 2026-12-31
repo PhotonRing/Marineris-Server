@@ -62,7 +62,7 @@ func sayTheSame(a, b []byte) bool {
 }
 
 // sayingNull returns a document whose empty values are written "null" where the
-// library would write '', an empty text: in flow style, and as keys.
+// library would write ”, an empty text: in flow style, and as keys.
 func sayingNull(n *yaml.Node, flow bool) *yaml.Node {
 	c := *n
 	if flow && n.Kind == yaml.ScalarNode && n.Value == "" && n.Tag == "!!null" {

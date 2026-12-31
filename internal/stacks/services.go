@@ -384,6 +384,15 @@ func EditService(composeYAML, env []byte, service string, e ServiceEdit) (compos
 	return compose, env, err
 }
 
+// quotesOf is the kind of quotes a text is written with, for the one that takes its
+// place; none for no text.
+func quotesOf(n *yaml.Node) yaml.Style {
+	if n == nil || n.Kind != yaml.ScalarNode {
+		return 0
+	}
+	return n.Style & (yaml.DoubleQuotedStyle | yaml.SingleQuotedStyle)
+}
+
 // quoteIfNeeded quotes list items YAML would not read back as the same
 // string, and port mappings ("80:80" is a base-60 number in YAML 1.1).
 func quoteIfNeeded(s string) yaml.Style {

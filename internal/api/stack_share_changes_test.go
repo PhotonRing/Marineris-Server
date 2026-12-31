@@ -237,7 +237,7 @@ func TestFollowersAreRecreatedWhenAnotherServiceFails(t *testing.T) {
 		replaced []string
 		audited  string
 	}{
-		"another service": {"web", []string{"app", "vpn"}, "blog/app false recreated too: web, vpn; no space left on device"},
+		"another service":  {"web", []string{"app", "vpn"}, "blog/app false recreated too: web, vpn; no space left on device"},
 		"the one followed": {"app", []string{"app"}, "blog/app false recreated too: web; no space left on device"},
 	} {
 		t.Run(name, func(t *testing.T) {

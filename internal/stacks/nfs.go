@@ -1,6 +1,7 @@
 package stacks
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -21,9 +22,7 @@ var nfsTaken = func() map[string]string {
 	for _, name := range []string{"nfsvers", "vers", "minorversion", "v2", "v3", "v4", "v4.0", "v4.1", "v4.2"} {
 		taken[name] = "use Version"
 	}
-	for _, name := range []string{"suid", "nosuid", "dev", "nodev"} {
-		taken[name] = "Marineris always adds nosuid and nodev"
-	}
+	maps.Copy(taken, alwaysAdded)
 	return taken
 }()
 

@@ -137,7 +137,7 @@ func readShare(name string, decl *yaml.Node) (declaredShare, bool) {
 		return declaredShare{}, false
 	}
 	options := map[string]string{}
-	for _, key := range []string{"type", "o", "device"} {
+	for _, key := range localOptions {
 		if v := resolve(valueOf(opts, key)); v != nil && v.Kind == yaml.ScalarNode {
 			options[key] = v.Value
 		}
@@ -182,7 +182,7 @@ func plainDeclaration(decl *yaml.Node) bool {
 	}
 	opts := mapGet(decl, "driver_opts")
 	for i := 0; i+1 < len(opts.Content); i += 2 {
-		if !slices.Contains([]string{"type", "o", "device"}, opts.Content[i].Value) || opts.Content[i+1].Kind != yaml.ScalarNode {
+		if !slices.Contains(localOptions, opts.Content[i].Value) || opts.Content[i+1].Kind != yaml.ScalarNode {
 			return false
 		}
 	}
@@ -303,6 +303,21 @@ var (
 	unseen     = regexp.MustCompile(`[\x00-\x1f\x7f]`)
 )
 
+// alwaysAdded are the options that a share has whatever the form says, and their
+// contraries, as the kinds refuse them (checkOptions).
+var alwaysAdded = func() map[string]string {
+	out := map[string]string{}
+	for _, name := range []string{"suid", "nosuid", "dev", "nodev"} {
+		out[name] = "Marineris always adds nosuid and nodev"
+	}
+	return out
+}()
+
+func isIPv6(server string) bool {
+	ip, err := netip.ParseAddr(server)
+	return err == nil && ip.Is6()
+}
+
 // checkServer says what is wrong with the name or address of a server.
 func checkServer(server string) *FieldError {
 	switch {
@@ -410,7 +425,7 @@ func setText(m *yaml.Node, key, value string) {
 		if was.Value == value {
 			return
 		}
-		style = was.Style & (yaml.DoubleQuotedStyle | yaml.SingleQuotedStyle)
+		style = quotesOf(was)
 	} else if key == "type" {
 		style = 0
 	}
