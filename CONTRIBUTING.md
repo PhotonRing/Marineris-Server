@@ -5,7 +5,7 @@
 Requirements: Go (version in `go.mod`), Node.js 26, Docker with compose.
 
 ```sh
-mise install                       # optional: Go, shellcheck and gitleaks, pinned (https://mise.jdx.dev)
+mise install                       # optional: Go, shellcheck, gitleaks and Trivy, pinned (https://mise.jdx.dev)
 scripts/install-git-hooks.sh       # gitleaks + forbidden-files pre-commit hook
 make ui                            # build the web UI into internal/webui/dist
 make test                          # unit and security tests (race detector)

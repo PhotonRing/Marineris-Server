@@ -7,3 +7,4 @@ idiomatic_version_file_enable_tools = ["go"]
 [tools]
 shellcheck = "0.12.0"
 gitleaks = "8.30.1"
+trivy = "0.76.1" # as TRIVY_VERSION in .github/workflows/ci.yml

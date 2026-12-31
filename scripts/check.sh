@@ -1,10 +1,11 @@
 #!/bin/sh
 # The checks to run before a push, in one command and side by side: Go (tidy,
 # formatting, vet; tests with the race detector and the coverage gate;
-# golangci-lint), shell scripts, forbidden files and, when npm is there, the
-# web build, type check and tests. Prints one line per part, and the whole
-# output of a part that fails. With --browser, the browser tests too, at the
-# same time (scripts/check-browser.sh).
+# golangci-lint), shell scripts, forbidden files, the configuration of the
+# Dockerfiles when Trivy is there and, when npm is there, the web build, type
+# check and tests. Prints one line per part, and the whole output of a part that
+# fails. With --browser, the browser tests too, at the same time
+# (scripts/check-browser.sh).
 # Only the CI runs the real-stack tests, the image, dependency and
 # secret scans, and CodeQL.
 # Without a Go toolchain (e.g. on Windows), the Go part runs in the same
@@ -89,6 +90,13 @@ web_checks() {
   npm run test:scripts
 }
 
+# As in the CI, without what git ignores: worktrees and packages have
+# Dockerfiles too.
+config_scan() {
+  trivy config --quiet --skip-version-check --skip-dirs .claude --skip-dirs '**/node_modules' \
+    --ignorefile .trivyignore.yaml --exit-code 1 --severity HIGH,CRITICAL .
+}
+
 # The end of the builds is told by a file, also when they fail.
 browser_checks() {
   trap 'touch "$tmp/built"' EXIT
@@ -138,6 +146,11 @@ else
 fi
 start forbidden-files scripts/check-forbidden-files.sh
 start shell shell_checks
+if trivy --version >/dev/null 2>&1; then
+  start config-scan config_scan
+else
+  echo "== trivy not found: configuration scan skipped (mise install)"
+fi
 if command -v node >/dev/null 2>&1; then start doc-links node scripts/check-links.mjs; fi
 if command -v npm >/dev/null 2>&1; then
   start web web_checks

@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -100,7 +101,25 @@ func docker(t *testing.T, args ...string) string {
 	if err != nil {
 		t.Fatalf("docker %v: %v\n%s", args, err, out)
 	}
+	if args[0] == "stop" || args[0] == "kill" {
+		waitUnlisted(t, args[1:])
+	}
 	return string(out)
+}
+
+// waitUnlisted waits until Docker's list, which Marineris reads, no longer has these
+// containers among those that run. Docker answers a stop before it writes the new
+// state to the disk, then to its list: 0.6 s later with Docker 28 and a busy disk.
+func waitUnlisted(t *testing.T, names []string) {
+	t.Helper()
+	waitFor(t, fmt.Sprintf("the end of %v in Docker's list", names), 20*time.Second, func() error {
+		for _, up := range strings.Fields(docker(t, "ps", "--format", "{{.Names}}")) {
+			if slices.Contains(names, up) {
+				return fmt.Errorf("%s is still listed as running", up)
+			}
+		}
+		return nil
+	})
 }
 
 // stackCompose runs docker compose on the stack, with the files it was started

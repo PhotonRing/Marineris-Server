@@ -326,7 +326,9 @@ the browser tests at the same time as the rest, in little more than a minute.
 
 The CI's runners have 4 processors: a test that depends on speed or on chance often fails
 only there. `node scripts/repeat-changed-tests.mjs` repeats the tests a branch adds or
-changes (Go, demo, `web/`) on 4 processors, and the Go ones on a single one too.
+changes (Go, demo, `web/`) on 4 processors, and the Go ones on a single one too. It leaves
+out the parts on the real stack: run a new or changed one five times with
+`test/integration/run.sh --keep <part>`.
 
 The tests of what Marineris deletes in Authelia's database use the tables of a
 real one, `internal/authelia/testdata/database-4.39.28.sql`: when Authelia is
