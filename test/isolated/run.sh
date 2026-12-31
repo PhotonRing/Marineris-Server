@@ -10,7 +10,8 @@
 #   test/isolated/run.sh --remove          # delete it: images, caches, stack
 #
 # DIRECT=1 before a test script uses this computer's Docker.
-# TEST_CPUS=8 changes how many processors it may use (half of them otherwise).
+# TEST_CPUS=8 changes how many processors it sees: 4 otherwise, as on the CI's
+# runners. A limit on their time instead would still show it all of them.
 # ISOLATED_ALSO: git-ignored folders to copy there too. ISOLATED_OUT: folders to
 # copy back afterwards.
 #
@@ -60,7 +61,9 @@ if [ "$(docker inspect -f '{{.Image}}' "$box" 2>/dev/null)" != "$(docker image i
   docker run -d --name "$box" --hostname "$box" --privileged \
     -v "$box-docker:/var/lib/docker" -v "$box-cache:/cache" -v "$box-home:/home/tests" "$box" >/dev/null
 fi
-docker update --cpus "${TEST_CPUS:-$(($(nproc) / 2 + 1))}" "$box" >/dev/null
+cpus=${TEST_CPUS:-4}
+[ "$cpus" -le "$(nproc)" ] || cpus=$(nproc)
+docker update --cpuset-cpus "0-$((cpus - 1))" "$box" >/dev/null
 docker start "$box" >/dev/null
 # What a run that was killed here still does there would disturb this one.
 inside flock -n /run/command.lock true || docker restart -t 5 "$box" >/dev/null
