@@ -36,6 +36,10 @@ func TestAMountThatDockerRefusesIsExplained(t *testing.T) {
 				if r.Status != http.StatusBadGateway || r.code() != "docker" || !strings.HasSuffix(message, raw.Error()) {
 					t.Errorf("%s: %d %s", path, r.Status, r.Raw)
 				}
+				details, _ := r.Body["details"].(map[string]any)
+				if reason, _ := details["reason"].(string); (reason == "mount") != (c.says != nil) {
+					t.Errorf("%s: details %v", path, r.Body["details"])
+				}
 				for _, want := range c.says {
 					if !strings.Contains(message, want) {
 						t.Errorf("%s does not say %s: %s", path, want, message)
