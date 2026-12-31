@@ -84,8 +84,10 @@ type stackSummary struct {
 	Services []serviceView `json:"services"`
 	// For the mounts editor: volumes declared in the file, and where bind
 	// mounts may come from besides the stack's folder.
-	Volumes   []string `json:"volumes"`
-	BindRoots []string `json:"bind_roots"`
+	Volumes []string `json:"volumes"`
+	// Shares are those of the volumes that are Network shares.
+	Shares    []stacks.ShareView `json:"shares"`
+	BindRoots []string           `json:"bind_roots"`
 	// PendingChanges: the file is not known to be the one the containers were made
 	// from (Stack.PendingChanges).
 	PendingChanges bool `json:"pending_changes"`
@@ -113,13 +115,16 @@ type stackSummary struct {
 // labelled io.marineris.main, else the first one published by a route, else
 // the first one of the file.
 func (s *Server) stackServices(ctx context.Context, st *store.Stack, containers []docker.Container) (stackSummary, error) {
-	sum := stackSummary{Services: []serviceView{}, Volumes: stacks.TopVolumes([]byte(st.Compose)), BindRoots: []string{},
+	sum := stackSummary{Services: []serviceView{}, Shares: []stacks.ShareView{}, Volumes: stacks.TopVolumes([]byte(st.Compose)), BindRoots: []string{},
 		PendingChanges: st.PendingChanges(hasContainers(containers, st.Name))}
 	if s.Stacks != nil {
 		sum.BindRoots = s.Stacks.BindRoots()
 	}
 	defs, err := stacks.Services([]byte(st.Compose))
 	if err != nil {
+		return sum, badRequest(err.Error())
+	}
+	if sum.Shares, err = stacks.Shares([]byte(st.Compose)); err != nil {
 		return sum, badRequest(err.Error())
 	}
 	iconVersions, err := s.Store.ImageVersions(ctx, store.ImageService)
