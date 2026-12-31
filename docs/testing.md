@@ -193,7 +193,8 @@ One line per behaviour: a new test adds its own line, next to its subject.
 - A changed Network share applied once confirmed: a wrong address corrected, then the app
   reads; another folder, by recreating one service, with the other one that uses it. The
   volumes without a name, an ordinary volume and the files on the server stay, and a share
-  that another stack uses is refused.
+  that another stack uses is refused. So is one beside a `docker compose run` of the app that
+  still runs; once it ended, its container and its volume stay.
 - SMB shares made the same way, from a server in a container (Samba, `test/integration/smb`):
   an app that is not root reads and writes with the UID and GID asked for, and cannot write in
   a read-only share. Passwords with spaces, quotes, `$`, `#`, `\` and commas reach the server
