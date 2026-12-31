@@ -395,7 +395,7 @@ func checkVolumeOptions(c *checker, setting string, options types.Options) {
 	bound := isBound(options)
 	harmless := bound || ShareOf(options) != "" || options["type"] == "tmpfs"
 	for key := range options {
-		harmless = harmless && slices.Contains([]string{"type", "o", "device"}, key)
+		harmless = harmless && slices.Contains(localOptions, key)
 	}
 	for flag := range strings.SplitSeq(options["o"], ",") {
 		switch trimmed := strings.TrimSpace(flag); trimmed {

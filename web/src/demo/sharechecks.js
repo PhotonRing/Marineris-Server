@@ -17,7 +17,7 @@ export const takenBy = (said) => Object.fromEntries(Object.entries({ 'suid nosui
 export function checkServer(server) {
   if (!server) return 'the name or address of the server is required';
   if (server.includes(',')) return 'the server cannot contain a comma';
-  if (isServer(server) || (server !== bare(server) && /^[\w.:-]*$/.test(bare(server)))) return '';
+  if (isServer(server) || (server !== bare(server) && !server.includes('/') && /^[\w.:-]*$/.test(bare(server)))) return '';
   return `"${server}" is not the name or address of a server (nas.example.com, 192.168.1.10): the folder has its own field`;
 }
 

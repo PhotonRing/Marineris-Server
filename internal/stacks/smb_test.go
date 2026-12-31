@@ -181,6 +181,42 @@ func TestAPasswordIsReplacedInDotEnvAlone(t *testing.T) {
 	}
 }
 
+// A service that receives the whole of .env may use any variable of it.
+func TestAVariableThatAServiceReceivesIsLeftToIt(t *testing.T) {
+	t.Parallel()
+	for reader, want := range map[string][]string{
+		"  web: {image: x, env_file: .env}\n":                                                                  {"web"},
+		"  web: {image: x, env_file: [a.env, ./x/../.env]}\n":                                                  {"web"},
+		"  web: {image: x, env_file: [{path: ./.env, required: false}]}\n":                                     {"web"},
+		"  web: {image: x, label_file: .env}\n":                                                                {"web"},
+		"  web: {image: x, pre_start: [{command: [a], env_file: .env}]}\n":                                     {"web"},
+		"  web: {image: x, extends: base}\n  base: {image: x, extends: {service: z}}\n  z: {env_file: .env}\n": {"base", "web", "z"},
+		"  web: &w {image: x, env_file: .env}\n  b: {<<: *w}\n":                                                {"b", "web"},
+		"  web: {image: x, env_file: x/.env}\n":                                                                {},
+		"  web: {image: x, extends: web}\n":                                                                    {},
+		"  web: {image: x, environment: [A]}\n":                                                                {},
+		"  web:\n":                                                                                             {},
+	} {
+		file := strings.Replace(smbCompose("username=u,password=${SMB}", nasFilms), "volumes:\n  films:", reader+"volumes:\n  films:", 1)
+		if got := EnvFileReaders([]byte(file)); !slices.Equal(got, want) || got == nil {
+			t.Errorf("%s: read by %q, want %q", reader, got, want)
+		}
+		s := readWith(t, file, "SMB=old")
+		s.Password = "new"
+		out, env := editedWith(t, file, "SMB=old\n", s)
+		if len(want) == 0 {
+			if out != file || env != "SMB=\"new\"\n" {
+				t.Errorf("%s:\n%s%s", reader, out, env)
+			}
+		} else if !strings.Contains(out, "password=${FILMS_PASSWORD}") || env != "SMB=old\nFILMS_PASSWORD=\"new\"\n" {
+			t.Errorf("%s:\n%s%s", reader, out, env)
+		}
+	}
+	if got := EnvFileReaders([]byte("services: [")); got == nil || len(got) != 0 {
+		t.Errorf("a file that cannot be read: %q", got)
+	}
+}
+
 func TestAPasswordWrittenInTheFileMovesWhenItIsReplaced(t *testing.T) {
 	t.Parallel()
 	for _, written := range []string{"Zebra1", "Zebra1,,Tail2,,", "${SMB:-Zebra1}", "x${SMB}"} {
@@ -215,6 +251,16 @@ func TestAnSMBShareOpensOnlyWhenAllOfItIsUnderstood(t *testing.T) {
 		{"guest", nasFilms, true},
 		{"username=u", nasFilms, true},
 		{"password=a,,b,,,,c,username=u", nasFilms, true},
+
+		// The flags that Docker takes out are no part of a password they follow.
+		{good + ",rw", nasFilms, true},
+		{good + ",nosuid,nodev", nasFilms, true},
+		{good + ",ro,uid=1,nosuid", nasFilms, true},
+		{"username=u,password=a,,b,,,ro,nodev", nasFilms, true},
+		{"username=u,password=a,ro,b", nasFilms, false},
+		{"username=u,password=a,,ro,uid=1", nasFilms, false},
+		{good + ",ro,ro", nasFilms, false},
+		{good + ",bind", nasFilms, false},
 
 		{good, "nas/films", false},
 		{good, "//nas", false},
@@ -276,6 +322,35 @@ func TestAChangeOfAnSMBShareWritesOnlyThat(t *testing.T) {
 		c.change(&s)
 		if out, env := editedWith(t, smbCompose(options, nasFilms), "SMB=x", s); out != smbCompose(c.want, c.device) || env != "SMB=x" {
 			t.Errorf("want %s:\n%s%s", c.want, out, env)
+		}
+	}
+}
+
+func TestAShareWhosePasswordComesLastOpensAgainOnceChanged(t *testing.T) {
+	t.Parallel()
+	for _, options := range []string{"username=u,password=${SMB}", "username=u,password=a,,b,,", "username=u,password=${SMB},rw", "addr=nas,username=u,password=p,nodev"} {
+		file, env := smbCompose(options, nasFilms), "SMB=x"
+		for _, change := range []func(*Share){
+			func(s *Share) { s.Folder = "series" },
+			func(s *Share) { s.ReadOnly = true },
+			func(s *Share) { s.Password = "new" },
+			func(s *Share) { s.UID, s.Options = "7", "seal" },
+			func(s *Share) { s.ReadOnly = false },
+		} {
+			s := readWith(t, file, env)
+			if !s.Editable || s.User != "u" || !s.HasPassword {
+				t.Fatalf("%s: does not open:\n%s", options, file)
+			}
+			change(&s)
+			file, env = editedWith(t, file, env, s)
+			s.Password, s.PasswordInFile = "", false
+			got := readWith(t, file, env)
+			if got.PasswordInFile = false; got != s {
+				t.Errorf("%s: saved %+v, opens as %+v", options, s, got)
+			}
+		}
+		if !strings.Contains(file, "series") || strings.Count(file, "nosuid") != 1 || strings.Count(file, "nodev") != 1 {
+			t.Errorf("%s:\n%s", options, file)
 		}
 	}
 }

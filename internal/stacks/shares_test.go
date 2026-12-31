@@ -84,6 +84,26 @@ func TestPasswordsAreMaskedInTheErrorsOfDocker(t *testing.T) {
 		if got := MaskText(start+c.text, smb(c.o)); got != start+c.want {
 			t.Errorf("%s\ngot  %s\nwant %s", c.o, got, start+c.want)
 		}
+		if got := MaskText(start + c.text); got != start+c.want {
+			t.Errorf("%s, no volume known\ngot  %s\nwant %s", c.o, got, start+c.want)
+		}
+	}
+	// Without the volumes, a password ends at an option of SMB, or at the reason.
+	for text, want := range map[string]string{
+		"password=********: permission denied":                                   "password=********: permission denied",
+		"password=********,soft: permission denied":                              "password=********,soft: permission denied",
+		"password=********,,a: b,c: permission denied":                           "password=********: permission denied",
+		"password=********,,a: b,uid=1,x: permission denied":                     "password=********,uid=1,x: permission denied",
+		"password=********,ro,tail,nodev,vers=3: refused":                        "password=********,ro,nodev,vers=3: refused",
+		"password=********,tail":                                                 "password=********",
+		"password=********,,uid=0,uid=1: refused":                                "password=********,uid=1: refused",
+		"pass=x: y,uid=1: refused":                                               "pass=********,uid=1: refused",
+		"password=********,a,uid=1: refused\npassword=********,b,gid=2: refused": "password=********,uid=1: refused\npassword=********,gid=2: refused",
+		"password=********,a,uid=1: refused; username=u,password=********,b: no": "password=********,uid=1: refused; username=u,password=********: no",
+	} {
+		if got := MaskText(text); got != want {
+			t.Errorf("%s\ngot  %s\nwant %s", text, got, want)
+		}
 	}
 	// Wherever else it is quoted, and when no volume is known.
 	if got := MaskText(`bad option "Ze\"bra1" (Ze"bra1)`, smb(`password=Ze"bra1`)); got != `bad option "********" (********)` {

@@ -63,6 +63,14 @@ func (m *Manager) DeclaredVolumes(ctx context.Context, name string, composeYAML,
 		d.Exists, d.Is = true, shareOfDriver(has.Driver, has.Options)
 		d.Differs = driverName(has.Driver) != driverName(said.Driver) || !sameOptions(has.Options, said.DriverOpts)
 	}
+	// Two keys can name one volume: being as one of them says is all it can do.
+	asSaid := map[string]bool{}
+	for _, d := range out {
+		asSaid[d.Name] = asSaid[d.Name] || !d.Differs
+	}
+	for i := range out {
+		out[i].Differs = out[i].Differs && !asSaid[out[i].Name]
+	}
 	return out, nil
 }
 

@@ -156,6 +156,32 @@ func TestTheSharesOfTheServicesRecreatedTooAreApplied(t *testing.T) {
 	}
 }
 
+// A file can give one volume of Docker two declarations: it is as the file says once
+// it is as one of them.
+func TestAShareDeclaredTwiceIsAppliedOnce(t *testing.T) {
+	file := func(server string) string {
+		named := func(key, server string) string {
+			return strings.Replace(nfsShare(key, server), "{driver_opts", "{name: films, driver_opts", 1)
+		}
+		return "services: {a: {image: x, volumes: ['one:/one']}, b: {image: x, volumes: ['two:/two']}}\nvolumes:\n" + named("one", server) + named("two", server+"-too")
+	}
+	s := newTestServer(t)
+	s.save("s", file("old"))
+	s.deploy("s")
+	if c, err := s.changes("s", ""); err != nil || len(c.Shares) != 0 {
+		t.Fatalf("just deployed: asked %+v, %v", c, err)
+	}
+	s.save("s", file("new"))
+	_, err := s.apply("s", "", s.asked("s", ""))
+	s.must(err)
+	if got := s.optionsOf("films"); !strings.HasPrefix(got, "addr=new") {
+		t.Errorf("the share is %q", got)
+	}
+	if c, err := s.changes("s", ""); err != nil || len(c.Shares) != 0 {
+		t.Errorf("applied: asked %+v, %v", c, err)
+	}
+}
+
 func TestAConfirmationOfSomethingElseStopsNothing(t *testing.T) {
 	s, _ := deployedShares(t)
 	s.save("s", sharesFile("new"))
@@ -289,6 +315,47 @@ func TestAShareOfOthersIsNotApplied(t *testing.T) {
 				t.Error("something changed")
 			}
 		})
+	}
+}
+
+// A container of "docker compose run" is nobody's to replace: a running one makes
+// the change wait, and one that ended stays, with its volumes. Any deployment of
+// the whole stack clears away those that ended, as "up --remove-orphans" does.
+func TestAOneOffContainerIsNeverRemoved(t *testing.T) {
+	unnamed := strings.Repeat("ab", 32)
+	for _, service := range []string{"app", "vpn"} { // vpn follows app
+		for _, running := range []bool{true, false} {
+			for _, asked := range []string{"", "web"} {
+				t.Run(fmt.Sprintf("of %s, running %v, service %s", service, running, asked), func(t *testing.T) {
+					s, _ := deployedShares(t)
+					oneOff := &engineContainer{name: "s-run-1", running: running,
+						labels: map[string]string{api.ProjectLabel: "s", api.ServiceLabel: service, api.OneoffLabel: "True", api.ConfigHashLabel: "h"},
+						mounts: map[string]map[string]any{"/d": {"Type": "volume", "Name": unnamed}}}
+					if !running {
+						oneOff.ended = "exited"
+					}
+					s.e.containers["one-off"] = oneOff
+					s.save("s", sharesFile("new"))
+					ids := s.containers("s")
+					confirmed := ShareChanges{Shares: []string{"films"}, Services: []string{"app", "vpn", "web"}}
+					_, err := s.changes("s", asked)
+					var held *ShareHeldError
+					if errors.As(err, &held) != running || running && !strings.Contains(held.Error(), `the container "s-run-1" runs a command of the service "`+service+`"`) {
+						t.Errorf("asked: %v", err)
+					}
+					_, err = s.apply("s", asked, confirmed)
+					if errors.As(err, &held) != running || !running && err != nil {
+						t.Errorf("applied: %v", err)
+					}
+					if maps.Equal(ids, s.containers("s")) != running || (s.optionsOf("s_films") == "addr=old") != running {
+						t.Error("the change was applied, or was not")
+					}
+					if (running || asked != "") && (s.e.containers["one-off"] != oneOff || oneOff.running != running) {
+						t.Error("the one-off container was touched")
+					}
+				})
+			}
+		}
 	}
 }
 

@@ -320,7 +320,7 @@ func (m Mount) write(was *mountEntry) *yaml.Node {
 	}
 	if (was == nil || node.Kind == yaml.ScalarNode) && m.fitsShort() {
 		s := m.short()
-		style := node.Style & (yaml.DoubleQuotedStyle | yaml.SingleQuotedStyle)
+		style := quotesOf(node)
 		if style == 0 {
 			style = quoteIfNeeded(s)
 		}
@@ -345,11 +345,7 @@ func (m Mount) changeLong(node *yaml.Node, from Mount) {
 		case "":
 			mapDelete(node, key)
 		default:
-			text := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value}
-			if was := mapGet(node, key); was != nil && was.Kind == yaml.ScalarNode {
-				text.Style = was.Style & (yaml.DoubleQuotedStyle | yaml.SingleQuotedStyle)
-			}
-			mapSet(node, key, text)
+			mapSet(node, key, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value, Style: quotesOf(mapGet(node, key))})
 		}
 	}
 	set("type", m.Type, from.Type)
@@ -364,8 +360,8 @@ func (m Mount) changeLong(node *yaml.Node, from Mount) {
 	m.changeParts(node, from)
 }
 
-// editMounts gives a service the mounts of an edit. The entries it already has keep their order, and their node
-// when they were not changed; the new ones come last.
+// editMounts gives a service the mounts of an edit. The entries it has keep their
+// order, and their node when they did not change; the new ones come last.
 func editMounts(doc, services, def *yaml.Node, sent []Mount) error {
 	entries := map[string]*mountEntry{}
 	for _, key := range mountKeys {

@@ -220,6 +220,7 @@ Other messages:
 | Message | What to do |
 |---|---|
 | "The Network share … cannot take the files of the image." | The image has files where you mount the share, and Docker copies them to a share that is empty; the NAS refuses. In `compose.yaml`, write the mount in full, with `nocopy`: [example](#mounting-an-empty-share-as-it-is) |
+| "the container … runs a command of the service …: wait until it ends, or stop it" | A command started with `docker compose run` is still running, and applying the changed share would disturb it. Nothing was stopped: let it end, then apply the change again |
 | "The volume … has no folder …" | Create the sub-folder in the volume, or correct its name |
 | "The folder … cannot follow the disks mounted later" | The server keeps the mounts of that disk private. Untick the option, or run `sudo mount --make-shared` on the folder between brackets in the message: that lasts until the server restarts |
 | "This stack uses a Network share. If the other machine does not answer, this can take about three minutes" | Wait: Docker gives up by itself, and the message then says why. For SMB, it takes about ten seconds |

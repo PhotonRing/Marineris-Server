@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/photonring/marineris-server/internal/docker"
@@ -23,9 +24,9 @@ type maskedStacks struct {
 	docker DockerAPI // nil without Docker
 }
 
-// maskVolumes explains an error, then masks the passwords of the volumes Docker has, which may be older
-// than the files of their stacks, and of others.
-func maskVolumes(ctx context.Context, d DockerAPI, err error, others []map[string]string) error {
+// explainAndMask explains an error about a mount, then masks the passwords of the
+// volumes Docker has, which may be older than the files of their stacks, and of others.
+func explainAndMask(ctx context.Context, d DockerAPI, err error, others []map[string]string) error {
 	if err == nil {
 		return nil
 	}
@@ -36,15 +37,20 @@ func maskVolumes(ctx context.Context, d DockerAPI, err error, others []map[strin
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		volumes, _ = d.Volumes(ctx) // without an answer, what is known otherwise
-		for _, v := range volumes {
-			known = append(known, v.Options)
-		}
+		known = slices.Concat(known, optionsOf(volumes))
 	}
 	return stacks.MaskError(stacks.ExplainMount(err, volumes...), known...)
 }
 
+func optionsOf(volumes []docker.Volume) (out []map[string]string) {
+	for _, v := range volumes {
+		out = append(out, v.Options)
+	}
+	return out
+}
+
 func (d maskedDocker) mask(ctx context.Context, err error) error {
-	return maskVolumes(ctx, d.DockerAPI, err, nil)
+	return explainAndMask(ctx, d.DockerAPI, err, nil)
 }
 
 func (d maskedDocker) Action(ctx context.Context, ref, action string) error {
@@ -65,7 +71,7 @@ func (s maskedStacks) mask(ctx context.Context, err error, composeYAML, env []by
 	if err == nil {
 		return nil
 	}
-	return maskVolumes(ctx, s.docker, err, stacks.DeclaredOptions(composeYAML, env))
+	return explainAndMask(ctx, s.docker, err, stacks.DeclaredOptions(composeYAML, env))
 }
 
 func (s maskedStacks) Deploy(ctx context.Context, name string, composeYAML, env []byte, accepted []stacks.Acceptance) error {
@@ -111,10 +117,8 @@ func (s maskedStacks) RecreateShares(ctx context.Context, d stacks.Definition, s
 	before := stacks.DeclaredOptions(d.Compose, d.Env)
 	if s.docker != nil {
 		volumes, _ := s.docker.Volumes(ctx)
-		for _, v := range volumes {
-			before = append(before, v.Options)
-		}
+		before = append(before, optionsOf(volumes)...)
 	}
 	done, err := s.StacksAPI.RecreateShares(ctx, d, service, confirmed)
-	return done, maskVolumes(ctx, s.docker, err, before)
+	return done, explainAndMask(ctx, s.docker, err, before)
 }

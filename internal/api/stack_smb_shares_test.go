@@ -58,6 +58,9 @@ func TestThePasswordOfAShareGoesToDotEnv(t *testing.T) {
 	if _, told := share["password"]; told || share["has_password"] != true || share["password_in_file"] != false || share["user"] != "media" {
 		t.Fatalf("the share: %v", share)
 	}
+	if readers, _ := admin.do("GET", "/api/stacks/blog/services", nil).Body["env_file_readers"].([]any); readers == nil || len(readers) != 0 {
+		t.Errorf("services that read .env: %v", readers)
+	}
 	delete(share, "used_by")
 	change := func(password string, deploy bool) resp {
 		share["password"] = password

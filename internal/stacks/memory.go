@@ -162,10 +162,8 @@ func (m Mount) changeMemory(node *yaml.Node, from Mount) {
 	}
 	set := func(key, value, tag string) {
 		n := &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: value}
-		if was := mapGet(options, key); was != nil && was.Kind == yaml.ScalarNode {
-			if n.Style = was.Style & (yaml.DoubleQuotedStyle | yaml.SingleQuotedStyle); n.Style != 0 {
-				n.Tag = "!!str"
-			}
+		if n.Style = quotesOf(mapGet(options, key)); n.Style != 0 {
+			n.Tag = "!!str"
 		}
 		mapSet(options, key, n)
 	}

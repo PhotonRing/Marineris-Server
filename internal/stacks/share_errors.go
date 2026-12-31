@@ -10,9 +10,9 @@ import (
 )
 
 // Docker's errors about the Network shares, recorded from Docker 29.10.2 with real
-// servers (NFS-Ganesha, Samba; Linux 7.3) on 2026-12-31. The end of the text
-// (of its line, when several things failed) is the error of Linux, and means something else for NFS, for SMB and for a disk: what it
-// is about is decided by the volume that Docker has, never by the text.
+// servers (NFS-Ganesha, Samba; Linux 7.3) on 2026-12-31. Each line ends with the
+// error of Linux, which does not mean the same for NFS, for SMB and for a disk: the
+// volume that Docker has tells which one it is, never the text.
 
 var (
 	// notMounted is how each of them starts when Linux could not mount the share. An

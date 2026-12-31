@@ -287,11 +287,13 @@ func (f *fakeEngine) containerOf(stack, service string) string {
 	return ""
 }
 
-// removes takes the containers of a stack away.
-func (f *fakeEngine) removes(stack string) {
+// removes takes the containers of a stack away, or those of some of its services.
+func (f *fakeEngine) removes(stack string, services ...string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.containers = slices.DeleteFunc(f.containers, func(c *engineContainer) bool { return c.stack == stack })
+	f.containers = slices.DeleteFunc(f.containers, func(c *engineContainer) bool {
+		return c.stack == stack && (len(services) == 0 || slices.Contains(services, c.service))
+	})
 }
 
 func (f *fakeEngine) tagged(name string) string {

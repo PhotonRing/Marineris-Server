@@ -33,14 +33,24 @@ func render(doc *yaml.Node, original []byte) ([]byte, error) {
 	if bytes.Equal(base, next) {
 		return original, nil
 	}
-	if bytes.Count(original, []byte("\n")) > maxLaidOut {
-		return next, nil
+	if bytes.Count(original, []byte("\n")) <= maxLaidOut {
+		out := []byte(keepLayout(string(original), string(base), string(next)))
+		if sayTheSame(out, next) { // else lines were put together wrongly
+			return out, nil
+		}
 	}
-	out := []byte(keepLayout(string(original), string(base), string(next)))
-	if !sayTheSame(out, next) { // lines were put together wrongly
-		return next, nil
+	return []byte(endsAs(string(next), string(original))), nil
+}
+
+// endsAs gives a text of the library the line ends of another one.
+func endsAs(s, original string) string {
+	if !strings.HasSuffix(original, "\n") {
+		s = strings.TrimSuffix(s, "\n")
 	}
-	return out, nil
+	if strings.Contains(original, "\r\n") {
+		s = strings.ReplaceAll(s, "\n", "\r\n")
+	}
+	return s
 }
 
 // sayTheSame reports whether two files hold the same document, comments included;
@@ -51,7 +61,23 @@ func sayTheSame(a, b []byte) bool {
 		sameNodes(&x, &y) && slices.Equal(commentsOf(&x), commentsOf(&y))
 }
 
+// sayingNull returns a document whose empty values are written "null" where the
+// library would write ”, an empty text: in flow style, and as keys.
+func sayingNull(n *yaml.Node, flow bool) *yaml.Node {
+	c := *n
+	if flow && n.Kind == yaml.ScalarNode && n.Value == "" && n.Tag == "!!null" {
+		c.Value = "null"
+	}
+	flow = flow || n.Style&yaml.FlowStyle != 0
+	c.Content = make([]*yaml.Node, len(n.Content))
+	for i, x := range n.Content {
+		c.Content[i] = sayingNull(x, flow || n.Kind == yaml.MappingNode && i%2 == 0)
+	}
+	return &c
+}
+
 func encodeYAML(n *yaml.Node) ([]byte, error) {
+	n = sayingNull(n, false)
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
@@ -103,7 +129,15 @@ type part struct {
 // keepLayout applies to original the difference between base and next, both
 // written by the library: base says what original does.
 func keepLayout(original, base, next string) string {
-	olds, end := textLines(original)
+	cr := ""
+	if strings.Contains(original, "\r\n") {
+		cr = "\r"
+	}
+	lastEnd := ""
+	if !strings.HasSuffix(original, "\n") {
+		lastEnd = cr + "\n"
+	}
+	olds, end := textLines(original + lastEnd)
 	bases, _ := textLines(base)
 	nexts, _ := textLines(next)
 
@@ -154,10 +188,6 @@ func keepLayout(original, base, next string) string {
 	}
 	whole := func(p *part) bool { return !slices.Contains(kept[p.from:p.to], false) }
 
-	cr := ""
-	if strings.Contains(original, "\r\n") {
-		cr = "\r"
-	}
 	var out strings.Builder
 	write := func(l textLine) { out.WriteString(l.blank + l.text + "\n") }
 	for _, op := range ops {
@@ -195,10 +225,7 @@ func keepLayout(original, base, next string) string {
 	for _, l := range loose {
 		write(l)
 	}
-	if end == "" && !strings.HasSuffix(original, "\n") {
-		return strings.TrimSuffix(out.String(), "\n")
-	}
-	return out.String() + end
+	return strings.TrimSuffix(out.String()+end, lastEnd)
 }
 
 // shiftAt is how much further than the library the original indents a line to
@@ -253,7 +280,8 @@ func opCodes(a, b []string) []difflib.OpCode {
 }
 
 func sameNodes(a, b *yaml.Node) bool {
-	if a.Kind != b.Kind || a.Value != b.Value || a.Anchor != b.Anchor || a.ShortTag() != b.ShortTag() || len(a.Content) != len(b.Content) {
+	isNull := a.ShortTag() == "!!null" // however it is written
+	if a.Kind != b.Kind || a.Value != b.Value && !isNull || a.Anchor != b.Anchor || a.ShortTag() != b.ShortTag() || len(a.Content) != len(b.Content) {
 		return false
 	}
 	for i := range a.Content {
