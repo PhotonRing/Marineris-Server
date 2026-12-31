@@ -640,6 +640,10 @@ networks:
 
 	// --- A large Hub, reloaded --------------------------------------------
 	crowdsecPart("large-hub", func(t *testing.T) { aLargeHubIsReloaded(t, a, secret) })
+
+	// --- Docker starts again while the server of a share is off -------------
+	// The last one: every container of the stack stops and starts.
+	part("share-alerts", func(t *testing.T) { aShareThatIsOffIsAnAlert(t, a) })
 }
 
 // made gives the stacks, routes and webhooks there are. The stack that

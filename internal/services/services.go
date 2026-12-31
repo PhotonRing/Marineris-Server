@@ -6,6 +6,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"maps"
 	"slices"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/photonring/marineris-server/internal/alerts"
 	"github.com/photonring/marineris-server/internal/docker"
+	"github.com/photonring/marineris-server/internal/stacks"
 	"github.com/photonring/marineris-server/internal/store"
 )
 
@@ -112,6 +114,7 @@ type Docker interface {
 	// Events gives what happens to each, as docker.Client.Events.
 	Events(ctx context.Context, since time.Time, each func(docker.Event)) error
 	Inspect(ctx context.Context, ref string) (*docker.Detail, error)
+	Volumes(ctx context.Context) ([]docker.Volume, error)
 }
 
 // Store keeps what was last seen of the containers over a restart.
@@ -159,6 +162,13 @@ type run struct {
 	// exhausted is when it last was out of memory. One of its processes may have
 	// been ended then, and the container only later.
 	exhausted time.Time
+	// unmounted is the volume of the Network share for which Docker could not start
+	// it, "" when that is not why it does not run; refused is since when that counts.
+	unmounted string
+	refused   time.Time
+	// read is when Docker last told how it is; silent, since when it does not
+	// answer about it, zero when it does.
+	read, silent time.Time
 	// unhealthy is since when it is, zero when it is not; wasUnhealthy, when it last
 	// was.
 	unhealthy, wasUnhealthy time.Time
@@ -361,7 +371,7 @@ func (t *Tracker) Round(ctx context.Context, at time.Time, containers []docker.C
 		return nil, err
 	}
 	t.setBack(at)
-	t.ask(ctx, at, containers)
+	t.ask(ctx, at, containers, updating)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	busy := t.changed
@@ -455,45 +465,93 @@ func (l *life) setBack(at time.Time) {
 		l.signals[signal] = when
 	}
 	back(&l.exhausted, by)
-	for _, since := range []*time.Time{&l.started, &l.lost, &l.unhealthy, &l.wasUnhealthy} {
+	for _, since := range []*time.Time{&l.started, &l.lost, &l.refused, &l.read, &l.silent, &l.unhealthy, &l.wasUnhealthy} {
 		back(since, 0)
 	}
 }
 
-// asking is how long the questions of a round to Docker may take.
-const asking = 5 * time.Second
+// asking is how long Docker has to answer the questions of a round.
+const asking = 3 * time.Second
 
-// ask asks Docker how the containers ended that nobody saw end, once their events
-// have had the time to come. What it does not answer is asked again at the next round.
-func (t *Tracker) ask(ctx context.Context, at time.Time, containers []docker.Container) {
+// ask asks Docker about the containers that do not run: how those ended that nobody
+// saw end, once their events have had the time to come, and which could not be
+// started for a Network share. What it does not answer is asked again at the next
+// round. All are asked at the same time: Docker answers nothing about a container
+// while it mounts its volumes, for three minutes when a machine is silent.
+func (t *Tracker) ask(ctx context.Context, at time.Time, containers []docker.Container, updating map[string]bool) {
 	ctx, cancel := context.WithTimeout(ctx, asking)
 	defer cancel()
+	volumes := sync.OnceValues(func() ([]docker.Volume, error) { return t.docker.Volumes(ctx) })
+	var questions sync.WaitGroup
 	for _, c := range containers {
-		if c.System || c.Helper || runs(c) || c.State == restarting || !t.lost(c.ID, at) {
+		if c.System || c.Helper || runs(c) || c.State == restarting || !t.due(c, at, updating) {
 			continue
 		}
-		d, err := t.docker.Inspect(ctx, c.ID)
-		if err != nil || runs(d.Container) || d.State == restarting {
-			continue
-		}
-		t.mu.Lock()
-		switch l := t.life(c.ID); {
-		case l.end == nil:
-			l.end = &end{at: l.lost, since: l.lost, code: d.ExitCode, unseen: true}
-		case l.end.before && l.end.code == d.ExitCode:
-			l.end.before = false
-		case l.end.before:
-			l.end = &end{at: at, since: at, code: d.ExitCode, unseen: true}
-		}
-		t.mu.Unlock()
+		questions.Go(func() {
+			d, err := t.docker.Inspect(ctx, c.ID)
+			unmounted := ""
+			if err == nil && d.Error != "" {
+				var all []docker.Volume
+				if all, err = volumes(); err == nil {
+					v, _ := stacks.ShareNotMounted(d.Error, all)
+					unmounted = v.Name
+				}
+			}
+			t.mu.Lock()
+			defer t.mu.Unlock()
+			l := t.life(c.ID)
+			switch {
+			case ctx.Err() != nil, errors.Is(err, context.DeadlineExceeded):
+				if l.silent.IsZero() {
+					l.silent = at
+				}
+			case err != nil:
+				l.silent = time.Time{}
+			default:
+				t.learn(l, at, d, unmounted)
+			}
+		})
+	}
+	questions.Wait()
+}
+
+// due tells whether to ask Docker about a container that does not run: at once, then
+// from time to time, since nothing tells of a start that fails. Not while Marineris
+// changes its Stack.
+func (t *Tracker) due(c docker.Container, at time.Time, updating map[string]bool) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	l := t.life(c.ID)
+	lost := t.lost(l, at)
+	if updating[c.Stack] || t.changing[c.Stack] > 0 || t.changed[c.Stack] {
+		return false
+	}
+	return lost || !l.silent.IsZero() || l.read.IsZero() || at.Sub(l.read) >= t.badAfter/2
+}
+
+// learn keeps what Docker told of a container that did not run when it was listed.
+func (t *Tracker) learn(l *life, at time.Time, d *docker.Detail, unmounted string) {
+	l.silent = time.Time{}
+	if runs(d.Container) || d.State == restarting {
+		return
+	}
+	l.read = at
+	if unmounted != l.unmounted {
+		l.unmounted, l.refused = unmounted, at
+	}
+	switch {
+	case !t.lost(l, at):
+	case l.end == nil:
+		l.end = &end{at: l.lost, since: l.lost, code: d.ExitCode, unseen: true}
+	case l.end.code == d.ExitCode:
+		l.end.before = false
+	default:
+		l.end = &end{at: at, since: at, code: d.ExitCode, unseen: true}
 	}
 }
 
 // lost tells whether Docker has to be asked how a container that does not run ended.
-func (t *Tracker) lost(id string, at time.Time) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	l := t.life(id)
+func (t *Tracker) lost(l *life, at time.Time) bool {
 	if l.end != nil {
 		return l.end.before && !l.over()
 	}
@@ -516,6 +574,7 @@ func (l *life) change(at time.Time) {
 	if !l.lost.IsZero() {
 		l.lost = at
 	}
+	l.refused, l.read, l.silent = at, time.Time{}, time.Time{}
 	if !l.unhealthy.IsZero() {
 		l.unhealthy = at
 	}
@@ -553,6 +612,17 @@ func (t *Tracker) judge(l *life, at time.Time, c docker.Container, watches func(
 		return t.judgeRunning(l, at, c, watches)
 	}
 	tooEarly := state{alerts.Finding{Unread: true}, l.failing != "" && watches(l.failing)}
+	switch {
+	case l.unmounted != "" && at.Sub(l.refused) >= t.badAfter && watches(Stopped):
+		return state{alerts.Finding{Type: Stopped, Level: store.AlertCritical,
+			Figures: store.AlertFigures{Stack: c.Stack, Container: c.Name, Share: l.unmounted}}, true}
+	case l.unmounted != "": // whatever it ended with before
+		return tooEarly
+	case !l.silent.IsZero() && at.Sub(l.silent) < 2*t.badAfter: // Docker may be mounting its share
+		return tooEarly
+	case l.end != nil && l.end.before && l.read.IsZero():
+		return tooEarly
+	}
 	if l.end == nil || l.end.before && !l.over() { // never ran, or Docker is still to be asked
 		return tooEarly
 	}
@@ -574,7 +644,7 @@ func (t *Tracker) judgeRunning(l *life, at time.Time, c docker.Container, watche
 	switch {
 	case l.end != nil && !l.end.at.Before(at): // since the list
 		return state{alerts.Finding{Unread: true}, failing}
-	case l.end != nil, !l.lost.IsZero():
+	case l.end != nil, !l.lost.IsZero(), !l.read.IsZero(), !l.silent.IsZero():
 		// The list is more recent than at: it runs again, and the event is missing.
 		l.start(at)
 	case l.started.IsZero():

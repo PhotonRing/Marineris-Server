@@ -53,3 +53,4 @@ share-changes 11
 smb-share 25
 share-deleted 15
 share-errors 30
+share-alerts 1

@@ -30,5 +30,6 @@ ENV HOME=/home/tests \
 RUN mkdir -p /home/tests /work
 WORKDIR /work
 VOLUME /var/lib/docker
-# A Docker that was killed leaves its process files, which would stop the next.
-CMD ["sh", "-c", "rm -f /run/docker.pid /run/docker/containerd/containerd.pid; exec dind dockerd"]
+# Docker starts again when a test stops it (restartDocker, test/integration), and the
+# test goes on. One that was killed leaves its process files, which would stop the next.
+CMD ["dind", "sh", "-c", "trap 'kill $d; wait $d; exit' TERM INT; while :; do rm -f /run/docker.pid /run/docker/containerd/containerd.pid; dockerd & d=$!; wait $d; sleep 1; done"]

@@ -277,6 +277,9 @@ type Detail struct {
 	ExposedPorts  []int             `json:"exposed_ports"`
 	StartedAt     string            `json:"started_at"`
 	ExitCode      int               `json:"exit_code"`
+	// Error is why its last start failed, "" when it did not, as Docker says it: it
+	// may hold an address, or a part of a password.
+	Error string `json:"-"`
 	// FinishedAt is when it last stopped, zero when it never has.
 	FinishedAt time.Time `json:"-"`
 	// RestartCount counts the restarts of its restart policy.
@@ -352,6 +355,7 @@ func (c *Client) Inspect(ctx context.Context, ref string) (*Detail, error) {
 		d.State = string(in.State.Status)
 		d.StartedAt = in.State.StartedAt
 		d.ExitCode = in.State.ExitCode
+		d.Error = in.State.Error
 		d.FinishedAt, _ = time.Parse(time.RFC3339Nano, in.State.FinishedAt) // "0001-01-01T00:00:00Z" is zero
 		if in.State.Health != nil {
 			d.Health = string(in.State.Health.Status)

@@ -204,6 +204,10 @@ One line per behaviour: a new test adds its own line, next to its subject.
   the image: the error points to `nocopy`, and the app starts with it. An NFS machine that does
   not answer holds Docker for three minutes: it is not in the suite, its error was recorded on
   2026-12-31 (Docker 29.10.2) and is repeated in `internal/stacks/share_errors_test.go`.
+- A Network share whose server is off for a deployment, then while Docker starts again: an Alert
+  names the share each time, Marineris starts nothing, and the Alert closes once the service
+  runs. This part restarts Docker: it runs only in the tests' own Docker, and says `NOT TESTED`
+  in the CI. Run `test/integration/run.sh share-alerts` before a release.
 - Services that share the network or the processes of another, when that one alone is
   recreated, changed by "Apply changes", restarted, or stopped then started: they reach
   it again, keep their image and their volume without a name, and one that was stopped

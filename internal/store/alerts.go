@@ -68,6 +68,9 @@ type AlertFigures struct {
 	OutOfMemory bool `json:"out_of_memory,omitempty"`
 	// Unseen: it ended while nobody watched, so why is not known.
 	Unseen bool `json:"unseen,omitempty"`
+	// Share is the volume of the Network share that could not be mounted, for a
+	// container that did not start because of it. The others say nothing then.
+	Share string `json:"share,omitempty"`
 	// Ends is the end of a certificate, in UTC; Expired once it has passed.
 	Ends    time.Time `json:"ends,omitzero"`
 	Expired bool      `json:"expired,omitempty"`

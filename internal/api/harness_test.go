@@ -292,6 +292,9 @@ func (f *fakeDocker) Inspect(ctx context.Context, ref string) (*docker.Detail, e
 	if f.inspectErr != nil {
 		return nil, f.inspectErr
 	}
+	if f.counters.holds(ref) {
+		return nil, fmt.Errorf("the daemon does not answer: %w", context.DeadlineExceeded)
+	}
 	if d := f.counters.inspect(f.engine.list(), ref); d != nil {
 		return d, nil
 	}
