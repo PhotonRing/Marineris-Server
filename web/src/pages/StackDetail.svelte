@@ -37,6 +37,7 @@
   import { memoryProblem } from '../lib/memory.js';
   import { mountError, mountRows, mountToSend } from '../lib/mounts.js';
   import { shareError, shareRows, sharesToSend } from '../lib/shares.js';
+  import { describeVolumeChange, volumeChangesMark } from '../lib/volumechanges.js';
   import PolicyFindings from '../components/PolicyFindings.svelte';
   import AcceptDialog from '../components/AcceptDialog.svelte';
   import UpdateProblem from '../components/UpdateProblem.svelte';
@@ -108,6 +109,7 @@
   // The one chosen stays while a deployment replaces it.
   let logChoices = $derived([...new Set([...(svc?.containers ?? []).map((c) => c.name), logsFrom])].filter(Boolean));
   let dirty = $derived(!!form && JSON.stringify(form) !== saved);
+  let volumeChanges = $derived(stack?.reserved ? [] : (summary?.volume_changes ?? []));
   let long = $derived(new Set(svc?.long_syntax || []));
 
   // Marineris did not answer the last time, during an update: it goes on.
@@ -554,6 +556,7 @@
             {#if stack.policy === 'refused' && !stack.reserved}<span class="badge error" title="It cannot be deployed as it is: the reasons are below">refused</span>{/if}
             {#if stack.policy === 'accepted'}<span class="badge" title="The Owner accepted settings that can give its containers control of the server">unsafe, accepted</span>{/if}
             {#if summary.pending_changes}<span class="badge warn" title="compose.yaml was saved but not applied: press Apply changes">changes not applied</span>{#if deployed}<span class="muted">Apply them before an update</span>{/if}{/if}
+            {#if volumeChanges.length}<span class="badge warn volume-changes">{volumeChangesMark(volumeChanges)}</span>{/if}
             {#if summary.update_available}<span class="badge info" title="The registry has a newer image under the tag a service follows">Update available</span>{/if}
           </div>
           {#if deployed && !stack.reserved}
@@ -682,6 +685,11 @@
               <button onclick={showStored} title="Replace the text below with the stored file">Discard my text</button>
             </div>
           {/if}
+          {#if volumeChanges.length}
+            <ul class="alert warning volume-changes" aria-label="Changes to volumes">
+              {#each volumeChanges as c (c.name)}<li>Volume <code>{c.name}</code>: {describeVolumeChange(c)}</li>{/each}
+            </ul>
+          {/if}
           <div class="field">
             <label for="sc">compose.yaml</label>
             <textarea id="sc" class="code tall" bind:value={compose} readonly={readOnly} spellcheck="false"></textarea>
@@ -792,7 +800,7 @@
             <p class="muted small">Values are stored in compose.yaml. For secrets, tick “.env” and put the value in the stack's .env (encrypted at rest).</p>
             <EnvEditor bind:vars={form.environment} disabled={long.has('environment') || lockedOut} />
           {:else if tab === 'mounts'}
-            <MountsEditor bind:shares={form.shares} service={selected} bind:mounts={form.mounts} bind:error={wrongMount} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={lockedOut} />
+            <MountsEditor {volumeChanges} bind:shares={form.shares} service={selected} bind:mounts={form.mounts} bind:error={wrongMount} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={lockedOut} />
           {:else if tab === 'network'}
             <div class="grid">
               <div class="field">

@@ -86,8 +86,10 @@ type stackSummary struct {
 	// mounts may come from besides the stack's folder.
 	Volumes []string `json:"volumes"`
 	// Shares are those of the volumes that are Network shares.
-	Shares    []stacks.ShareView `json:"shares"`
-	BindRoots []string           `json:"bind_roots"`
+	Shares []stacks.ShareView `json:"shares"`
+	// VolumeChanges are the volumes that Docker has otherwise than the file says.
+	VolumeChanges []volumeChange `json:"volume_changes"`
+	BindRoots     []string       `json:"bind_roots"`
 	// PendingChanges: the file is not known to be the one the containers were made
 	// from (Stack.PendingChanges).
 	PendingChanges bool `json:"pending_changes"`
@@ -239,6 +241,7 @@ func (s *Server) handleStackServices(w http.ResponseWriter, r *http.Request, rc 
 		}
 	}
 	s.addFollowers(ctx, st, sum.Services)
+	sum.VolumeChanges = s.volumeChanges(ctx, st)
 	for i := range sum.Services {
 		if state, known := checks[st.Name][sum.Services[i].Name]; known {
 			sum.Services[i].Check = &state
