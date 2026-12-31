@@ -117,6 +117,13 @@ test('a new share, by keyboard, is saved with the mount', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test('one folder of a share is mounted, as of any volume', async ({ page }) => {
+  await openMounts(page);
+  await page.getByLabel('Mount 2 sub-folder').fill('series');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await wantFile(page, compose.replace('- films:/films:ro\n      - photos', '- type: volume\n        source: films\n        target: /films\n        read_only: true\n        volume:\n          subpath: series\n      - photos'));
+});
+
 test('a share is corrected in the file, and one that was only opened is not written', async ({ page }) => {
   await openMounts(page);
   await page.getByRole('button', { name: 'Edit share films (mount 2)' }).press('Enter');
