@@ -9,6 +9,7 @@
   import PolicyFindings from '../components/PolicyFindings.svelte';
   import AcceptDialog from '../components/AcceptDialog.svelte';
   import DeleteVolumes from '../components/DeleteVolumes.svelte';
+  import ShareWait from '../components/ShareWait.svelte';
   import UpdateProblem from '../components/UpdateProblem.svelte';
   import { isPassing, updatingTitle } from '../lib/stackupdate.js';
   import { deletedToast } from '../lib/keptvolumes.js';
@@ -35,6 +36,7 @@
   let envText = $state('');
   let check = $state(null);
   let busy = $state(false);
+  let deploying = $state(''); // the file of the stack a button of the list deploys
   let acceptOpen = $state(false);
   let acceptStack = $state(null); // as shown to the Owner
   let acceptOpens = false; // the stack's page is opened next
@@ -123,6 +125,8 @@
   }
 
   async function action(s, what) {
+    let over = false;
+    if (what === 'deploy') stored(s.name).then((st) => over || (deploying = st.compose)).catch(() => {}); // only for a notice
     try {
       await post(`/api/stacks/${encodeURIComponent(s.name)}/${what}`);
       toast(`${s.name}: ${what === 'down' ? 'stopped' : s.containers ? 'changes applied' : 'deployed'}`);
@@ -135,6 +139,9 @@
       } catch (failure) {
         toast(describe(failure), 'error');
       }
+    } finally {
+      over = true;
+      if (what === 'deploy') deploying = '';
     }
   }
 
@@ -177,6 +184,7 @@
     <button class="primary" onclick={newStack} title="Import or write a docker-compose file">New stack</button>
   </div>
   {#if error}<div class="alert error">{error}</div>{/if}
+  <ShareWait busy={!!deploying} compose={deploying} />
   <UpdateProblem problem={list[0]?.update_problem} />
   <div class="card table-wrap">
     <table>
@@ -238,6 +246,7 @@
     <textarea id="se" class="code" bind:value={envText} spellcheck="false" placeholder="TZ=Europe/Paris"></textarea>
   </div>
   <PolicyFindings {check} />
+  <ShareWait {busy} {compose} />
   {#snippet actions()}
     <button onclick={runCheck}>Check policy</button>
     <button onclick={() => save(false)} disabled={busy || !name}>Save</button>

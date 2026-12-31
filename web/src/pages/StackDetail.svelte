@@ -41,6 +41,7 @@
   import PolicyFindings from '../components/PolicyFindings.svelte';
   import AcceptDialog from '../components/AcceptDialog.svelte';
   import DeleteVolumes from '../components/DeleteVolumes.svelte';
+  import ShareWait from '../components/ShareWait.svelte';
   import UpdateProblem from '../components/UpdateProblem.svelte';
   import UpdateDialog from '../components/UpdateDialog.svelte';
   import LiveLog from '../components/LiveLog.svelte';
@@ -73,6 +74,7 @@
   let wrongMount = $state(null); // what the server refused of the mounts
   let saved = $state(''); // JSON of the form as loaded, to detect changes
   let busy = $state('');
+  let mountFailure = $state(''); // of the last action, until the next one
   let networkNames = $state([]);
   let dockerVolumes = $state([]);
 
@@ -285,6 +287,7 @@
 
   async function run(key, fn, done) {
     busy = key;
+    mountFailure = '';
     try {
       await fn();
       if (done) toast(done);
@@ -316,6 +319,11 @@
   // Tells an error. Someone else may have changed the stack, or the Owner
   // accepted it, while it was open here.
   async function failed(err) {
+    // It can come after minutes, and says what to look at: it stays on the page.
+    if (err.code === 'docker' && err.message.includes("\nDocker's answer: ")) {
+      mountFailure = err.message;
+      return loadSummary();
+    }
     if (['stack_changed', 'stack_locked', 'stack_unsafe'].includes(err.code)) await loadStack().catch(() => {});
     if (err.code === 'update_running') await loadSummary();
     if (err.code === 'share_changed') {
@@ -461,6 +469,12 @@
       try {
         stored = await put(`${base}/services/${encodeURIComponent(service)}`, body);
       } catch (err) {
+        if (deploy && err.code === 'docker') {
+          // It was saved before Docker failed: the form is that of the new file.
+          const now = await get(base).catch(() => null);
+          if (now && now.version !== stack.version) show((stored = now));
+          throw err;
+        }
         const wrong = mountError(err) ?? shareError(err, sentShares);
         if (!wrong || selected !== service) throw err;
         return showWrongMount(wrong);
@@ -487,6 +501,7 @@
 
   async function saveCompose(deploy) {
     busy = 'compose';
+    mountFailure = '';
     try {
       const saved = await put(base, { name, compose, env: envText, version: stack.version });
       outdated = false;
@@ -602,6 +617,16 @@
         {/if}
         <button class="danger" disabled={updating || lockedOut} onclick={() => ((deleteOpen = true), (deleteConfirm = ''), (deleteVolumes = false))} title={lockedOut ? 'Only the Owner can delete this stack' : stack.reserved ? 'Remove the entry and the files of this stack; containers and volumes are not touched' : 'Remove the containers and files of the stack (volumes only if you choose so)'}><Trash2 size={16} aria-hidden="true" />Delete</button>
       </div>
+    </div>
+
+    <ShareWait busy={['deploy', 'compose', 'save', 'recreate', 'start', 'restart'].includes(busy)} compose={stack.compose} shares={form?.shares} />
+    <div role="alert">
+      {#if mountFailure}
+        <div class="alert error spread">
+          <span class="mount-failure">{mountFailure}</span>
+          <button onclick={() => (mountFailure = '')}>Close</button>
+        </div>
+      {/if}
     </div>
 
     {#if !stack.reserved}<UpdateProblem problem={summary.update_problem} />{/if}
@@ -932,6 +957,11 @@
   }
   .outdated > details {
     min-width: 0;
+  }
+  .mount-failure {
+    flex: 1 1 15rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .skipped {
     margin: 0.2rem 0 0;

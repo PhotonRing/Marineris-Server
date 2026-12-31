@@ -22,6 +22,8 @@ type fakeShares struct {
 	// deletes: RecreateShares gets to delete the shares, then answers err.
 	deletes bool
 	err     error
+	// made are the volumes that Compose has made again when it fails with err.
+	made []docker.Volume
 }
 
 // withShares gives the server volumes to compare, and containers that mount them.
@@ -104,6 +106,9 @@ func (f *fakeStacks) RecreateShares(ctx context.Context, d stacks.Definition, se
 		return out, err
 	}
 	if f.shares.err != nil {
+		f.shares.docker.mu.Lock()
+		f.shares.docker.volumes = append(f.shares.docker.volumes, f.shares.made...)
+		f.shares.docker.mu.Unlock()
 		return out, f.shares.err
 	}
 	return out, f.engine.replace(d.Name, images, true)

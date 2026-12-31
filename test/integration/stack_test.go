@@ -569,6 +569,7 @@ networks:
 	part("share-changes", func(t *testing.T) { changedSharesAreApplied(t, a) })
 	part("smb-share", func(t *testing.T) { smbSharesAreUsed(t, a) })
 	part("share-deleted", func(t *testing.T) { deletedSharesKeepTheirFiles(t, a) })
+	part("share-errors", func(t *testing.T) { sharesThatFailAreExplained(t, a) })
 
 	// --- Routes lead to the containers of a renamed stack ------------------
 	part("routes-follow-rename", func(t *testing.T) { routesFollowARename(t, a) })

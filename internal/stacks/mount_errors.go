@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+
+	"github.com/photonring/marineris-server/internal/docker"
 )
 
 // MountError is an error of Docker about a mount, with a sentence that says what
@@ -38,11 +40,15 @@ var mountProblems = []struct {
 }
 
 // ExplainMount puts a sentence before an error of Docker about a mount. One that
-// is not known stays as it is. It reads Docker's own text: call it before masking.
-func ExplainMount(err error) error {
+// is not known stays as it is. It reads Docker's own text: call it before masking. The
+// volumes are those Docker has: the same text says something else for each kind.
+func ExplainMount(err error, volumes ...docker.Volume) error {
 	var explained *MountError
 	if err == nil || errors.As(err, &explained) {
 		return err
+	}
+	if says := explainShare(err.Error(), volumes); says != "" {
+		return &MountError{Sentence: says, Err: err}
 	}
 	for _, p := range mountProblems {
 		if found := p.pattern.FindStringSubmatch(err.Error()); found != nil {
