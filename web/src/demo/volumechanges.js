@@ -1,6 +1,7 @@
 // The volumes of Docker in the static demo, compared with those the files declare:
 // same answer as internal/stacks/volume_changes.go. A password is only compared in
 // its place.
+import { shareIn } from './volumes.js';
 
 const localDriver = (driver) => !driver || driver === 'local';
 
@@ -50,5 +51,9 @@ export function renameVolumes(volumes, from, to) {
   }
 }
 
-// The volumes as the API lists them.
-export const listed = (volumes) => volumes.map(({ key: _, options: __, ...v }) => v);
+// The volumes as the API lists them: a share by its type and address, never by its
+// options.
+export const listed = (volumes) => volumes.map(({ key: _, options, ...v }) => {
+  const share = shareIn({ driver: v.driver, options });
+  return share ? { ...v, share } : v;
+});

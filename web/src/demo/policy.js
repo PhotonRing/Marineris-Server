@@ -69,7 +69,7 @@ function maskList(value, smb) {
   return out.join(',');
 }
 
-function maskOptions(options) {
+export function maskOptions(options) {
   const smb = ['cifs', 'smb3'].includes(text(options.type).trim().toLowerCase());
   return Object.fromEntries(Object.entries(options).map(([k, v]) => [k, isPassword(k) ? MASK : k.trim().toLowerCase() === 'o' ? maskList(text(v), smb) : v]));
 }

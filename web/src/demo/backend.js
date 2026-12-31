@@ -15,6 +15,7 @@ import { parseYaml } from './yaml.js';
 import { parseServices, editService, topVolumes } from './compose.js';
 import { sharesOf } from './shares.js';
 import { listed, missingVolumes, renameVolumes, volumeChanges } from './volumechanges.js';
+import { stackVolumes } from './volumes.js';
 import { checkStack, imagesOf, isReadable, lockedVolumes, volumesOf } from './policy.js';
 import { keepAccepted, review, sameSettings, settingKey, unsafeSettings } from './acceptance.js';
 import { askRegistry, checkState, imageToRun, isPinned, refusedSchedule, scheduleText } from './updatecheck.js';
@@ -336,16 +337,10 @@ const stackFindings = ({ name, compose, env }, self = name) => {
   const found = checkStack({ name: name || 'check', compose: compose || '', env, roots: BIND_ROOTS, networks: db.networks, containers: db.containers, volumes: db.volumes, ownPaths: ['/opt/marineris/src/deploy'], portalHosts: portalHosts(), locked: othersVolumes(self), owned: ownedByOthers(self) });
   return name === OWN_PROJECT ? [...found, { setting: 'name', value: name, message: ownProject, level: 'refused' }] : found;
 };
-// Removes the volumes of a deleted stack and returns those that stay, as
-// internal/stacks/shared_volumes.go does.
+// Removes the volumes of a deleted stack and returns those that stay.
 function removeVolumesOf(name) {
-  const kept = [];
-  for (const v of db.volumes.filter((x) => x.stack === name && !x.system)) {
-    const user = db.stacks.find((s) => volumesOf(s).some((x) => x.name === v.name));
-    const unread = !user && db.stacks.find((s) => !isReadable(s.compose, s.env));
-    if (user || unread) kept.push({ name: v.name, stack: (user || unread).name, ...(unread ? { unread: true } : {}) });
-  }
-  db.volumes = db.volumes.filter((v) => v.stack !== name || v.system || kept.some((k) => k.name === v.name));
+  const { going, kept } = stackVolumes(db, name);
+  db.volumes = db.volumes.filter((v) => !going.includes(v));
   return kept;
 }
 
@@ -1296,6 +1291,7 @@ const routes = [
     return ok(out);
   }],
   ['GET', '/api/stacks/{name}/services', (p) => { const s = db.stacks.find((x) => x.name === p.name); return s ? ok(stackServices(s)) : notFound(); }],
+  ['GET', '/api/stacks/{name}/volumes', (p) => (db.stacks.some((x) => x.name === p.name) ? ok(listed(stackVolumes(db, p.name).going)) : notFound())],
   ['GET', '/api/stacks/{name}/services/{service}/measurements', (p, b, q) => {
     const s = db.stacks.find((x) => x.name === p.name);
     if (!s) return notFound();
