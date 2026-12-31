@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test';
 import { shot, watch } from './helpers.js';
 
 const fits = async (page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
-const bell = (page, name = '3 open Alerts, 1 critical') => page.getByRole('link', { name, exact: true });
+const bell = (page, name = '4 open Alerts, 2 critical') => page.getByRole('link', { name, exact: true });
 const open = (page) => page.getByRole('region', { name: 'Open Alerts' });
 const about = (page, text) => open(page).getByRole('listitem').filter({ hasText: text });
 const setTheme = (page, theme) => page.addInitScript((mode) => localStorage.setItem('marineris-theme', mode), theme);
@@ -23,7 +23,7 @@ for (const width of [1280, 390]) {
         await expect(page.getByRole('heading', { name: title, exact: true }).first()).toBeVisible();
         await expect(bell(page)).toBeVisible();
         await expect(bell(page)).toHaveCount(1);
-        await expect(bell(page)).toHaveText('3');
+        await expect(bell(page)).toHaveText('4');
         if (title === 'Stacks') await expect(page.getByRole('row', { name: /documents/ })).toBeVisible();
         await fits(page);
         await shot(page, `bell-${title.toLowerCase()}-${theme}`);
@@ -37,12 +37,12 @@ for (const width of [1280, 390]) {
       const critical = await tint(bell(page));
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL(/#\/alerts$/);
-      await expect(open(page).getByRole('listitem')).toHaveCount(4);
+      await expect(open(page).getByRole('listitem')).toHaveCount(5);
       await expect(bell(page)).toHaveAttribute('aria-current', 'page');
       await shot(page, `alerts-${theme}`);
 
-      // Muting the critical one takes its colour away.
-      await about(page, 'scanner').getByRole('button', { name: /^Mute: / }).click();
+      // Muting the critical ones takes its colour away.
+      for (const one of ['scanner', 'frigate']) await about(page, one).getByRole('button', { name: /^Mute: / }).click();
       await expect(bell(page, '2 open Alerts')).toBeVisible();
       expect(await tint(bell(page, '2 open Alerts'))).not.toBe(critical);
       expect(problems).toEqual([]);
@@ -101,11 +101,11 @@ for (const width of [1280, 390]) {
       await setTheme(page, theme);
       for (const [address, list] of [['dashboard', page.getByRole('region', { name: 'Alerts', exact: true })], ['alerts', open(page)]]) {
         await page.goto(`./#/${address}`);
-        await expect(list.getByRole('listitem')).toHaveCount(4);
-        // Only the Alert about a service has it, and it says which one.
-        const logs = list.getByRole('link', { name: /^Logs/ });
-        await expect(logs).toHaveCount(1);
-        await expect(logs).toHaveAccessibleName('Logs of scanner of documents');
+        await expect(list.getByRole('listitem')).toHaveCount(5);
+        // Only the Alerts about a service have it, and it says which one.
+        await expect(list.getByRole('link', { name: /^Logs/ })).toHaveCount(2);
+        await expect(list.getByRole('link', { name: 'Logs of frigate of cameras', exact: true })).toBeVisible();
+        const logs = list.getByRole('link', { name: 'Logs of scanner of documents', exact: true });
         const [one, other] = [await logs.boundingBox(), await list.getByRole('listitem').filter({ hasText: '"scanner"' }).getByRole('link', { name: 'open' }).boundingBox()];
         expect(Math.abs(one.y - other.y)).toBeLessThan(2);
         await fits(page);

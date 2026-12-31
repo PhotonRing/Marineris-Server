@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { volumesOf } from './policy.js';
-import { shareError } from './shareerrors.js';
+import { notMounted } from './shareerrors.js';
 import { missingVolumes } from './volumechanges.js';
 
 const stack = (options) => ({ name: 's', env: 'P=Zebra1', compose: `services:\n  a:\n    image: x\n    volumes: ["films:/films"]\n  b:\n    image: x\nvolumes:\n  films:\n    driver_opts: ${options}\n` });
 const says = (options, only) => {
   const s = stack(options);
-  return shareError(missingVolumes([], 's', volumesOf(s), ''), s, only);
+  return notMounted(missingVolumes([], 's', volumesOf(s), ''), s, only)[0]?.error ?? '';
 };
 
 test('only a machine of the example addresses does not answer', () => {
@@ -17,6 +17,8 @@ test('only a machine of the example addresses does not answer', () => {
   assert.match(says(smb), /^The Network share "s_films" \(\/\/192\.0\.2\.10\/films\).*\n.*: operation now in progress$/);
   assert.doesNotMatch(says(smb), /Zebra1/);
   assert.equal(says(nfs, ['b']), '');
+  const s = stack(nfs);
+  assert.deepEqual(notMounted(missingVolumes([], 's', volumesOf(s), ''), s).map((x) => [x.service, x.volume]), [['a', 's_films']]);
   assert.equal(says(nfs.replace('192.0.2.10', '192.168.1.10')), '');
   assert.equal(says('{type: nfs, o: "addr=nas,nfsvers=4", device: ":/films"}'), '');
 });

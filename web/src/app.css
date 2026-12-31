@@ -1220,6 +1220,7 @@ dialog::backdrop {
   text-overflow: ellipsis;
 }
 .service-head {
+  align-items: flex-start;
   flex-wrap: nowrap;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -1314,9 +1315,15 @@ tr.muted td {
   align-items: center;
   width: 100%;
 }
-.mount-row .row.nowrap > select {
-  flex: 1;
+/* The name of a new volume, under the list: side by side, both were cut. */
+.mount-volume {
+  display: grid;
+  gap: 0.4rem;
   min-width: 0;
+}
+.mount-row:not(.mount-head) {
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--border);
 }
 .mount-head {
   font-weight: 600;
@@ -1407,8 +1414,6 @@ ul.volume-changes {
 @media (max-width: 860px) {
   .mount-row {
     grid-template-columns: repeat(2, minmax(0, 1fr)) 2.2rem;
-    padding-bottom: 0.6rem;
-    border-bottom: 1px solid var(--border);
   }
   .mount-row > button {
     grid-area: 1 / 3;

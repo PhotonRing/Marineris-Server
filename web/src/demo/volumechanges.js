@@ -27,7 +27,7 @@ const said = ({ driver, options }) => JSON.stringify([localDriver(driver) ? 'loc
 
 // A renamed stack keeps its volumes: the server writes their names in the file, the
 // demo remembers what the file calls them.
-const volumeOf = (volumes, stack, declared) => volumes.find((v) => v.name === declared.name) ?? volumes.find((v) => v.stack === stack && v.key === declared.key);
+export const volumeOf = (volumes, stack, declared) => volumes.find((v) => v.name === declared.name) ?? volumes.find((v) => v.stack === stack && v.key === declared.key);
 const seen = (v) => ({ driver: v.driver, options: v.options ?? {} });
 
 // declared: what volumesOf (policy.js) gives of the file of the stack.

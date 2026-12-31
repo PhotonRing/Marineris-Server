@@ -62,7 +62,8 @@ function readShort(s) {
   const m = { type: /^[/.~]/.test(source) ? 'bind' : 'volume', source, target, read_only: options.split(',').includes('ro'), later_disks: options.split(',').includes('rslave'), sub_folder: '' };
   // Compose looks at the value of a variable to tell a folder from a volume, and
   // takes one letter for a Windows drive.
-  if (/^\$|^.$/.test(source) && source !== '.') m.type = 'other';
+  if (/^\$/.test(source) || parts.length > 3) m.type = 'other';
+  else if (/^[^.]$/.test(source)) [m.source, m.target] = ['', `${source}:${target}`];
   return { ...m, editable: !check(m) && s.startsWith(paths(m)) && SHORT_OPTIONS.includes(s.slice(paths(m).length)) };
 }
 
@@ -74,10 +75,12 @@ function readLong(v) {
   return { ...m, ...memory, editable: known && !checkRead({ ...m, ...memory }) };
 }
 
-const oneLine = (v) => {
-  if (Array.isArray(v)) return `[${v.map(oneLine).join(', ')}]`;
-  if (v && typeof v === 'object') return `{${Object.entries(v).map(([k, x]) => `${k}: ${oneLine(x)}`).join(', ')}}`;
-  return String(v);
+// An entry on one line: a text alone as it is, one inside a list or a map in quotes
+// when it needs them there.
+const oneLine = (v, inside = false) => {
+  if (Array.isArray(v)) return `[${v.map((x) => oneLine(x, true)).join(', ')}]`;
+  if (v && typeof v === 'object') return `{${Object.entries(v).map(([k, x]) => `${k}: ${oneLine(x, true)}`).join(', ')}}`;
+  return inside && /[{}[\],]|: | #/.test(String(v)) ? `'${String(v).replaceAll("'", "''")}'` : String(v);
 };
 
 function readMount(key, value, raw) {

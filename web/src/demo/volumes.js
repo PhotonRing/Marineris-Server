@@ -2,6 +2,8 @@
 // (internal/stacks/share_address.go), and those that go with a stack
 // (internal/stacks/shared_volumes.go).
 import { isReadable, maskOptions, volumesOf } from './policy.js';
+import { readNFS } from './shares.js';
+import { isIPv6 } from './sharechecks.js';
 
 const plainServer = (s) => /^[a-z0-9]([\w.-]*[a-z0-9])?$/i.test(s) || (/^[\da-f:.]+$/i.test(s) && s.split(':').length > 2);
 
@@ -16,9 +18,8 @@ export function shareIn({ driver, options }) {
   const servers = values('addr', ...(kind === 'SMB' ? ['ip'] : []));
   let address = '';
   if (kind === 'NFS') {
-    const at = device.indexOf(':/');
-    const server = servers[0]?.includes(':') ? `[${servers[0]}]` : servers[0];
-    if (at >= 0 && servers.length === 1 && plainServer(servers[0])) address = `${server}:${device.slice(at + 1)}`;
+    const { server, folder } = readNFS({ type, o: String(o), device }) ?? {};
+    if (server && plainServer(server)) address = `${isIPv6(server) ? `[${server}]` : server}:${folder}`;
   } else {
     const [, host, folder] = /^\/\/([^/\\]+)((?:\/[^/\\]+)+)\/?$/.exec(device) ?? [];
     const server = servers[0] ?? host;
