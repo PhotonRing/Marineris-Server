@@ -148,6 +148,18 @@ var fileCases = []struct {
 	{volume("v: {driver_opts: {type: overlay, o: 'lowerdir=/srv/a:/srv/marineris/deploy', device: overlay}}"), finding{Refused, "volumes.v.driver_opts", "{device: overlay, o: lowerdir=/srv/a:/srv/marineris/deploy, type: overlay}"}},
 	{volume("v: {driver_opts: {type: overlay, o: 'lowerdir=/', device: overlay}}"), finding{Refused, "volumes.v.driver_opts", "{device: overlay, o: lowerdir=/, type: overlay}"}},
 	{volume("v: {driver_opts: {type: nfs, o: 'addr=10.0.0.2', device: ':/m', other: x}}"), finding{Unsafe, "volumes.v.driver_opts", "{device: :/m, o: addr=10.0.0.2, other: x, type: nfs}"}},
+	// Only the password of a share is masked, wherever it is and however it is
+	// written. What Docker reads as an option of its own always shows.
+	{volume("v: {driver_opts: {type: cifs, device: //nas/films, o: 'username=u,password=hunter2,uid=1000,move'}}"), finding{Unsafe, "volumes.v.driver_opts", `{device: //nas/films, o: "username=u,password=********,uid=1000,move", type: cifs}`}},
+	{volume("v: {driver_opts: {type: cifs, device: //nas/films, o: 'move, PASS =hunter2 ,username=u'}}"), finding{Unsafe, "volumes.v.driver_opts", `{device: //nas/films, o: "move, PASS =********,username=u", type: cifs}`}},
+	{volume("v: {driver_opts: {type: cifs, device: //nas/films, o: 'pass=a=b,password2=hunter2,vers=3.0,remount'}}"), finding{Unsafe, "volumes.v.driver_opts", `{device: //nas/films, o: "pass=********,password2=********,vers=3.0,remount", type: cifs}`}},
+	{volume("v: {driver_opts: {type: cifs, device: //nas/films, o: 'password=hun,,ter2,uid=1000,move'}}"), finding{Unsafe, "volumes.v.driver_opts", `{device: //nas/films, o: "password=********,uid=1000,move", type: cifs}`}},
+	{volume("v: {driver_opts: {type: cifs, device: //nas/films, o: 'password=hun,ter2,t=r,noperm,move'}}"), finding{Unsafe, "volumes.v.driver_opts", `{device: //nas/films, o: "password=********,noperm,move", type: cifs}`}},
+	{volume("v: {driver_opts: {type: cifs, device: //nas/films, o: 'password=x,,rshared,hunter2'}}"), finding{Unsafe, "volumes.v.driver_opts", `{device: //nas/films, o: "password=********,rshared", type: cifs}`}},
+	{volume("v: {driver_opts: {type: cifs, device: /etc, o: 'password=x,,bind'}}"), finding{Refused, "volumes.v.driver_opts", `{device: /etc, o: "password=********,,bind", type: cifs}`}},
+	{volume("v: {driver_opts: {type: cifs, device: //nas/films, password: hunter2}}"), finding{Unsafe, "volumes.v.driver_opts", `{device: //nas/films, password: "********", type: cifs}`}},
+	{volume("v: {driver_opts: {type: ext4, device: '/dev/sda1,password=x', o: 'password=hunter2,,errors=continue'}}"), finding{Unsafe, "volumes.v.driver_opts", `{device: "/dev/sda1,password=x", o: "password=********,,errors=continue", type: ext4}`}},
+	{volume("v: {driver_opts: {type: overlay, device: overlay, o: 'lowerdir=/srv/a\\,password=x:/srv/b'}}"), finding{Unsafe, "volumes.v.driver_opts", `{device: overlay, o: "lowerdir=/srv/a\\,password=x:/srv/b", type: overlay}`}},
 	// Volumes of Marineris, by their final name.
 	{volume("v: {external: true, name: marineris_caddy-admin}"), finding{Refused, "volumes.v.name", "marineris_caddy-admin"}},
 	{volume("marineris_caddy-data: {external: true}"), finding{Refused, "volumes.marineris_caddy-data.name", "marineris_caddy-data"}},
