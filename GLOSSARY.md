@@ -96,6 +96,10 @@ _Avoid_: dependency (`depends_on` makes no Follower), child
 The image a service ran before its last Update, kept so the service can return to it: by itself when the Update fails, or when an Administrator asks. Only the image returns, never the data.
 _Avoid_: backup, old version, rollback (of a configuration, see Proxy & SSO)
 
+**Network share**:
+A folder of another machine (NFS or SMB) that a Stack uses as a volume. Its files belong to that machine: they stay there when the volume or the Stack is deleted.
+_Avoid_: remote volume, NAS (the machine, not the folder), CIFS (say SMB), mount
+
 ## Single sign-on
 
 **OIDC client**:
