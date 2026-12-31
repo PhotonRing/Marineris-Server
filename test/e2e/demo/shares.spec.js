@@ -21,7 +21,7 @@ volumes:
       o: "addr=nas.example.com,nfsvers=4.1,soft" # the player hangs otherwise
       device: ":/volume1/films"
   photos:
-    driver_opts: {type: cifs, o: "username=u,password=hunter22", device: //nas/photos}
+    driver_opts: {type: cifs, o: "username=u,password=hunter22", device: nas/photos}
 `;
 
 async function save(page, file) {

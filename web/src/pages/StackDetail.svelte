@@ -40,6 +40,7 @@
   import { describeVolumeChange, shareKept, volumeChangesMark } from '../lib/volumechanges.js';
   import PolicyFindings from '../components/PolicyFindings.svelte';
   import AcceptDialog from '../components/AcceptDialog.svelte';
+  import DeleteVolumes from '../components/DeleteVolumes.svelte';
   import UpdateProblem from '../components/UpdateProblem.svelte';
   import UpdateDialog from '../components/UpdateDialog.svelte';
   import LiveLog from '../components/LiveLog.svelte';
@@ -806,7 +807,7 @@
             <p class="muted small">Values are stored in compose.yaml. For secrets, tick “.env” and put the value in the stack's .env (encrypted at rest).</p>
             <EnvEditor bind:vars={form.environment} disabled={long.has('environment') || lockedOut} />
           {:else if tab === 'mounts'}
-            <MountsEditor {volumeChanges} bind:shares={form.shares} service={selected} bind:mounts={form.mounts} bind:error={wrongMount} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={lockedOut} />
+            <MountsEditor {volumeChanges} bind:shares={form.shares} service={selected} user={svc?.user} bind:mounts={form.mounts} bind:error={wrongMount} declared={summary.volumes} {dockerVolumes} bindRoots={summary.bind_roots} disabled={lockedOut} />
           {:else if tab === 'network'}
             <div class="grid">
               <div class="field">
@@ -886,7 +887,7 @@
     <p>This removes <strong>{name}</strong> from the list and deletes its files. No container or volume is touched.</p>
   {:else}
     <p>This stops and removes the containers of <strong>{name}</strong> and deletes its files.</p>
-    <label class="check"><input type="checkbox" bind:checked={deleteVolumes} /> Also delete its volumes (data loss)</label>
+    <DeleteVolumes stack={name} bind:checked={deleteVolumes} />
   {/if}
   <div class="field">
     <label for="dc">Type the stack name to confirm</label>

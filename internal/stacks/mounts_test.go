@@ -26,7 +26,7 @@ func editMountsOf(compose, service string, change func([]Mount) []Mount) (string
 	for _, s := range svcs {
 		if s.Name == service {
 			mounts := change(s.Mounts)
-			out, err := EditService([]byte(compose), service, ServiceEdit{Mounts: &mounts})
+			out, _, err := EditService([]byte(compose), nil, service, ServiceEdit{Mounts: &mounts})
 			return string(out), err
 		}
 	}
@@ -274,7 +274,7 @@ func TestUnchangedFieldsAreNotWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range svcs {
-		out, err := EditService([]byte(file), s.Name, ServiceEdit{Image: &s.Image, Restart: &s.Restart, Environment: &s.Environment, Mounts: &s.Mounts, Labels: &s.Labels, Ports: &s.Ports, Networks: &s.Networks})
+		out, _, err := EditService([]byte(file), nil, s.Name, ServiceEdit{Image: &s.Image, Restart: &s.Restart, Environment: &s.Environment, Mounts: &s.Mounts, Labels: &s.Labels, Ports: &s.Ports, Networks: &s.Networks})
 		if err != nil || string(out) != file {
 			t.Errorf("%s: %v\n%s", s.Name, err, out)
 		}

@@ -126,9 +126,6 @@ func (s *Server) stackServices(ctx context.Context, st *store.Stack, containers 
 	if err != nil {
 		return sum, badRequest(err.Error())
 	}
-	if sum.Shares, err = stacks.Shares([]byte(st.Compose)); err != nil {
-		return sum, badRequest(err.Error())
-	}
 	iconVersions, err := s.Store.ImageVersions(ctx, store.ImageService)
 	if err != nil {
 		return sum, err
@@ -223,6 +220,13 @@ func (s *Server) handleStackServices(w http.ResponseWriter, r *http.Request, rc 
 	sum, err := s.stackServices(ctx, st, cs)
 	if err != nil {
 		return err
+	}
+	env, err := s.stackEnv(st)
+	if err != nil {
+		return err
+	}
+	if sum.Shares, err = stacks.Shares([]byte(st.Compose), []byte(env)); err != nil {
+		return badRequest(err.Error())
 	}
 	// Before the states: those of a check that ends in between are then shown
 	// as still running, and asked for again.
@@ -333,13 +337,20 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 	if req.Version != "" && req.Version != stackVersion(st.Compose, env) {
 		return errStackChanged
 	}
-	compose, err := stacks.EditService([]byte(st.Compose), svc, req.ServiceEdit)
+	compose, nextEnv, err := stacks.EditService([]byte(st.Compose), []byte(env), svc, req.ServiceEdit)
 	var refused *stacks.FieldError
 	if errors.As(err, &refused) {
 		return &Error{Status: http.StatusBadRequest, Code: "invalid", Message: refused.Message, Details: map[string]string{"field": refused.Field}}
 	}
 	if err != nil {
 		return badRequest(err.Error())
+	}
+	sealed := st.Env
+	if string(nextEnv) != env { // the password of a share
+		env = string(nextEnv)
+		if sealed, err = s.sealEnv(st.Name, env); err != nil {
+			return err
+		}
 	}
 	accepted, err := s.acceptances(st)
 	if err != nil {
@@ -353,7 +364,7 @@ func (s *Server) handleServiceUpdate(w http.ResponseWriter, r *http.Request, rc 
 		return err
 	}
 	pending := s.pendingChanges(ctx, st) // besides this one
-	st, automaticOff, err := s.saveStack(ctx, st, string(compose), st.Env, review)
+	st, automaticOff, err := s.saveStack(ctx, st, string(compose), sealed, review)
 	if err != nil {
 		return err
 	}

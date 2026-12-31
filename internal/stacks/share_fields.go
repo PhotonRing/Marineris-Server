@@ -15,7 +15,7 @@ import (
 // page has it. Only a new one needs a mount to be of use: its Name is the key of
 // the volume.
 //
-// To add a field: read it and write it in the functions of its kind (nfs.go), judge
+// To add a field: read it and write it in the functions of its kind (nfs.go, smb.go), judge
 // it there too. It must be comparable: a share was changed when a field was.
 type Share struct {
 	Name string    `json:"name"`
@@ -25,10 +25,23 @@ type Share struct {
 	New bool `json:"new,omitempty"`
 
 	Server string `json:"server"`
-	Folder string `json:"folder"` // as the server exports it
+	// Folder is the path that an NFS server exports, or the name of an SMB share.
+	Folder string `json:"folder"`
 	// Version of NFS. Empty when the file gives none: the system then takes 3.
 	Version  string `json:"version"`
 	ReadOnly bool   `json:"read_only"`
+
+	// Of an SMB share: its account, and whose the files are in the containers.
+	User string `json:"user"`
+	UID  string `json:"uid"`
+	GID  string `json:"gid"`
+	// Password is only ever sent: a new one, or "" to leave the one there is.
+	Password string `json:"password,omitempty"`
+	// HasPassword: there is one. PasswordInFile: it is written in the compose file,
+	// not in .env.
+	HasPassword    bool `json:"has_password"`
+	PasswordInFile bool `json:"password_in_file"`
+
 	// Options are those without a field, separated by commas.
 	Options string `json:"options"`
 
@@ -47,12 +60,14 @@ type ShareView struct {
 func (s Share) sameAs(o Share) bool { return s.said() == o.said() }
 
 func (s Share) said() Share {
-	s.New, s.Editable = false, false
+	s.New, s.Editable, s.HasPassword, s.PasswordInFile = false, false, false, false
 	return s
 }
 
 func (s Share) trimmed() Share {
-	s.Name, s.Server, s.Folder = strings.TrimSpace(s.Name), strings.TrimSpace(s.Server), strings.TrimSpace(s.Folder)
+	for _, field := range []*string{&s.Name, &s.Server, &s.Folder, &s.User, &s.UID, &s.GID} { // not the password
+		*field = strings.TrimSpace(*field)
+	}
 	var options []string
 	for option := range strings.SplitSeq(s.Options, ",") {
 		if option = strings.TrimSpace(option); option != "" {
@@ -63,14 +78,22 @@ func (s Share) trimmed() Share {
 	return s
 }
 
-// Shares reads the Network shares a compose document declares, in file order.
-func Shares(composeYAML []byte) ([]ShareView, error) {
+// Shares reads the Network shares a compose document declares, in file order. Of
+// their passwords, it only tells whether there is one, there or in .env.
+func Shares(composeYAML, env []byte) ([]ShareView, error) {
 	doc, services, err := parse(composeYAML)
 	if err != nil {
 		return nil, err
 	}
+	variables, _ := parseEnv(env) // without them, those in the file
 	out := []ShareView{}
-	for _, s := range readShares(doc) {
+	for _, d := range readShares(doc) {
+		s := d.Share
+		if s.Editable && d.password != "" {
+			name := variableOf(d.password)
+			s.PasswordInFile = name == ""
+			s.HasPassword = s.PasswordInFile || variables[name] != ""
+		}
 		view := ShareView{Share: s, UsedBy: []string{}}
 		for i := 0; i+1 < len(services.Content); i += 2 {
 			if slices.ContainsFunc(readMounts(services.Content[i+1]), func(m Mount) bool { return m.Type == MountVolume && m.Source == s.Name }) {
@@ -82,8 +105,15 @@ func Shares(composeYAML []byte) ([]ShareView, error) {
 	return out, nil
 }
 
-func readShares(doc *yaml.Node) []Share {
-	var out []Share
+// declaredShare is a share and its password as the file has it, which may be a
+// variable of .env.
+type declaredShare struct {
+	Share
+	password string
+}
+
+func readShares(doc *yaml.Node) []declaredShare {
+	var out []declaredShare
 	top := mapGet(doc.Content[0], "volumes")
 	declared := resolve(top)
 	if declared == nil || declared.Kind != yaml.MappingNode {
@@ -92,7 +122,7 @@ func readShares(doc *yaml.Node) []Share {
 	for i := 0; i+1 < len(declared.Content); i += 2 {
 		if s, ok := readShare(declared.Content[i].Value, declared.Content[i+1]); ok {
 			if s.Editable && top != declared { // the list is written elsewhere
-				s = Share{Name: s.Name, Kind: s.Kind}
+				s = declaredShare{Share: Share{Name: s.Name, Kind: s.Kind}}
 			}
 			out = append(out, s)
 		}
@@ -101,10 +131,10 @@ func readShares(doc *yaml.Node) []Share {
 }
 
 // readShare reads the declaration of a volume; false when it is no Network share.
-func readShare(name string, decl *yaml.Node) (Share, bool) {
+func readShare(name string, decl *yaml.Node) (declaredShare, bool) {
 	opts := resolve(valueOf(decl, "driver_opts"))
 	if opts == nil || opts.Kind != yaml.MappingNode {
-		return Share{}, false
+		return declaredShare{}, false
 	}
 	options := map[string]string{}
 	for _, key := range []string{"type", "o", "device"} {
@@ -114,17 +144,22 @@ func readShare(name string, decl *yaml.Node) (Share, bool) {
 	}
 	kind := ShareOf(options)
 	if kind == "" {
-		return Share{}, false
+		return declaredShare{}, false
 	}
-	s := Share{Name: name, Kind: kind}
-	if kind != NFS || !plainDeclaration(decl) {
-		return s, true
+	var read declaredShare
+	understood := false
+	switch {
+	case !plainDeclaration(decl):
+	case kind == NFS:
+		read.Share, understood = readNFS(options)
+	case kind == SMB:
+		read.Share, read.password, understood = readSMB(options)
 	}
-	if read, ok := readNFS(options); ok {
-		read.Name, read.Kind, read.Editable = name, kind, true
-		return read, true
+	if !understood {
+		read = declaredShare{}
 	}
-	return s, true
+	read.Name, read.Kind, read.Editable = name, kind, understood
+	return read, true
 }
 
 // plainDeclaration reports whether a volume says nothing that the form of a share
@@ -155,9 +190,9 @@ func plainDeclaration(decl *yaml.Node) bool {
 }
 
 // sameShares reports whether none of the shares sent changes what the file has.
-func sameShares(sent, has []Share) bool {
+func sameShares(sent []Share, has []declaredShare) bool {
 	return !slices.ContainsFunc(sent, func(s Share) bool {
-		return s.New || !slices.ContainsFunc(has, func(h Share) bool { return h.sameAs(s) })
+		return s.New || !slices.ContainsFunc(has, func(h declaredShare) bool { return h.sameAs(s) })
 	})
 }
 
@@ -165,63 +200,97 @@ func refuseShare(field, msg string, args ...any) *FieldError {
 	return &FieldError{Field: field, Message: "shares: " + fmt.Sprintf(msg, args...)}
 }
 
-// editShares creates and changes shares of the file.
-func editShares(doc *yaml.Node, sent []Share) error {
+// editShares creates and changes shares of the file, and returns .env with their
+// passwords.
+func editShares(doc *yaml.Node, env []byte, sent []Share) ([]byte, error) {
 	seen := map[string]bool{}
 	for i, s := range sent {
-		at := "shares." + strconv.Itoa(i)
 		s = s.trimmed()
-		if err := editShare(doc, s, seen[s.Name]); err != nil {
-			err.Field = at + "." + err.Field
-			return err
+		next, err := editShare(doc, env, s, seen[s.Name])
+		if err != nil {
+			err.Field = "shares." + strconv.Itoa(i) + "." + err.Field
+			return nil, err
 		}
+		env = next
 		seen[s.Name] = true
 	}
-	return nil
+	return env, nil
 }
 
-func editShare(doc *yaml.Node, s Share, given bool) *FieldError {
+func editShare(doc *yaml.Node, env []byte, s Share, given bool) ([]byte, *FieldError) {
 	if given {
-		return refuseShare("name", "the share %q is given twice", s.Name)
+		return nil, refuseShare("name", "the share %q is given twice", s.Name)
 	}
-	if s.Kind != NFS {
-		return refuseShare("kind", "unknown kind of share %q (NFS)", s.Kind)
+	if s.Kind != NFS && s.Kind != SMB {
+		return nil, refuseShare("kind", "unknown kind of share %q (NFS or SMB)", s.Kind)
 	}
 	if s.New {
 		if !volumeNameRE.MatchString(s.Name) {
-			return refuseShare("name", "invalid volume name %q", s.Name)
+			return nil, refuseShare("name", "invalid volume name %q", s.Name)
 		}
 		top := volumesToChange(doc)
 		if valueOf(top, s.Name) != nil {
-			return refuseShare("name", "the stack already has a volume named %q", s.Name)
-		}
-		if err := s.checkNFS(Share{}); err != nil {
-			return err
+			return nil, refuseShare("name", "the stack already has a volume named %q", s.Name)
 		}
 		opts := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		s.writeNFS(opts, Share{})
+		env, err := s.write(doc, env, opts, declaredShare{})
+		if err != nil {
+			return nil, err
+		}
 		text := func(v string) *yaml.Node { return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v} }
 		top.Content = append(top.Content, text(s.Name), &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map",
 			Content: []*yaml.Node{text("driver"), text("local"), text("driver_opts"), opts}})
-		return nil
+		return env, nil
 	}
 	shares := readShares(doc)
-	i := slices.IndexFunc(shares, func(x Share) bool { return x.Name == s.Name })
+	i := slices.IndexFunc(shares, func(x declaredShare) bool { return x.Name == s.Name })
 	if i < 0 {
-		return refuseShare("name", "the file has no share %q", s.Name)
+		return nil, refuseShare("name", "the file has no share %q", s.Name)
 	}
 	was := shares[i]
-	if s.sameAs(was) {
-		return nil
+	switch {
+	case s.sameAs(was.Share):
+		return env, nil
+	case !was.Editable:
+		return nil, refuseShare("name", "the share %q can only be changed in compose.yaml", s.Name)
+	case s.Kind != was.Kind:
+		return nil, refuseShare("kind", "the share %q is of another kind (%s): create a new one", s.Name, was.Kind)
 	}
-	if !was.Editable {
-		return refuseShare("name", "the share %q can only be changed in compose.yaml", s.Name)
+	return s.write(doc, env, mapGet(mapGet(mapGet(doc.Content[0], "volumes"), s.Name), "driver_opts"), was)
+}
+
+// write checks a share, then writes what changed in its driver options, and its
+// password in .env, which it returns.
+func (s Share) write(doc *yaml.Node, env []byte, opts *yaml.Node, was declaredShare) ([]byte, *FieldError) {
+	if s.Kind == NFS {
+		if err := s.checkNFS(was.Share); err != nil {
+			return nil, err
+		}
+		s.writeNFS(opts, was.Share)
+		return env, nil
 	}
-	if err := s.checkNFS(was); err != nil {
-		return err
+	if err := s.checkSMB(was.Share); err != nil {
+		return nil, err
 	}
-	s.writeNFS(mapGet(mapGet(mapGet(doc.Content[0], "volumes"), s.Name), "driver_opts"), was)
-	return nil
+	password := ""
+	if s.Password != "" {
+		var err *FieldError
+		if password, env, err = keepPassword(doc, env, s.Name, s.Password, was.password); err != nil {
+			return nil, err
+		}
+		if password == "" && s.passwordOnly(was.Share) {
+			return env, nil // the file stays as it is
+		}
+	}
+	s.writeSMB(opts, was.Share, password)
+	return env, nil
+}
+
+// passwordOnly reports whether a share says the same as another but for a new
+// password.
+func (s Share) passwordOnly(was Share) bool {
+	s.Password = ""
+	return s.sameAs(was)
 }
 
 // --- What the kinds have in common ---------------------------------------------
@@ -305,6 +374,30 @@ func (l optionList) set(option string, names ...string) optionList {
 		l[i] = option
 	case option != "":
 		l = append(l, option)
+	}
+	return l
+}
+
+// setCommon writes what every kind of share has: read-only, nosuid and nodev, and
+// the options without a field.
+func (l optionList) setCommon(s, was Share) optionList {
+	if s.Options != was.Options {
+		for option := range strings.SplitSeq(was.Options, ",") {
+			if i := slices.Index(l, option); i >= 0 {
+				l = slices.Delete(l, i, i+1)
+			}
+		}
+	}
+	if s.ReadOnly != was.ReadOnly {
+		option := ""
+		if s.ReadOnly {
+			option = "ro"
+		}
+		l = l.set(option, "ro", "rw")
+	}
+	l = l.set("nosuid", "nosuid").set("nodev", "nodev")
+	if s.Options != was.Options && s.Options != "" {
+		l = append(l, strings.Split(s.Options, ",")...)
 	}
 	return l
 }

@@ -33,10 +33,10 @@ const PASSWORDS = words('password password2 passwd pass');
 const MOUNT_FLAGS = words('defaults ro rw suid nosuid dev nodev exec noexec sync async dirsync remount mand nomand atime noatime diratime nodiratime bind rbind unbindable runbindable private rprivate shared rshared slave rslave relatime norelatime strictatime nostrictatime move');
 const SMB_SWITCHES = words('user_xattr forceuid forcegid multichannel blocksend autotune lease hard soft perm delete mapposix mapchars dfs posixpaths linux posix unix case ignorecase brl handlecache forcemandatorylock forcemand setuidfromacl idsfromsid setuids dynperm intr strictsync serverino rwpidforward cifsacl acl locallease sign ignore_signature signloosely seal ac fsc mfsymlinks multiuser sloppy sharesock persistenthandles resilienthandles tcpnodelay sparse domainauto rdma modesid modefromsid rootfs compress witness nativesocket unicode nbsessinit guest _netdev auto lazytime');
 const SMB_VALUES = words('user username domain dom workgroup ip addr unc source prefixpath servern netbiosname srcaddr iocharset uid gid cruid backupuid backupgid file_mode dir_mode dirmode port ver vers sec cache snapshot actimeo acregmax acdirmax closetimeo rsize wsize bsize esize rasize min_enc_offload retrans echo_interval handletimeout max_credits max_channels max_cached_dirs reparse symlink symlinkroot upcall_target cred credentials context fscontext defcontext rootcontext');
-const isPassword = (name) => PASSWORDS.has(name.trim().toLowerCase());
-const isFlag = (o) => MOUNT_FLAGS.has(o.trim());
+export const isPassword = (name) => PASSWORDS.has(name.trim().toLowerCase());
+export const isFlag = (o) => MOUNT_FLAGS.has(o.trim());
 
-function isSMBOption(option) {
+export function isSMBOption(option) {
   const name = option.trim().toLowerCase().split('=')[0];
   return SMB_SWITCHES.has(name) || SMB_SWITCHES.has(name.replace(/^no/, '')) || (option.includes('=') && SMB_VALUES.has(name));
 }
@@ -69,7 +69,7 @@ function maskList(value, smb) {
   return out.join(',');
 }
 
-function maskOptions(options) {
+export function maskOptions(options) {
   const smb = ['cifs', 'smb3'].includes(text(options.type).trim().toLowerCase());
   return Object.fromEntries(Object.entries(options).map(([k, v]) => [k, isPassword(k) ? MASK : k.trim().toLowerCase() === 'o' ? maskList(text(v), smb) : v]));
 }
@@ -397,7 +397,7 @@ function interpolate(v, env) {
   return isMap(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, interpolate(x, env)])) : v;
 }
 
-function readEnv(env) {
+export function readEnv(env) {
   return Object.fromEntries(env.split('\n').map((l) => l.trim().match(/^(?:export\s+)?(\w+)\s*=\s*(.*)$/)).filter(Boolean).map(([, k, v]) => [k, v.replace(/^(["'])(.*)\1$/, '$2')]));
 }
 

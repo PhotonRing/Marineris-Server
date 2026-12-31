@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -107,6 +108,35 @@ func TestSavingAndRecreatingAServiceSavesThenAsks(t *testing.T) {
 	// db does not use the share: nothing is asked.
 	mustDo(t, admin, "PUT", "/api/stacks/blog", map[string]any{"name": "blog", "compose": sharedFile("other"), "env": "PASSWORD=part2secret\n"})
 	mustDo(t, admin, "POST", "/api/stacks/blog/services/db/recreate", nil)
+}
+
+// Only .env changes: Docker still has the share with the password of before.
+func TestAnotherPasswordAloneIsAChangedShare(t *testing.T) {
+	t.Parallel()
+	e, admin, _ := sharesEnv(t)
+	e.docker.mu.Lock()
+	for i, v := range e.docker.volumes {
+		if v.Name == "blog_films" {
+			options := maps.Clone(v.Options)
+			options["device"], options["o"] = "//new/films", strings.ReplaceAll(options["o"], "part1secret", "part2secret")
+			e.docker.volumes[i].Options = options
+		}
+	}
+	e.docker.mu.Unlock()
+	mustDo(t, admin, "POST", "/api/stacks/blog/deploy", nil) // as in the file: nothing to ask
+
+	const service = "/api/stacks/blog/services/app"
+	services := mustDo(t, admin, "GET", "/api/stacks/blog/services", nil)
+	share := services.Body["shares"].([]any)[0].(map[string]any)
+	delete(share, "used_by")
+	share["password"] = "part3secret"
+	file := mustDo(t, admin, "GET", "/api/stacks/blog", nil)
+	r := mustDo(t, admin, "PUT", service, map[string]any{"version": file.Body["version"], "shares": []any{share}, "deploy": true})
+	if r.Body["shares_changed"] != true || r.Body["deployed"] != false || r.Body["compose"] != file.Body["compose"] {
+		t.Fatalf("saved: %s", r.Raw)
+	}
+	mustDo(t, admin, "POST", service+"/recreate", asksShares(t, admin.do("POST", service+"/recreate", nil)))
+	e.wantNowhere(admin, "part1secret", "part2secret", "part3secret")
 }
 
 func TestAShareUsedElsewhereIsNotApplied(t *testing.T) {

@@ -76,3 +76,19 @@ func startNFSServer(t *testing.T) shareServer {
 	// To open files by their handle.
 	return startShareServer(t, "nfs", "it-nfs-server", 2049, "--cap-add", "SYS_ADMIN", "--cap-add", "DAC_READ_SEARCH")
 }
+
+// startSMBServer serves the folder /films, empty. Its users are those of addUser.
+func startSMBServer(t *testing.T) shareServer {
+	t.Helper()
+	return startShareServer(t, "smb", "it-smb-server", 445)
+}
+
+// addUser gives the SMB server an account.
+func (s shareServer) addUser(t *testing.T, name, password string) {
+	t.Helper()
+	cmd := exec.Command("docker", "exec", "-i", s.container, "sh", "-c", "useradd -M "+name+" && smbpasswd -s -a "+name)
+	cmd.Stdin = strings.NewReader(password + "\n" + password + "\n")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("adding the user %s: %v %s", name, err, out)
+	}
+}

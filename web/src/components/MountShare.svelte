@@ -1,10 +1,11 @@
 <script>
   // Under a mount of a volume: the kind of a new one, or the Network share it is,
   // whose form opens here.
-  import { SHARE_KINDS, newShare, otherUsers } from '../lib/shares.js';
+  import { SHARE_KINDS, newShare, otherUsers, shareAddress } from '../lib/shares.js';
   import ShareForm from './ShareForm.svelte';
   // wrong: the field of this mount that the server refused, if any.
-  let { m = $bindable(), row, shares = $bindable([]), service = '', about, wrong = '', disabled = false } = $props();
+  // service, user: the one with this mount, and the "user" it runs as.
+  let { m = $bindable(), row, shares = $bindable([]), service = '', user = '', about, wrong = '', disabled = false } = $props();
   let at = $derived(m.type === 'volume' && !m.newVolume && m.source ? shares.findIndex((s) => s.name === m.source) : -1);
   let share = $derived(shares[at]);
   let others = $derived(share ? otherUsers(share, service) : []);
@@ -19,17 +20,18 @@
 {#if m.type === 'volume' && m.newVolume}
   <div class="mount-share">
     <label class="mount-kind"><span>Kind</span>
-      <select {...about('share-kind')} value={m.share?.kind ?? ''} onchange={(e) => (m.share = e.currentTarget.value ? newShare(e.currentTarget.value) : null)} aria-label={`Mount ${row + 1} kind of volume`} {disabled}>
+      <select {...about('share-kind')} value={m.share?.kind ?? ''} onchange={(e) => (m.share = e.currentTarget.value ? newShare(e.currentTarget.value, user) : null)} aria-label={`Mount ${row + 1} kind of volume`} {disabled}>
         <option value="">Ordinary volume, on this server</option>
         <option value="NFS">NFS share, on another machine</option>
+        <option value="SMB">SMB share (Windows, NAS), on another machine</option>
       </select>
     </label>
-    {#if m.share}<ShareForm bind:share={m.share} name={m.source} id={formId} {about} {disabled} />{/if}
+    {#if m.share}{#key m.share.kind}<ShareForm bind:share={m.share} name={m.source} id={formId} {about} {disabled} />{/key}{/if}
   </div>
 {:else if share}
   <div class="mount-share">
     <div class="row small">
-      <span>{SHARE_KINDS[share.kind]}{#if share.editable}{' '}<code>{share.server}:{share.folder}</code>{/if}{#if others.length}, also used by {others.join(', ')}{/if}.{#if !share.editable}{' '}Edit it in compose.yaml: this page does not know all of it.{/if}</span>
+      <span>{SHARE_KINDS[share.kind]}{#if share.editable}{' '}<code>{shareAddress(share)}</code>{/if}{#if others.length}, also used by {others.join(', ')}{/if}.{#if !share.editable}{' '}Edit it in compose.yaml: this page does not know all of it.{/if}</span>
       {#if share.editable}
         <button type="button" class="small" aria-expanded={open} aria-controls={open ? formId : undefined} aria-label={`${disabled ? 'View' : 'Edit'} share ${share.name} (mount ${row + 1})`} onclick={() => (opened = open ? '' : share.name)}>{open ? 'Close' : disabled ? 'View' : 'Edit'}</button>
       {/if}
