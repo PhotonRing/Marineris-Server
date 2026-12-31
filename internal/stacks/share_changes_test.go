@@ -156,6 +156,32 @@ func TestTheSharesOfTheServicesRecreatedTooAreApplied(t *testing.T) {
 	}
 }
 
+// A file can give one volume of Docker two declarations: it is as the file says once
+// it is as one of them.
+func TestAShareDeclaredTwiceIsAppliedOnce(t *testing.T) {
+	file := func(server string) string {
+		named := func(key, server string) string {
+			return strings.Replace(nfsShare(key, server), "{driver_opts", "{name: films, driver_opts", 1)
+		}
+		return "services: {a: {image: x, volumes: ['one:/one']}, b: {image: x, volumes: ['two:/two']}}\nvolumes:\n" + named("one", server) + named("two", server+"-too")
+	}
+	s := newTestServer(t)
+	s.save("s", file("old"))
+	s.deploy("s")
+	if c, err := s.changes("s", ""); err != nil || len(c.Shares) != 0 {
+		t.Fatalf("just deployed: asked %+v, %v", c, err)
+	}
+	s.save("s", file("new"))
+	_, err := s.apply("s", "", s.asked("s", ""))
+	s.must(err)
+	if got := s.optionsOf("films"); !strings.HasPrefix(got, "addr=new") {
+		t.Errorf("the share is %q", got)
+	}
+	if c, err := s.changes("s", ""); err != nil || len(c.Shares) != 0 {
+		t.Errorf("applied: asked %+v, %v", c, err)
+	}
+}
+
 func TestAConfirmationOfSomethingElseStopsNothing(t *testing.T) {
 	s, _ := deployedShares(t)
 	s.save("s", sharesFile("new"))
