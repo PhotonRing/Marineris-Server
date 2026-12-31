@@ -55,7 +55,7 @@ func startShareServer(t *testing.T, folder, container string, port int, args ...
 	docker(t, append(append([]string{"run", "-d", "--name", container}, args...), image)...)
 	s := shareServer{container, strings.TrimSpace(docker(t, "inspect", "-f", "{{.NetworkSettings.Networks.bridge.IPAddress}}", container))}
 	waitFor(t, container, time.Minute, func() error {
-		out, err := exec.Command("docker", "exec", container, "grep", "-qi", fmt.Sprintf(":%04X 0* 0A", port), "/proc/net/tcp", "/proc/net/tcp6").CombinedOutput()
+		out, err := exec.Command("docker", "exec", container, "grep", "-qi", fmt.Sprintf(":%04X [0:]* 0A ", port), "/proc/net/tcp", "/proc/net/tcp6").CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("nothing listens on port %d: %w %s", port, err, out)
 		}
