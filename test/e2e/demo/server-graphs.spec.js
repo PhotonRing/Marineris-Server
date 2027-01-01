@@ -173,6 +173,10 @@ test('a graph is read by touch, until something else is touched', async ({ brows
   await context.close();
 });
 
+// The demo draws a new point every 10 seconds, halfway between two tens. Two answers
+// 10 seconds apart may draw the same ones when asked for at that moment: start far from it.
+const FAR = '2026-12-30T12:00:00Z';
+
 // The demo answers after a short while, on the clock of the page.
 async function refresh(page) {
   await page.clock.runFor(10_000);
@@ -180,7 +184,7 @@ async function refresh(page) {
 }
 
 test('a refresh does not disturb a reading with the pointer', async ({ page }) => {
-  await page.clock.install();
+  await page.clock.install({ time: FAR });
   await open(page);
   await graph(page, 'Processor').getByRole('slider').scrollIntoViewIfNeeded();
   const box = await graph(page, 'Processor').getByRole('slider').boundingBox();
@@ -197,7 +201,7 @@ test('a refresh does not disturb a reading with the pointer', async ({ page }) =
 });
 
 test('a refresh does not disturb a reading with the keyboard', async ({ page }) => {
-  await page.clock.install();
+  await page.clock.install({ time: FAR });
   await open(page);
   const slider = page.getByRole('slider', { name: 'Processor, value by value' });
   await page.getByRole('radio', { name: '1 hour', exact: true }).focus();
@@ -208,7 +212,7 @@ test('a refresh does not disturb a reading with the keyboard', async ({ page }) 
   const [read, drawn] = [await slider.getAttribute('aria-valuetext'), await line(page)];
   await refresh(page);
   // The moment chosen is followed: same time, same value, one point earlier.
-  expect(await line(page)).not.toBe(drawn);
+  await expect.poll(() => line(page)).not.toBe(drawn);
   await expect(slider).toBeFocused();
   await expect(slider).toHaveAttribute('aria-valuenow', '353');
   await expect(slider).toHaveAttribute('aria-valuetext', read);
