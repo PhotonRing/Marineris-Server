@@ -37,6 +37,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-') }}
 
 env:
+  # On a pull request and for a release, a test of the demo or on the real stack that
+  # fails runs once more, and is told as unstable when it passes. The weekly run is
+  # strict: it fails on those.
+  RETRIES: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '0' || '1' }}
   NODE_VERSION: "26"
   TRIVY_VERSION: "0.76.1"
   TRIVY_SHA256: c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0
@@ -109,6 +113,8 @@ jobs:
         run: scripts/coverage-gate-test.sh
       - name: The split of the long suites misses no test
         run: scripts/ci-split-test.sh
+      - name: Only the failed parts of the integration suite run again
+        run: scripts/integration-parts-test.sh
       - name: hadolint (Marineris)
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
@@ -307,9 +313,11 @@ jobs:
         run: |
           (cd web && npm ci --no-audit --no-fund && npm run build:demo)
           (cd test/e2e && npx playwright test -c playwright.demo.config.js --shard="${SUITE#demo }")
-      - if: failure()
+      # The demo's too when it passed: a test that passed the second time leaves its trace.
+      - if: failure() || (success() && matrix.suite != 'ui')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          if-no-files-found: ignore
           name: playwright-report-${{ strategy.job-index }}
           path: |
             test/e2e/playwright-report
@@ -447,7 +455,7 @@ jobs:
           SKIP_BUILD: "1"
         run: |
           # shellcheck disable=SC2086 # one word per part
-          test/integration/run.sh $PARTS
+          scripts/integration-parts.sh $PARTS
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -73,6 +73,11 @@ names or ports. The CI runs them directly, on a fresh machine per job.
 - It sees 4 processors, as on the CI's runners (`TEST_CPUS=8` for another number), so
   that what is only slow there shows here too. It keeps its images and caches between
   runs: about 10 GB.
+- It has Docker 28.0.4, as the CI's runners do: some failures only show on one version.
+  `TEST_DOCKER=29` before a script gives it Docker 29, with its own images.
+- `TEST_BOX=2` (3, 4...) uses another one beside it, on the next 4 processors.
+  `scripts/check-real-stack.sh` runs the **whole** suite that way, on four at the same time:
+  run it before pushing a change to the API, the stacks, `deploy/` or the suite itself.
 - `test/isolated/run.sh --stop` stops it, `--remove` deletes it with its volumes.
 - `DIRECT=1` before a script uses this computer's Docker instead. The demo
   (`deploy/demo/demo.sh`) always does.
@@ -316,6 +321,13 @@ To keep the answer on a pull request quick:
   target, the race tests of the busiest packages repeated five times and the demo
   tests twenty times. This is
   also the code-scanning baseline.
+
+A test of the demo or on the real stack that fails on a pull request runs **once more**
+(`RETRIES` in `ci.yml`); of the integration suite, only the parts that failed, on a new
+stack (`scripts/integration-parts.sh`). One that then passes does not fail the job: the
+run's page names it as unstable or flaky. It is still a defect to fix. The weekly run
+retries nothing, and fails on it. The UI tests on a real binary are not retried: they
+follow one another on the same data.
 
 A high or critical CodeQL alert left open fails **CI result** (job
 *codeql-alerts*): fix it, or dismiss it on GitHub with the reason.

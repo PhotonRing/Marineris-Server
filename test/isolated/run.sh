@@ -7,11 +7,14 @@
 #
 #   test/isolated/run.sh SCRIPT [ARG...]   # path of the script from the root
 #   test/isolated/run.sh --stop            # stop that Docker, keep its images
-#   test/isolated/run.sh --remove          # delete it: images, caches, stack
+#   test/isolated/run.sh --remove          # delete it, and those beside it: images, caches, stack
 #
 # DIRECT=1 before a test script uses this computer's Docker.
 # TEST_CPUS=8 changes how many processors it sees: 4 otherwise, as on the CI's
 # runners. A limit on their time instead would still show it all of them.
+# TEST_DOCKER=29 gives it Docker 29: 28 otherwise, as on the CI's runners.
+# TEST_BOX=2 (3, 4...) uses another one beside it, on the next processors, to run
+# several scripts at the same time (scripts/check-real-stack.sh).
 # ISOLATED_ALSO: git-ignored folders to copy there too. ISOLATED_OUT: folders to
 # copy back afterwards.
 #
@@ -20,6 +23,8 @@
 set -eu
 cd "$(dirname "$0")/../.."
 box=tests-of-marineris
+number=${TEST_BOX:-1}
+[ "$number" = 1 ] || box=$box-$number
 
 case "${1:-}" in
   '') echo "usage: test/isolated/run.sh SCRIPT [ARG...] | --stop | --remove" >&2; exit 2 ;;
@@ -39,8 +44,11 @@ case "$1" in
   --stop) docker stop "$box" >/dev/null 2>&1 || true; exit 0 ;;
   --remove)
     docker rm -f "$box" >/dev/null 2>&1 || true
-    docker volume rm -f "$box-docker" "$box-cache" "$box-home" >/dev/null
+    docker volume rm -f "$box-docker" "$box-docker-28" "$box-cache" "$box-home" >/dev/null
     docker rmi "$box" >/dev/null 2>&1 || true
+    if [ "$number" = 1 ]; then
+      for other in $(docker volume ls -q | sed -n "s/^$box-\([0-9]*\)-cache$/\1/p"); do TEST_BOX=$other test/isolated/run.sh --remove; done
+    fi
     exit 0 ;;
 esac
 
@@ -54,16 +62,22 @@ ready() {
   done
 }
 
+# One version cannot read what a newer one wrote.
+data=$box-docker
+[ "${TEST_DOCKER:-28}" = 29 ] || data=$box-docker-28
 # Without the provenance, the same files give the same image, and the container stays.
-docker build -q --provenance=false -t "$box" -f test/isolated/Dockerfile . >/dev/null
+engine=${TEST_DOCKER:-28}
+docker build -q --provenance=false --build-arg "DOCKER=$engine" -t "$box" -f test/isolated/Dockerfile . >/dev/null
 if [ "$(docker inspect -f '{{.Image}}' "$box" 2>/dev/null)" != "$(docker image inspect -f '{{.Id}}' "$box")" ]; then
   docker rm -f "$box" >/dev/null 2>&1 || true
   docker run -d --name "$box" --hostname "$box" --privileged \
-    -v "$box-docker:/var/lib/docker" -v "$box-cache:/cache" -v "$box-home:/home/tests" "$box" >/dev/null
+    -v "$data:/var/lib/docker" -v "$box-cache:/cache" -v "$box-home:/home/tests" "$box" >/dev/null
 fi
 cpus=${TEST_CPUS:-4}
 [ "$cpus" -le "$(nproc)" ] || cpus=$(nproc)
-docker update --cpuset-cpus "0-$((cpus - 1))" "$box" >/dev/null
+first=$(((number - 1) * cpus))
+[ $((first + cpus)) -le "$(nproc)" ] || first=0
+docker update --cpuset-cpus "$first-$((first + cpus - 1))" "$box" >/dev/null
 docker start "$box" >/dev/null
 # What a run that was killed here still does there would disturb this one.
 inside flock -n /run/command.lock true || docker restart -t 5 "$box" >/dev/null

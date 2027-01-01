@@ -14,9 +14,10 @@ export default defineConfig({
   // Each test has its own browser, and the demo keeps its data in the page.
   fullyParallel: true,
   workers: process.env.CI ? 4 : Math.max(1, Math.floor(os.availableParallelism() / 2)),
-  retries: 0,
+  // Once on a pull request, never in the weekly run nor here (ci.yml).
+  retries: Number(process.env.RETRIES ?? 0),
   timeout: 60_000,
-  reporter: [['list']],
+  reporter: process.env.CI ? [['list'], ['github']] : [['list']],
   use: {
     baseURL: `http://127.0.0.1:${port}/Marineris-Server/`,
     trace: 'retain-on-failure',

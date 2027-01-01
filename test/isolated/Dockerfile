@@ -2,7 +2,12 @@
 # A Docker of its own for the tests on the real stack (test/isolated/run.sh),
 # with what they need: Go, Node.js and the Chromium of Playwright.
 # Test infrastructure only; never published. It runs as root: dockerd does.
-FROM docker:29-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c AS docker
+# 28.0.4 is the version of the CI's runners, and the oldest Marineris accepts:
+# some failures only show on one. Dependabot leaves it alone.
+ARG DOCKER=28
+FROM docker:28.0.4-dind@sha256:4de6a5668da5d138bf9c18b29d2702e43c8773daee085087ba4fac61a6d34b7f AS docker-28
+FROM docker:29-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c AS docker-29
+FROM docker-${DOCKER} AS docker
 
 FROM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go
 
