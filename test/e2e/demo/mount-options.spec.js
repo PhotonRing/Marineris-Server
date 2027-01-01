@@ -7,6 +7,8 @@ const fits = async (page) => expect(await page.evaluate(() => document.documentE
 const mount = (page, n) => page.getByRole('group', { name: `Mount ${n}`, exact: true });
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const failure = (page) => page.getByRole('alert').filter({ hasText: 'cannot be mounted' });
+// The button stays: only this says whether something is left to apply.
+const notApplied = (page) => page.getByText('changes not applied', { exact: true });
 const question = (page) => page.getByRole('dialog').filter({ hasText: 'Docker has to make' });
 const volume = (page, name) => page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
 // Everything here is done with the keyboard alone.
@@ -66,12 +68,13 @@ for (const width of [1280, 390]) {
         await look(page, 'stacks');
 
         await page.goto('./#/stacks/music');
+        await expect(notApplied(page)).toBeVisible();
         await press(button(page, 'Apply changes'));
         await expect(question(page).getByRole('listitem')).toHaveText(['audiobookshelf', 'navidrome']);
         await look(page, 'music-question');
         await press(button(question(page), 'Stop and apply'));
         await expect(page.getByText('music: changes applied')).toBeVisible();
-        await expect(button(page, 'Apply changes')).toHaveCount(0);
+        await expect(notApplied(page)).toHaveCount(0);
         await page.goto('./#/storage');
         await expect(volume(page, 'music_audiobooks')).toContainText('192.168.1.20:/volume1/books/audiobooks');
       });
