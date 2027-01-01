@@ -95,7 +95,7 @@ inside sh -c 'find /work -mindepth 1 -name node_modules -prune -o \( -type f -o 
 
 status=0
 inside flock /run/command.lock env ISOLATED=1 \
-  SKIP_BUILD="${SKIP_BUILD:-0}" BUILD_ARGS="${BUILD_ARGS:-}" KEEP="${KEEP:-0}" ${IT_CROWDSEC:+IT_CROWDSEC="$IT_CROWDSEC"} \
+  SKIP_BUILD="${SKIP_BUILD:-0}" BUILD_ARGS="${BUILD_ARGS:-}" KEEP="${KEEP:-0}" RETRIES="${RETRIES:-0}" ${IT_CROWDSEC:+IT_CROWDSEC="$IT_CROWDSEC"} \
   "$@" || status=$?
 
 for out in ${ISOLATED_OUT:-}; do

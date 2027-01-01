@@ -10,8 +10,8 @@ export default defineConfig({
   globalSetup: './stack/setup.js',
   fullyParallel: false,
   workers: 1,
-  // Once on a pull request, never in the weekly run nor here (ci.yml).
-  retries: Number(process.env.RETRIES ?? 0),
+  // A file runs again as a whole, on a new stack (stack/run.sh).
+  retries: 0,
   // Authelia restarts on every change to its configuration (routes, domains,
   // settings, Users): steps wait for it.
   timeout: 10 * 60_000,

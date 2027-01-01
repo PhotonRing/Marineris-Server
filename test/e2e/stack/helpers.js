@@ -141,6 +141,25 @@ export async function openSignIn(page, url) {
     p.url().startsWith(PORTAL) && p.getByRole('textbox', { name: 'Username' }).waitFor({ timeout: 10_000 }).then(() => true, () => false));
 }
 
+// Sends the form of an Invite or a Reset link with its button, until the page
+// moves on to the sign-in. Chromium runs on the machine of the containers: it
+// drops its requests when one of them starts or stops (net::ERR_NETWORK_CHANGED).
+// The page then says so, and the form is sent again, with another code of the
+// authenticator. arrived tells whether the request went through all the same.
+export async function sendLink(page, button, { secret, arrived = async () => false } = {}) {
+  const lost = page.getByRole('status').getByText('Failed to fetch');
+  for (let left = 5; ; left--) {
+    if (secret) await page.getByLabel('Code').fill(await freshCode(secret));
+    await page.getByRole('button', { name: button }).click();
+    const sent = await Promise.any([
+      page.waitForURL((u) => !u.pathname.startsWith('/marineris-link'), { timeout: 60_000 }).then(() => true),
+      lost.waitFor({ timeout: 60_000 }).then(() => false),
+    ]).catch((err) => { throw err.errors[0]; });
+    if (sent || await arrived()) return;
+    if (!left) throw new Error('the form of the link was lost every time');
+  }
+}
+
 // A new User, arranged with an Invite made by call (the Owner's API client,
 // after a step-up) and accepted on the portal. Returns their authenticator's
 // secret.
@@ -152,15 +171,9 @@ export async function newUser(browser, call, { username, password, groups = [] }
   await page.getByLabel('Choose a password').fill(password);
   await page.getByLabel('Type it again').fill(password);
   const secret = (await page.locator('#secret').textContent()).trim();
-  await page.getByLabel('Code').fill(await freshCode(secret));
-  await page.getByRole('button', { name: /^Join / }).click();
-  const joined = page.waitForURL((u) => !u.pathname.startsWith('/marineris-link'), { timeout: 60_000 });
-  // Chromium runs on the machine of the containers: it drops its requests when
-  // one of them starts or stops (net::ERR_NETWORK_CHANGED). The User may be
-  // there all the same: the Owner's API, which is not asked by Chromium, knows.
-  const lost = page.getByRole('status').getByText('Failed to fetch').waitFor({ timeout: 60_000 }).then(() =>
-    expect.poll(async () => (await call('GET', '/api/users')).map((u) => u.username), { message: 'the request to join was lost' }).toContain(username));
-  await Promise.any([joined, lost]).catch((err) => { throw err.errors[0]; });
+  await sendLink(page, /^Join /, {
+    secret, arrived: async () => (await call('GET', '/api/users')).some((u) => u.username === username),
+  });
   await context.close();
   return secret;
 }

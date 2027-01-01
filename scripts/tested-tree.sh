@@ -2,7 +2,8 @@
 # Tells the release whether the pull request already tested exactly this code:
 # prints "true" when the commit was merged from a pull request whose head has
 # the same files, and whose CI ran every job (none skipped but the weekly
-# ones) and passed less than a day ago. Prints "false" otherwise, or when
+# ones, those on the real stack included) and passed less than a day ago.
+# Prints "false" otherwise, or when
 # GitHub does not answer: the release then runs the full test suite.
 # Needs GH_TOKEN (contents, pull-requests and actions: read).
 # Usage: scripts/tested-tree.sh COMMIT
@@ -23,7 +24,7 @@ run="$(gh api "$repo/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$
 
 # A pull request skips the jobs its changes cannot affect.
 other="$(gh api --paginate "$repo/actions/runs/$run/jobs?per_page=100" \
-  --jq '.jobs[] | select(.conclusion != "success" and (.name | startswith("Weekly:") | not)) | .name')" || no "no answer about the jobs of run $run"
+  --jq '.jobs[] | select(.conclusion != "success" and (.conclusion == "skipped" and (.name | test("^Weekly:|real stack")) | not)) | .name')" || no "no answer about the jobs of run $run"
 [ -z "$other" ] || no "run $run did not pass these jobs: $(echo "$other" | tr '\n' ',')"
 
 echo "already tested: run $run of $head" >&2
