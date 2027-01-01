@@ -166,6 +166,7 @@ func TestAViewGoesOnAfterTheClockWasSetBack(t *testing.T) {
 	e.docker.logs.writes(id, noon.Add(time.Hour), "ahead")
 	first := owner.live(webLog, "")
 	first.texts(1)
+	e.docker.logs.waitFollowed(1) // or the lines come before the view reads on
 	for i := range livelogs.MostLines + 10 {
 		e.docker.logs.writes(id, noon.Add(time.Duration(i)), fmt.Sprint("line ", i))
 	}

@@ -32,6 +32,10 @@ updates:
     groups:
       docker:
         patterns: ["*"]
+    # test/isolated: the version of the CI's runners, changed by hand.
+    ignore:
+      - dependency-name: docker
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
     commit-message:
       prefix: build
       include: scope

@@ -6,7 +6,7 @@
 # check and tests. Prints one line per part, and the whole output of a part that
 # fails. With --browser, the browser tests too, at the same time
 # (scripts/check-browser.sh).
-# Only the CI runs the real-stack tests, the image, dependency and
+# scripts/check-real-stack.sh runs the real-stack tests; only the CI runs the image, dependency and
 # secret scans, and CodeQL.
 # Without a Go toolchain (e.g. on Windows), the Go part runs in the same
 # pinned image the Dockerfile builds with.
@@ -79,6 +79,7 @@ shell_checks() {
   scripts/check-url-patterns.sh
   scripts/coverage-gate-test.sh
   scripts/ci-split-test.sh
+  scripts/integration-parts-test.sh
 }
 
 web_checks() {

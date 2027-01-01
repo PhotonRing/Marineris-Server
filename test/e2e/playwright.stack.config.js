@@ -10,12 +10,13 @@ export default defineConfig({
   globalSetup: './stack/setup.js',
   fullyParallel: false,
   workers: 1,
+  // A file runs again as a whole, on a new stack (stack/run.sh).
   retries: 0,
   // Authelia restarts on every change to its configuration (routes, domains,
   // settings, Users): steps wait for it.
   timeout: 10 * 60_000,
   expect: { timeout: 30_000 },
-  reporter: [['list'], ['html', { open: 'never' }]],
+  reporter: [['list'], ['html', { open: 'never' }], ...(process.env.CI ? [['github']] : [])],
   use: {
     baseURL: 'http://localhost:8081',
     // Certificates come from Caddy's local CA.

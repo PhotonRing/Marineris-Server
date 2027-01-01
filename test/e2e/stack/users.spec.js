@@ -2,7 +2,7 @@
 // Owner invites someone, who accepts on the portal's host and signs in
 // through Authelia; Disable, Reset links and a passkey Invite.
 import { watchConsole } from '../tests/helpers.js';
-import { test, expect, DOMAIN, HELLO, OPS, PASSWORD, PORTAL, UI, autheliaFirstFactor, autheliaSecondFactor, autheliaSignIn, freshCode, openSignIn, owner as OWNER, ownerAPI } from './helpers.js';
+import { test, expect, DOMAIN, HELLO, OPS, PASSWORD, PORTAL, UI, autheliaFirstFactor, autheliaSecondFactor, autheliaSignIn, freshCode, openSignIn, owner as OWNER, ownerAPI, sendLink } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -107,8 +107,7 @@ test('an invited person accepts on the portal, signs in through Authelia and see
   await page.getByLabel('Type it again').fill(ALICE_PASSWORD);
   await expect(page.getByAltText('Authenticator QR code')).toBeVisible();
   aliceSecret = (await page.locator('#secret').textContent()).trim();
-  await page.getByLabel('Code').fill(await freshCode(aliceSecret));
-  await page.getByRole('button', { name: /^Join / }).click();
+  await sendLink(page, /^Join /, { secret: aliceSecret });
 
   // On to Authelia's sign-in, which then opens the UI.
   await page.waitForURL((u) => u.href.startsWith(PORTAL) && !u.pathname.startsWith('/marineris-link'), leftLinkPage);
@@ -191,8 +190,7 @@ test('a Reset link sets a new password and authenticator', async ({ browser }) =
   await page.getByLabel('Choose a password').fill(ALICE_NEW_PASSWORD);
   await page.getByLabel('Type it again').fill(ALICE_NEW_PASSWORD);
   aliceSecret = (await page.locator('#secret').textContent()).trim();
-  await page.getByLabel('Code').fill(await freshCode(aliceSecret));
-  await page.getByRole('button', { name: 'Save' }).click();
+  await sendLink(page, 'Save', { secret: aliceSecret });
   await page.waitForURL((u) => u.href.startsWith(PORTAL) && !u.pathname.startsWith('/marineris-link'), leftLinkPage);
 
   await page.goto(HELLO);
@@ -216,7 +214,7 @@ test('an Invite accepted with a passkey signs in with it alone', async ({ browse
   await page.getByLabel('Type it again').fill(BOB_PASSWORD);
   await page.getByLabel('Passkey', { exact: true }).check();
   await page.getByLabel('Name (optional)').fill('Virtual key');
-  await page.getByRole('button', { name: /^Join / }).click();
+  await sendLink(page, /^Join /);
   await page.waitForURL((u) => u.href.startsWith(PORTAL) && !u.pathname.startsWith('/marineris-link'), leftLinkPage);
 
   // The passkey alone signs in, on the portal, to the UI and the apps.

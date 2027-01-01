@@ -11,7 +11,7 @@ below runs in GitHub Actions (see [When the CI runs](#when-the-ci-runs)).
 | Fuzzing | Hostnames, paths, folders, upstream URLs, sealed values, password hashes, compose pre-scan, Caddy JSON injection, the values and texts of Overrides, the names of the Server e-mail, the titles shown to Users, the client IDs, Callback addresses and secret hashes of OIDC clients, the addresses and ranges of Bans, the names of images, the addresses and tokens of webhooks, the lines of logs, what the form of a Network share writes and reads again | `Fuzz*` | `make fuzz` (CI: seed corpus with the unit tests, 4 min each weekly, in 4 parallel jobs). A test fails when a validator of `internal/validate` has no fuzz test |
 | Real binaries | Generated Caddy config through `caddy validate` (every module and field exists), then run in the real Caddy with a stand-in for CrowdSec: the page of a banned visitor on every site, those of an Override included, and every other error unchanged; generated Authelia config through `authelia validate-config` | `TestCaddyValidate`, `TestCaddyServesTheBannedPage`, `TestAutheliaValidateConfig` | CI job *real-tools* |
 | Browser e2e | Setup wizard, login, wrong credentials, every page without CSP violations, **passkey registration and login** with a virtual authenticator, cookie flags, the Visitors' Hub without Authelia in front (an Invite, Sign in, log out) | `test/e2e` | `make e2e` |
-| Browser e2e, whole stack | Against `deploy/demo/demo.sh up` (Caddy, Authelia, Valkey): [the list](#in-the-browser-on-the-whole-stack) | `test/e2e/stack` | `npx playwright test -c playwright.stack.config.js` in `test/e2e`, on a fresh demo (CI job *e2e-stack*) |
+| Browser e2e, whole stack | Against `deploy/demo/demo.sh up` (Caddy, Authelia, Valkey): [the list](#in-the-browser-on-the-whole-stack) | `test/e2e/stack` | `test/e2e/stack/run.sh` (CI job *e2e-stack*) |
 | Integration | The real compose stack with a test ACME CA (Pebble + DNS): [the list](#in-the-integration-suite) | `test/integration` | `make integration` |
 | Presets with the real apps | Grafana, Paperless-ngx, Forgejo, Gitea and Vaultwarden, set up only with what the OIDC clients page shows, then signed in to with a browser: a User admitted, one off the Allow-list, one without an e-mail, one who already has an account in the app | `test/presets` | `test/presets/run.sh`, by hand before a release that changes a preset (not in the CI) |
 | Upgrade | The stack of a published version, with its own compose file, upgraded to this checkout: first the images alone, with the old compose file, then the new file. Routes, settings and an open session kept, the measurements started with the images alone, no Alert opened (a container that ended with an error before the upgrade is there), an app still served, the daily check on, nothing automatic, Updates refused while the compose file is older than 0.2.8, then made. A stack whose mounts are in the long syntax: its file is the same to the byte, and its container is not replaced, not even by "Apply changes" | `test/upgrade` | `test/upgrade/run.sh`, by hand before a release (not in the CI) |
@@ -35,9 +35,8 @@ behaviour is a part of its own, or goes in the part of its subject. A part remov
 stacks, routes and webhooks it made, and leaves no Network share mounted, no volume of one and no
 server: the suite fails when one is left.
 
-The CI runs every part on each push, on the oldest Docker Marineris supports (28, that of
-GitHub's runners); the Docker of its own below is a 29. The first lines of a run say
-which. When the runners move on to 29, the minimum in the README follows.
+Every part runs on the oldest Docker Marineris supports (28): in the Docker of its own
+below, and on GitHub's runners weekly. The first lines of a run say which. When the runners move on to 29, the minimum in the README follows.
 
 ### A stack that stays
 
@@ -73,6 +72,12 @@ names or ports. The CI runs them directly, on a fresh machine per job.
 - It sees 4 processors, as on the CI's runners (`TEST_CPUS=8` for another number), so
   that what is only slow there shows here too. It keeps its images and caches between
   runs: about 10 GB.
+- It has Docker 28.0.4, as the CI's runners do: some failures only show on one version.
+  `TEST_DOCKER=29` before a script gives it Docker 29, with its own images.
+- `TEST_BOX=2` (3, 4...) uses another one beside it, on the next 4 processors.
+  `scripts/check-real-stack.sh` runs the **whole** suite that way, with the browser tests
+  of the real stack, on four at the same time: run it before pushing a change to the API,
+  the stacks, `deploy/` or the suites themselves. A pull request's CI does not.
 - `test/isolated/run.sh --stop` stops it, `--remove` deletes it with its volumes.
 - `DIRECT=1` before a script uses this computer's Docker instead. The demo
   (`deploy/demo/demo.sh`) always does.
@@ -284,6 +289,10 @@ Only one of the workflows tests code:
 
 To keep the answer on a pull request quick:
 
+- A pull request does **not** run the suites on the real stack, nor the race detector on
+  `internal/api`, and neither does a release. They run on the computer
+  (`scripts/check-real-stack.sh`, `scripts/check.sh`), at the latest on the final code of a
+  release, and in the CI weekly.
 - A newer push cancels the run of the older one, except on a release branch,
   where it waits for the run under way (only the newest push waits).
   Documentation-only changes (`*.md`, `docs/`) only run lint and secret
@@ -305,8 +314,8 @@ To keep the answer on a pull request quick:
   in `scripts/ci-durations.txt`: update that file when a job lasts much longer than the
   others. A part `run.sh` cannot find fails the suite. A browser file runs whole in one
   job: split one that gets longer than the others.
-- The Go tests run in two jobs, `internal/api` apart; the browser tests in three, one for
-  the UI on a real binary and two for the demo. Go stops a package after 10 minutes: a
+- The Go tests run in two jobs, `internal/api` apart; the browser tests in five, one for
+  the UI on a real binary and four for the demo. Go stops a package after 10 minutes: a
   test that simulates days of measurements costs seconds there, so keep them short.
 - Multi-arch images are only built by the release. Both images cross-compile
   instead of compiling under arm64 emulation, which took over 30 minutes.
@@ -316,6 +325,13 @@ To keep the answer on a pull request quick:
   target, the race tests of the busiest packages repeated five times and the demo
   tests twenty times. This is
   also the code-scanning baseline.
+
+A test of the demo that fails, outside the weekly run, runs **once more** (`RETRIES` in
+`ci.yml`). On the real stack, `RETRIES=1` does the same for the parts or the browser files
+that failed, on a new one (`scripts/integration-parts.sh`, `test/e2e/stack/run.sh`). One that then passes does not fail the job: the
+run's page names it as unstable or flaky. It is still a defect to fix. The weekly run
+retries nothing, and fails on it. The UI tests on a real binary are not retried: they
+follow one another on the same data.
 
 A high or critical CodeQL alert left open fails **CI result** (job
 *codeql-alerts*): fix it, or dismiss it on GitHub with the reason.

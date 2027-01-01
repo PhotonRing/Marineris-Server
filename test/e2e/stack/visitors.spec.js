@@ -3,7 +3,7 @@
 // to the full Hub through Authelia.
 import fs from 'node:fs';
 import { watchEverything } from '../tests/helpers.js';
-import { test, expect, DOMAIN, PASSWORD, PORTAL, UI, autheliaSignIn, freshCode, openSignIn, owner, ownerAPI, waitServed } from './helpers.js';
+import { test, expect, DOMAIN, PASSWORD, PORTAL, UI, autheliaSignIn, freshCode, openSignIn, owner, ownerAPI, sendLink, waitServed } from './helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -176,8 +176,7 @@ test("a link ends on the sign-in then the full Hub, and logging out on the Visit
   await page.getByLabel('Choose a password').fill(VERA_PASSWORD);
   await page.getByLabel('Type it again').fill(VERA_PASSWORD);
   const secret = (await page.locator('#secret').textContent()).trim();
-  await page.getByLabel('Code').fill(await freshCode(secret));
-  await page.getByRole('button', { name: /^Join / }).click();
+  await sendLink(page, /^Join /, { secret });
   await atPortal();
   await autheliaSignIn(page, VERA, VERA_PASSWORD, secret);
   await page.waitForURL((u) => u.hostname === DOMAIN);

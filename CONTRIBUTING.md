@@ -45,7 +45,7 @@ cd web && npm run dev
 - **Picking several existing items** (Users, Groups, routes…) uses the
   searchable `web/src/components/MultiSelect.svelte`; a short, fixed list of
   options stays a set of checkboxes.
-- **A test on the real stack** needs no list to run in the CI: a part of
+- **A test on the real stack** needs no list to run: a part of
   `TestStack` on its own line, or a file in `test/e2e/stack/`. Add its duration
   to `scripts/ci-durations.txt` to keep the jobs balanced.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/)
@@ -68,8 +68,9 @@ The release pull request:
 - ticks the Roadmap item it completes in the README (`✅ X.Y.Z` in the
   Roadmap table) and updates the README's status note;
 - leaves the demo alone: it reads its version from `CHANGELOG.md`;
-- waits for `test/upgrade/run.sh`, which upgrades the last published version to
-  the final code on a real stack.
+- waits for two checks of the final code on a real stack, which its CI does not
+  run: `scripts/check-real-stack.sh`, every test there is, and
+  `test/upgrade/run.sh`, which upgrades the last published version to it.
 
 When a release fixes a vulnerability, its details stay private until the images
 are published, so that nobody learns of it before being able to upgrade:

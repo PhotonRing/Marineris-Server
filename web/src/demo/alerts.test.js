@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createServer } from 'vite';
+import { loadBackend } from './testBackend.js';
 
 const NOW = Date.parse('2026-12-29T15:00:00Z');
 const MINUTE = 60000;
@@ -10,14 +10,7 @@ const MINUTE = 60000;
 // The backend of the demo at a fixed time: get and post fail on a refusal.
 async function demo(t, now = NOW) {
   t.mock.timers.enable({ apis: ['Date'], now });
-  const vite = await createServer({
-    root: new URL('../..', import.meta.url).pathname,
-    server: { middlewareMode: true, watch: null, ws: false },
-    appType: 'custom',
-    logLevel: 'error',
-  });
-  t.after(() => vite.close());
-  const { handle } = await vite.ssrLoadModule('/src/demo/backend.js');
+  const { handle } = await loadBackend(t);
   const done = async (...args) => {
     const { status, data } = await handle(...args);
     assert.ok(status < 300, `${args.slice(0, 2).join(' ')}: ${status} ${data.error}`);
