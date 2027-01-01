@@ -106,6 +106,7 @@
   // On the way down, close to the end is enough: a talkative container moves it.
   let was = 0;
   function scrolled() {
+    if (!log) return; // told at the next frame: the log may have left the page
     const down = log.scrollTop > was;
     was = log.scrollTop;
     const atEnd = log.scrollHeight - was - log.clientHeight < (view.reading && down ? 60 : 8);

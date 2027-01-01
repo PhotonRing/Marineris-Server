@@ -18,6 +18,10 @@ the list of commits and the image digests — then deletes merged branches.
 
 ## [Unreleased]
 
+### Fixed
+
+- Closing a live log while it scrolls no longer leaves an error in the browser's console.
+
 ## [0.2.12] - 2026-12-31
 
 Your apps can now use **the folders of your NAS**, through NFS or SMB, from a form: you mount

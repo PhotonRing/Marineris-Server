@@ -42,6 +42,18 @@ test('the log stays at its end, and the keyboard scrolls it', async ({ page }) =
   await expect(region).not.toHaveAttribute('aria-live');
 });
 
+// The browser tells of a scroll at its next frame, when the log may have left the page.
+test('a log closed while it scrolls leaves no error', async ({ page }) => {
+  const problems = watch(page);
+  await page.goto('./#/containers/home-assistant/logs');
+  await expect(log(page, 'home-assistant').locator('.line')).not.toHaveCount(0);
+  const region = await log(page, 'home-assistant').elementHandle();
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+  await region.evaluate((r) => r.dispatchEvent(new Event('scroll')));
+  expect(problems).toEqual([]);
+});
+
 test('the log opens and closes with the page as it was', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 400 });
   await page.goto('./#/containers');
