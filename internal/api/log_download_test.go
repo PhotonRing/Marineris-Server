@@ -173,7 +173,13 @@ func TestADownloadIsNotHeldInMemory(t *testing.T) { //nolint:paralleltest
 			for {
 				n, err := io.CopyN(io.Discard, res.Body, 16<<20)
 				total += int(n)
-				if now := held(); now > before+most {
+				// What others allocate between the collection and the count is not held: on
+				// one processor it can be all of it. What is held shows every time.
+				now := held()
+				for try := 0; now > before+most && try < 10; try++ {
+					now = min(now, held())
+				}
+				if now > before+most {
 					t.Fatalf("%d MB held after %d MB", (now-before)>>20, total>>20)
 				}
 				if errors.Is(err, io.EOF) {
