@@ -1,19 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createServer } from 'vite';
+import { loadBackend } from './testBackend.js';
 
 // The type check and the build pass on a module that throws while loading (a
 // constant used before its declaration, for example): the demo would not start.
 async function demo(t) {
-  const vite = await createServer({
-    root: new URL('../..', import.meta.url).pathname,
-    server: { middlewareMode: true, watch: null, ws: false },
-    appType: 'custom',
-    logLevel: 'error',
-  });
-  t.after(() => vite.close());
-  return (await vite.ssrLoadModule('/src/demo/backend.js')).handle;
+  return (await loadBackend(t)).handle;
 }
 
 test('the demo starts and answers', async (t) => {

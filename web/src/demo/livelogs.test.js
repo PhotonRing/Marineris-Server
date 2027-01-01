@@ -1,7 +1,7 @@
 // The live logs of the demo: what a visitor reads, and what an open page keeps.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'vite';
+import { loadBackend } from './testBackend.js';
 import { eventsIn } from '../lib/followlog.js';
 import { logsOf } from './livelogs.js';
 
@@ -12,14 +12,7 @@ const MINUTE = 60_000;
 // and gives its events.
 async function demo(t, now = NOW) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
-  const vite = await createServer({
-    root: new URL('../..', import.meta.url).pathname,
-    server: { middlewareMode: true, watch: null, ws: false },
-    appType: 'custom',
-    logLevel: 'error',
-  });
-  t.after(() => vite.close());
-  const backend = await vite.ssrLoadModule('/src/demo/backend.js');
+  const backend = await loadBackend(t);
   const settled = () => new Promise((resolve) => setImmediate(resolve));
   const does = async (method, path, body) => {
     const answer = backend.handle(method, path, body);
