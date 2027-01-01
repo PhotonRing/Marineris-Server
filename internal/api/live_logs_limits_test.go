@@ -403,6 +403,7 @@ func TestATurnThatGoesOnReadsLittleAgain(t *testing.T) {
 	live := owner.live(webLog, "")
 	live.texts(500)
 	position := live.position
+	e.docker.logs.waitFollowed(1) // or what it reads is counted below
 	live.leave()
 	e.docker.logs.waitFollowed(0)
 	// What was written since is all there, the little and the much.
